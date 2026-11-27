@@ -2,8 +2,8 @@
 
 The on-ledger anchor of a CADF snapshot: one Daml template, `Cadf.Declaration:CadfDeclaration`,
 with no choices and no dependency beyond `daml-prim` and `daml-stdlib`, so the DAR is small and
-vets on any participant. The specification's section 6 says how a publisher fills it; the
-"Reference contract" section of [`../spec/SPEC.md`](../spec/SPEC.md) records the released DAR's
+vets on any participant. The specification's section 6 says how a publisher fills it;
+section 15 ("Reference contract") of [`../spec/SPEC.md`](../spec/SPEC.md) records the released DAR's
 SHA-256 and package id.
 
 ## Layout
