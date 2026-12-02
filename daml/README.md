@@ -2,9 +2,8 @@
 
 The on-ledger anchor of a CADF snapshot: one Daml template, `Cadf.Declaration:CadfDeclaration`,
 with no choices and no dependency beyond `daml-prim` and `daml-stdlib`, so the DAR is small and
-vets on any participant. The specification's section 6 says how a publisher fills it;
-section 15 ("Reference contract") of [`../spec/SPEC.md`](../spec/SPEC.md) records the released DAR's
-SHA-256 and package id.
+vets on any participant. The CADF specification's section 6 says how a publisher fills it
+(the specification lives in Fairmint/apiv2 `packages/cadf/spec/SPEC.md` until it moves here).
 
 ## Layout
 
@@ -53,4 +52,14 @@ match the SHA-256 recorded in the specification. Any source or SDK change gives 
 release it as a new version that upgrades the old one (new fields only as trailing `Optional`
 fields), never as a replacement under the same version.
 
-`../.github/workflows/daml.yml` is the CI and release workflow for the standalone public repository.
+## Released DAR
+
+CI rebuilds the DAR on every push and fails unless its SHA-256 and package id are recorded here.
+
+| Version | File | SHA-256 | Package id |
+| --- | --- | --- | --- |
+| 0.1.0 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
+
+Vetted on DevNet on the Intellect participant (Fairmint/canton `config/third-party-dars.yaml`,
+entry `cadf-declaration-0.1.0`). A tag `daml-v<version>` attaches the DAR and a `SHA256SUMS` file to
+the GitHub release ([`../.github/workflows/daml.yml`](../.github/workflows/daml.yml)).
