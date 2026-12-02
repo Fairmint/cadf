@@ -1,0 +1,71 @@
+-- Copyright 2026 Fairmint and the CADF contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | The on-ledger anchor of one Canton Asset Data Feed (CADF) snapshot.
+--
+-- One template, no choices. The publisher creates one declaration per
+-- snapshot revision and never archives it (a publisher rule: a signatory can
+-- always archive its own contract, so validators report a declaration that is
+-- no longer active). A correction is a new declaration whose `supersedes`
+-- names the one it corrects; the superseded declaration stays active.
+module Cadf.Declaration
+  ( Mode (..)
+  , CadfDeclaration (..)
+  , isSha256Hex
+  ) where
+
+import qualified DA.Text as T
+
+-- | How much of the snapshot the declaration carries.
+data Mode
+  = Root
+    -- ^ Only the Merkle root; `items` is empty.
+  | Full
+    -- ^ The root and every canonical item, in leaf order.
+  deriving (Eq, Show)
+
+-- | True when the text is exactly 64 lowercase hexadecimal characters, the
+-- form of every SHA-256 value in CADF.
+isSha256Hex : Text -> Bool
+isSha256Hex h = T.length h == 64 && all isLowerHex (T.explode h)
+  where
+    isLowerHex c = c `elem` hexDigits
+    hexDigits = T.explode "0123456789abcdef"
+
+template CadfDeclaration
+  with
+    publisher : Party
+      -- ^ The publisher. Sole signatory.
+    observers : [Party]
+      -- ^ Optional observer parties. Each observer's participant must vet
+      -- this package first.
+    feedId : Text
+      -- ^ Stable id of the feed (`feed_id`).
+    asOf : Time
+      -- ^ The instant the snapshot describes (`as_of`).
+    specVersion : Text
+      -- ^ CADF specification version, for example "0.1".
+    profiles : [Text]
+      -- ^ Profiles the items follow, for example ["equity/0.1"].
+    methodologyHash : Text
+      -- ^ SHA-256 of the methodology file, 64 lowercase hex characters.
+    mode : Mode
+      -- ^ `Root` or `Full`.
+    merkleRoot : Text
+      -- ^ The snapshot's Merkle root, 64 lowercase hex characters.
+    items : [Text]
+      -- ^ Full mode: the canonical items in leaf order. Root mode: empty.
+    signingKeyId : Text
+      -- ^ Id of the key that signs the served items.
+    supersedes : Optional (ContractId CadfDeclaration)
+      -- ^ On a correction, the declaration this one corrects.
+  where
+    signatory publisher
+    observer observers
+    ensure
+      feedId /= ""
+        && isSha256Hex methodologyHash
+        && isSha256Hex merkleRoot
+        && (case mode of
+              Root -> null items
+              Full -> not (null items))

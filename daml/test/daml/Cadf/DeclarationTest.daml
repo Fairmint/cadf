@@ -1,0 +1,141 @@
+-- Copyright 2026 Fairmint and the CADF contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | Daml Script tests for CadfDeclaration: both modes, a correction, observer
+-- visibility, publisher authority and every `ensure` rule.
+module Cadf.DeclarationTest where
+
+import Daml.Script
+import DA.Assert ((===))
+import DA.Date (Month (..), date)
+import DA.Time (time)
+import DA.Optional (isSome)
+import qualified DA.Text
+
+import Cadf.Declaration
+
+-- Test values only: hashes of nothing in particular.
+methodologyHashA : Text
+methodologyHashA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+rootA : Text
+rootA = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+rootB : Text
+rootB = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+-- | A valid root-mode declaration for the given parties.
+rootDeclaration : Party -> [Party] -> CadfDeclaration
+rootDeclaration publisher observers = CadfDeclaration with
+  publisher
+  observers
+  feedId = "example-feed"
+  asOf = time (date 2026 Nov 26) 0 0 0
+  specVersion = "0.1"
+  profiles = ["equity/0.1"]
+  methodologyHash = methodologyHashA
+  mode = Root
+  merkleRoot = rootA
+  items = []
+  signingKeyId = "test-key-1"
+  supersedes = None
+
+fullDeclaration : Party -> [Party] -> CadfDeclaration
+fullDeclaration publisher observers = (rootDeclaration publisher observers) with
+  mode = Full
+  items = ["{\"item_id\":\"a\"}", "{\"item_id\":\"b\"}"]
+
+data Parties = Parties with
+  publisher : Party
+  observer : Party
+  outsider : Party
+
+setupParties : Script Parties
+setupParties = do
+  publisher <- allocateParty "Publisher"
+  observer <- allocateParty "Observer"
+  outsider <- allocateParty "Outsider"
+  pure Parties with ..
+
+-- | Root mode: the publisher alone creates it; the observer sees it and an
+-- outsider does not.
+testRootMode : Script ()
+testRootMode = do
+  Parties{..} <- setupParties
+  let decl = rootDeclaration publisher [observer]
+  cid <- submit publisher do createCmd decl
+  seenByObserver <- queryContractId observer cid
+  seenByObserver === Some decl
+  seenByOutsider <- queryContractId outsider cid
+  seenByOutsider === None
+
+-- | Full mode with items and no observers.
+testFullMode : Script ()
+testFullMode = do
+  Parties{..} <- setupParties
+  let decl = fullDeclaration publisher []
+  cid <- submit publisher do createCmd decl
+  stored <- queryContractId publisher cid
+  stored === Some decl
+
+-- | A correction names the declaration it corrects; both stay active.
+testCorrection : Script ()
+testCorrection = do
+  Parties{..} <- setupParties
+  original <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  let correction = (rootDeclaration publisher [observer]) with
+        merkleRoot = rootB
+        supersedes = Some original
+  corrected <- submit publisher do createCmd correction
+  stored <- queryContractId observer corrected
+  fmap (.supersedes) stored === Some (Some original)
+  stillActive <- queryContractId observer original
+  assertMsg "the superseded declaration stays active" (isSome stillActive)
+
+-- | Only the publisher can create a declaration naming it.
+testPublisherAuthority : Script ()
+testPublisherAuthority = do
+  Parties{..} <- setupParties
+  submitMustFail outsider do createCmd (rootDeclaration publisher [])
+  submitMustFail observer do createCmd (rootDeclaration publisher [observer])
+
+-- | Every `ensure` rule rejects a create that breaks it.
+testEnsureRules : Script ()
+testEnsureRules = do
+  Parties{..} <- setupParties
+  let valid = rootDeclaration publisher []
+      mustFail d = submitMustFail publisher do createCmd d
+  -- feedId non-empty
+  mustFail valid with feedId = ""
+  -- methodologyHash: 64 lowercase hex
+  mustFail valid with methodologyHash = ""
+  mustFail valid with methodologyHash = DA.Text.take 63 methodologyHashA
+  mustFail valid with methodologyHash = methodologyHashA <> "0"
+  mustFail valid with methodologyHash = upperHex
+  mustFail valid with methodologyHash = nonHex
+  -- merkleRoot: 64 lowercase hex
+  mustFail valid with merkleRoot = ""
+  mustFail valid with merkleRoot = DA.Text.take 63 methodologyHashA
+  mustFail valid with merkleRoot = rootA <> "0"
+  mustFail valid with merkleRoot = upperHex
+  mustFail valid with merkleRoot = nonHex
+  -- Root mode has no items; Full mode has at least one
+  mustFail valid with items = ["{}"]
+  mustFail valid with mode = Full; items = []
+  -- Control: the unchanged value is accepted, so the failures above come
+  -- from `ensure`, not from authority.
+  _ <- submit publisher do createCmd valid
+  pure ()
+  where
+    upperHex = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
+    nonHex = "g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+-- | The hash check on its own.
+testIsSha256Hex : Script ()
+testIsSha256Hex = do
+  isSha256Hex methodologyHashA === True
+  isSha256Hex "" === False
+  isSha256Hex "0123456789abcdef" === False
+  isSha256Hex (methodologyHashA <> "a") === False
+  isSha256Hex "0123456789abcdeF0123456789abcdef0123456789abcdef0123456789abcdef" === False
+  isSha256Hex " 123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" === False

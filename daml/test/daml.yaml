@@ -1,0 +1,14 @@
+# Daml Script tests for CadfDeclaration. Never released; the released DAR is
+# ../.daml/dist/cadf-declaration-<version>.dar.
+sdk-version: 3.4.11
+name: cadf-declaration-test
+source: daml
+version: 0.1.0
+dependencies:
+  - daml-prim
+  - daml-stdlib
+  - daml-script
+data-dependencies:
+  - ../.daml/dist/cadf-declaration-0.1.0.dar
+build-options:
+  - --target=2.1
