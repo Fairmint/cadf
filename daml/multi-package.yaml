@@ -1,0 +1,4 @@
+# Builds the contract package, then its test package, with `dpm build --all`.
+packages:
+  - .
+  - ./test
