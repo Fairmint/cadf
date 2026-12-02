@@ -107,12 +107,18 @@ jobs:
           grep -q "$PACKAGE_ID" daml/README.md || { echo "::error file=daml/README.md::package id $PACKAGE_ID is not recorded under Released DAR"; ok=0; }
           [ "$ok" = 1 ]
 
+      # The DAR is built under daml/.daml/, a hidden path upload-artifact skips by default (and the test
+      # results alone would still satisfy if-no-files-found), so copy it to a plain directory and check it is there.
+      - name: Stage the DAR
+        run: |
+          mkdir -p artifact
+          cp "$DAR" daml/test/test-results.xml artifact/
+          test -s "artifact/$(basename "$DAR")"
+
       - uses: actions/upload-artifact@v4
         with:
           name: cadf-declaration-dar
-          path: |
-            ${{ env.DAR }}
-            daml/test/test-results.xml
+          path: artifact/
           if-no-files-found: error
 
   release:
@@ -135,6 +141,7 @@ jobs:
           PACKAGE_ID: ${{ needs.build-test.outputs.package_id }}
         run: |
           dar="$(find out -name 'cadf-declaration-*.dar' | head -1)"
+          [ -n "$dar" ] || { echo "::error::the build artifact holds no DAR"; exit 1; }
           name="$(basename "$dar")"
           cp "$dar" "$name"
           echo "$SHA256  $name" > SHA256SUMS
