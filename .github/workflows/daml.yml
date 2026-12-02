@@ -25,7 +25,6 @@ permissions:
 env:
   # Keep in step with sdk-version in daml/daml.yaml and daml/test/daml.yaml.
   DAML_SDK_VERSION: 3.4.11
-  DAR: daml/.daml/dist/cadf-declaration-0.1.0.dar
 
 jobs:
   build-test:
@@ -35,6 +34,18 @@ jobs:
       package_id: ${{ steps.ident.outputs.package_id }}
     steps:
       - uses: actions/checkout@v4
+
+      # The DAR's name comes from daml/daml.yaml, and a release tag must name that same version: a tag
+      # daml-v0.2.0 on a tree still at 0.1.0 would otherwise publish the old DAR under the new tag.
+      - name: Package version and release tag
+        run: |
+          version="$(awk '$1 == "version:" { print $2 }' daml/daml.yaml)"
+          [ -n "$version" ] || { echo "::error file=daml/daml.yaml::no version"; exit 1; }
+          echo "DAR=daml/.daml/dist/cadf-declaration-$version.dar" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/daml-v* && "$GITHUB_REF_NAME" != "daml-v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match daml/daml.yaml version $version (expected daml-v$version)"
+            exit 1
+          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -73,9 +84,15 @@ jobs:
 
       - name: The DAR has no daml-script dependency
         run: |
-          if dpm inspect-dar --json "$DAR" | jq -e '[.packages[].name] | any(startswith("daml-script"))' >/dev/null; then
-            echo "::error::the released DAR depends on daml-script"; exit 1
-          fi
+          # Inspect and parse outside any `if`, so a failure of either fails the step (errexit does not apply
+          # inside an if condition) instead of reading as "no daml-script dependency".
+          inspected="$(dpm inspect-dar --json "$DAR")"
+          depends="$(jq -r '[.packages[].name] | any(startswith("daml-script"))' <<<"$inspected")"
+          case "$depends" in
+            false) ;;
+            true) echo "::error::the released DAR depends on daml-script"; exit 1 ;;
+            *) echo "::error::could not read the DAR's packages (got '$depends')"; exit 1 ;;
+          esac
 
       - name: SHA-256 and package id
         id: ident
