@@ -35,9 +35,11 @@ npm install @fairmint/cadf
 | --- | --- |
 | `@fairmint/cadf/core` | RFC 8785 canonical JSON, salted RFC 6962 Merkle tree, Ed25519 item signing, the document types |
 | `@fairmint/cadf/rules` | The release-rule engine: schedules, lag, rounding, never decrease, holdout, max share, minimum contributors, freeze |
-| `@fairmint/cadf/publisher` | Methodology type and hash, adapter interfaces, the seven-step run (`runSnapshot`, `runThrough`, `runCorrection`) and in-memory adapters |
+| `@fairmint/cadf/publisher` | Methodology type and hash, adapter interfaces, the seven-step run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters and a kit for writing metric sources (strict `source_params` readers, `lazySource`, `SourceNotReadyError`, `SourceInputMissingError`) |
+| `@fairmint/cadf/canton` | `CantonDeclarationLedger`: the publisher's `LedgerClient` on Canton, creating `CadfDeclaration` contracts through any Ledger JSON API v2 client, idempotent by command id |
+| `@fairmint/cadf/runtime` | The feed job (`runJob`: catch-up of missed days, the quarter-end preview, one queued correction), the `AlertSink` it reports to, operator freezes over a `FreezeStore`, and the correction-request check |
 | `@fairmint/cadf/validate` | A small JSON Schema validator, the document schemas and `validateFeed` |
-| `@fairmint/cadf` | All of the above |
+| `@fairmint/cadf` | `core`, `rules`, `publisher` and `validate` together |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |
 
 ```ts
