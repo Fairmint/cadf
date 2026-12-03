@@ -216,6 +216,12 @@ snapshot and every series, and never recomputes:
 | Each contributor's counted value, and which contributors were held out by which part | Decide | The next release's starting point |
 | The items in their hashed form, salts, leaf order and root | Decide, Commit | The public snapshot |
 
+A frozen series is held whatever its true value, so the reference publisher
+does not run its source and decides it with no true value: its record has
+no true value, inputs or contributors for that snapshot. The one exception
+is a frozen series that a series not frozen reads as its holdout's
+`threshold_by`; it is computed and stored as above.
+
 Steps:
 
 1. **Locate the snapshot** by feed, date and revision, and take the

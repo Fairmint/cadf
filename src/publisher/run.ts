@@ -119,12 +119,34 @@ function checkSourceValue(metric: MethodologyMetric, value: MetricValue): void {
 /* Steps                                                               */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Series whose true value must be computed even when frozen: the
+ * `threshold_by` series of a metric that is not frozen, whose decision reads it.
+ */
+function thresholdInputs(m: Methodology): Set<string> {
+  const out = new Set<string>();
+  for (const metric of m.metrics) {
+    const by = metric.rule.large_change_holdout?.threshold_by ?? null;
+    if (by !== null && !isFrozen(m, metric)) out.add(by);
+  }
+  return out;
+}
+
+/**
+ * Computes the true value of every metric the rules read. A frozen metric is
+ * held whatever its value (`decideMetric`), so its source is not called (a
+ * failing source then cannot block the snapshot an operator froze it to
+ * unblock) and it is decided with no true value, unless a metric that is not
+ * frozen reads it as its holdout's `threshold_by`.
+ */
 async function stepCompute(ctx: PublisherContext, key: SnapshotKey): Promise<ComputeOutput> {
   const { methodology: m, adapters } = ctx;
+  const needed = thresholdInputs(m);
   const values: MetricValue[] = [];
   for (const metric of m.metrics) {
     const vd = valueDate(metric.rule, key.date);
     if (metric.series_start !== undefined && vd < metric.series_start) continue;
+    if (isFrozen(m, metric) && !needed.has(seriesKey(metric))) continue;
     const source = adapters.sources[metric.source_key];
     if (!source) throw new PublisherError(`no metric source registered for ${metric.source_key}`);
     const value = await source.compute(metric.key, dayCutoff(vd), metric.source_params);

@@ -30,7 +30,7 @@ import {
   type Store,
   snapshotReport,
 } from "../src/publisher/index.js";
-import { addDays, daysBetween, isQuarterEnd } from "../src/rules/index.js";
+import { addDays, daysBetween, decideMetric, isQuarterEnd } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 
 function must<T>(value: T | null | undefined): T {
@@ -160,12 +160,12 @@ describe("end-to-end snapshot (in memory)", () => {
       "example.com/companies_onboarded_count",
       "example.com/tokenized_securities_count",
     ]);
-    // The frozen extension metric is computed and stored, never published.
+    // The frozen extension metric is never published, and its source is not called.
     expect(
       must(r.state.compute).values.some(
         (v) => v.metric_key === "example.com/ledger_transactions_count",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(must(r.state.commit).tree_size).toBe(8);
     await checkServed(env, items, must(r.state.commit).root);
 
@@ -627,5 +627,102 @@ describe("pre-quarter preview", () => {
     expect(
       await env.store.loadSnapshot({ feed_id: "example-equity", date: "2027-03-31", revision: 1 }),
     ).toBeNull();
+  });
+});
+
+describe("frozen metrics", () => {
+  const LEDGER = "example.com/ledger_transactions_count";
+  const CAP_TABLES = "example.com/cap_tables_count";
+  const VALUATION = "equity/valuation_usd";
+
+  function withRule(m: Methodology, key: string, freeze: boolean, name: string): Methodology {
+    return {
+      ...m,
+      name,
+      metrics: m.metrics.map((x) => (x.key === key ? { ...x, rule: { ...x.rule, freeze } } : x)),
+    };
+  }
+
+  function failing(env: Env, sourceKey: string): string[] {
+    const calls: string[] = [];
+    env.ctx.adapters.sources = {
+      ...env.ctx.adapters.sources,
+      [sourceKey]: {
+        compute: async (metricKey) => {
+          calls.push(metricKey);
+          throw new Error("source unavailable");
+        },
+      },
+    };
+    return calls;
+  }
+
+  /** What the engine decides for a frozen metric with no true value. */
+  async function engineFrozen(env: Env, date: string, series: string) {
+    const metric = must(env.ctx.methodology.metrics.find((x) => x.key === series));
+    return decideMetric({
+      metric,
+      frozen: true,
+      date,
+      value: null,
+      threshold_by_value: null,
+      previous: await env.store.loadPreviousRelease("example-equity", series, date),
+      released_at: "2027-01-01T00:31:00Z",
+    });
+  }
+
+  it("a frozen metric whose source throws does not block a snapshot (never released)", async () => {
+    const env = makeEnv();
+    const calls = failing(env, "example.ledger_activity");
+    const r = await runSnapshot(env.ctx, "2026-12-31");
+    expect(r.status).toBe("published");
+    expect(calls).toEqual([]);
+    expect(byMetric(must(r.state.sign).items, LEDGER)).toBeUndefined();
+    const decision = must(must(r.state.decide).decisions.find((d) => d.metric_key === LEDGER));
+    const expected = await engineFrozen(env, "2026-12-31", LEDGER);
+    expect(decision).toEqual(expected.decision);
+    expect(decision.outcomes).toEqual(["frozen", "absent"]);
+  });
+
+  it("a frozen metric whose source throws is held at its last release, as the engine holds it", async () => {
+    const base = parseMethodology(methodologyText);
+    const env = makeEnv({ methodology: withRule(base, LEDGER, false, "ledger-unfrozen") });
+    const first = await runSnapshot(env.ctx, "2026-12-30");
+    const released = must(byMetric(must(first.state.sign).items, LEDGER));
+
+    env.ctx.methodology = withRule(base, LEDGER, true, "ledger-frozen");
+    const calls = failing(env, "example.ledger_activity");
+    const expected = await engineFrozen(env, "2026-12-31", LEDGER);
+    const r = await runSnapshot(env.ctx, "2026-12-31");
+    expect(r.status).toBe("published");
+    expect(calls).toEqual([]);
+    const decision = must(must(r.state.decide).decisions.find((d) => d.metric_key === LEDGER));
+    expect(decision).toEqual(expected.decision);
+    expect(decision.outcomes).toEqual(["frozen"]);
+    const item = must(byMetric(must(r.state.sign).items, LEDGER));
+    expect(item.value).toBe(released.value);
+    expect(item.release).toEqual(expected.release);
+    expect(item.release.value_as_of).toBe(released.release.value_as_of);
+    expect(item.release.next_release_not_before).toBeNull();
+    expect(item.privacy.suppression).toBe(expected.suppression);
+    await checkServed(env, must(r.state.sign).items, must(r.state.commit).root);
+  });
+
+  it("still computes a frozen metric that an unfrozen metric reads as threshold_by", async () => {
+    const base = parseMethodology(methodologyText);
+    const open = makeEnv();
+    const frozen = makeEnv({ methodology: withRule(base, CAP_TABLES, true, "cap-frozen") });
+    const a = await runSnapshot(open.ctx, "2026-12-31");
+    const b = await runSnapshot(frozen.ctx, "2026-12-31");
+    const value = (s: typeof a) =>
+      must(s.state.compute).values.find((v) => v.metric_key === CAP_TABLES);
+    expect(value(b)).toEqual(value(a));
+    const valuation = (s: typeof a) =>
+      must(s.state.decide).decisions.find((d) => d.metric_key === VALUATION);
+    expect(valuation(b)).toEqual(valuation(a));
+    // A failing source for it still blocks: the unfrozen metric's decision needs it.
+    const blocked = makeEnv({ methodology: withRule(base, CAP_TABLES, true, "cap-frozen") });
+    failing(blocked, "example.registers");
+    await expect(runSnapshot(blocked.ctx, "2026-12-31")).rejects.toThrow(/source unavailable/);
   });
 });
