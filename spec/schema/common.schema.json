@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cadf.invalid/schema/0.1/common.schema.json",
+  "title": "CADF 0.x shared definitions",
+  "$comment": "TODO(cadf-owner): the cadf.invalid host is a placeholder until the public repository and its schema host exist.",
+  "$defs": {
+    "decimal": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "description": "Decimal string: no exponent, no plus sign, no leading zeros, no trailing fractional zeros."
+    },
+    "uint": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "32 bytes as 64 lowercase hex characters."
+    },
+    "base64": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+    },
+    "nonEmpty": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https?://[^\\s]+$"
+    },
+    "feedId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "profileName": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "A profile name: one DNS-style label, never a dot."
+    },
+    "extensionNamespace": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "An extension namespace: a DNS name of at least two labels, for example example.com."
+    },
+    "metricKey": {
+      "type": "string",
+      "pattern": "^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*$",
+      "description": "<profile>/<name> for a profile key, or <dns-name>/<name> for an extension key (SPEC.md section 3.2)."
+    },
+    "extensionKey": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9][a-z0-9_]*$",
+      "description": "A DNS-prefixed extension key, for example example.com/cap_tables_count."
+    },
+    "profileRef": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?/(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "description": "Profile name and version, for example equity/0.1."
+    },
+    "dimensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+      }
+    },
+    "network": {
+      "enum": [
+        "mainnet",
+        "devnet",
+        "testnet",
+        "localnet"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "root",
+        "full"
+      ]
+    },
+    "trust": {
+      "enum": [
+        "declared",
+        "recomputed",
+        "proven"
+      ]
+    },
+    "aggregation": {
+      "enum": [
+        "publisher",
+        "asset",
+        "record"
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "id_scheme",
+        "id",
+        "asset_class"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id_scheme": {
+          "enum": [
+            "cip0056-instrument",
+            "registry-scoped",
+            "isin",
+            "cusip"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/nonEmpty"
+        },
+        "asset_class": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "name": {
+          "$ref": "#/$defs/nonEmpty"
+        },
+        "symbol": {
+          "$ref": "#/$defs/nonEmpty"
+        }
+      }
+    },
+    "pathStep": {
+      "type": "object",
+      "required": [
+        "hash",
+        "side"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "side": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "required": [
+        "key_id",
+        "alg",
+        "sig"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key_id": {
+          "$ref": "#/$defs/nonEmpty"
+        },
+        "alg": {
+          "const": "ed25519"
+        },
+        "sig": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{86}==$",
+          "description": "Standard padded base64 of the 64-byte Ed25519 signature."
+        }
+      }
+    },
+    "signingKey": {
+      "type": "object",
+      "required": [
+        "key_id",
+        "alg",
+        "public_key",
+        "status",
+        "valid_from",
+        "valid_until"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key_id": {
+          "$ref": "#/$defs/nonEmpty"
+        },
+        "alg": {
+          "const": "ed25519"
+        },
+        "public_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{43}=$",
+          "description": "Standard padded base64 of the 32-byte raw Ed25519 public key."
+        },
+        "status": {
+          "enum": [
+            "active",
+            "retired"
+          ]
+        },
+        "valid_from": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "valid_until": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
