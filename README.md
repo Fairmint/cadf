@@ -7,6 +7,7 @@ and its reference tooling. Apache-2.0.
 | --- | --- |
 | [`spec/SPEC.md`](spec/SPEC.md) | The specification (0.x draft) |
 | [`spec/VERIFY.md`](spec/VERIFY.md) | How anyone checks an item, a snapshot, a declaration and the release rules |
+| [`docs/operating.md`](docs/operating.md) | Operating a feed: snapshots and held values, the job, freezes, corrections and methodology changes (informative) |
 | [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, methodology, profile |
 | [`spec/examples/`](spec/examples/) | Example documents, validated by the tests |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
@@ -132,7 +133,8 @@ Operator freezes hold a series, or every metric with a tag, at its last released
 versioned records in a `FreezeStore` (`MemoryFreezeStore` is the in-memory one), and
 `effectiveMethodologyAt` applies the freezes in force at a snapshot's cutoff on top of the methodology
 file, under a new methodology name and hash. `checkCorrectionRequest` checks a person's correction
-request before a store records it.
+request before a store records it. [`docs/operating.md`](docs/operating.md) explains how these fit
+together when running a feed.
 
 ```ts
 import { effectiveMethodologyAt, MemoryFreezeStore, runJob } from "@fairmint/cadf/runtime";
