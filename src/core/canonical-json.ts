@@ -122,7 +122,9 @@ function serialize(
   ancestors.add(obj);
   let out: string;
   if (Array.isArray(obj)) {
-    out = `[${obj.map((v, i) => serialize(v, `${path}[${i}]`, ancestors, numbers)).join(",")}]`;
+    // Array.from visits holes as undefined (map skips them), so a sparse array is
+    // refused like any undefined value instead of collapsing to a shorter array.
+    out = `[${Array.from(obj, (v, i) => serialize(v, `${path}[${i}]`, ancestors, numbers)).join(",")}]`;
   } else {
     if (!isPlainObject(obj)) throw new CanonicalJsonError(`${path}: only plain objects allowed`);
     const members: string[] = [];

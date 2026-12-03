@@ -162,7 +162,9 @@ export function checkItemProfile(
       );
       continue;
     }
-    const allowed = allowedDims[k];
+    // Own properties only: a feed-controlled name such as `constructor` must not
+    // resolve through Object.prototype.
+    const allowed = Object.hasOwn(allowedDims, k) ? allowedDims[k] : undefined;
     if (declared && !allowed) {
       errors.push(
         aggregate
