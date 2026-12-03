@@ -37,7 +37,8 @@ npm install @fairmint/cadf
 | `@fairmint/cadf/rules` | The release-rule engine: schedules, lag, rounding, never decrease, holdout, max share, minimum contributors, freeze |
 | `@fairmint/cadf/publisher` | Methodology type and hash, adapter interfaces, the seven-step run (`runSnapshot`, `runThrough`, `runCorrection`) and in-memory adapters |
 | `@fairmint/cadf/validate` | A small JSON Schema validator, the document schemas and `validateFeed` |
-| `@fairmint/cadf` | All of the above |
+| `@fairmint/cadf/server` | The public routes (SPEC 9) as framework-free handlers that return `Response`s: discovery, paged feed with cursors, Atom, archive, methodology and keys, with strong `ETag`s and `304`; the `PublicFeedReader` interface and `MemoryFeedReader` |
+| `@fairmint/cadf` | `core`, `rules`, `publisher` and `validate` |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |
 
 ```ts
@@ -48,6 +49,41 @@ Which metrics a feed publishes, and their release rules, are configuration: a me
 [`spec/examples/methodology.json`](spec/examples/methodology.json)). Adding, removing or retuning a
 metric changes only that file; a new kind of input needs at most a new `MetricSource` registered under
 its `source_key`.
+
+### Serve a feed
+
+`@fairmint/cadf/server` holds no storage and no web framework. A host implements `PublicFeedReader`
+over the snapshots its publisher stored (`MemoryFeedReader.fromStore` does it for `MemoryStore`),
+builds a `FeedServerContext`, and routes each request to a handler. A handler returns a complete
+`Response`, or throws `FeedHttpError` (`status` 400, 404 or 503, a stable `code` and a safe
+`message`) for the host to map to its own error response.
+
+```ts
+import {
+  activeKeyFor,
+  bundledMethodologyFrom,
+  type FeedServerContext,
+  feedJsonResponse,
+  MemoryFeedReader,
+} from "@fairmint/cadf/server";
+
+const context: FeedServerContext = {
+  config, // ServingConfig: network, publisher, title, mode, configured keys, page size
+  bundled: bundledMethodologyFrom(methodology),
+  reader: MemoryFeedReader.fromStore(store, methodology.feed_id),
+  archive: null, // or an ArchiveReader over the publisher's archive
+  activeKey: async () => activeKeyFor(methodology.feed_id, await signer.publicKey()),
+  baseUrl: "https://feed.example",
+  feedStart: "2027-01-01",
+  now: () => new Date(),
+};
+const response = await feedJsonResponse(context, { since: "start" }, ifNoneMatch);
+```
+
+The host checks request syntax before calling a handler: an archive date is a calendar date
+(`isCalendarDate`), `since` is at most 512 `[A-Za-z0-9_-]` characters, and `limit` is from 1 to
+`MAX_PAGE_SIZE`. Signing key ids follow the SPEC 7 convention (`signingKeyIdFor` in
+`@fairmint/cadf/core`).
 
 ### Validate a feed
 

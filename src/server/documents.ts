@@ -1,0 +1,211 @@
+/**
+ * Builds the public documents (SPEC.md section 9) from published snapshots.
+ * Nothing here computes a metric: every item is served exactly as the
+ * publisher stored it after signing, and every other member is configuration
+ * or a stored declaration reference.
+ *
+ * Documents are written as canonical JSON (RFC 8785), so the same state
+ * always gives the same bytes and the same `ETag`.
+ */
+import { canonicalize, type JsonValue } from "../core/canonical-json.js";
+import {
+  type ArchiveDocument,
+  type ArchiveSnapshot,
+  type CadfItem,
+  type DiscoveryDocument,
+  type FeedDocument,
+  type Network,
+  type PublicationMode,
+  type SigningKey,
+  SPEC_VERSION,
+} from "../core/types.js";
+import { snapshotAsOf } from "../rules/dates.js";
+
+import type { feedUrls } from "./config.js";
+import type { PublishedItem, PublishedSnapshot } from "./reader.js";
+
+/** The declaration template, by package name (SPEC.md, "Reference contract"). */
+export const DECLARATION_PACKAGE_NAME = "cadf-declaration";
+export const DECLARATION_TEMPLATE = "Cadf.Declaration:CadfDeclaration";
+
+/** `generated_at` of a feed with nothing published yet (a fixed value keeps its `ETag` stable). */
+export const EMPTY_FEED_GENERATED_AT = "1970-01-01T00:00:00Z";
+
+export interface PublisherIdentity {
+  partyId: string;
+  displayName: string;
+  cnsName: string | null;
+}
+
+type Urls = ReturnType<typeof feedUrls>;
+
+export function toJsonText(doc: unknown): string {
+  return canonicalize(doc as JsonValue);
+}
+
+export function buildFeedPage(args: {
+  feedId: string;
+  publisher: PublisherIdentity;
+  signingKeyId: string;
+  network: Network;
+  generatedAt: string;
+  next: string;
+  hasMore: boolean;
+  items: PublishedItem[];
+}): FeedDocument {
+  return {
+    spec_version: SPEC_VERSION,
+    feed_id: args.feedId,
+    publisher: {
+      party_id: args.publisher.partyId,
+      display_name: args.publisher.displayName,
+      ...(args.publisher.cnsName ? { cns_name: args.publisher.cnsName } : {}),
+      signing_key_id: args.signingKeyId,
+    },
+    network: args.network,
+    generated_at: args.generatedAt,
+    next: args.next,
+    has_more: args.hasMore,
+    supersessions: args.items
+      .filter((i) => i.replaces !== null)
+      .map((i) => ({ item_id: i.replaces ?? "", replaced_by: i.item.item_id })),
+    items: args.items.map((i) => i.item),
+  };
+}
+
+export function buildArchive(
+  feedId: string,
+  date: string,
+  snapshots: PublishedSnapshot[],
+  fallbackMethodologyUrl: string,
+): ArchiveDocument {
+  return {
+    spec_version: SPEC_VERSION,
+    feed_id: feedId,
+    date,
+    snapshots: snapshots.map(
+      (s): ArchiveSnapshot => ({
+        revision: String(s.revision),
+        as_of: snapshotAsOf(date),
+        methodology_url: s.items[0]?.evidence.methodology ?? fallbackMethodologyUrl,
+        methodology_sha256: s.methodologySha256,
+        signing_key_id: s.signingKeyId,
+        declaration: {
+          contract_id: s.contractId,
+          update_id: s.updateId,
+          record_time: s.recordTime,
+          mode: s.mode,
+          merkle_root: s.merkleRoot,
+          tree_size: String(s.treeSize),
+          // The served items are all public, so the blob (which carries them in full mode) is too.
+          created_event_blob: s.createdEventBlob,
+          supersedes: s.supersedes,
+        },
+        padding_leaves: s.paddingLeafHashes,
+        items: s.items,
+      }),
+    ),
+  };
+}
+
+export function buildDiscovery(args: {
+  publisher: PublisherIdentity;
+  network: Network;
+  feedId: string;
+  title: string;
+  profiles: string[];
+  urls: Urls;
+  methodologyUrl: string;
+  mode: PublicationMode;
+  signingKeys: SigningKey[];
+  observers: string[];
+  declarationPackageId: string | null;
+}): DiscoveryDocument {
+  return {
+    spec_version: SPEC_VERSION,
+    publisher: {
+      party_id: args.publisher.partyId,
+      display_name: args.publisher.displayName,
+      ...(args.publisher.cnsName ? { cns_name: args.publisher.cnsName } : {}),
+    },
+    network: args.network,
+    feeds: [
+      {
+        feed_id: args.feedId,
+        title: args.title,
+        profiles: args.profiles,
+        feed_url: args.urls.feed,
+        atom_url: args.urls.atom,
+        archive_url_template: args.urls.archiveTemplate,
+        methodology_url: args.methodologyUrl,
+        mode: args.mode,
+        anchored: true,
+      },
+    ],
+    signing_keys: args.signingKeys,
+    observer_parties: args.observers,
+    declaration_template: {
+      package_name: DECLARATION_PACKAGE_NAME,
+      template: DECLARATION_TEMPLATE,
+      package_id: args.declarationPackageId,
+    },
+  };
+}
+
+function xml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function entryTitle(item: CadfItem): string {
+  return `${item.metric}: ${item.value} ${item.unit}`;
+}
+
+function entrySummary(item: CadfItem): string {
+  const held =
+    item.release.value_as_of === item.as_of.slice(0, 10)
+      ? ""
+      : ` Value as of ${item.release.value_as_of}, released ${item.release.released_at}.`;
+  return `${item.metric} = ${item.value} ${item.unit} as of ${item.as_of}.${held} Rules: ${item.privacy.suppression}.`;
+}
+
+/**
+ * Atom 1.0 rendering of a feed page (SPEC.md 9.3). Verification uses the
+ * embedded JSON item, never the text.
+ */
+export function buildAtom(page: FeedDocument, urls: Urls): string {
+  const p = page.publisher;
+  const entries = page.items.map((item) => {
+    const updated = item.period_end ?? item.as_of;
+    return [
+      "  <entry>",
+      `    <id>${xml(item.item_id)}</id>`,
+      `    <title>${xml(entryTitle(item))}</title>`,
+      `    <updated>${xml(updated)}</updated>`,
+      `    <summary>${xml(entrySummary(item))}</summary>`,
+      `    <category term="${xml(item.asset.asset_class)}"/>`,
+      `    <category term="${xml(item.metric)}"/>`,
+      `    <link rel="alternate" href="${xml(item.evidence.methodology)}"/>`,
+      `    <content type="application/json">${xml(canonicalize(item as unknown as JsonValue))}</content>`,
+      "  </entry>",
+    ].join("\n");
+  });
+  return [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<feed xmlns="http://www.w3.org/2005/Atom">',
+    `  <id>${xml(p.party_id)}</id>`,
+    `  <title>${xml(`${p.display_name}: ${page.feed_id}`)}</title>`,
+    `  <updated>${xml(page.generated_at)}</updated>`,
+    `  <author><name>${xml(p.display_name)}</name>${p.cns_name ? `<uri>${xml(p.cns_name)}</uri>` : ""}</author>`,
+    `  <link rel="self" type="application/atom+xml" href="${xml(urls.atom)}"/>`,
+    `  <link rel="alternate" type="application/json" href="${xml(urls.feed)}"/>`,
+    `  <link rel="describedby" type="application/json" href="${xml(urls.discovery)}"/>`,
+    ...entries,
+    "</feed>",
+    "",
+  ].join("\n");
+}

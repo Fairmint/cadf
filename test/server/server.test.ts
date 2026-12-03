@@ -1,0 +1,292 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { beforeAll, describe, expect, it } from "vitest";
+import { fromBase64, toBase64 } from "../../src/core/bytes.js";
+import {
+  ed25519PublicKeyFromSeed,
+  ed25519RawFromSpki,
+  signingKeyIdFor,
+} from "../../src/core/index.js";
+import type { SnapshotState } from "../../src/publisher/types.js";
+import {
+  activeKeyFor,
+  bundledMethodologyFrom,
+  DECLARATION_PACKAGE_NAME,
+  DECLARATION_TEMPLATE,
+  FeedHttpError,
+  feedUrls,
+  ifNoneMatchHits,
+  MemoryFeedReader,
+  methodologyText,
+  parseSigningKeys,
+  publishedSnapshotOf,
+  signingKeys,
+} from "../../src/server/index.js";
+import { BASE_PATH, type FeedFixture, ORIGIN, publishedFeed, request } from "./fixture.js";
+
+const SPKI_PREFIX = "302a300506032b6570032100";
+
+describe("key ids (SPEC.md 7)", () => {
+  const pub = ed25519PublicKeyFromSeed(new Uint8Array(32).fill(7));
+
+  it("derive the key id from the feed id and the public key's SHA-256", () => {
+    const id = signingKeyIdFor("example-equity", pub);
+    expect(id).toMatch(/^example-equity-ed25519-[0-9a-f]{16}$/);
+    expect(signingKeyIdFor("example-equity", pub)).toBe(id);
+    expect(
+      signingKeyIdFor("example-equity", ed25519PublicKeyFromSeed(new Uint8Array(32))),
+    ).not.toBe(id);
+    // A fixed vector, so the convention cannot drift.
+    expect(signingKeyIdFor("example-equity", new Uint8Array(32))).toBe(
+      "example-equity-ed25519-66687aadf862bd77",
+    );
+  });
+
+  it("read the raw key from an Ed25519 SubjectPublicKeyInfo and refuse anything else", () => {
+    const der = new Uint8Array([...Buffer.from(SPKI_PREFIX, "hex"), ...pub]);
+    expect(Buffer.from(ed25519RawFromSpki(der)).equals(Buffer.from(pub))).toBe(true);
+    expect(() => ed25519RawFromSpki(der.slice(0, 43))).toThrow(/not an Ed25519/);
+    const p256 = new Uint8Array(der);
+    p256[8] = 0x71;
+    expect(() => ed25519RawFromSpki(p256)).toThrow(/not an Ed25519/);
+  });
+
+  it("make an active key whose public key is padded base64 of the raw key", () => {
+    const k = activeKeyFor("example-equity", pub);
+    expect(k.keyId).toBe(signingKeyIdFor("example-equity", pub));
+    expect(k.publicKey).toBe(toBase64(pub));
+    expect(fromBase64(k.publicKey)).toEqual(pub);
+  });
+});
+
+describe("configured keys", () => {
+  const key = {
+    key_id: "example-equity-ed25519-0000000000000000",
+    alg: "ed25519",
+    public_key: `${"A".repeat(43)}=`,
+    status: "retired",
+    valid_from: "2026-01-01T00:00:00Z",
+    valid_until: "2026-06-01T00:00:00Z",
+  };
+
+  it("parse a JSON array of signing keys", () => {
+    expect(parseSigningKeys("", "KEYS")).toEqual({ keys: [], problems: [] });
+    expect(parseSigningKeys(JSON.stringify([key]), "KEYS")).toEqual({ keys: [key], problems: [] });
+  });
+
+  it("name every problem after the label", () => {
+    expect(parseSigningKeys("{", "EXAMPLE_KEYS").problems).toEqual(["EXAMPLE_KEYS is not JSON"]);
+    expect(parseSigningKeys("{}", "EXAMPLE_KEYS").problems).toEqual([
+      "EXAMPLE_KEYS must be a JSON array",
+    ]);
+    const { keys, problems } = parseSigningKeys(
+      JSON.stringify([{}, { ...key, extra: 1 }, { ...key, valid_until: "soon" }, key]),
+      "EXAMPLE_KEYS",
+    );
+    expect(keys).toEqual([key]);
+    expect(problems).toEqual([
+      "EXAMPLE_KEYS[0].key_id",
+      "EXAMPLE_KEYS[0].alg must be ed25519",
+      "EXAMPLE_KEYS[0].public_key must be padded base64 of 32 bytes",
+      "EXAMPLE_KEYS[0].status must be active or retired",
+      "EXAMPLE_KEYS[0].valid_from must be an RFC 3339 UTC time",
+      "EXAMPLE_KEYS[0].valid_until must be an RFC 3339 UTC time or null",
+      "EXAMPLE_KEYS[1] has unknown member extra",
+      "EXAMPLE_KEYS[2].valid_until must be an RFC 3339 UTC time or null",
+    ]);
+    expect(parseSigningKeys("[1]", "K").problems).toEqual(["K[0] is not an object"]);
+  });
+
+  it("list the active key after the configured ones unless configuration names it", () => {
+    const active = { keyId: "example-equity-ed25519-ffffffffffffffff", publicKey: key.public_key };
+    const listed = signingKeys({
+      config: { configuredKeys: [{ ...key, status: "retired" as const, alg: "ed25519" as const }] },
+      active,
+      firstUse: new Map([[active.keyId, "2027-01-01T00:31:10Z"]]),
+      fallbackValidFrom: "2026-12-27T00:00:00Z",
+    });
+    expect(listed.map((k) => [k.key_id, k.status, k.valid_from])).toEqual([
+      [key.key_id, "retired", key.valid_from],
+      [active.keyId, "active", "2027-01-01T00:31:10Z"],
+    ]);
+    const named = signingKeys({
+      config: {
+        configuredKeys: [
+          { ...key, status: "retired" as const, alg: "ed25519" as const, key_id: active.keyId },
+        ],
+      },
+      active,
+      firstUse: new Map(),
+      fallbackValidFrom: "2026-12-27T00:00:00Z",
+    });
+    expect(named).toHaveLength(1);
+    expect(named[0]?.status).toBe("retired");
+  });
+});
+
+describe("methodology versions", () => {
+  const current = bundledMethodologyFrom({
+    feed_id: "example-equity",
+    name: "example-v2",
+    metrics: [{ profile: "equity/0.1" }, { profile: "credit/0.1" }, { profile: "equity/0.1" }],
+  });
+  const archived = '{"name":"example-v1"}';
+  const archive = {
+    get: async (key: string) =>
+      key === "example-equity/methodology/example-v1.json" ? archived : null,
+  };
+  const text = (name: string, hashes: string[]) =>
+    methodologyText({
+      name,
+      feedId: "example-equity",
+      bundled: current,
+      archive,
+      publishedHashes: async () => new Set(hashes),
+    });
+
+  it("bundle the methodology's sorted profiles and canonical text", () => {
+    expect(current.profiles).toEqual(["credit/0.1", "equity/0.1"]);
+    expect(current.text).toBe(
+      '{"feed_id":"example-equity","metrics":[{"profile":"equity/0.1"},{"profile":"credit/0.1"},{"profile":"equity/0.1"}],"name":"example-v2"}',
+    );
+  });
+
+  it("serve an archived version only when a published snapshot hashed it", async () => {
+    const { sha256Hex, utf8 } = await import("../../src/core/bytes.js");
+    expect(await text("example-v2", [])).toBe(current.text);
+    expect(await text("example-v1", [])).toBeNull();
+    expect(await text("example-v1", [sha256Hex(utf8(archived))])).toBe(archived);
+    expect(await text("../example-v1", [sha256Hex(utf8(archived))])).toBeNull();
+    expect(
+      await methodologyText({
+        name: "example-v1",
+        feedId: "example-equity",
+        bundled: current,
+        archive: null,
+        publishedHashes: async () => new Set([sha256Hex(utf8(archived))]),
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("MemoryFeedReader", () => {
+  let fx: FeedFixture;
+  beforeAll(async () => {
+    fx = await publishedFeed();
+  });
+
+  it("serves only published snapshots of its own feed", async () => {
+    const all = fx.store.list(fx.methodology.feed_id);
+    const published = all.flatMap((s) => {
+      const p = publishedSnapshotOf(s);
+      return p ? [p] : [];
+    });
+    expect(published.length).toBeGreaterThan(0);
+    const unfinished: SnapshotState = { ...(all[0] as SnapshotState) };
+    delete unfinished.publish;
+    expect(publishedSnapshotOf(unfinished)).toBeNull();
+    const reader = new MemoryFeedReader(fx.methodology.feed_id, [...published]);
+    const far = "2100-01-01T00:00:00Z";
+    expect(await reader.itemsAfter("other-feed", null, 10, far)).toEqual([]);
+    expect(await reader.latestPublication("other-feed", far)).toBeNull();
+    const items = await reader.itemsAfter(fx.methodology.feed_id, null, 10_000, far);
+    expect(items.length).toBe(published.reduce((n, s) => n + s.items.length, 0));
+    // Leaf order within a snapshot, every item at its committed leaf index.
+    for (const i of items)
+      expect(String(i.position.leafIndex)).toBe(i.item.evidence.anchor?.leaf_index);
+    // An earlier `settledBefore` hides later snapshots.
+    expect(
+      await reader.itemsAfter(fx.methodology.feed_id, null, 10, "2000-01-01T00:00:00Z"),
+    ).toEqual([]);
+  });
+
+  it("reports each key's first use and every published methodology hash", async () => {
+    const reader = fx.context.reader;
+    const first = await reader.keyFirstUse(fx.methodology.feed_id);
+    expect([...first.keys()]).toEqual([fx.keyId]);
+    expect((await reader.methodologyHashes(fx.methodology.feed_id)).size).toBe(1);
+  });
+});
+
+describe("documents", () => {
+  it("name the declaration template by package name", () => {
+    expect(DECLARATION_PACKAGE_NAME).toBe("cadf-declaration");
+    expect(DECLARATION_TEMPLATE).toBe("Cadf.Declaration:CadfDeclaration");
+  });
+
+  it("build every feed URL from the root", () => {
+    const u = feedUrls("https://feed.example");
+    expect(u.discovery).toBe("https://feed.example/.well-known/canton-asset-feed.json");
+    expect(u.archive("2027-01-01")).toBe("https://feed.example/archive/2027-01-01");
+    expect(u.methodology("a b")).toBe("https://feed.example/methodology/a%20b");
+    expect(u.key("k/1")).toBe("https://feed.example/keys/k%2F1");
+  });
+
+  it("match If-None-Match under weak comparison", () => {
+    expect(ifNoneMatchHits(undefined, '"a"')).toBe(false);
+    expect(ifNoneMatchHits('"b", W/"a"', '"a"')).toBe(true);
+    expect(ifNoneMatchHits(" * ", '"a"')).toBe(true);
+    expect(ifNoneMatchHits('"b"', '"a"')).toBe(false);
+  });
+
+  it("carry the status and a stable code on a refusal", () => {
+    const e = new FeedHttpError(404, "key_not_found", "no signing key x");
+    expect(e).toBeInstanceOf(Error);
+    expect([e.status, e.code, e.message, e.name]).toEqual([
+      404,
+      "key_not_found",
+      "no signing key x",
+      "FeedHttpError",
+    ]);
+  });
+
+  it("serve the same bytes for the same published state", async () => {
+    const fx = await publishedFeed();
+    const paths = [
+      "/.well-known/canton-asset-feed.json",
+      "/feed.json",
+      "/feed.json?since=start&limit=4",
+      "/feed.atom",
+      "/feed.atom?since=start",
+      "/archive/2026-12-30",
+      "/archive/2027-01-01",
+      `/methodology/${fx.methodology.name}`,
+      `/keys/${fx.keyId}`,
+    ];
+    const tags: Record<string, string | null> = {};
+    for (const p of paths) {
+      const res = await request(fx.context, `${ORIGIN}${BASE_PATH}${p}`);
+      expect(res.status, p).toBe(200);
+      tags[p.replace(fx.keyId, "<active key>")] = res.headers.get("etag");
+    }
+    // Locks the served bytes (the ETag is the SHA-256 of the body): a change here changes what every consumer caches.
+    expect(tags).toMatchSnapshot();
+  });
+});
+
+describe("purity", () => {
+  it("src/server imports only core, rules, publisher types, its own files and node:*", () => {
+    const dir = new URL("../../src/server/", import.meta.url);
+    const allowed =
+      /^(\.\/[a-z-]+\.js|\.\.\/core\/[a-z-]+\.js|\.\.\/rules\/[a-z-]+\.js|\.\.\/publisher\/types\.js|node:[a-z]+)$/;
+    const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(5);
+    for (const f of files) {
+      const text = readFileSync(new URL(f, dir), "utf8");
+      const specifiers = [
+        ...text.matchAll(/(?:^|\n)\s*(?:import|export)[^;]*?from\s+"([^"]+)"/g),
+      ].map((m) => m[1] ?? "");
+      // No package import at all (no `@fairmint/*`, no database client): only relative files and node:*.
+      for (const s of specifiers) expect(s, `${f} imports ${s}`).toMatch(allowed);
+      expect(text, f).not.toMatch(/\bimport\s*\(/);
+    }
+  });
+
+  it("core and rules never import the server", () => {
+    for (const sub of ["core", "rules", "publisher", "validate"]) {
+      const dir = new URL(`../../src/${sub}/`, import.meta.url);
+      for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) {
+        expect(readFileSync(new URL(f, dir), "utf8"), `${sub}/${f}`).not.toMatch(/\/server\//);
+      }
+    }
+  });
+});

@@ -1,0 +1,15 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`documents > serve the same bytes for the same published state 1`] = `
+{
+  "/.well-known/canton-asset-feed.json": ""b8c2b7498c95b39e6dd2fe90e604a821152b1b0bfabb1ab7182305602198cefe"",
+  "/archive/2026-12-30": ""c2490da05a7c8deb8994d62ee13e9dfa98b212c38a5b0e1732fcd29bf549fcab"",
+  "/archive/2027-01-01": ""a912fa0bffc691e496e29f30b4ff6326585b223290a1a3464decfe16503bbc77"",
+  "/feed.atom": ""0f59a866a19d3a9f762f9e97362363b6cf7d290e31b2826909a619baa42f2534"",
+  "/feed.atom?since=start": ""5136eaf5219ac6f827f5ecf361071e04c08aa931b567202692a610cecffdb734"",
+  "/feed.json": ""03b493ce92a47d5ad3e710305d89815253b755e7c50b1e8214091e36567bb89c"",
+  "/feed.json?since=start&limit=4": ""30c6557b8b75816f961c734d8a0d87586262b40b2a5fdad5d6dacdc92369e227"",
+  "/keys/<active key>": ""c51a8477cbdbcc5dcdb4103e8e69f434ffa8fcebf3e62b570a547d4ba0278a15"",
+  "/methodology/example-equity-0.1": ""ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45"",
+}
+`;

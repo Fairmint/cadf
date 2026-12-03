@@ -44,6 +44,11 @@
       "import": "./dist/rules/index.js",
       "default": "./dist/rules/index.js"
     },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js",
+      "default": "./dist/server/index.js"
+    },
     "./validate": {
       "types": "./dist/validate/index.d.ts",
       "import": "./dist/validate/index.js",
