@@ -55,6 +55,8 @@ export interface FeedModel {
   ignoreIfNoneMatch?: boolean;
   /** Each `since` page starts one item before the cursor (repeats an item). */
   overlappingPages?: boolean;
+  /** Every page says has_more false, even when more items follow. */
+  falseHasMore?: boolean;
 }
 
 export interface FixtureServer {
@@ -112,7 +114,8 @@ function route(
     if (model.overlappingPages && from > 0 && from < all.length) from -= 1;
     const items = all.slice(from, from + model.pageSize);
     const end = from + items.length;
-    return ok(json(page(model, items, items.length === 0 ? since : `c${end}`, end < all.length)));
+    const hasMore = !model.falseHasMore && end < all.length;
+    return ok(json(page(model, items, items.length === 0 ? since : `c${end}`, hasMore)));
   }
   if (path === "/feed.atom") {
     const latest = must(model.snapshots[model.snapshots.length - 1]);

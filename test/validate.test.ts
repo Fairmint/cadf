@@ -185,6 +185,13 @@ describe("cadf validate against a fixture feed", () => {
     expectFailure(r, "feed.paging", /already served on an earlier page/);
   });
 
+  it("fails a page that says has_more false while more items follow", async () => {
+    const model = await buildModel(server.base);
+    model.falseHasMore = true;
+    const r = await validate(model);
+    expectFailure(r, "feed.paging", /said has_more false, but polling its next returned/);
+  });
+
   it("fails a methodology that does not hash to the items' methodology_sha256", async () => {
     const model = await buildModel(server.base);
     const [path, text] = must([...model.methodologies][0]);
@@ -265,6 +272,16 @@ describe("profile rules", () => {
       );
       expect(result.errors).toEqual([]);
     }
+  });
+
+  it("parse profiles strictly: no duplicate members, no JSON numbers", () => {
+    const text = readFileSync(
+      new URL("../spec/profiles/equity/profile.json", import.meta.url),
+      "utf8",
+    );
+    expect(() => parseProfile(text)).not.toThrow();
+    expect(() => parseProfile(text.replace(/^\{/, '{"version":"9",'))).toThrow(/duplicate/);
+    expect(() => parseProfile(text.replace(/^\{/, '{"x":1,'))).toThrow(/numbers/);
   });
 
   it("accept extension keys outside the profile vocabulary", async () => {
