@@ -238,6 +238,7 @@ describe("feed job", () => {
       corrections: {
         running: async () => [],
         claim: async () => pending.shift() ?? null,
+        assign: async () => {},
         complete: async (id, revision) => {
           done.push({ id, revision });
         },
@@ -266,6 +267,7 @@ describe("feed job", () => {
           series: ["no/such_series"],
           requestedAt: new Date(),
         }),
+        assign: async () => {},
         complete: async () => {},
         fail: async (id) => {
           failed.push(id);
@@ -379,6 +381,7 @@ describe("feed job: preview delivery with a preview log", () => {
       corrections: {
         running: async () => [],
         claim: async () => pending.shift() ?? null,
+        assign: async () => {},
         complete: async (id) => {
           done.push(id);
         },
@@ -474,4 +477,70 @@ describe("job dates", () => {
   it("uses the example methodology's feed id", () => {
     expect(exampleMethodology().feed_id).toBe("example-equity");
   });
+});
+
+describe("feed job: a correction interrupted after publication", () => {
+  it("finishes the revision recorded for the request instead of publishing another", async () => {
+    const task: CorrectionTask = {
+      id: "req-crash",
+      date: "2026-06-03",
+      series: ["example.com/companies_onboarded_count"],
+      requestedAt: new Date("2026-06-05T10:00:00Z"),
+    };
+    let status: "pending" | "running" | "done" = "pending";
+    let assigned: number | undefined;
+    const assignments: number[] = [];
+    const completed: number[] = [];
+    let crash = true;
+    const h = harness({
+      corrections: {
+        running: async () =>
+          status === "running"
+            ? [{ ...task, ...(assigned === undefined ? {} : { revision: assigned }) }]
+            : [],
+        claim: async () => {
+          if (status !== "pending") return null;
+          status = "running";
+          return { ...task };
+        },
+        assign: async (_id, revision) => {
+          assigned = revision;
+          assignments.push(revision);
+        },
+        complete: async (_id, revision) => {
+          if (crash) {
+            crash = false;
+            // The worker stops after publishing, before the queue records it.
+            throw new Error("worker stopped");
+          }
+          completed.push(revision);
+          status = "done";
+        },
+        fail: async (id, error) => {
+          throw new Error(`unexpected failure of ${id}: ${error}`);
+        },
+      },
+    });
+    const now = new Date("2026-06-06T00:30:00Z");
+    // The interrupted run: the correction is published but the queue never hears of it.
+    await runJob(h.deps, "sweep", now).catch(() => undefined);
+    const afterCrash = h.env.ledger.declarations.map((d) => d.command_id);
+    expect(afterCrash.filter((id) => id.startsWith("cadf-example-equity-2026-06-03-"))).toEqual([
+      "cadf-example-equity-2026-06-03-r1",
+      "cadf-example-equity-2026-06-03-r2",
+    ]);
+    // The next sweep finds the request still running and finishes revision 2.
+    const result = await runJob(h.deps, "sweep", now);
+    expect(result.correction).toEqual({ id: "req-crash", status: "done", revision: 2 });
+    expect(h.env.ledger.declarations.map((d) => d.command_id)).toEqual(afterCrash);
+    expect(
+      await h.store.loadSnapshot({
+        feed_id: h.deps.methodology.feed_id,
+        date: task.date,
+        revision: 3,
+      }),
+    ).toBeNull();
+    expect(assignments).toEqual([2]);
+    expect(completed).toEqual([2]);
+  }, 60_000);
 });

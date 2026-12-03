@@ -10,7 +10,9 @@
  *    what that quarter-start release would publish, from whichever run
  *    completes that day (with a `PreviewLog`, at least once: a later run
  *    sends a preview a failed or interrupted run did not);
- * 2. resumes or starts at most one correction a person requested.
+ * 2. resumes or starts at most one correction a person requested, as the
+ *    revision recorded for it before anything is published (so a run that
+ *    stopped before `complete` never publishes a second revision for it).
  *
  * Which metrics exist and how they release is the methodology's business:
  * nothing here names a metric. Operator freezes are applied on top of the
@@ -21,6 +23,7 @@
  */
 import {
   type Methodology,
+  nextCorrectionRevision,
   type PublisherContext,
   previewNextReleases,
   runCorrection,
@@ -42,6 +45,8 @@ export interface CorrectionTask {
   series: string[];
   /** When it was requested: the operator freezes in force then apply. */
   requestedAt: Date;
+  /** The revision `assign` recorded for it, once a run assigned one. */
+  revision?: number;
 }
 
 export interface CorrectionQueue {
@@ -49,6 +54,13 @@ export interface CorrectionQueue {
   running(): Promise<CorrectionTask[]>;
   /** Claims the oldest pending request, or null. */
   claim(): Promise<CorrectionTask | null>;
+  /**
+   * Records the revision a claimed request runs as, before anything is
+   * published; `running` returns it as `CorrectionTask.revision`. A run that
+   * stopped after publishing but before `complete` then finishes that same
+   * revision instead of correcting the date again.
+   */
+  assign(id: string, revision: number): Promise<void>;
   complete(id: string, revision: number): Promise<void>;
   fail(id: string, error: string): Promise<void>;
 }
@@ -169,7 +181,13 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
   if (!task) return;
   try {
     const methodology = await deps.effectiveMethodology(task.requestedAt);
-    const done = await runCorrection(deps.context(methodology), task.date, task.series);
+    const ctx = deps.context(methodology);
+    let revision = task.revision;
+    if (revision === undefined) {
+      revision = await nextCorrectionRevision(ctx, task.date);
+      await queue.assign(task.id, revision);
+    }
+    const done = await runCorrection(ctx, task.date, task.series, { revision });
     await queue.complete(task.id, done.key.revision);
     result.correction = { id: task.id, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
