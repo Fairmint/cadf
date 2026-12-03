@@ -77,7 +77,9 @@ the cutoff and as an hourly sweep; both calls do the same thing:
    source that will never have the inputs throws `SourceInputMissingError`, and the run fails and
    alerts.
 3. Some days before a quarter ends (`previewDays`, default 7), send a restricted preview of what
-   the quarter-start release would publish to the publisher's `AlertSink`.
+   the quarter-start release would publish to the publisher's `AlertSink`. The preview holds true
+   values and contributors, so a sink forwards only its safe lines (`previewLines`), as it does
+   `report.summary` for a snapshot.
 4. Run at most one queued correction.
 
 Nothing in the job names a metric. What the reference publisher stores for review at each step is
@@ -92,9 +94,10 @@ first release stays absent.
 
 A freeze makes a new methodology version: the file with `rule.freeze` set on each frozen series and
 each frozen tag added to `freeze_tags`, named `<name>.freeze-<suffix>`, where the suffix is 12 hex
-characters derived from what is frozen. It has its own hash, so the freeze shows in every
-declaration it affects, and it is served at `/methodology/<name>.freeze-<suffix>` like any other
-version.
+characters derived from what is frozen. A base name too long for the suffix to fit the
+128-character name limit is cut to 108 characters, and the suffix then also hashes the full name.
+It has its own hash, so the freeze shows in every declaration it affects, and it is served at
+`/methodology/<name>.freeze-<suffix>` like any other version.
 
 Clearing a freeze returns the metric to the file's rule. It never loosens the file: a metric the
 methodology file itself freezes (its `rule.freeze`, or one of its tags in the file's `freeze_tags`)
@@ -124,8 +127,10 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
 In the reference library a person files a correction request naming a date and the series to
 correct, with a reason. `checkCorrectionRequest` checks it before the publisher's store records it.
 The person never computes, decides or publishes a value: the job claims the request from its
-`CorrectionQueue` and runs `runCorrection`, which recomputes those series from the sources under the
-freezes in force when the request was made. A failed request stays failed; a person files a new one
+`CorrectionQueue`, records the revision it will publish (`assign`), and runs `runCorrection`,
+which recomputes those series from the sources under the freezes in force when the request was
+made. A run that stops after publishing finishes that same revision on the next run, so one
+request never publishes two revisions. A failed request stays failed; a person files a new one
 after fixing the cause.
 
 ## Methodology changes
