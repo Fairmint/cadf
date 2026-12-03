@@ -65,7 +65,8 @@ export interface JobDeps {
   corrections?: CorrectionQueue;
   /**
    * Errors that mean "inputs not ready yet, retry on the next sweep".
-   * Default: a `SourceNotReadyError`.
+   * Default: a `SourceNotReadyError` (`SourceNotReadyError.is`, which also
+   * recognizes one from another copy of the package).
    */
   isNotReady?(error: unknown): boolean;
   /** Days before a quarter's last day on which the daily run sends the preview. Default 7. */
@@ -103,7 +104,7 @@ function schedules(methodology: Methodology): Map<string, string> {
 }
 
 function notReady(deps: JobDeps, error: unknown): boolean {
-  return deps.isNotReady ? deps.isNotReady(error) : error instanceof SourceNotReadyError;
+  return deps.isNotReady ? deps.isNotReady(error) : SourceNotReadyError.is(error);
 }
 
 function errorMessage(error: unknown): string {

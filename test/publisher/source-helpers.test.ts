@@ -99,4 +99,23 @@ describe("source helpers", () => {
     expect(e).not.toBeInstanceOf(SourceNotReadyError);
     expect(new SourceNotReadyError("x").name).toBe("SourceNotReadyError");
   });
+
+  it("recognizes a SourceNotReadyError by its brand, from any copy of the package", () => {
+    class ExampleNotReady extends SourceNotReadyError {}
+    expect(SourceNotReadyError.is(new SourceNotReadyError("x"))).toBe(true);
+    expect(SourceNotReadyError.is(new ExampleNotReady("x"))).toBe(true);
+    // What a second copy of the class looks like: same brand, unrelated prototype chain.
+    class OtherCopyNotReady extends Error {
+      constructor(message: string) {
+        super(message);
+        (this as Record<symbol, unknown>)[Symbol.for("cadf.SourceNotReady")] = true;
+      }
+    }
+    const other = new OtherCopyNotReady("x");
+    expect(other).not.toBeInstanceOf(SourceNotReadyError);
+    expect(SourceNotReadyError.is(other)).toBe(true);
+    for (const v of [new Error("x"), new SourceInputMissingError("x"), null, undefined, "x", {}])
+      expect(SourceNotReadyError.is(v)).toBe(false);
+    expect(SourceNotReadyError.is({ [Symbol.for("cadf.SourceNotReady")]: "yes" })).toBe(false);
+  });
 });

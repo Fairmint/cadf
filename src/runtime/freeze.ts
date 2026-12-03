@@ -110,7 +110,11 @@ export function effectiveMethodologyAt(
   return async (asOf) => effectiveMethodology(base, await store.load(base.feed_id, { asOf }));
 }
 
-/** A `FreezeStore` in memory, for tests and single-process publishers. */
+/**
+ * A `FreezeStore` in memory, for tests and single-process publishers. Like a
+ * database, it hands out copies: changing a returned record never changes
+ * what the store holds.
+ */
 export class MemoryFreezeStore implements FreezeStore {
   private readonly records: FreezeRecord[] = [];
 
@@ -125,14 +129,15 @@ export class MemoryFreezeStore implements FreezeStore {
       const seen = current.get(key);
       if (!seen || r.version > seen.version) current.set(key, r);
     }
-    return [...current.values()].sort(
-      (a, b) => compare(a.kind, b.kind) || compare(a.target, b.target),
-    );
+    return [...current.values()]
+      .map(copyOf)
+      .sort((a, b) => compare(a.kind, b.kind) || compare(a.target, b.target));
   }
 
   async history(feedId: string): Promise<FreezeRecord[]> {
     return this.records
       .filter((r) => r.feedId === feedId)
+      .map(copyOf)
       .sort(
         (a, b) =>
           Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
@@ -163,8 +168,12 @@ export class MemoryFreezeStore implements FreezeStore {
       createdAt: this.now().toISOString(),
     };
     this.records.push(record);
-    return record;
+    return copyOf(record);
   }
+}
+
+function copyOf(record: FreezeRecord): FreezeRecord {
+  return { ...record };
 }
 
 function compare(a: string, b: string): number {

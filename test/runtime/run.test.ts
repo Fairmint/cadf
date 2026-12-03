@@ -162,6 +162,24 @@ describe("feed job", () => {
     expect(h.kinds()).not.toContain("failed");
   }, 60_000);
 
+  it("treats a SourceNotReadyError from another copy of the package as waiting", async () => {
+    // Not an instance of this copy's class: only the Symbol.for brand ties them.
+    class OtherCopyNotReady extends Error {
+      constructor(message: string) {
+        super(message);
+        (this as Record<symbol, unknown>)[Symbol.for("cadf.SourceNotReady")] = true;
+      }
+    }
+    const h = harness({
+      notReadyFrom: "2026-06-04",
+      notReadyError: (m) => new OtherCopyNotReady(m),
+      defaultNotReady: true,
+    });
+    const first = await runJob(h.deps, "sweep", new Date("2026-06-10T00:30:00Z"));
+    expect(first.waiting?.reason).toBe("not ingested yet");
+    expect(h.kinds()).not.toContain("failed");
+  }, 60_000);
+
   it("fails on any other source error when no isNotReady is given", async () => {
     const h = harness({
       notReadyFrom: "2026-06-04",

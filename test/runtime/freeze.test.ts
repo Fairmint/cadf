@@ -174,6 +174,22 @@ describe("MemoryFreezeStore", () => {
     expect((await store.history(FEED)).map((r) => r.version)).toEqual([1, 2]);
   });
 
+  it("hands out copies, so changing a returned record never rewrites the store", async () => {
+    const store = new MemoryFreezeStore(() => new Date("2026-06-10T00:00:00Z"));
+    const recorded = await store.record(change());
+    recorded.frozen = false;
+    const [loaded] = await store.load(FEED);
+    if (!loaded) throw new Error("no record");
+    loaded.frozen = false;
+    loaded.reason = "edited";
+    const [listed] = await store.history(FEED);
+    if (!listed) throw new Error("no history");
+    listed.version = 99;
+    expect(await store.load(FEED)).toMatchObject([{ version: 1, frozen: true }]);
+    expect(await store.history(FEED)).toMatchObject([{ version: 1, frozen: true }]);
+    expect((await store.load(FEED))[0]?.reason).not.toBe("edited");
+  });
+
   it("needs an author, a reason and a valid expected version", () => {
     expect(() => assertFreezeChange(change({ changedBy: " " }))).toThrow("changedBy is required");
     expect(() => assertFreezeChange(change({ reason: "" }))).toThrow(

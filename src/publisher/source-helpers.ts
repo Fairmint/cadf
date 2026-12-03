@@ -97,15 +97,34 @@ export function lazySource(load: () => Promise<MetricSource>): MetricSource {
   };
 }
 
+/** The brand every `SourceNotReadyError` carries, shared across copies of this package. */
+const SOURCE_NOT_READY: unique symbol = Symbol.for("cadf.SourceNotReady") as never;
+
 /**
  * The source's inputs for this day are not there yet (not ingested, not
  * settled). Retryable: the job stops at the day and the next sweep tries
  * again. Extend it for a source's own cases.
+ *
+ * Recognize it with `SourceNotReadyError.is(error)`, not `instanceof`: the
+ * check reads a `Symbol.for("cadf.SourceNotReady")` brand, so it also holds
+ * when two copies of the package are loaded (a duplicated install, or a
+ * bundler that splits the entry points).
  */
 export class SourceNotReadyError extends Error {
+  readonly [SOURCE_NOT_READY] = true;
+
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = "SourceNotReadyError";
+  }
+
+  /** Whether `error` is a `SourceNotReadyError` from any copy of the package. */
+  static is(error: unknown): error is SourceNotReadyError {
+    return (
+      typeof error === "object" &&
+      error !== null &&
+      (error as { [SOURCE_NOT_READY]?: unknown })[SOURCE_NOT_READY] === true
+    );
   }
 }
 
