@@ -41,7 +41,10 @@ if (!existsSync(dar)) throw new Error(`${dar} not found: run dpm build --all in 
 
 const generated = mkdtempSync(join(tmpdir(), "cadf-daml-js-"));
 try {
+  // From daml/, so dpm runs the SDK daml/daml.yaml pins; elsewhere it runs its default SDK, whose
+  // codegen output differs.
   execFileSync("dpm", ["codegen-js", dar, "-o", generated], {
+    cwd: join(root, "daml"),
     stdio: ["ignore", "ignore", "inherit"],
   });
 

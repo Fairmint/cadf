@@ -1,3 +1,2 @@
 import * as Template from './Template';
-
-export { Template };
+export { Template } ;

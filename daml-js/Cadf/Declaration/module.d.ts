@@ -1,5 +1,4 @@
-// Generated from ../../Cadf/Declaration/module.daml
-
+// Generated from Cadf/Declaration.daml
 /* eslint-disable @typescript-eslint/camelcase */
 /* eslint-disable @typescript-eslint/no-namespace */
 /* eslint-disable @typescript-eslint/no-use-before-define */
@@ -9,34 +8,41 @@ import * as damlTypes from '@daml/types';
 import * as pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69 from '../../deps/ghc-stdlib-DA-Internal-Template-1.0.0';
 
 export declare type CadfDeclaration = {
-  publisher: damlTypes.Party,
-  observers: damlTypes.Party[],
-  feedId: string,
-  asOf: damlTypes.Time,
-  specVersion: string,
-  profiles: string[],
-  methodologyHash: string,
-  mode: Mode,
-  merkleRoot: string,
-  items: string[],
-  signingKeyId: string,
-  supersedes: damlTypes.Optional<damlTypes.ContractId<CadfDeclaration>>,
-}
+  publisher: damlTypes.Party;
+  observers: damlTypes.Party[];
+  feedId: string;
+  asOf: damlTypes.Time;
+  specVersion: string;
+  profiles: string[];
+  methodologyHash: string;
+  mode: Mode;
+  merkleRoot: string;
+  items: string[];
+  signingKeyId: string;
+  supersedes: damlTypes.Optional<damlTypes.ContractId<CadfDeclaration>>;
+};
 
 export declare interface CadfDeclarationInterface {
-  Archive: 
-    damlTypes.Choice<CadfDeclaration, pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive, {}, undefined> &
-    damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
+  Archive: damlTypes.Choice<CadfDeclaration, pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive, {}, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
 }
 export declare const CadfDeclaration:
   damlTypes.Template<CadfDeclaration, undefined, '#cadf-declaration:Cadf.Declaration:CadfDeclaration'> &
   damlTypes.ToInterface<CadfDeclaration, never> &
-  CadfDeclarationInterface
+  CadfDeclarationInterface;
+
+export declare namespace CadfDeclaration {
+}
+
+
 
 export declare type Mode =
   | 'Root'
   | 'Full'
-
+;
 
 export declare const Mode:
-  damlTypes.Serializable<Mode> & { readonly keys: Mode[] } & { readonly [e in Mode]: e }
+  damlTypes.Serializable<Mode> & {
+  }
+& { readonly keys: Mode[] } & { readonly [e in Mode]: e }
+;
+
