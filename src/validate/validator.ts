@@ -541,6 +541,8 @@ class Validation {
       let cursor = start;
       let pages = 0;
       let firstEtag = true;
+      // The page that said has_more false, if any: polling its next must return nothing new.
+      let promisedEnd: string | null = null;
       while (true) {
         if (pages >= maxPages) {
           this.r.warn("feed.paging", url, `stopped after ${maxPages} pages`);
@@ -557,6 +559,13 @@ class Validation {
         if (!res) break;
         const p = this.checkPage(res.value, pageUrl, feed);
         if (!p) break;
+        if (promisedEnd !== null && p.items.length > 0) {
+          this.r.fail(
+            "feed.paging",
+            pageUrl,
+            `${promisedEnd} said has_more false, but polling its next returned ${p.items.length} item(s)`,
+          );
+        }
         this.checkSupersessions(p, pageUrl);
         for (const item of p.items) {
           if (pageIds.has(item.item_id)) {
@@ -586,11 +595,8 @@ class Validation {
           );
           break;
         }
-        if (!p.has_more) {
-          // The cursor must hold: polling with it returns nothing new.
-          cursor = p.next;
-          continue;
-        }
+        // has_more false: the cursor must hold, so the next poll (checked above) returns nothing new.
+        promisedEnd = p.has_more ? null : pageUrl;
         cursor = p.next;
       }
       if (n === 0 && this.opts.since !== undefined)

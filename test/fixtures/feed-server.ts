@@ -67,6 +67,8 @@ export interface FeedModel {
   ignoreIfNoneMatch?: boolean;
   /** Each `since` page starts one item before the cursor (repeats an item). */
   overlappingPages?: boolean;
+  /** Every page says has_more false, even when more items follow. */
+  falseHasMore?: boolean;
 }
 
 export interface FixtureServer {
@@ -170,12 +172,19 @@ async function respond(model: FeedModel, base: string, url: URL, ifNoneMatch?: s
   if (raw !== undefined) {
     return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8" } });
   }
-  return routeFeedRequest(
+  const res = await routeFeedRequest(
     contextFor(model, base),
     url.pathname,
     url.searchParams,
     model.ignoreIfNoneMatch ? undefined : ifNoneMatch,
   );
+  if (model.falseHasMore && url.pathname === "/feed.json" && res.status === 200) {
+    // Test switch: the page lies that nothing follows.
+    const doc = JSON.parse(await res.text()) as { has_more: boolean };
+    doc.has_more = false;
+    return new Response(canonicalize(doc), { status: 200, headers: res.headers });
+  }
+  return res;
 }
 
 export async function startFixtureServer(): Promise<FixtureServer> {
