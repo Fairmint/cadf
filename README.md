@@ -133,10 +133,11 @@ reproduces the released SHA-256 and package id.
 ### npm package
 
 Bump `version` in `package.json` in a pull request. When it merges,
-[`.github/workflows/publish.yml`](.github/workflows/publish.yml) typechecks, tests and builds, publishes
+[`.github/workflows/publish.yml`](.github/workflows/publish.yml) runs the same checks as CI, publishes
 the new version to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no
 token), and tags the commit `ts-v<version>`. A push to `main` whose version is already on npm
-publishes nothing.
+publishes nothing, and fails if that version has no `ts-v<version>` tag: push the missing tag on the
+commit that published it.
 
 npm can attach a trusted publisher only to a package that already exists, so the first release is a
 one-time manual step for an npm member of the `@fairmint` organization with publish rights:
