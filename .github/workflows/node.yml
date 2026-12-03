@@ -65,8 +65,8 @@ jobs:
 
       - name: Package contents
         run: |
-          npm pack --dry-run --json > pack.json
-          files="$(jq -r '.[0].files[].path' pack.json)"
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          files="$(jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json")"
           for f in package.json README.md LICENSE dist/cli.js dist/index.js dist/index.d.ts \
                    dist/core/index.d.ts dist/validate/index.d.ts spec/SPEC.md vectors/merkle.json; do
             grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
@@ -74,7 +74,7 @@ jobs:
           if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then
             echo "::error::npm pack includes files that must not ship"; exit 1
           fi
-          jq -r '.[0] | "\(.name)@\(.version): \(.entryCount) files, \(.size) bytes"' pack.json
+          jq -r '.[0] | "\(.name)@\(.version): \(.entryCount) files, \(.size) bytes"' "$RUNNER_TEMP/pack.json"
 
       - name: The tarball installs and runs
         run: |
