@@ -3,9 +3,14 @@
  * `AlertSink` on its own observability path (metrics, logs, chat); the job
  * calls it and never names a metric.
  *
- * What reaches a sink is restricted-safe by construction: the decision
- * report's summary (one line per metric, naming no contributor, never a true
- * value) and the release preview's published values and held-out counts.
+ * What reaches a sink is restricted. `snapshot` receives the whole
+ * `DecisionReport` and `preview` the whole `ReleasePreview`s: their
+ * decisions carry true values, counted contributor values and held-out
+ * contributor ids. A sink must not log or forward those objects as they are.
+ * For an ordinary channel it selects the restricted-safe lines instead:
+ * `report.summary` and `previewLines(previews)` (one line per metric, naming
+ * no contributor and no true value: published values, outcomes and
+ * held-out counts).
  */
 import type { DecisionReport, ReleasePreview } from "../rules/index.js";
 
@@ -17,13 +22,20 @@ export interface AlertLog {
 }
 
 export interface AlertSink {
-  /** A snapshot was decided; `schedules` maps each series key to its release schedule. */
+  /**
+   * A snapshot was decided; `schedules` maps each series key to its release
+   * schedule. `report` is restricted (true values, contributors): log
+   * `report.summary`, not the report.
+   */
   snapshot(
     report: DecisionReport,
     status: "published" | "empty",
     schedules: Map<string, string>,
   ): void;
-  /** The restricted preview of the next quarter-start release. */
+  /**
+   * The restricted preview of the next quarter-start release. `previews` hold
+   * true values and contributors: log `previewLines(previews)`, not them.
+   */
   preview(date: string, previews: readonly ReleasePreview[]): void;
   failed(what: string, error: unknown): void;
   /** A day's inputs are not ready yet; the next sweep retries it. */

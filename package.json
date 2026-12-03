@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/cadf",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, Canton anchor and feed job",
   "license": "Apache-2.0",
   "type": "module",

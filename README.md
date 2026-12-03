@@ -84,7 +84,8 @@ const response = await feedJsonResponse(context, { since: "start" }, ifNoneMatch
 
 The host checks request syntax before calling a handler: an archive date is a calendar date
 (`isCalendarDate`), `since` is at most 512 `[A-Za-z0-9_-]` characters, and `limit` is from 1 to
-`MAX_PAGE_SIZE` (the feed handlers also refuse any other `limit` with 400 `invalid_limit`).
+`MAX_PAGE_SIZE` (the feed handlers also refuse any other `limit` with 400 `invalid_limit`). `limit` and
+the configured page size bound `since` pages only: the newest page always holds the whole newest snapshot.
 Signing key ids follow the SPEC 7 convention (`signingKeyIdFor` in
 `@fairmint/cadf/core`).
 
@@ -196,7 +197,7 @@ in GitHub Actions:
 - uses: actions/setup-node@v7
   with:
     node-version: '24'
-- run: npx --yes @fairmint/cadf@0.2.0 validate "$FEED_URL" --since start --json > cadf-report.json
+- run: npx --yes @fairmint/cadf@0.3.0 validate "$FEED_URL" --since start --json > cadf-report.json
   env:
     FEED_URL: https://feeds.example.com/cadf
 ```

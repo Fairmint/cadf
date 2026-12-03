@@ -5,7 +5,7 @@
  * reference implementation.
  *
  * Publication order (SPEC.md 9.2): snapshots in the order they were published
- * (`publishedAt`, then date and revision for snapshots stamped in the same
+ * (`publishedAt` as an instant, see `compareUtcTimestamps`, then date and revision for snapshots stamped in the same
  * second), and within a snapshot in leaf order. A reader returns published
  * snapshots only, and only their public members.
  */

@@ -6,15 +6,16 @@
  */
 import type { SnapshotState } from "../publisher/types.js";
 import type { FeedPosition, PublicFeedReader, PublishedItem, PublishedSnapshot } from "./reader.js";
+import { compareUtcTimestamps } from "./time.js";
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** Publication order (SPEC.md 9.2). */
+/** Publication order (SPEC.md 9.2); `publishedAt` compares as an instant. */
 export function comparePositions(a: FeedPosition, b: FeedPosition): number {
   return (
-    compareText(a.publishedAt, b.publishedAt) ||
+    compareUtcTimestamps(a.publishedAt, b.publishedAt) ||
     compareText(a.date, b.date) ||
     a.revision - b.revision ||
     a.leafIndex - b.leafIndex
@@ -95,7 +96,7 @@ export class MemoryFeedReader implements PublicFeedReader {
 
   private settled(feedId: string, settledBefore: string): PublishedSnapshot[] {
     return this.load(feedId)
-      .filter((s) => s.publishedAt <= settledBefore)
+      .filter((s) => compareUtcTimestamps(s.publishedAt, settledBefore) <= 0)
       .sort((a, b) =>
         comparePositions(
           { publishedAt: a.publishedAt, date: a.date, revision: a.revision, leafIndex: 0 },
@@ -156,7 +157,8 @@ export class MemoryFeedReader implements PublicFeedReader {
     const first = new Map<string, string>();
     for (const s of this.load(feedId)) {
       const seen = first.get(s.signingKeyId);
-      if (seen === undefined || s.recordTime < seen) first.set(s.signingKeyId, s.recordTime);
+      if (seen === undefined || compareUtcTimestamps(s.recordTime, seen) < 0)
+        first.set(s.signingKeyId, s.recordTime);
     }
     return first;
   }

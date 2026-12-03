@@ -16,3 +16,29 @@ export function isUtcTimestamp(value: string): boolean {
   if (!m?.[1] || !isCalendarDate(m[1])) return false;
   return Number(m[2]) <= 23 && Number(m[3]) <= 59 && Number(m[4]) <= 59;
 }
+
+/**
+ * Chronological order of two UTC timestamps in the `YYYY-MM-DDTHH:MM:SS[.f]Z`
+ * form `isUtcTimestamp` accepts: negative, zero or positive. Fractional digits
+ * compare at full precision (no rounding to milliseconds), and an absent
+ * fraction or trailing fractional zeros name the same instant, so
+ * `…:00Z`, `…:00.0Z` and `…:00.000000Z` are equal and `…:00.5Z` is after `…:00Z`.
+ * Plain string order is wrong here: `.` sorts before `Z`.
+ */
+export function compareUtcTimestamps(a: string, b: string): number {
+  const [aSeconds, aFraction] = splitTimestamp(a);
+  const [bSeconds, bFraction] = splitTimestamp(b);
+  if (aSeconds !== bSeconds) return aSeconds < bSeconds ? -1 : 1;
+  const width = Math.max(aFraction.length, bFraction.length);
+  const af = aFraction.padEnd(width, "0");
+  const bf = bFraction.padEnd(width, "0");
+  return af < bf ? -1 : af > bf ? 1 : 0;
+}
+
+/** Whole-second part and fractional digits (without trailing zeros). */
+function splitTimestamp(value: string): [string, string] {
+  const body = value.endsWith("Z") ? value.slice(0, -1) : value;
+  const dot = body.indexOf(".");
+  if (dot === -1) return [body, ""];
+  return [body.slice(0, dot), body.slice(dot + 1).replace(/0+$/, "")];
+}

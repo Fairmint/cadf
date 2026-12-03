@@ -180,13 +180,19 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** The methodology schema's name limit, and the length of `.freeze-<12 hex>`. */
+const METHODOLOGY_NAME_MAX = 128;
+const FREEZE_SUFFIX_LENGTH = ".freeze-".length + 12;
+
 /**
  * The methodology the job runs under: the file plus the active operator
  * freezes. With no active freeze it is the file itself (same name, same
  * hash). Otherwise each frozen series gets `rule.freeze = true`, each frozen
  * tag joins `freeze_tags`, the description says so, and the name gains a
  * `.freeze-<12 hex>` suffix derived from the overlay, so the changed content
- * is never served under the file's name.
+ * is never served under the file's name. A base name too long for the suffix
+ * to fit the schema's 128 characters is cut to 108, and its suffix is then
+ * derived from the overlay and the full base name, so names stay distinct.
  *
  * A freeze naming a series or tag the methodology no longer has is ignored
  * (it is reported by `unknownFreezeTargets`).
@@ -210,14 +216,17 @@ export function effectiveMethodology(
   if (frozenSeries.length === 0 && addedTags.length === 0) return base;
   const freezeTags = [...base.freeze_tags, ...addedTags].sort();
   const overlay = { series: frozenSeries, tags: [...addedTags].sort() };
-  const suffix = sha256Hex(utf8(canonicalize(overlay))).slice(0, 12);
+  const fits = base.name.length + FREEZE_SUFFIX_LENGTH <= METHODOLOGY_NAME_MAX;
+  const hashed = fits ? overlay : { base: base.name, ...overlay };
+  const suffix = sha256Hex(utf8(canonicalize(hashed))).slice(0, 12);
+  const prefix = fits ? base.name : base.name.slice(0, METHODOLOGY_NAME_MAX - FREEZE_SUFFIX_LENGTH);
   const parts = [
     ...overlay.series.map((s) => `series ${s}`),
     ...overlay.tags.map((t) => `every metric tagged ${t}`),
   ];
   return {
     ...base,
-    name: `${base.name}.freeze-${suffix}`,
+    name: `${prefix}.freeze-${suffix}`,
     description: `${base.description} Operator freeze on top of ${base.name}: ${parts.join(", ")}.`,
     freeze_tags: freezeTags,
     metrics,

@@ -31,6 +31,7 @@ import {
   toJsonText,
 } from "./documents.js";
 import { CACHE_CONTROL, CONTENT_TYPE, documentResponse } from "./http.js";
+import type { FeedPosition, PublishedItem } from "./reader.js";
 import { methodologyText, signingKeys } from "./sources.js";
 
 function publisherOf(ctx: FeedServerContext): PublisherIdentity {
@@ -65,8 +66,29 @@ async function allKeys(ctx: FeedServerContext): Promise<SigningKey[]> {
   });
 }
 
+/** Every settled item after `after`, read in `MAX_PAGE_SIZE` chunks. */
+async function itemsToEnd(
+  ctx: FeedServerContext,
+  after: FeedPosition,
+  settled: string,
+): Promise<PublishedItem[]> {
+  const out: PublishedItem[] = [];
+  let from = after;
+  for (;;) {
+    const chunk = await ctx.reader.itemsAfter(ctx.bundled.feedId, from, MAX_PAGE_SIZE, settled);
+    out.push(...chunk);
+    const last = chunk.at(-1);
+    if (chunk.length < MAX_PAGE_SIZE || !last) return out;
+    from = last.position;
+  }
+}
+
 /**
- * A feed page: the newest items, or the items after `since`. Throws
+ * A feed page: the newest items, or the items after `since`. The newest page
+ * (no `since`) is every item from the newest revision 1 snapshot on, the
+ * corrections after it included, whatever `limit` and the page size say
+ * (SPEC.md 9.2), with `has_more` false; `limit` and the page size bound
+ * `since` pages only. Throws
  * `FeedHttpError` 400 `invalid_limit` when `limit` is given and is not an
  * integer from 1 to `MAX_PAGE_SIZE`.
  */
@@ -104,13 +126,17 @@ export async function feedPage(
     after = await ctx.reader.newestSnapshotStart(feedId, settled);
   }
   const [rows, latest] = await Promise.all([
-    query.since === undefined && after === null
-      ? Promise.resolve([])
-      : ctx.reader.itemsAfter(feedId, after, limit + 1, settled),
+    query.since !== undefined
+      ? ctx.reader.itemsAfter(feedId, after, limit + 1, settled)
+      : after === null
+        ? Promise.resolve([])
+        : itemsToEnd(ctx, after, settled),
     ctx.reader.latestPublication(feedId, settled),
   ]);
-  const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit);
+  // The newest response is never cut short (SPEC 9.2: at least every item of the latest snapshot).
+  const pageLimit = query.since === undefined ? rows.length : limit;
+  const hasMore = rows.length > pageLimit;
+  const items = rows.slice(0, pageLimit);
   const last = items.at(-1);
   const signingKeyId =
     latest?.signingKeyId ?? (await ctx.activeKey())?.keyId ?? ctx.config.configuredKeys[0]?.key_id;
