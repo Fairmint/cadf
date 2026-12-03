@@ -24,7 +24,8 @@ and its reference tooling. Apache-2.0.
 ## TypeScript package
 
 `@fairmint/cadf` has no runtime dependencies: it imports only Node's standard library and runs on
-Node 22 or later. It is ESM only.
+Node 22 or later. It is ESM only. For now it is published as a restricted package: installing it needs
+read access to the `@fairmint` npm organization (see "Releasing").
 
 ```sh
 npm install @fairmint/cadf
@@ -139,17 +140,21 @@ token), and tags the commit `ts-v<version>`. A push to `main` whose version is a
 publishes nothing, and fails if that version has no `ts-v<version>` tag: push the missing tag on the
 commit that published it.
 
-npm can attach a trusted publisher only to a package that already exists, so the first release is a
-one-time manual step for an npm member of the `@fairmint` organization with publish rights:
+The package is restricted (private to the `@fairmint` npm organization) for now; installing it needs
+an npm token with read access to `@fairmint`. npm adds provenance only for a public package published
+from a public repository, so releases carry none until both are made public.
 
-1. From a clean checkout of `main`: `bun install --frozen-lockfile`, then `npm publish --access public`
-   (`prepack` rebuilds `dist/`). Do not pass `--provenance`: npm generates provenance only from CI.
-2. Tag that commit: `git tag -a ts-v0.1.0 -m "@fairmint/cadf 0.1.0" && git push origin ts-v0.1.0`.
-3. On npmjs.com, in the package settings under Trusted publishing, add GitHub Actions with repository
-   `Fairmint/cadf` and workflow `publish.yml`. Then, under Publishing access, require two-factor
-   authentication and disallow tokens.
+npm can attach a trusted publisher only to a package that already exists, so an npm member of the
+`@fairmint` organization does a one-time setup before the first release merges (the trusted publisher
+must publish within 2 days of being added). With npm 11.15 or later and `npm login` (with 2FA):
 
-Until step 1 is done, the publish workflow reports that the package is not on npm and does nothing.
+```bash
+npx setup-npm-trusted-publish @fairmint/cadf --access restricted --registry https://registry.npmjs.org --github.repo Fairmint/cadf --github.file publish.yml --mfa publish
+npm trust list @fairmint/cadf
+```
+
+This publishes an empty `0.0.0` placeholder, adds `publish.yml` as the trusted publisher, and refuses
+token publishes. The first real release, `0.1.0`, then publishes from CI.
 
 ### DAR
 
