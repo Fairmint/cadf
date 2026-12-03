@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/cadf",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, Canton anchor and feed job",
   "license": "Apache-2.0",
   "type": "module",
@@ -64,6 +64,10 @@
       "import": "./dist/runtime/index.js",
       "default": "./dist/runtime/index.js"
     },
+    "./daml-js": {
+      "types": "./daml-js/index.d.ts",
+      "default": "./daml-js/index.js"
+    },
     "./spec/*": "./spec/*",
     "./vectors/*": "./vectors/*",
     "./package.json": "./package.json"
@@ -75,15 +79,30 @@
   "files": [
     "dist",
     "src",
+    "daml-js",
     "spec",
     "vectors",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./daml-js/**/*.js"
+  ],
   "engines": {
     "node": ">=22"
+  },
+  "peerDependencies": {
+    "@daml/types": ">=3.4.0",
+    "@mojotech/json-type-validation": "^3.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@daml/types": {
+      "optional": true
+    },
+    "@mojotech/json-type-validation": {
+      "optional": true
+    }
   },
   "publishConfig": {
     "access": "restricted"
@@ -97,10 +116,13 @@
     "format:check": "biome format .",
     "spec": "bun scripts/embed-spec.ts && biome format --write src/validate/spec.generated.ts",
     "vectors": "bun scripts/generate-vectors.ts && biome format --write vectors spec/examples",
-    "prepack": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json"
+    "prepack": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "daml-js": "bun scripts/codegen-daml-js.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.11",
+    "@daml/types": "3.7.3",
+    "@mojotech/json-type-validation": "3.1.0",
     "@types/node": "25.6.0",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
