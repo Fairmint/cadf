@@ -14,6 +14,7 @@ and its reference tooling. Apache-2.0.
 | [`vectors/`](vectors/) | Test vectors for canonical JSON, the Merkle tree, a snapshot and a correction |
 | [`src/`](src/) | `@fairmint/cadf`, the TypeScript library and the `cadf` CLI (below); changes in [`CHANGELOG.md`](CHANGELOG.md) |
 | [`daml/`](daml/) | `CadfDeclaration`, the contract that anchors each feed snapshot on the ledger, with its Daml Script tests |
+| [`daml-js/`](daml-js/) | Its Daml JS bindings (generated), shipped as `@fairmint/cadf/daml-js` |
 
 ## Releases
 
@@ -25,7 +26,7 @@ and its reference tooling. Apache-2.0.
 ## TypeScript package
 
 `@fairmint/cadf` has no runtime dependencies: it imports only Node's standard library and runs on
-Node 22 or later. It is ESM only. For now it is published as a restricted package: installing it needs
+Node 22 or later. It is ESM only, except the generated Daml JS bindings (`@fairmint/cadf/daml-js`). For now it is published as a restricted package: installing it needs
 read access to the `@fairmint` npm organization (see "Releasing").
 
 ```sh
@@ -42,6 +43,7 @@ npm install @fairmint/cadf
 | `@fairmint/cadf/server` | The public routes (SPEC 9) as framework-free handlers that return `Response`s: discovery, paged feed with cursors, Atom, archive, methodology and keys, with strong `ETag`s and `304`; the `PublicFeedReader` interface and `MemoryFeedReader` |
 | `@fairmint/cadf/canton` | `CantonDeclarationLedger`: the publisher's `LedgerClient` on Canton, creating `CadfDeclaration` contracts through any Ledger JSON API v2 client, idempotent by command id |
 | `@fairmint/cadf/runtime` | The feed job (`runJob`: catch-up of missed days, the quarter-end preview, one queued correction), the `AlertSink` it reports to, operator freezes over a `FreezeStore`, and the correction-request check |
+| `@fairmint/cadf/daml-js` | The `cadf-declaration` DAR's Daml JS bindings (CommonJS, from `dpm codegen-js`): importing it registers `Cadf.Declaration:CadfDeclaration` with `@daml/types`, for tools that read contracts through it, such as Canton Ops. It needs `@daml/types` and `@mojotech/json-type-validation`, optional peer dependencies, so it shares the consumer's template registry |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |
 
 ```ts
@@ -224,6 +226,9 @@ Generated files are checked in, and CI fails when they are stale:
 - `bun run vectors` rewrites `vectors/` and the signed examples built from them (`item`, `feed`,
   `archive` and `discovery` in `spec/examples/`). The output is deterministic: salts and the
   test key come from fixed labels, and Ed25519 signatures are deterministic.
+- `bun run daml-js` after a new DAR (`dpm build --all` in `daml/` first; it needs `dpm`) rewrites
+  `daml-js/` from `dpm codegen-js`, with the `@daml.js/*` packages it requires copied under
+  `daml-js/deps/`. The daml workflow checks it.
 
 CI ([`.github/workflows/node.yml`](.github/workflows/node.yml)) runs all of the above, checks that the
 npm tarball holds the build and installs into an empty project, and runs the tests and a CLI smoke
@@ -232,7 +237,7 @@ test on Node 22 and 24.
 The Daml package builds on its own: see [`daml/README.md`](daml/README.md) (`dpm build --all` and
 `dpm test` with the SDK version pinned in `daml/daml.yaml`). CI
 ([`.github/workflows/daml.yml`](.github/workflows/daml.yml)) builds, tests, and checks that the DAR
-reproduces the released SHA-256 and package id.
+reproduces the released SHA-256 and package id, and that `daml-js/` regenerates unchanged.
 
 ## Releasing
 

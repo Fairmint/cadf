@@ -91,17 +91,21 @@ describe("imports", () => {
     expect(outside).toEqual([]);
   });
 
-  it("declare no runtime or peer dependencies", () => {
+  it("declare no runtime dependencies, and only the optional peers of the Daml JS bindings", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     for (const field of [
       "dependencies",
-      "peerDependencies",
       "optionalDependencies",
       "bundleDependencies",
       "bundledDependencies",
     ]) {
       expect(Object.keys(pkg[field] ?? {}), field).toEqual([]);
     }
+    // `@fairmint/cadf/daml-js` (generated, outside src/) uses the consumer's copies; npm installs
+    // neither for a consumer that does not import it.
+    const peers = ["@daml/types", "@mojotech/json-type-validation"];
+    expect(Object.keys(pkg.peerDependencies ?? {}).sort()).toEqual(peers);
+    for (const peer of peers) expect(pkg.peerDependenciesMeta?.[peer]?.optional, peer).toBe(true);
   });
 
   it("keep the canton anchor and the runtime apart from the validator", () => {

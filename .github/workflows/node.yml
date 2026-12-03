@@ -2,7 +2,8 @@
 #
 # - check: typecheck, biome, the generated files (src/validate/spec.generated.ts, vectors/ and
 #   spec/examples/) regenerate byte-identical, build, and the npm tarball holds the build and installs
-#   into an empty project where the `cadf` bin and every export resolve.
+#   into an empty project where the `cadf` bin and every export resolve. (daml.yml checks daml-js/,
+#   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
 #
 # The Daml package has its own workflow (daml.yml); a change only under daml/ does not run this one.
@@ -70,7 +71,8 @@ jobs:
           for f in package.json README.md LICENSE CHANGELOG.md dist/cli.js dist/index.js dist/index.d.ts \
                    dist/core/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
                    dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
-                   dist/runtime/index.d.ts spec/SPEC.md vectors/merkle.json; do
+                   dist/runtime/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
+                   spec/SPEC.md vectors/merkle.json; do
             grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
           done
           if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then
@@ -105,6 +107,14 @@ jobs:
               if (typeof f !== "function") throw new Error("missing export");
             }
             console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
+          '
+          # The Daml JS bindings load with their optional peers installed.
+          npm install --no-audit --no-fund @daml/types@3.7.3 @mojotech/json-type-validation@3.1.0
+          node -e '
+            const { lookupTemplate } = require("@daml/types");
+            const { packageId } = require("@fairmint/cadf/daml-js");
+            lookupTemplate(`${packageId}:Cadf.Declaration:CadfDeclaration`);
+            console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
           '
 
   test:

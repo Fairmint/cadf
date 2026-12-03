@@ -6,6 +6,8 @@
 # - A tag `daml-v<version>` (for example daml-v0.1.0): the same, then attach the
 #   DAR to the GitHub release for that tag with a SHA256SUMS file. A tag whose
 #   DAR does not match the specification fails before anything is published.
+# - The Daml JS bindings in daml-js/ (`@fairmint/cadf/daml-js`) regenerate
+#   byte-identical from the built DAR.
 #
 # The DAR is reproducible: the same source and SDK version give the same bytes,
 # so anyone can rebuild it and compare the SHA-256.
@@ -18,9 +20,9 @@ on:
   push:
     branches: [main]
     tags: ['daml-v*']
-    paths: ['daml/**', '.github/workflows/daml.yml']
+    paths: ['daml/**', 'daml-js/**', 'scripts/codegen-daml-js.ts', '.github/workflows/daml.yml']
   pull_request:
-    paths: ['daml/**', '.github/workflows/daml.yml']
+    paths: ['daml/**', 'daml-js/**', 'scripts/codegen-daml-js.ts', '.github/workflows/daml.yml']
   workflow_dispatch:
 
 permissions:
@@ -82,6 +84,16 @@ jobs:
       - name: Test
         working-directory: daml/test
         run: dpm test --junit test-results.xml
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: Daml JS bindings are up to date
+        run: |
+          bun run daml-js
+          git diff --exit-code -- daml-js || { echo "::error::daml-js/ is stale: run dpm build --all in daml/, then bun run daml-js, and commit"; exit 1; }
+          test -z "$(git status --porcelain -- daml-js)" || { git status --porcelain -- daml-js; echo "::error::bun run daml-js wrote untracked files"; exit 1; }
 
       - name: Validate the DAR
         run: dpm validate-dar "$DAR"

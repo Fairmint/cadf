@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!**/coverage", "!spec/schema", "!daml"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/coverage",
+      "!spec/schema",
+      "!daml",
+      "!daml-js"
+    ]
   },
   "formatter": {
     "enabled": true,
