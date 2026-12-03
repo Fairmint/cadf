@@ -63,7 +63,7 @@ async function validate(model: FeedModel, opts: { ledger?: boolean; since?: stri
     : undefined;
   return validateFeed({
     baseUrl: server.base,
-    since: opts.since ?? "c0",
+    since: opts.since ?? "start",
     ...(ledger ? { ledger } : {}),
   });
 }
@@ -617,14 +617,14 @@ describe("cli", () => {
     }) as typeof process.stderr.write;
     try {
       server.model = await buildModel(server.base);
-      expect(await main(["validate", server.base, "--since", "c0"])).toBe(0);
+      expect(await main(["validate", server.base, "--since", "start"])).toBe(0);
       expect(out.join("")).toMatch(/RESULT: PASS/);
       must(must(must(server.model.snapshots[0]).items[0]).signature).sig = must(
         must(must(server.model.snapshots[0]).items[1]).signature,
       ).sig;
       out.length = 0;
       expect(await main(["validate", server.base, "--json"])).toBe(0);
-      expect(await main(["validate", server.base, "--since", "c0", "--json"])).toBe(1);
+      expect(await main(["validate", server.base, "--since", "start", "--json"])).toBe(1);
       expect(out.join("")).toMatch(/"bad signature/);
       expect(await main(["validate"])).toBe(2);
       expect(await main(["validate", server.base, "--date", "27-1-1"])).toBe(2);

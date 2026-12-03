@@ -1,0 +1,68 @@
+/**
+ * What the public routes read: published snapshots and their items, in
+ * publication order. A host implements `PublicFeedReader` over its own
+ * storage (a database, for example); `MemoryFeedReader` is the in-memory
+ * reference implementation.
+ *
+ * Publication order (SPEC.md 9.2): snapshots in the order they were published
+ * (`publishedAt`, then date and revision for snapshots stamped in the same
+ * second), and within a snapshot in leaf order. A reader returns published
+ * snapshots only, and only their public members.
+ */
+import type { CadfItem, PublicationMode } from "../core/types.js";
+
+/** A point in publication order. `leafIndex` -1 is "before the snapshot's first item". */
+export interface FeedPosition {
+  publishedAt: string;
+  date: string;
+  revision: number;
+  leafIndex: number;
+}
+
+export interface PublishedItem {
+  position: FeedPosition;
+  item: CadfItem;
+  replaces: string | null;
+}
+
+export interface PublishedSnapshot {
+  date: string;
+  revision: number;
+  publishedAt: string;
+  supersedes: string | null;
+  methodologySha256: string;
+  merkleRoot: string;
+  treeSize: number;
+  paddingLeafHashes: string[];
+  contractId: string;
+  updateId: string;
+  recordTime: string;
+  createdEventBlob: string | null;
+  mode: PublicationMode;
+  signingKeyId: string;
+  /** Served items, in leaf order. */
+  items: CadfItem[];
+}
+
+export interface PublicFeedReader {
+  /** Up to `limit` items after `after` (exclusive), in publication order, published no later than `settledBefore`. */
+  itemsAfter(
+    feedId: string,
+    after: FeedPosition | null,
+    limit: number,
+    settledBefore: string,
+  ): Promise<PublishedItem[]>;
+  /** The position just before the newest revision 1 snapshot's first item, or null when none. */
+  newestSnapshotStart(feedId: string, settledBefore: string): Promise<FeedPosition | null>;
+  /** The newest `published_at` and its snapshot's signing key id, or null when nothing is published. */
+  latestPublication(
+    feedId: string,
+    settledBefore: string,
+  ): Promise<{ publishedAt: string; signingKeyId: string; methodologyUrl: string | null } | null>;
+  /** Every published snapshot of `date`, in revision order, with its items in leaf order. */
+  snapshotsOn(feedId: string, date: string): Promise<PublishedSnapshot[]>;
+  /** Earliest declaration record time per signing key id. */
+  keyFirstUse(feedId: string): Promise<Map<string, string>>;
+  /** Methodology hashes of published snapshots. */
+  methodologyHashes(feedId: string): Promise<Set<string>>;
+}

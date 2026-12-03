@@ -1,7 +1,7 @@
 {
   "name": "@fairmint/cadf",
-  "version": "0.1.0",
-  "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator and publisher library",
+  "version": "0.2.0",
+  "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, Canton anchor and feed job",
   "license": "Apache-2.0",
   "type": "module",
   "keywords": [
@@ -44,10 +44,25 @@
       "import": "./dist/rules/index.js",
       "default": "./dist/rules/index.js"
     },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js",
+      "default": "./dist/server/index.js"
+    },
     "./validate": {
       "types": "./dist/validate/index.d.ts",
       "import": "./dist/validate/index.js",
       "default": "./dist/validate/index.js"
+    },
+    "./canton": {
+      "types": "./dist/canton/index.d.ts",
+      "import": "./dist/canton/index.js",
+      "default": "./dist/canton/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js",
+      "default": "./dist/runtime/index.js"
     },
     "./spec/*": "./spec/*",
     "./vectors/*": "./vectors/*",
@@ -63,7 +78,8 @@
     "spec",
     "vectors",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "sideEffects": false,
   "engines": {

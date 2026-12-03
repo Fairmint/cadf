@@ -328,6 +328,19 @@ document and at `/keys/<key_id>` for the life of the feed, retired keys
 included. The signer only needs a `sign(bytes) -> bytes` operation, so a key
 service such as a KMS can hold the private key.
 
+Key ids are opaque to verifiers, which look a key up by its exact id. A
+publisher SHOULD derive the id from the key itself:
+
+```text
+key_id = feed_id || "-ed25519-" || lowercase_hex(SHA-256(public_key))[0:16]
+```
+
+where `public_key` is the raw 32-byte key. For example, feed id
+`example-equity` and the all-zero 32-byte key (32 bytes of `0x00`) give
+`example-equity-ed25519-66687aadf862bd77`. Such an id is public, changes
+whenever the key rotates, and says nothing about where the private key is
+held. The reference library implements it as `signingKeyIdFor`.
+
 ## 8. Corrections
 
 Items and declarations are never changed. A correction is a **new snapshot

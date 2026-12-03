@@ -1,8 +1,10 @@
 /**
  * An in-process CADF feed for the validator tests: snapshots built with the
- * core library (or taken from a publisher run), served over HTTP with
- * discovery, paged feed.json with `since` and `ETag`, Atom, archive,
- * methodology and key routes.
+ * core library (or taken from a publisher run), served over HTTP by the
+ * package's own feed server (`src/server` over a `MemoryFeedReader`), so the
+ * validator tests exercise the shipped handlers. The model's discovery
+ * document is the server's configuration, and a few test switches break the
+ * server on purpose.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -15,16 +17,23 @@ import type {
   ArchiveSnapshot,
   CadfItem,
   DiscoveryDocument,
-  FeedDocument,
   HashedItem,
 } from "../../src/core/types.js";
 import { type Methodology, methodologyHash } from "../../src/publisher/index.js";
 import { isFrozen, suppressionString } from "../../src/rules/engine.js";
+import {
+  comparePositions,
+  type FeedServerContext,
+  MemoryFeedReader,
+  type PublicFeedReader,
+  type PublishedSnapshot,
+} from "../../src/server/index.js";
 import type {
   DeclarationFetcher,
   DeclarationLookup,
   LedgerDeclaration,
 } from "../../src/validate/ledger.js";
+import { routeFeedRequest } from "./feed-router.js";
 
 /** Narrows a value the fixture knows is present; throws otherwise. */
 export function must<T>(value: T | null | undefined): T {
@@ -43,9 +52,12 @@ export const keyB = ed25519SeedSigner("fixture-key-b", new Uint8Array(32).fill(9
 
 export interface FeedModel {
   discovery: DiscoveryDocument;
-  /** Served path (without base) to exact body text. */
+  /**
+   * Served path (`/methodology/<name>`) to exact body text. The first entry is
+   * the methodology the feed runs; any other is served as an archived version.
+   */
   methodologies: Map<string, string>;
-  /** Snapshots in publication order. */
+  /** Snapshots in publication order (published at their record times, moved forward if needed). */
   snapshots: ArchiveSnapshot[];
   ledger: Map<string, DeclarationLookup>;
   pageSize: number;
@@ -65,107 +77,133 @@ export interface FixtureServer {
   close(): Promise<void>;
 }
 
-const json = (v: unknown) => canonicalize(v);
-
-function feedItems(model: FeedModel): CadfItem[] {
-  return model.snapshots.flatMap((s) => s.items);
+/** Published-at times in model order: each declaration's record time, moved forward when needed. */
+function publishedSnapshots(model: FeedModel): PublishedSnapshot[] {
+  let previous = "";
+  return model.snapshots.map((s) => {
+    let publishedAt = s.declaration.record_time;
+    if (publishedAt <= previous) {
+      publishedAt = new Date(Date.parse(previous) + 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    }
+    previous = publishedAt;
+    return {
+      date: s.as_of.slice(0, 10),
+      revision: Number(s.revision),
+      publishedAt,
+      supersedes: s.declaration.supersedes,
+      methodologySha256: s.methodology_sha256,
+      merkleRoot: s.declaration.merkle_root,
+      treeSize: Number(s.declaration.tree_size),
+      paddingLeafHashes: s.padding_leaves,
+      contractId: s.declaration.contract_id,
+      updateId: s.declaration.update_id,
+      recordTime: s.declaration.record_time,
+      createdEventBlob: s.declaration.created_event_blob,
+      mode: s.declaration.mode,
+      signingKeyId: s.signing_key_id,
+      items: s.items,
+    };
+  });
 }
 
-function page(model: FeedModel, items: CadfItem[], next: string, hasMore: boolean): FeedDocument {
+/** Test switch: every `since` page starts one item before its cursor, so it repeats an item. */
+function overlapping(reader: PublicFeedReader): PublicFeedReader {
   return {
-    spec_version: "0.1",
-    feed_id: FEED_ID,
-    publisher: {
-      party_id: PARTY,
-      display_name: "Example Registry",
-      signing_key_id: must(model.discovery.signing_keys.find((k) => k.status === "active")).key_id,
+    newestSnapshotStart: (...a) => reader.newestSnapshotStart(...a),
+    latestPublication: (...a) => reader.latestPublication(...a),
+    snapshotsOn: (...a) => reader.snapshotsOn(...a),
+    keyFirstUse: (...a) => reader.keyFirstUse(...a),
+    methodologyHashes: (...a) => reader.methodologyHashes(...a),
+    async itemsAfter(feedId, after, limit, settledBefore) {
+      // A cursor names the last item served (leaf index -1 is the newest-page start, not a cursor).
+      if (after === null || after.leafIndex === -1) {
+        return reader.itemsAfter(feedId, after, limit, settledBefore);
+      }
+      const all = await reader.itemsAfter(feedId, null, Number.MAX_SAFE_INTEGER, settledBefore);
+      let from = all.findIndex((i) => comparePositions(i.position, after) > 0);
+      if (from === -1) return [];
+      if (from > 0) from -= 1;
+      return all.slice(from, from + limit);
     },
-    network: "devnet",
-    generated_at: "2027-01-03T01:00:00Z",
-    next,
-    has_more: hasMore,
-    supersessions: items
-      .filter((i) => i.replaces !== undefined)
-      .map((i) => ({ item_id: must(i.replaces), replaced_by: i.item_id })),
-    items,
   };
 }
 
-function route(
-  model: FeedModel,
-  base: string,
-  path: string,
-  query: URLSearchParams,
-): { status: number; type: string; body: string } | null {
-  const ok = (body: string, type = "application/json") => ({ status: 200, type, body });
-  const raw = model.rawOverrides?.get(path);
-  if (raw !== undefined) return ok(raw);
-  if (path === "/.well-known/canton-asset-feed.json") return ok(json(model.discovery));
-  if (path === "/feed.json") {
-    const all = feedItems(model);
-    const since = query.get("since");
-    if (since === null) {
-      const latest = must(model.snapshots[model.snapshots.length - 1]);
-      return ok(json(page(model, latest.items, `c${all.length}`, false)));
-    }
-    const m = /^c([0-9]+)$/.exec(since);
-    if (!m) return { status: 400, type: "application/json", body: '{"error":"bad cursor"}' };
-    let from = Number(m[1]);
-    if (model.overlappingPages && from > 0 && from < all.length) from -= 1;
-    const items = all.slice(from, from + model.pageSize);
-    const end = from + items.length;
-    const hasMore = !model.falseHasMore && end < all.length;
-    return ok(json(page(model, items, items.length === 0 ? since : `c${end}`, hasMore)));
+/** The `src/server` context that serves a model: its discovery is the configuration. */
+export function contextFor(model: FeedModel, base: string): FeedServerContext {
+  const d = model.discovery;
+  const feed = must(d.feeds[0]);
+  const [methodologyPath, methodologyText] = must([...model.methodologies][0]);
+  const name = decodeURIComponent(methodologyPath.replace(/^\/methodology\//, ""));
+  const memory = new MemoryFeedReader(feed.feed_id, publishedSnapshots(model));
+  return {
+    config: {
+      network: d.network,
+      publisher: {
+        partyId: d.publisher.party_id,
+        displayName: d.publisher.display_name,
+        cnsName: d.publisher.cns_name ?? null,
+      },
+      feedTitle: feed.title,
+      mode: feed.mode,
+      observers: d.observer_parties,
+      declarationPackageId: d.declaration_template.package_id,
+      configuredKeys: d.signing_keys,
+      pageSize: model.pageSize,
+      settleSeconds: 0,
+    },
+    bundled: { feedId: feed.feed_id, name, profiles: feed.profiles, text: methodologyText },
+    reader: model.overlappingPages ? overlapping(memory) : memory,
+    // Other methodology versions are served from the archive, as a publisher's would be.
+    archive: {
+      get: async (key) => {
+        const m = /^[^/]+\/methodology\/(.+)\.json$/.exec(key);
+        return m?.[1] ? (model.methodologies.get(`/methodology/${m[1]}`) ?? null) : null;
+      },
+    },
+    activeKey: async () => null,
+    baseUrl: base,
+    feedStart: null,
+    now: () => new Date("2100-01-01T00:00:00Z"),
+  };
+}
+
+async function respond(model: FeedModel, base: string, url: URL, ifNoneMatch?: string) {
+  const raw = model.rawOverrides?.get(url.pathname);
+  if (raw !== undefined) {
+    return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8" } });
   }
-  if (path === "/feed.atom") {
-    const latest = must(model.snapshots[model.snapshots.length - 1]);
-    const entries = latest.items
-      .map(
-        (i) =>
-          `<entry><id>${i.item_id}</id><updated>${i.as_of}</updated><title>${i.metric} ${i.value}</title><content type="application/json">${json(i).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</content></entry>`,
-      )
-      .join("");
-    return ok(
-      `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>${PARTY}</id><title>Example Registry</title><updated>2027-01-03T01:00:00Z</updated>${entries}</feed>`,
-      "application/atom+xml",
-    );
+  const res = await routeFeedRequest(
+    contextFor(model, base),
+    url.pathname,
+    url.searchParams,
+    model.ignoreIfNoneMatch ? undefined : ifNoneMatch,
+  );
+  if (model.falseHasMore && url.pathname === "/feed.json" && res.status === 200) {
+    // Test switch: the page lies that nothing follows.
+    const doc = JSON.parse(await res.text()) as { has_more: boolean };
+    doc.has_more = false;
+    return new Response(canonicalize(doc), { status: 200, headers: res.headers });
   }
-  const archive = /^\/archive\/([0-9]{4}-[0-9]{2}-[0-9]{2})$/.exec(path);
-  if (archive) {
-    const snaps = model.snapshots
-      .filter((s) => s.as_of.startsWith(must(archive[1])))
-      .sort((a, b) => Number(a.revision) - Number(b.revision));
-    if (snaps.length === 0) return null;
-    return ok(json({ spec_version: "0.1", feed_id: FEED_ID, date: archive[1], snapshots: snaps }));
-  }
-  const methodology = model.methodologies.get(path);
-  if (methodology !== undefined) return ok(methodology);
-  const key = /^\/keys\/(.+)$/.exec(path);
-  if (key) {
-    const k = model.discovery.signing_keys.find(
-      (x) => x.key_id === decodeURIComponent(must(key[1])),
-    );
-    return k ? ok(json(k)) : null;
-  }
-  void base;
-  return null;
+  return res;
 }
 
 export async function startFixtureServer(): Promise<FixtureServer> {
   const state: { model: FeedModel | null } = { model: null };
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://fixture.invalid");
-    const r = state.model ? route(state.model, fixture.base, url.pathname, url.searchParams) : null;
-    if (!r) {
-      res.writeHead(404, { "content-type": "application/json" }).end('{"error":"not found"}');
+    const ifNoneMatch = req.headers["if-none-match"];
+    const model = state.model;
+    if (!model) {
+      res.writeHead(404, { "content-type": "application/json" }).end('{"error":"not_found"}');
       return;
     }
-    const etag = `"${sha256Hex(utf8(r.body))}"`;
-    if (!must(state.model).ignoreIfNoneMatch && req.headers["if-none-match"] === etag) {
-      res.writeHead(304, { etag }).end();
-      return;
-    }
-    res.writeHead(r.status, { "content-type": r.type, etag }).end(r.body);
+    respond(model, fixture.base, url, typeof ifNoneMatch === "string" ? ifNoneMatch : undefined)
+      .then(async (r) => {
+        res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text());
+      })
+      .catch((error: unknown) => {
+        res.writeHead(500, { "content-type": "text/plain" }).end(String(error));
+      });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
