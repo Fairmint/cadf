@@ -13,10 +13,12 @@
  * | `/keys/<key id>` | `keyResponse` |
  *
  * The host checks request syntax first (a calendar date, a cursor of at most
- * 512 `[A-Za-z0-9_-]` characters, `limit` from 1 to `MAX_PAGE_SIZE`).
+ * 512 `[A-Za-z0-9_-]` characters, `limit` from 1 to `MAX_PAGE_SIZE`). The feed
+ * handlers check `limit` again and refuse anything else with 400
+ * `invalid_limit`, so a page always moves forward.
  */
 import type { FeedDocument, SigningKey } from "../core/types.js";
-import { feedUrls } from "./config.js";
+import { feedUrls, MAX_PAGE_SIZE } from "./config.js";
 import { FeedHttpError, type FeedServerContext } from "./context.js";
 import { CursorError, decodeCursor, encodeCursor, START_CURSOR } from "./cursor.js";
 import {
@@ -63,11 +65,24 @@ async function allKeys(ctx: FeedServerContext): Promise<SigningKey[]> {
   });
 }
 
-/** A feed page: the newest items, or the items after `since`. */
+/**
+ * A feed page: the newest items, or the items after `since`. Throws
+ * `FeedHttpError` 400 `invalid_limit` when `limit` is given and is not an
+ * integer from 1 to `MAX_PAGE_SIZE`.
+ */
 export async function feedPage(
   ctx: FeedServerContext,
   query: { since?: string | undefined; limit?: number | undefined },
 ): Promise<FeedDocument> {
+  if (
+    query.limit !== undefined &&
+    !(Number.isInteger(query.limit) && query.limit >= 1 && query.limit <= MAX_PAGE_SIZE)
+  )
+    throw new FeedHttpError(
+      400,
+      "invalid_limit",
+      `limit must be an integer from 1 to ${MAX_PAGE_SIZE}`,
+    );
   const publisher = publisherOf(ctx);
   const feedId = ctx.bundled.feedId;
   const settled = settledBefore(ctx);

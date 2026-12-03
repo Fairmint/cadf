@@ -201,6 +201,33 @@ describe("MemoryFeedReader", () => {
     ).toEqual([]);
   });
 
+  it("serves items in leaf order whatever order the snapshots list them in", async () => {
+    const published = fx.store.list(fx.methodology.feed_id).flatMap((s) => {
+      const p = publishedSnapshotOf(s);
+      return p ? [p] : [];
+    });
+    const shuffled = published.map((s) => ({ ...s, items: [...s.items].reverse() }));
+    expect(shuffled.some((s) => s.items.length > 1)).toBe(true);
+    const ordered = new MemoryFeedReader(fx.methodology.feed_id, published);
+    const reader = new MemoryFeedReader(fx.methodology.feed_id, shuffled);
+    const feed = fx.methodology.feed_id;
+    const far = "2100-01-01T00:00:00Z";
+    expect(await reader.itemsAfter(feed, null, 10_000, far)).toEqual(
+      await ordered.itemsAfter(feed, null, 10_000, far),
+    );
+    expect(await reader.latestPublication(feed, far)).toEqual(
+      await ordered.latestPublication(feed, far),
+    );
+    for (const date of new Set(published.map((s) => s.date))) {
+      const on = await reader.snapshotsOn(feed, date);
+      expect(on).toEqual(await ordered.snapshotsOn(feed, date));
+      for (const s of on) {
+        const leaves = s.items.map((i) => Number(i.evidence.anchor?.leaf_index));
+        expect(leaves).toEqual([...leaves].sort((a, b) => a - b));
+      }
+    }
+  });
+
   it("reports each key's first use and every published methodology hash", async () => {
     const reader = fx.context.reader;
     const first = await reader.keyFirstUse(fx.methodology.feed_id);

@@ -6,7 +6,10 @@ import {
   CursorError,
   decodeCursor,
   encodeCursor,
+  FeedHttpError,
   type FeedServerContext,
+  feedPage as feedPageHandler,
+  MAX_PAGE_SIZE,
   START_CURSOR,
 } from "../../src/server/index.js";
 import { validateDocument, validateFeed } from "../../src/validate/index.js";
@@ -241,6 +244,26 @@ describe("paging", () => {
     );
     expect(capped.items).toHaveLength(2);
     expect(capped.has_more).toBe(true);
+  });
+
+  it("refuses a limit outside 1 to MAX_PAGE_SIZE in the handler itself", async () => {
+    for (const limit of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, MAX_PAGE_SIZE + 1]) {
+      for (const since of [undefined, START_CURSOR]) {
+        const call = feedPageHandler(context, { since, limit });
+        await expect(call, String(limit)).rejects.toBeInstanceOf(FeedHttpError);
+        await expect(call, String(limit)).rejects.toMatchObject({
+          status: 400,
+          code: "invalid_limit",
+        });
+      }
+    }
+    // Valid limits serve the same page as the route.
+    expect(await feedPageHandler(context, { since: START_CURSOR, limit: 2 })).toEqual(
+      await feedPage(`?since=${START_CURSOR}&limit=2`),
+    );
+    expect(
+      (await feedPageHandler(context, { since: START_CURSOR, limit: MAX_PAGE_SIZE })).items.length,
+    ).toBeGreaterThan(0);
   });
 
   it("refuses a cursor it did not issue", async () => {

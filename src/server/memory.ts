@@ -57,19 +57,30 @@ function leafIndexOf(snapshot: PublishedSnapshot, i: number): number {
   return anchored !== undefined && /^(0|[1-9]\d*)$/.test(anchored) ? Number(anchored) : i;
 }
 
+/** `snapshot` with its items in leaf order, as the reader contract requires. */
+function inLeafOrder(snapshot: PublishedSnapshot): PublishedSnapshot {
+  const order = snapshot.items.map((item, i) => ({ item, leafIndex: leafIndexOf(snapshot, i) }));
+  if (order.every((o, i) => i === 0 || (order[i - 1]?.leafIndex ?? 0) <= o.leafIndex))
+    return snapshot;
+  order.sort((a, b) => a.leafIndex - b.leafIndex);
+  return { ...snapshot, items: order.map((o) => o.item) };
+}
+
 export class MemoryFeedReader implements PublicFeedReader {
   private readonly load: (feedId: string) => readonly PublishedSnapshot[];
 
   /**
    * Serves `snapshots` (published ones only) as the feed `feedId`. Pass a
-   * function to read them afresh on every call.
+   * function to read them afresh on every call. Each snapshot's items are
+   * served in leaf order (by `evidence.anchor.leaf_index`), whatever order
+   * they are given in.
    */
   constructor(
     feedId: string,
     snapshots: readonly PublishedSnapshot[] | (() => readonly PublishedSnapshot[]),
   ) {
     const get = typeof snapshots === "function" ? snapshots : () => snapshots;
-    this.load = (id) => (id === feedId ? get() : []);
+    this.load = (id) => (id === feedId ? get().map(inLeafOrder) : []);
   }
 
   /** Serves what `store` has published for `feedId`, read on every call. */
@@ -101,9 +112,7 @@ export class MemoryFeedReader implements PublicFeedReader {
   ): Promise<PublishedItem[]> {
     const out: PublishedItem[] = [];
     for (const s of this.settled(feedId, settledBefore)) {
-      const items = s.items
-        .map((item, i) => ({ item, leafIndex: leafIndexOf(s, i) }))
-        .sort((a, b) => a.leafIndex - b.leafIndex);
+      const items = s.items.map((item, i) => ({ item, leafIndex: leafIndexOf(s, i) }));
       for (const { item, leafIndex } of items) {
         const position: FeedPosition = {
           publishedAt: s.publishedAt,

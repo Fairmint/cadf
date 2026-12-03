@@ -335,7 +335,8 @@ publisher SHOULD derive the id from the key itself:
 key_id = feed_id || "-ed25519-" || lowercase_hex(SHA-256(public_key))[0:16]
 ```
 
-where `public_key` is the raw 32-byte key, for example
+where `public_key` is the raw 32-byte key. For example, feed id
+`example-equity` and the all-zero 32-byte key (32 bytes of `0x00`) give
 `example-equity-ed25519-66687aadf862bd77`. Such an id is public, changes
 whenever the key rotates, and says nothing about where the private key is
 held. The reference library implements it as `signingKeyIdFor`.
