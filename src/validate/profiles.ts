@@ -6,6 +6,8 @@
  * extension items included: in a public aggregate profile no item ever
  * identifies a company, register, holder or position.
  */
+
+import { parseStrictJson } from "../core/canonical-json.js";
 import { type CadfItem, isExtensionKey, metricNamespace } from "../core/types.js";
 import { validateDocument } from "./schemas.js";
 import { PROFILES } from "./spec.generated.js";
@@ -36,7 +38,8 @@ export function profileRef(p: Pick<ProfileDefinition, "profile" | "version">): s
 
 /** Parses and schema-checks one `profile.json`. Throws with the schema errors. */
 export function parseProfile(text: string): ProfileDefinition {
-  const value: unknown = JSON.parse(text);
+  // A profile is a CADF document: no duplicate members, no JSON numbers.
+  const value: unknown = parseStrictJson(text);
   const errors = validateDocument("profile", value);
   if (errors.length > 0) {
     throw new Error(`invalid profile: ${errors.map((e) => `${e.path} ${e.message}`).join("; ")}`);
