@@ -25,10 +25,21 @@ The feed publishes one **snapshot** per UTC day. A snapshot holds one **item** p
 Merkle root of its items, and each item is signed ([SPEC 5](../spec/SPEC.md#5-commitment),
 [6](../spec/SPEC.md#6-declaration-and-anchor), [7](../spec/SPEC.md#7-signatures)).
 
-Every day the feed job computes the true value of every metric. Each metric's **release rule** then
-decides whether the published number may change that day. When it may not, the item repeats the
-last released number unchanged, with the date of that release
-([SPEC 4.2](../spec/SPEC.md#42-held-values)). A reader reads the `release` block
+Every day the feed job computes the true value of each metric it needs. The reference publisher
+skips a day before a metric's `series_start`, and a frozen metric unless another metric reads it as
+its holdout's `threshold_by`; a skipped metric has no stored true value, inputs or contributors for
+that day ([VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value)). Each metric's
+**release rule** then decides whether the published number may change that day:
+
+- On a day the schedule does not allow a release, or while the metric is frozen, the item is
+  **held**: it repeats the last released number unchanged, with that release's `value_as_of` and
+  `released_at` ([SPEC 4.2](../spec/SPEC.md#42-held-values)).
+- On a release day a rule part can still keep the number: `never_decrease` keeps it when the new
+  value is lower, and an unmet `min_contributors` keeps it until enough contributors changed. That
+  is still a release: `value_as_of` and `released_at` advance while the number stays the same, so
+  `value_as_of` does not reveal that a rule fired.
+
+A reader reads the `release` block
 ([SPEC 4.1](../spec/SPEC.md#41-the-release-block)):
 
 - `release.value_as_of` is the day whose data the number describes;
@@ -91,9 +102,12 @@ stays frozen. To release it, publish a new methodology file.
 
 In the reference library, freezes are versioned records in a `FreezeStore` (`MemoryFreezeStore` in
 memory). Each change needs an author and a reason, and names the version it was based on, so two
-operators cannot overwrite each other (`FreezeConflictError`). `checkFreezeTarget` refuses an
-unknown series or tag. `effectiveMethodologyAt` applies the freezes in force at a snapshot's cutoff
-on top of the file, and `freezeStatus` lists what holds each series.
+operators cannot overwrite each other (`FreezeConflictError`). `checkFreezeTarget` returns the
+problems with a target (an unknown series or tag) as a list; it does not throw, and neither the
+store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
+list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
+freezes in force at a snapshot's cutoff on top of the file, and `freezeStatus` lists what holds each
+series.
 
 ## Corrections
 
@@ -120,5 +134,6 @@ A new list of metrics or a retuned rule is a new methodology file with a new `na
 edited once a snapshot has used it, and a name is never reused for different content. Every version
 a snapshot used, freeze versions included, is served at `/methodology/<name>` for the life of the
 feed ([SPEC 10](../spec/SPEC.md#10-methodology)), so anyone can check an old item against the rule
-that applied to it. In the reference server, the current version is served from the bundled file and
-older ones from the publisher's archive, each only while its hash is that of a published snapshot.
+that applied to it. In the reference server, the current version is served from the bundled file as soon as it is
+deployed, even before a snapshot uses it. Older versions come from the publisher's archive, each
+only while its hash is that of a published snapshot.
