@@ -109,7 +109,8 @@ Extend either for a source's own cases.
 one `CadfDeclaration` per snapshot, by package name (`CADF_DECLARATION_TEMPLATE_ID`), as the
 publisher party. It takes the three Ledger JSON API v2 calls it makes as a structural type
 (`DeclarationLedgerApi`), so any client that offers them works and the package depends on no Canton
-SDK. Before every submit it looks for an active declaration with the same arguments created by the
+SDK. The submit passes a `transactionFormat` that asks for the created-event blob; a client must
+forward it (the endpoint's default format omits the blob). Before every submit it looks for an active declaration with the same arguments created by the
 same command id, so a retried run never creates a second declaration.
 
 ```ts

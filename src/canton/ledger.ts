@@ -26,6 +26,13 @@ const TEMPLATE_SUFFIX = ":Cadf.Declaration:CadfDeclaration";
  * any client that offers them satisfies it (for example a thin wrapper over
  * an SDK's Ledger JSON API client); tests pass a fake. The package depends on
  * no Canton SDK.
+ *
+ * `submitAndWaitForTransaction` takes the command fields flat, with
+ * `transactionFormat` beside them; an implementation over the raw endpoint
+ * (`POST /v2/commands/submit-and-wait-for-transaction`) sends
+ * `{ commands: { commands, commandId, submissionId, actAs }, transactionFormat }`.
+ * It must forward `transactionFormat` unchanged: it is what asks the ledger for
+ * the created-event blob, which the endpoint's default format leaves out.
  */
 export interface DeclarationLedgerApi {
   submitAndWaitForTransaction(params: {
@@ -33,6 +40,7 @@ export interface DeclarationLedgerApi {
     commandId: string;
     submissionId: string;
     actAs: string[];
+    transactionFormat: TransactionFormat;
   }): Promise<unknown>;
   getActiveContracts(params: {
     parties: string[];
@@ -57,6 +65,12 @@ export type CreateArguments = {
   supersedes: string | null;
 };
 
+/**
+ * Ledger JSON API v2 `TransactionFormat`: every event visible to the given
+ * parties, in ledger-effects shape, verbose, with created-event blobs.
+ */
+export type TransactionFormat = ReturnType<typeof transactionFormatFor>;
+/** Ledger JSON API v2 `UpdateFormat`: transactions in {@link TransactionFormat}. */
 export type UpdateFormat = ReturnType<typeof transactionsFor>;
 
 export class LedgerAnchorError extends Error {
@@ -84,29 +98,35 @@ export function createArguments(publisher: string, args: DeclarationArgs): Creat
   };
 }
 
-function transactionsFor(parties: readonly string[]) {
+/**
+ * Shared by the submit and the update read, so both return the created-event
+ * blob that `refFrom` requires.
+ */
+function transactionFormatFor(parties: readonly string[]) {
   return {
-    includeTransactions: {
-      eventFormat: {
-        filtersByParty: Object.fromEntries(
-          parties.map((party) => [
-            party,
-            {
-              cumulative: [
-                {
-                  identifierFilter: {
-                    WildcardFilter: { value: { includeCreatedEventBlob: true } },
-                  },
+    eventFormat: {
+      filtersByParty: Object.fromEntries(
+        parties.map((party) => [
+          party,
+          {
+            cumulative: [
+              {
+                identifierFilter: {
+                  WildcardFilter: { value: { includeCreatedEventBlob: true } },
                 },
-              ],
-            },
-          ]),
-        ),
-        verbose: true,
-      },
-      transactionShape: "TRANSACTION_SHAPE_LEDGER_EFFECTS" as const,
+              },
+            ],
+          },
+        ]),
+      ),
+      verbose: true,
     },
+    transactionShape: "TRANSACTION_SHAPE_LEDGER_EFFECTS" as const,
   };
+}
+
+function transactionsFor(parties: readonly string[]) {
+  return { includeTransactions: transactionFormatFor(parties) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -254,6 +274,7 @@ export class CantonDeclarationLedger implements LedgerClient {
         commandId,
         submissionId: `${commandId}-${randomUUID()}`,
         actAs: [this.options.publisherParty],
+        transactionFormat: transactionFormatFor([this.options.publisherParty]),
       });
     } catch (error) {
       if (!isReplayError(error)) throw error;

@@ -8,6 +8,7 @@ import {
   type CorrectionTask,
   type JobDeps,
   lastFullDay,
+  MemoryPreviewLog,
   nextQuarterEnd,
   previewLines,
   runJob,
@@ -289,6 +290,178 @@ describe("feed job", () => {
     const result = await runJob(h.deps, "sweep", new Date("2026-06-02T00:30:00Z"));
     expect(result.snapshots).toEqual([]);
   });
+});
+
+describe("feed job: preview delivery with a preview log", () => {
+  // Yesterday = 2026-06-23, seven days before 2026-06-30.
+  const PREVIEW_DAY = "2026-06-23";
+
+  function withLog(h: ReturnType<typeof harness>) {
+    const log = new MemoryPreviewLog();
+    h.deps.previews = log;
+    return log;
+  }
+
+  /** Makes the sink's `name` call throw once, when `when` matches its arguments. */
+  function throwOnce<K extends "preview" | "snapshot">(
+    h: ReturnType<typeof harness>,
+    name: K,
+    when: (...args: Parameters<AlertSink[K]>) => boolean,
+  ): void {
+    const sink = h.deps.alerts;
+    const original = sink[name].bind(sink) as (...args: Parameters<AlertSink[K]>) => void;
+    let thrown = false;
+    const wrapped = (...args: Parameters<AlertSink[K]>): void => {
+      if (!thrown && when(...args)) {
+        thrown = true;
+        throw new Error(`${name} sink down`);
+      }
+      original(...args);
+    };
+    h.deps.alerts = { ...sink, [name]: wrapped };
+  }
+
+  const previews = (h: ReturnType<typeof harness>) => h.alerts.filter((a) => a.kind === "preview");
+
+  it("sends a preview that failed on the next run of the same day", async () => {
+    const h = harness();
+    const log = withLog(h);
+    throwOnce(h, "preview", () => true);
+    await expect(runJob(h.deps, "daily", new Date("2026-06-24T00:30:00Z"))).rejects.toThrow(
+      "preview sink down",
+    );
+    expect(h.kinds()).toContain("failed");
+    expect(await log.sent(h.deps.methodology.feed_id, "2026-06-30")).toBe(false);
+    const sweep = await runJob(h.deps, "sweep", new Date("2026-06-24T01:30:00Z"));
+    expect(sweep.snapshots).toEqual([]);
+    expect(sweep.preview).toBe("2026-06-30");
+    expect(previews(h)).toHaveLength(1);
+    expect(await log.sent(h.deps.methodology.feed_id, "2026-06-30")).toBe(true);
+  }, 60_000);
+
+  it("sends the preview when the run died after publishing its day", async () => {
+    const h = harness();
+    withLog(h);
+    // The run stops after the preview day is published, before its preview.
+    throwOnce(h, "snapshot", (report) => report.date === PREVIEW_DAY);
+    await expect(runJob(h.deps, "daily", new Date("2026-06-24T00:30:00Z"))).rejects.toThrow(
+      "snapshot sink down",
+    );
+    expect(previews(h)).toHaveLength(0);
+    const next = await runJob(h.deps, "sweep", new Date("2026-06-24T01:30:00Z"));
+    expect(next.snapshots).toEqual([]);
+    expect(next.preview).toBe("2026-06-30");
+    expect(previews(h)).toHaveLength(1);
+  }, 60_000);
+
+  it("does not resend a preview once it was sent", async () => {
+    const h = harness();
+    withLog(h);
+    const first = await runJob(h.deps, "daily", new Date("2026-06-24T00:30:00Z"));
+    expect(first.preview).toBe("2026-06-30");
+    for (const now of ["2026-06-24T01:30:00Z", "2026-06-25T00:30:00Z", "2026-06-30T00:30:00Z"]) {
+      expect((await runJob(h.deps, "sweep", new Date(now))).preview).toBeNull();
+    }
+    expect(previews(h)).toHaveLength(1);
+  }, 60_000);
+
+  it("keeps publishing and correcting while the preview fails on every run", async () => {
+    const done: string[] = [];
+    const pending: CorrectionTask[] = [
+      {
+        id: "req-3",
+        date: "2026-06-03",
+        series: ["example.com/companies_onboarded_count"],
+        requestedAt: new Date("2026-06-05T10:00:00Z"),
+      },
+    ];
+    const h = harness({
+      corrections: {
+        running: async () => [],
+        claim: async () => pending.shift() ?? null,
+        complete: async (id) => {
+          done.push(id);
+        },
+        fail: async (id, error) => {
+          throw new Error(`unexpected failure of ${id}: ${error}`);
+        },
+      },
+    });
+    const log = withLog(h);
+    h.deps.alerts = {
+      ...h.deps.alerts,
+      preview: () => {
+        throw new Error("preview sink down");
+      },
+    };
+    const published = () =>
+      h.alerts.flatMap((a) =>
+        a.kind === "snapshot" && a.report.revision === 1 ? [a.report.date] : [],
+      );
+    const failedPreviews = () =>
+      h.alerts.filter((a) => a.kind === "failed" && a.what === `preview ${PREVIEW_DAY}`);
+
+    // The run that completes the preview day fails, after its correction ran.
+    await expect(runJob(h.deps, "daily", new Date("2026-06-24T00:30:00Z"))).rejects.toThrow(
+      "preview sink down",
+    );
+    expect(published().at(-1)).toBe(PREVIEW_DAY);
+    expect(done).toEqual(["req-3"]);
+    // Each later run retries the preview, fails, and still publishes its days.
+    await expect(runJob(h.deps, "daily", new Date("2026-06-25T00:30:00Z"))).rejects.toThrow(
+      "preview sink down",
+    );
+    expect(published().at(-1)).toBe("2026-06-24");
+    await expect(runJob(h.deps, "daily", new Date("2026-07-01T00:30:00Z"))).rejects.toThrow(
+      "preview sink down",
+    );
+    // The quarter-start release the preview announces is published regardless.
+    expect(published().slice(-6)).toEqual([
+      "2026-06-25",
+      "2026-06-26",
+      "2026-06-27",
+      "2026-06-28",
+      "2026-06-29",
+      "2026-06-30",
+    ]);
+    expect(failedPreviews()).toHaveLength(3);
+    expect(await log.sent(h.deps.methodology.feed_id, "2026-06-30")).toBe(false);
+    // Once the quarter end is past, the preview is no longer due and the run succeeds.
+    const after = await runJob(h.deps, "daily", new Date("2026-07-02T00:30:00Z"));
+    expect(after.snapshots.map((s) => s.date)).toEqual(["2026-07-01"]);
+    expect(after.preview).toBeNull();
+    expect(failedPreviews()).toHaveLength(3);
+  }, 60_000);
+
+  it("publishes the days after a preview day whose preview failed, then fails the run", async () => {
+    const h = harness();
+    h.deps.alerts = {
+      ...h.deps.alerts,
+      preview: () => {
+        throw new Error("preview sink down");
+      },
+    };
+    await expect(runJob(h.deps, "sweep", new Date("2026-06-26T00:30:00Z"))).rejects.toThrow(
+      "preview sink down",
+    );
+    const published = h.alerts.flatMap((a) => (a.kind === "snapshot" ? [a.report.date] : []));
+    expect(published.slice(-3)).toEqual([PREVIEW_DAY, "2026-06-24", "2026-06-25"]);
+    // Without a log, the next run does not retry it.
+    const next = await runJob(h.deps, "daily", new Date("2026-06-27T00:30:00Z"));
+    expect(next.snapshots.map((s) => s.date)).toEqual(["2026-06-26"]);
+  }, 60_000);
+
+  it("sends nothing for a quarter end already past (a backfill), even with a log", async () => {
+    const h = harness();
+    const log = withLog(h);
+    const result = await runJob(h.deps, "sweep", new Date("2026-07-02T00:30:00Z"));
+    expect(result.preview).toBeNull();
+    expect(previews(h)).toHaveLength(0);
+    expect(await log.sent(h.deps.methodology.feed_id, "2026-06-30")).toBe(false);
+    // A later run does not go back for it either.
+    expect((await runJob(h.deps, "sweep", new Date("2026-07-02T01:30:00Z"))).preview).toBeNull();
+    expect(previews(h)).toHaveLength(0);
+  }, 60_000);
 });
 
 describe("job dates", () => {

@@ -7,8 +7,9 @@
  *    under that day's `as_of`); a day whose inputs are not ingested yet stops
  *    the run, and the next sweep retries it. With the snapshot of the day
  *    `previewDays` before a quarter ends, it sends the restricted preview of
- *    what that quarter-start release would publish, once, from whichever run
- *    completes that day;
+ *    what that quarter-start release would publish, from whichever run
+ *    completes that day (with a `PreviewLog`, at least once: a later run
+ *    sends a preview a failed or interrupted run did not);
  * 2. resumes or starts at most one correction a person requested.
  *
  * Which metrics exist and how they release is the methodology's business:
@@ -32,6 +33,7 @@ import {
 import { SourceNotReadyError } from "../publisher/source-helpers.js";
 import { addDays, dayCutoff, daysBetween, isQuarterEnd, seriesKey } from "../rules/index.js";
 import type { AlertSink } from "./alerts.js";
+import type { PreviewLog } from "./previews.js";
 
 /** A request for a correction, as the publisher's correction queue holds it. */
 export interface CorrectionTask {
@@ -71,6 +73,12 @@ export interface JobDeps {
   isNotReady?(error: unknown): boolean;
   /** Days before a quarter's last day on which the daily run sends the preview. Default 7. */
   previewDays?: number;
+  /**
+   * Which previews were sent. With it, a preview that failed or was never
+   * reached after its day completed is sent by the next run (at least once);
+   * without it, only the run that completes the day sends it (at most once).
+   */
+  previews?: PreviewLog;
 }
 
 export type JobKind = "daily" | "sweep";
@@ -111,13 +119,29 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function runDays(deps: JobDeps, through: string, result: JobResult): Promise<void> {
+/** The first preview failure of a run, rethrown once the days and the correction ran. */
+interface PreviewFailure {
+  error?: { cause: unknown };
+}
+
+async function runDays(
+  deps: JobDeps,
+  through: string,
+  result: JobResult,
+  failure: PreviewFailure,
+): Promise<void> {
   const feedId = deps.methodology.feed_id;
   if (through < deps.feedStart) return;
   for (let i = 0; i <= daysBetween(deps.feedStart, through); i++) {
     const date = addDays(deps.feedStart, i);
     const key = { feed_id: feedId, date, revision: 1 };
-    if (isDone(await deps.store.loadSnapshot(key))) continue;
+    if (isDone(await deps.store.loadSnapshot(key))) {
+      // A preview its day's run did not get to send (failed, or the process died).
+      if (deps.previews && previewDue(deps, date, through)) {
+        await sendPreview(deps, date, through, result, failure);
+      }
+      continue;
+    }
     const methodology = await deps.effectiveMethodology(dayCutoff(date));
     let snapshot: SnapshotResult;
     try {
@@ -134,7 +158,7 @@ async function runDays(deps: JobDeps, through: string, result: JobResult): Promi
     }
     result.snapshots.push({ date, status: snapshot.status });
     deps.alerts.snapshot(snapshotReport(snapshot.state), snapshot.status, schedules(methodology));
-    await sendPreview(deps, date, through, result);
+    await sendPreview(deps, date, through, result, failure);
   }
 }
 
@@ -161,35 +185,57 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
   }
 }
 
+/** Whether `date` is a preview day whose quarter end is not past `through`. */
+function previewDue(deps: JobDeps, date: string, through: string): boolean {
+  const quarterEnd = nextQuarterEnd(date);
+  return daysBetween(date, quarterEnd) === (deps.previewDays ?? 7) && quarterEnd >= through;
+}
+
 /**
- * The week-before release alert. It goes out with the snapshot of the day
+ * The week-before release alert. It goes out after the snapshot of the day
  * `previewDays` before a quarter ends, from whichever run (daily or sweep)
  * completes that day, so a waiting or failed daily run delays it instead of
- * dropping it. Each day's snapshot completes once, so it goes out once. A
- * quarter end already past `through` (a backfill) sends nothing.
+ * dropping it. With `deps.previews` it is delivered at least once: it is
+ * recorded as sent only after the sink took it, and every run checks the
+ * completed preview day again until it is recorded, so a failed preview or a
+ * process that died after publishing the day is sent by a later run (a crash
+ * between the sink and the record sends it twice). Without a log it goes out
+ * only from the run that completes the day, at most once. A quarter end
+ * already past `through` (a backfill) sends nothing.
+ *
+ * A failed preview alerts `failed` and is recorded in `failure`; it never
+ * stops the run's later days or its correction (a preview that keeps failing
+ * must not hold back the release it announces). `runJob` rethrows it at the end.
  */
 async function sendPreview(
   deps: JobDeps,
   date: string,
   through: string,
   result: JobResult,
+  failure: PreviewFailure,
 ): Promise<void> {
+  if (!previewDue(deps, date, through)) return;
   const quarterEnd = nextQuarterEnd(date);
-  if (daysBetween(date, quarterEnd) !== (deps.previewDays ?? 7) || quarterEnd < through) return;
+  const feedId = deps.methodology.feed_id;
   try {
+    if (deps.previews && (await deps.previews.sent(feedId, quarterEnd))) return;
     const methodology = await deps.effectiveMethodology(dayCutoff(date));
     const previews = (await previewNextReleases(deps.context(methodology), date)).filter(
       (p) => p.release_date === quarterEnd,
     );
     const quarterly = schedules(methodology);
     const relevant = previews.filter((p) => (quarterly.get(p.metric_key) ?? "daily") !== "daily");
-    if (relevant.length === 0) return;
-    deps.alerts.preview(date, relevant);
-    result.preview = quarterEnd;
+    if (relevant.length > 0) {
+      deps.alerts.preview(date, relevant);
+      result.preview = quarterEnd;
+    }
+    // Nothing to preview is settled too: later runs do not ask again.
+    await deps.previews?.markSent(feedId, quarterEnd, date);
   } catch (error) {
-    // The snapshot is already published; a failed preview alerts and the run still fails.
+    // The snapshot is already published; a failed preview alerts, the run goes
+    // on, and runJob fails it once the days and the correction ran.
     deps.alerts.failed(`preview ${date}`, error);
-    throw error;
+    failure.error ??= { cause: error };
   }
 }
 
@@ -202,7 +248,9 @@ export async function runJob(deps: JobDeps, _kind: JobKind, now: Date): Promise<
     correction: null,
     preview: null,
   };
-  await runDays(deps, through, result);
+  const failure: PreviewFailure = {};
+  await runDays(deps, through, result, failure);
   if (result.waiting === null) await runOneCorrection(deps, result);
+  if (failure.error) throw failure.error.cause;
   return result;
 }

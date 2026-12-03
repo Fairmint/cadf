@@ -37,10 +37,27 @@ interface Created {
   args: CreateArguments;
 }
 
+/**
+ * Whether a v2 transaction format asks for created-event blobs for `party`, as
+ * the participant decides: without one (the endpoint's default format), no blob.
+ */
+function asksForBlob(format: unknown, party: string): boolean {
+  const filters = (format as { eventFormat?: { filtersByParty?: Record<string, unknown> } })
+    ?.eventFormat?.filtersByParty?.[party] as { cumulative?: unknown[] } | undefined;
+  return (filters?.cumulative ?? []).some((f) => {
+    const id = (f as { identifierFilter?: Record<string, { value?: unknown }> }).identifierFilter;
+    const value = (id?.WildcardFilter ?? id?.TemplateFilter)?.value as
+      | { includeCreatedEventBlob?: unknown }
+      | undefined;
+    return value?.includeCreatedEventBlob === true;
+  });
+}
+
 /** A ledger that keeps active contracts and deduplicates command ids, like a participant. */
 class FakeLedger implements DeclarationLedgerApi {
   readonly created: Created[] = [];
   submits = 0;
+  updateReads = 0;
   /** Simulates a reply lost after the contract was created. */
   loseNextReply = false;
   /** Simulates the deduplication period having expired (no duplicate rejection). */
@@ -72,29 +89,30 @@ class FakeLedger implements DeclarationLedgerApi {
       this.loseNextReply = false;
       throw new Error("socket hang up");
     }
-    return { transaction: this.tx(c) };
+    const blob = params.actAs.every((party) => asksForBlob(params.transactionFormat, party));
+    return { transaction: this.tx(c, blob) };
   }
 
-  private event(c: Created) {
+  private event(c: Created, blob = true) {
     return {
       CreatedEvent: {
         contractId: c.contractId,
         templateId: PACKAGE_TEMPLATE,
         createArgument: c.args,
-        createdEventBlob: `blob-${c.contractId}`,
+        ...(blob ? { createdEventBlob: `blob-${c.contractId}` } : {}),
         offset: c.offset,
       },
     };
   }
 
-  private tx(c: Created) {
+  private tx(c: Created, blob = true) {
     return {
       updateId: c.updateId,
       commandId: c.commandId,
       recordTime: c.recordTime,
       effectiveAt: c.recordTime,
       offset: c.offset,
-      events: [this.event(c)],
+      events: [this.event(c, blob)],
     };
   }
 
@@ -106,12 +124,46 @@ class FakeLedger implements DeclarationLedgerApi {
     }));
   }
 
-  async getUpdateByOffset(params: { offset: number }) {
+  async getUpdateByOffset(params: Parameters<DeclarationLedgerApi["getUpdateByOffset"]>[0]) {
+    this.updateReads++;
     const c = this.created.find((x) => x.offset === params.offset);
     if (!c) throw new Error("not found");
-    return { update: { Transaction: { value: this.tx(c) } } };
+    const blob = asksForBlob(params.updateFormat.includeTransactions, PUBLISHER);
+    return { update: { Transaction: { value: this.tx(c, blob) } } };
   }
 }
+
+describe("CantonDeclarationLedger submit format", () => {
+  it("asks the submit for the created-event blob, so a first create needs no recovery", async () => {
+    const fake = new FakeLedger();
+    let format: unknown;
+    const submit = fake.submitAndWaitForTransaction.bind(fake);
+    fake.submitAndWaitForTransaction = async (params) => {
+      format = params.transactionFormat;
+      return submit(params);
+    };
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const ref = await ledger.createDeclaration(ARGS, "cmd-first");
+    expect(ref.created_event_blob).toBe("blob-00cid1");
+    expect(fake.submits).toBe(1);
+    // The ref came from the submit response, not from findExisting's update read.
+    expect(fake.updateReads).toBe(0);
+    expect(asksForBlob(format, PUBLISHER)).toBe(true);
+  });
+
+  it("fails on a submit response without the blob (a client that drops the format)", async () => {
+    const fake = new FakeLedger();
+    const submit = fake.submitAndWaitForTransaction.bind(fake);
+    fake.submitAndWaitForTransaction = async (params) => {
+      const { transactionFormat: _dropped, ...rest } = params;
+      return submit(rest as typeof params);
+    };
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    await expect(ledger.createDeclaration(ARGS, "cmd-first")).rejects.toThrow(
+      /no created-event blob/,
+    );
+  });
+});
 
 describe("CantonDeclarationLedger", () => {
   it("maps the declaration to Daml create arguments", () => {

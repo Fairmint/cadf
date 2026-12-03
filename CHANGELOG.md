@@ -15,6 +15,11 @@ Added:
   through any Ledger JSON API v2 client, idempotent by command id.
 - `@fairmint/cadf/runtime`: the feed job (`runJob`), the `AlertSink` interface, operator freezes over
   a `FreezeStore` (with `MemoryFreezeStore`), and `checkCorrectionRequest`.
+- `@fairmint/cadf/runtime`: an optional `JobDeps.previews` (`PreviewLog`, with `MemoryPreviewLog`)
+  makes the week-before release preview at-least-once: a later run sends one that failed or was
+  never reached after its day was published.
+- A failed release preview no longer stops the run: it alerts `failed`, the run's later days and its
+  correction still run, and the job then fails with the preview's error.
 - `@fairmint/cadf/publisher`: a kit for writing metric sources (strict `source_params` readers,
   `lazySource`, `hashInput`, `cutoffIso`, `SourceNotReadyError` with `SourceNotReadyError.is`,
   `SourceInputMissingError`).
@@ -24,6 +29,11 @@ Changed:
 
 - `canonicalize` refuses sparse arrays.
 - Profile checks look dimensions up as own properties only.
+
+Fixed:
+
+- `CantonDeclarationLedger` passes a `transactionFormat` that requests the created-event blob on submit
+  (`DeclarationLedgerApi.submitAndWaitForTransaction` now takes it), so a first create returns its ref.
 
 ## 0.1.0
 
