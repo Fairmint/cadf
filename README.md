@@ -11,7 +11,7 @@ and its reference tooling. Apache-2.0.
 | [`spec/examples/`](spec/examples/) | Example documents, validated by the tests |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
 | [`vectors/`](vectors/) | Test vectors for canonical JSON, the Merkle tree, a snapshot and a correction |
-| [`src/`](src/) | `@fairmint/cadf`, the TypeScript library and the `cadf` CLI (below) |
+| [`src/`](src/) | `@fairmint/cadf`, the TypeScript library and the `cadf` CLI (below); changes in [`CHANGELOG.md`](CHANGELOG.md) |
 | [`daml/`](daml/) | `CadfDeclaration`, the contract that anchors each feed snapshot on the ledger, with its Daml Script tests |
 
 ## Releases
@@ -33,14 +33,14 @@ npm install @fairmint/cadf
 
 | Import | Contents |
 | --- | --- |
-| `@fairmint/cadf/core` | RFC 8785 canonical JSON, salted RFC 6962 Merkle tree, Ed25519 item signing, the document types |
+| `@fairmint/cadf` | `core`, `rules`, `publisher` and `validate` together |
+| `@fairmint/cadf/core` | RFC 8785 canonical JSON, salted RFC 6962 Merkle tree, Ed25519 item signing, key ids, the document types |
 | `@fairmint/cadf/rules` | The release-rule engine: schedules, lag, rounding, never decrease, holdout, max share, minimum contributors, freeze |
 | `@fairmint/cadf/publisher` | Methodology type and hash, adapter interfaces, the seven-step run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters and a kit for writing metric sources (strict `source_params` readers, `lazySource`, `SourceNotReadyError`, `SourceInputMissingError`) |
-| `@fairmint/cadf/canton` | `CantonDeclarationLedger`: the publisher's `LedgerClient` on Canton, creating `CadfDeclaration` contracts through any Ledger JSON API v2 client, idempotent by command id |
-| `@fairmint/cadf/runtime` | The feed job (`runJob`: catch-up of missed days, the quarter-end preview, one queued correction), the `AlertSink` it reports to, operator freezes over a `FreezeStore`, and the correction-request check |
 | `@fairmint/cadf/validate` | A small JSON Schema validator, the document schemas and `validateFeed` |
 | `@fairmint/cadf/server` | The public routes (SPEC 9) as framework-free handlers that return `Response`s: discovery, paged feed with cursors, Atom, archive, methodology and keys, with strong `ETag`s and `304`; the `PublicFeedReader` interface and `MemoryFeedReader` |
-| `@fairmint/cadf` | `core`, `rules`, `publisher` and `validate` together |
+| `@fairmint/cadf/canton` | `CantonDeclarationLedger`: the publisher's `LedgerClient` on Canton, creating `CadfDeclaration` contracts through any Ledger JSON API v2 client, idempotent by command id |
+| `@fairmint/cadf/runtime` | The feed job (`runJob`: catch-up of missed days, the quarter-end preview, one queued correction), the `AlertSink` it reports to, operator freezes over a `FreezeStore`, and the correction-request check |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |
 
 ```ts
@@ -84,8 +84,71 @@ const response = await feedJsonResponse(context, { since: "start" }, ifNoneMatch
 
 The host checks request syntax before calling a handler: an archive date is a calendar date
 (`isCalendarDate`), `since` is at most 512 `[A-Za-z0-9_-]` characters, and `limit` is from 1 to
-`MAX_PAGE_SIZE`. Signing key ids follow the SPEC 7 convention (`signingKeyIdFor` in
+`MAX_PAGE_SIZE` (the feed handlers also refuse any other `limit` with 400 `invalid_limit`).
+Signing key ids follow the SPEC 7 convention (`signingKeyIdFor` in
 `@fairmint/cadf/core`).
+
+### Write a metric source
+
+A `MetricSource` turns one day's inputs into a metric value. `@fairmint/cadf/publisher` has the parts
+most sources share: strict readers for `source_params` (`onlyParams`, `requiredParam`, `enumParam`,
+`stringListParam`, `boundedIntParam`) that refuse unknown or malformed parameters, `hashInput` and
+`cutoffIso` for the evidence, and `lazySource` to open a connection on first use. Two errors tell the
+job what a failure means:
+
+- `SourceNotReadyError`: the day's inputs are not there yet. The job stops at that day and the next
+  sweep retries it. Check for it with `SourceNotReadyError.is(error)`, which also recognizes one thrown
+  by another copy of the package.
+- `SourceInputMissingError`: the inputs will never be there. The run fails and alerts.
+
+Extend either for a source's own cases.
+
+### Anchor on Canton
+
+`@fairmint/cadf/canton` is the publisher's `LedgerClient` on Canton. `CantonDeclarationLedger` creates
+one `CadfDeclaration` per snapshot, by package name (`CADF_DECLARATION_TEMPLATE_ID`), as the
+publisher party. It takes the three Ledger JSON API v2 calls it makes as a structural type
+(`DeclarationLedgerApi`), so any client that offers them works and the package depends on no Canton
+SDK. Before every submit it looks for an active declaration with the same arguments created by the
+same command id, so a retried run never creates a second declaration.
+
+```ts
+import { CantonDeclarationLedger } from "@fairmint/cadf/canton";
+
+const ledger = new CantonDeclarationLedger({ api: ledgerJsonApi, publisherParty });
+```
+
+### Run the feed job
+
+`@fairmint/cadf/runtime` is the job a publisher schedules (daily after the cutoff, and an hourly
+sweep). `runJob` publishes every missed day through yesterday, oldest first, stops at a day whose
+inputs are not ready, sends the restricted preview of the next quarter-start release, and then runs at
+most one queued correction. The publisher supplies its stores and an `AlertSink`; nothing in the job
+names a metric.
+
+Operator freezes hold a series, or every metric with a tag, at its last released value. They are
+versioned records in a `FreezeStore` (`MemoryFreezeStore` is the in-memory one), and
+`effectiveMethodologyAt` applies the freezes in force at a snapshot's cutoff on top of the methodology
+file, under a new methodology name and hash. `checkCorrectionRequest` checks a person's correction
+request before a store records it.
+
+```ts
+import { effectiveMethodologyAt, MemoryFreezeStore, runJob } from "@fairmint/cadf/runtime";
+
+const freezes = new MemoryFreezeStore();
+const result = await runJob(
+  {
+    methodology,
+    effectiveMethodology: effectiveMethodologyAt(freezes, methodology),
+    context: (m) => ({ ...publisherContext, methodology: m }),
+    store,
+    feedStart: "2027-01-01",
+    alerts,
+  },
+  "sweep",
+  new Date(),
+);
+```
 
 ### Validate a feed
 
@@ -132,7 +195,7 @@ in GitHub Actions:
 - uses: actions/setup-node@v7
   with:
     node-version: '24'
-- run: npx --yes @fairmint/cadf@0.1.0 validate "$FEED_URL" --since start --json > cadf-report.json
+- run: npx --yes @fairmint/cadf@0.2.0 validate "$FEED_URL" --since start --json > cadf-report.json
   env:
     FEED_URL: https://feeds.example.com/cadf
 ```

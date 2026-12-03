@@ -67,9 +67,10 @@ jobs:
         run: |
           npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
           files="$(jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json")"
-          for f in package.json README.md LICENSE dist/cli.js dist/index.js dist/index.d.ts \
-                   dist/core/index.d.ts dist/validate/index.d.ts dist/server/index.d.ts spec/SPEC.md \
-                   vectors/merkle.json; do
+          for f in package.json README.md LICENSE CHANGELOG.md dist/cli.js dist/index.js dist/index.d.ts \
+                   dist/core/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
+                   dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
+                   dist/runtime/index.d.ts spec/SPEC.md vectors/merkle.json; do
             grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
           done
           if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then
@@ -89,15 +90,18 @@ jobs:
             import { createRequire } from "node:module";
             import * as root from "@fairmint/cadf";
             import { canonicalize } from "@fairmint/cadf/core";
-            import { runSnapshot } from "@fairmint/cadf/publisher";
+            import { CantonDeclarationLedger } from "@fairmint/cadf/canton";
+            import { runSnapshot, SourceNotReadyError } from "@fairmint/cadf/publisher";
             import { normalizeDecimal } from "@fairmint/cadf/rules";
+            import { runJob } from "@fairmint/cadf/runtime";
             import { feedJsonResponse } from "@fairmint/cadf/server";
             import { validateFeed } from "@fairmint/cadf/validate";
             const require = createRequire(import.meta.url);
             require.resolve("@fairmint/cadf/spec/examples/methodology.json");
             require.resolve("@fairmint/cadf/vectors/merkle.json");
             const { version } = require("@fairmint/cadf/package.json");
-            for (const f of [canonicalize, runSnapshot, normalizeDecimal, feedJsonResponse, validateFeed]) {
+            for (const f of [canonicalize, runSnapshot, SourceNotReadyError, normalizeDecimal,
+                             CantonDeclarationLedger, runJob, feedJsonResponse, validateFeed]) {
               if (typeof f !== "function") throw new Error("missing export");
             }
             console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
