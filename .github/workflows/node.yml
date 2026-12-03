@@ -1,0 +1,140 @@
+# @fairmint/cadf: typecheck, lint, test and package the TypeScript library and CLI.
+#
+# - check: typecheck, biome, the generated files (src/validate/spec.generated.ts, vectors/ and
+#   spec/examples/) regenerate byte-identical, build, and the npm tarball holds the build and installs
+#   into an empty project where the `cadf` bin and every export resolve.
+# - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
+#
+# The Daml package has its own workflow (daml.yml); a change only under daml/ does not run this one.
+#
+name: node
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['daml/**', '.github/workflows/daml.yml']
+  pull_request:
+    paths-ignore: ['daml/**', '.github/workflows/daml.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint and format (biome)
+        run: bun run lint
+
+      # Each generator formats its own output, so a clean tree after regenerating means the checked-in
+      # files are exactly what the scripts produce from spec/ and the test-vector definitions.
+      - name: Embedded spec is up to date
+        run: |
+          bun run spec
+          git diff --exit-code || { echo "::error::src/validate/spec.generated.ts is stale: run bun run spec and commit"; exit 1; }
+
+      - name: Test vectors are up to date
+        run: |
+          bun run vectors
+          git diff --exit-code || { echo "::error::vectors/ or spec/examples/ is stale: run bun run vectors and commit"; exit 1; }
+          test -z "$(git status --porcelain)" || { git status --porcelain; echo "::error::the generators wrote untracked files"; exit 1; }
+
+      - name: Build
+        run: bun run build
+
+      - name: Package contents
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          files="$(jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json")"
+          for f in package.json README.md LICENSE dist/cli.js dist/index.js dist/index.d.ts \
+                   dist/core/index.d.ts dist/validate/index.d.ts spec/SPEC.md vectors/merkle.json; do
+            grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
+          done
+          if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then
+            echo "::error::npm pack includes files that must not ship"; exit 1
+          fi
+          jq -r '.[0] | "\(.name)@\(.version): \(.entryCount) files, \(.size) bytes"' "$RUNNER_TEMP/pack.json"
+
+      - name: The tarball installs and runs
+        run: |
+          tgz="$(npm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP/$tgz"
+          npx --no-install cadf --help
+          node --input-type=module -e '
+            import { createRequire } from "node:module";
+            import * as root from "@fairmint/cadf";
+            import { canonicalize } from "@fairmint/cadf/core";
+            import { runSnapshot } from "@fairmint/cadf/publisher";
+            import { normalizeDecimal } from "@fairmint/cadf/rules";
+            import { validateFeed } from "@fairmint/cadf/validate";
+            const require = createRequire(import.meta.url);
+            require.resolve("@fairmint/cadf/spec/examples/methodology.json");
+            require.resolve("@fairmint/cadf/vectors/merkle.json");
+            const { version } = require("@fairmint/cadf/package.json");
+            for (const f of [canonicalize, runSnapshot, normalizeDecimal, validateFeed]) {
+              if (typeof f !== "function") throw new Error("missing export");
+            }
+            console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
+          '
+
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    name: test (node ${{ matrix.node }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # Run vitest under the matrix Node, not Bun.
+      - name: Test
+        run: node --version && npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: CLI smoke test
+        run: |
+          node dist/cli.js --help
+          # A usage error exits 2.
+          set +e
+          node dist/cli.js validate > /dev/null 2>&1
+          code=$?
+          set -e
+          [ "$code" = 2 ] || { echo "::error::cadf validate with no base URL exited $code, expected 2"; exit 1; }

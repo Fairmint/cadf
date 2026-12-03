@@ -1,0 +1,239 @@
+/**
+ * Wire types of CADF 0.x documents (SPEC.md). Property names are the JSON
+ * member names. No member is a JSON number: quantities are decimal strings.
+ */
+import type { PathStep } from "./merkle.js";
+
+export const SPEC_VERSION = "0.1";
+
+/** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign. */
+export const DECIMAL_RE = /^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/;
+/** A non-negative integer as a decimal string. */
+export const UINT_RE = /^(0|[1-9][0-9]*)$/;
+/** `YYYY-MM-DD`. */
+export const DATE_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+/** RFC 3339 UTC timestamp, whole seconds or fractional, `Z` suffix. */
+export const TIMESTAMP_RE =
+  /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z$/;
+/** Feed ids: lowercase, no colon (the item id separator). */
+export const FEED_ID_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+/**
+ * Profile names: one DNS-style label (lowercase letters, digits and inner
+ * hyphens, at most 63 characters). A profile name never contains a dot, so
+ * it can never be mistaken for an extension namespace.
+ */
+export const PROFILE_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/**
+ * Extension namespaces: a DNS name of at least two labels (each 1 to 63
+ * characters, lowercase letters, digits and inner hyphens), the last
+ * starting with a letter. For example `example.com`.
+ */
+export const EXTENSION_NAMESPACE_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/**
+ * Metric keys: `<profile>/<name>` for a profile key, or `<dns-name>/<name>`
+ * for an extension key (SPEC.md section 3.2). The name is lowercase letters,
+ * digits and underscores.
+ */
+export const METRIC_KEY_RE =
+  /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/[a-z0-9][a-z0-9_]*$/;
+
+/** The part of a metric key before the slash: a profile name or an extension namespace. */
+export function metricNamespace(key: string): string {
+  const slash = key.indexOf("/");
+  return slash < 0 ? "" : key.slice(0, slash);
+}
+
+/** True for a well-formed DNS-prefixed extension key such as `example.com/cap_tables_count`. */
+export function isExtensionKey(key: string): boolean {
+  return METRIC_KEY_RE.test(key) && EXTENSION_NAMESPACE_RE.test(metricNamespace(key));
+}
+/** Dimension keys and values. */
+export const DIMENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_.-]*$/;
+/** Suppression rule list: `name[-param]` joined by `; `. */
+export const SUPPRESSION_RE = /^[a-z][a-z_]*(-[0-9.]+)?(; [a-z][a-z_]*(-[0-9.]+)?)*$/;
+
+export type Trust = "declared" | "recomputed" | "proven";
+export type Visibility = "public" | "restricted";
+export type Aggregation = "publisher" | "asset" | "record";
+export type PublicationMode = "root" | "full";
+export type Network = "mainnet" | "devnet" | "testnet" | "localnet";
+
+export interface Asset {
+  id_scheme: "cip0056-instrument" | "registry-scoped" | "isin" | "cusip";
+  id: string;
+  asset_class: string;
+  name?: string;
+  symbol?: string;
+}
+
+/** When the value last changed hands from the rule engine (SPEC.md, "Release"). */
+export interface Release {
+  /** Rule schedule name, for example `daily` or `quarter_start`. */
+  schedule: string;
+  /** Date whose data the value was taken from. */
+  value_as_of: string;
+  /** When the publisher released this value. */
+  released_at: string;
+  /** Earliest date a different value may appear, or null when unknown (a frozen metric). */
+  next_release_not_before: string | null;
+}
+
+export interface Privacy {
+  visibility: Visibility;
+  aggregation: Aggregation;
+  /** The rule parts applied, for example `quarter_start; round_down-100000000`. */
+  suppression: string;
+}
+
+export interface Anchor {
+  contract_id: string;
+  update_id: string;
+  record_time: string;
+  mode: PublicationMode;
+  merkle_root: string;
+  tree_size: string;
+  leaf_index: string;
+  leaf_salt: string;
+  inclusion_path: PathStep[];
+}
+
+export interface Evidence {
+  methodology: string;
+  methodology_sha256: string;
+  record_time?: string;
+  migration_id?: string;
+  update_id?: string;
+  package_ids?: string[];
+  /** Absent from the hashed form; present on every served, anchored item. */
+  anchor?: Anchor;
+}
+
+export interface Source {
+  provider: string;
+  license: string;
+}
+
+export interface ItemSignature {
+  key_id: string;
+  alg: "ed25519";
+  /** Standard padded base64 of the 64-byte Ed25519 signature. */
+  sig: string;
+}
+
+export interface CadfItem {
+  item_id: string;
+  feed_id: string;
+  profile: string;
+  asset: Asset;
+  metric: string;
+  value: string;
+  unit: string;
+  as_of: string;
+  period_start?: string;
+  period_end?: string;
+  dimensions: Record<string, string>;
+  trust: Trust;
+  release: Release;
+  privacy: Privacy;
+  evidence: Evidence;
+  source?: Source;
+  replaces?: string;
+  signature?: ItemSignature;
+}
+
+/** An item as committed: no `evidence.anchor`, no `signature`. */
+export type HashedItem = Omit<CadfItem, "signature" | "evidence"> & {
+  evidence: Omit<Evidence, "anchor">;
+};
+
+export interface PublisherInfo {
+  party_id: string;
+  display_name: string;
+  cns_name?: string;
+  signing_key_id: string;
+}
+
+export interface Supersession {
+  item_id: string;
+  replaced_by: string;
+}
+
+export interface FeedDocument {
+  spec_version: string;
+  feed_id: string;
+  publisher: PublisherInfo;
+  network: Network;
+  generated_at: string;
+  /** Cursor to poll with `?since=`; always present. */
+  next: string;
+  has_more: boolean;
+  supersessions: Supersession[];
+  items: CadfItem[];
+}
+
+export interface SigningKey {
+  key_id: string;
+  alg: "ed25519";
+  /** Standard padded base64 of the 32-byte raw Ed25519 public key. */
+  public_key: string;
+  status: "active" | "retired";
+  valid_from: string;
+  valid_until: string | null;
+}
+
+export interface DiscoveryFeed {
+  feed_id: string;
+  title: string;
+  profiles: string[];
+  feed_url: string;
+  atom_url: string;
+  archive_url_template: string;
+  methodology_url: string;
+  mode: PublicationMode;
+  anchored: boolean;
+}
+
+export interface DiscoveryDocument {
+  spec_version: string;
+  publisher: Omit<PublisherInfo, "signing_key_id">;
+  network: Network;
+  feeds: DiscoveryFeed[];
+  signing_keys: SigningKey[];
+  observer_parties: string[];
+  declaration_template: {
+    package_name: string;
+    template: string;
+    package_id: string | null;
+  };
+}
+
+export interface ArchiveDeclaration {
+  contract_id: string;
+  update_id: string;
+  record_time: string;
+  mode: PublicationMode;
+  merkle_root: string;
+  tree_size: string;
+  created_event_blob: string | null;
+  supersedes: string | null;
+}
+
+export interface ArchiveSnapshot {
+  revision: string;
+  as_of: string;
+  methodology_url: string;
+  methodology_sha256: string;
+  signing_key_id: string;
+  declaration: ArchiveDeclaration;
+  /** Leaf hashes of padding leaves, in leaf order after the items. */
+  padding_leaves: string[];
+  items: CadfItem[];
+}
+
+export interface ArchiveDocument {
+  spec_version: string;
+  feed_id: string;
+  date: string;
+  snapshots: ArchiveSnapshot[];
+}

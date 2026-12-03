@@ -1,0 +1,60 @@
+{
+  "item_id": "example-equity:equity/holders_count:all:2026-12-31",
+  "feed_id": "example-equity",
+  "profile": "equity/0.1",
+  "asset": {
+    "id_scheme": "registry-scoped",
+    "id": "example:all-registers",
+    "asset_class": "equity"
+  },
+  "metric": "equity/holders_count",
+  "value": "12000",
+  "unit": "count",
+  "as_of": "2026-12-31T23:59:59Z",
+  "dimensions": {},
+  "trust": "declared",
+  "release": {
+    "schedule": "quarter_start",
+    "value_as_of": "2026-12-31",
+    "released_at": "2027-01-01T00:31:10Z",
+    "next_release_not_before": "2027-04-01"
+  },
+  "privacy": {
+    "visibility": "public",
+    "aggregation": "publisher",
+    "suppression": "quarter_start; round_down-1000"
+  },
+  "evidence": {
+    "methodology": "https://feed.example.com/methodology/example-equity-0.1",
+    "methodology_sha256": "ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45",
+    "anchor": {
+      "contract_id": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
+      "update_id": "1220f47045a1653d1384955b04f0d3762586cc8f6c76742072702a62f76a0f69e6db",
+      "record_time": "2027-01-01T00:31:40Z",
+      "mode": "root",
+      "merkle_root": "4ad6d742bbd2dc46ec392e31a200fbc16609dd8709527cfd80827a5c1e563a7f",
+      "tree_size": "8",
+      "leaf_index": "0",
+      "leaf_salt": "66f5ca8fe42b317210627380a68ae339f28af50f54517ffe4cb1c6314c484e04",
+      "inclusion_path": [
+        {
+          "hash": "213d9e0e31f2a360814f63b4d3ea507040c5ef79aeb8d8f1dfa2f30aedd95eb9",
+          "side": "right"
+        },
+        {
+          "hash": "51af96428aebc366268b45bc53113608851bdba4e82094d5315bcfd4d0591a7c",
+          "side": "right"
+        },
+        {
+          "hash": "5ff6cdc7b51f42ac4785c215d62bc949bfff307bb0320e7147af34cf37b6f49f",
+          "side": "right"
+        }
+      ]
+    }
+  },
+  "signature": {
+    "key_id": "cadf-test-vector-key-0",
+    "alg": "ed25519",
+    "sig": "vSIQeltpj3s6AQwOGMdrBBmidf523XVFGHiLwqj4R9l5lz17mSV8NNWu0N7huOytPKPEPnnVpfmqVzR3d539BA=="
+  }
+}

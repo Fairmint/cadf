@@ -1,0 +1,93 @@
+{
+  "name": "@fairmint/cadf",
+  "version": "0.1.0",
+  "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator and publisher library",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": [
+    "cadf",
+    "canton",
+    "canton-network",
+    "daml",
+    "data-feed",
+    "merkle",
+    "ed25519",
+    "json-schema",
+    "validator"
+  ],
+  "homepage": "https://github.com/Fairmint/cadf#readme",
+  "bugs": {
+    "url": "https://github.com/Fairmint/cadf/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fairmint/cadf.git"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js",
+      "default": "./dist/core/index.js"
+    },
+    "./publisher": {
+      "types": "./dist/publisher/index.d.ts",
+      "import": "./dist/publisher/index.js",
+      "default": "./dist/publisher/index.js"
+    },
+    "./rules": {
+      "types": "./dist/rules/index.d.ts",
+      "import": "./dist/rules/index.js",
+      "default": "./dist/rules/index.js"
+    },
+    "./validate": {
+      "types": "./dist/validate/index.d.ts",
+      "import": "./dist/validate/index.js",
+      "default": "./dist/validate/index.js"
+    },
+    "./spec/*": "./spec/*",
+    "./vectors/*": "./vectors/*",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "cadf": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "spec",
+    "vectors",
+    "LICENSE",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "build": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "spec": "bun scripts/embed-spec.ts && biome format --write src/validate/spec.generated.ts",
+    "vectors": "bun scripts/generate-vectors.ts && biome format --write vectors spec/examples",
+    "prepack": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.11",
+    "@types/node": "25.6.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  },
+  "packageManager": "bun@1.4.4"
+}

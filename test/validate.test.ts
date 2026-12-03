@@ -1,0 +1,637 @@
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { main } from "../src/cli.js";
+import { sha256Hex, utf8 } from "../src/core/bytes.js";
+import { canonicalize } from "../src/core/canonical-json.js";
+import { signItem } from "../src/core/item.js";
+import { type CadfItem, isExtensionKey } from "../src/core/types.js";
+import {
+  archiveSnapshotKey,
+  datedListSource,
+  fixtureSource,
+  ManualClock,
+  MemoryArchive,
+  MemoryLedger,
+  MemoryStore,
+  type PublisherContext,
+  parseMethodology,
+  runCorrection,
+  runThrough,
+} from "../src/publisher/index.js";
+import {
+  bundledProfiles,
+  checkItemProfile,
+  type DeclarationFetcher,
+  type Finding,
+  formatReport,
+  jsonApiDeclarationFetcher,
+  parseDeclarationArgument,
+  parseProfile,
+  type ValidationReport,
+  validateFeed,
+} from "../src/validate/index.js";
+import {
+  buildModel,
+  discoveryFor,
+  type FeedModel,
+  type FixtureServer,
+  fixtureMethodology,
+  keyA,
+  keyB,
+  modelLedger,
+  must,
+  PARTY,
+  startFixtureServer,
+  TEMPLATE_ID,
+} from "./fixtures/feed-server.js";
+
+let server: FixtureServer;
+
+beforeAll(async () => {
+  server = await startFixtureServer();
+});
+afterAll(async () => {
+  await server.close();
+});
+
+const fails = (r: ValidationReport): Finding[] => r.findings.filter((f) => f.status === "fail");
+
+async function validate(model: FeedModel, opts: { ledger?: boolean; since?: string } = {}) {
+  server.model = model;
+  const ledger: DeclarationFetcher | undefined = opts.ledger
+    ? modelLedger(() => server.model)
+    : undefined;
+  return validateFeed({
+    baseUrl: server.base,
+    since: opts.since ?? "c0",
+    ...(ledger ? { ledger } : {}),
+  });
+}
+
+function expectFailure(r: ValidationReport, check: string, pattern: RegExp): void {
+  const hits = fails(r).filter((f) => f.check === check && pattern.test(f.message));
+  if (hits.length === 0)
+    throw new Error(`expected a ${check} failure matching ${pattern}; got:\n${formatReport(r)}`);
+  expect(r.ok).toBe(false);
+}
+
+describe("cadf validate against a fixture feed", () => {
+  it("passes a conforming feed, with the ledger check", async () => {
+    const r = await validate(await buildModel(server.base), { ledger: true });
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.findings.filter((f) => f.status === "warn")).toEqual([]);
+    expect(r.stats.items).toBe(10);
+    expect(r.stats.snapshots).toBe(4);
+    expect(r.stats.declarations).toBe(4);
+    expect(r.counts["item.signature"].pass).toBe(10);
+    expect(r.counts["item.anchor"].pass).toBe(10);
+    expect(r.counts.ledger.pass).toBe(4);
+    expect(r.counts["feed.etag"].pass).toBeGreaterThanOrEqual(2);
+    expect(r.counts.correction.fail).toBe(0);
+  });
+
+  it("passes without a since cursor and skips the ledger when not asked", async () => {
+    server.model = await buildModel(server.base);
+    const r = await validateFeed({ baseUrl: `${server.base}/.well-known/canton-asset-feed.json` });
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.counts.ledger.skip).toBe(1);
+    // The newest page holds the latest snapshot; the archive brings the rest of its date.
+    expect(r.stats.items).toBe(3);
+  });
+
+  it("fails a bad signature", async () => {
+    const model = await buildModel(server.base);
+    const item = must(must(model.snapshots[0]).items[1]);
+    const sig = must(item.signature).sig;
+    item.signature = { ...must(item.signature), sig: (sig[0] === "A" ? "B" : "A") + sig.slice(1) };
+    const r = await validate(model);
+    expectFailure(r, "item.signature", /bad signature/);
+  });
+
+  it("fails an item whose bytes do not reach its root (wrong root)", async () => {
+    const model = await buildModel(server.base);
+    const snap = must(model.snapshots[1]);
+    const tampered: CadfItem = { ...must(snap.items[0]), value: "999" };
+    snap.items[0] = await signItem(tampered, keyA); // validly signed, but not what was committed
+    const r = await validate(model);
+    expectFailure(r, "item.anchor", /wrong root: inclusion path does not reach the root/);
+    expectFailure(r, "declaration", /root rebuilt from the items/);
+  });
+
+  it("fails a declaration whose archived root differs from the items' anchors", async () => {
+    const model = await buildModel(server.base);
+    must(model.snapshots[0]).declaration.merkle_root = sha256Hex(utf8("another root"));
+    const r = await validate(model);
+    expectFailure(r, "declaration", /wrong root: anchor names/);
+  });
+
+  it("fails a company-level item", async () => {
+    const methodology = fixtureMethodology([
+      {
+        ...must(fixtureMethodology().metrics[0]),
+        key: "equity/valuation_usd",
+        unit: "usd",
+        source_key: "fixture.valuation",
+        dimensions: { company: "acme" },
+      },
+    ]);
+    const model = await buildModel(server.base, {
+      methodology,
+      extraDay2: [
+        { metric: "equity/valuation_usd", value: "250000000", dimensions: { company: "acme" } },
+      ],
+    });
+    const r = await validate(model);
+    expectFailure(r, "item.profile", /company-level item: dimension 'company'/);
+    // Everything else about the item is valid: only the profile rule catches it.
+    expect(fails(r).every((f) => f.check === "item.profile")).toBe(true);
+  });
+
+  it("fails items signed with a key discovery does not publish (missing key)", async () => {
+    const model = await buildModel(server.base, { signer: keyB, discoveryKeys: [keyA] });
+    const r = await validate(model);
+    expectFailure(r, "item.signature", /signing key fixture-key-b is not published/);
+  });
+
+  it("fails an archived declaration with --ledger", async () => {
+    const model = await buildModel(server.base);
+    const cid = must(model.snapshots[1]).declaration.contract_id;
+    model.ledger.set(cid, { status: "archived", template_id: TEMPLATE_ID });
+    const r = await validate(model, { ledger: true });
+    expectFailure(r, "ledger", /is archived/);
+    expect(fails(r).map((f) => f.subject)).toEqual([cid]);
+  });
+
+  it("fails a ledger declaration with another root", async () => {
+    const model = await buildModel(server.base);
+    const entry = must(model.ledger.get(must(model.snapshots[3]).declaration.contract_id));
+    if (entry.status !== "active") throw new Error("fixture");
+    entry.declaration = { ...entry.declaration, merkleRoot: sha256Hex(utf8("x")) };
+    const r = await validate(model, { ledger: true });
+    expectFailure(r, "ledger", /wrong root: ledger has/);
+  });
+
+  it("fails a server that ignores If-None-Match", async () => {
+    const model = await buildModel(server.base);
+    model.ignoreIfNoneMatch = true;
+    const r = await validate(model);
+    expectFailure(r, "feed.etag", /expected 304/);
+  });
+
+  it("fails overlapping pages", async () => {
+    const model = await buildModel(server.base);
+    model.overlappingPages = true;
+    const r = await validate(model);
+    expectFailure(r, "feed.paging", /already served on an earlier page/);
+  });
+
+  it("fails a page that says has_more false while more items follow", async () => {
+    const model = await buildModel(server.base);
+    model.falseHasMore = true;
+    const r = await validate(model);
+    expectFailure(r, "feed.paging", /said has_more false, but polling its next returned/);
+  });
+
+  it("fails a methodology that does not hash to the items' methodology_sha256", async () => {
+    const model = await buildModel(server.base);
+    const [path, text] = must([...model.methodologies][0]);
+    const changed = JSON.parse(text) as { description: string };
+    changed.description = "edited after publication";
+    model.methodologies.set(path, canonicalize(changed));
+    const r = await validate(model);
+    expectFailure(r, "item.methodology", /methodology hash does not resolve/);
+  });
+
+  it("fails a correction that names no replaced item", async () => {
+    const model = await buildModel(server.base);
+    const correction = must(model.snapshots[2]);
+    // A stray supersedes link: revision 2 must supersede revision 1.
+    correction.declaration.supersedes = must(model.snapshots[0]).declaration.contract_id;
+    const r = await validate(model);
+    expectFailure(r, "archive", /supersedes/);
+  });
+
+  it("fails a document with a JSON number or a duplicate member", async () => {
+    const model = await buildModel(server.base);
+    const text = canonicalize(model.discovery);
+    model.rawOverrides = new Map([
+      [
+        "/.well-known/canton-asset-feed.json",
+        text.replace('"observer_parties":[]', '"observer_parties":[],"x":1'),
+      ],
+    ]);
+    expectFailure(await validate(model), "discovery", /no numbers/);
+    model.rawOverrides.set(
+      "/.well-known/canton-asset-feed.json",
+      text.replace('"network":"devnet"', '"network":"devnet","network":"mainnet"'),
+    );
+    expectFailure(await validate(model), "discovery", /duplicate/);
+  });
+});
+
+describe("profile rules", () => {
+  const profiles = bundledProfiles();
+  const base = async () => must(must((await buildModel(server.base)).snapshots[0]).items[0]);
+
+  it("accept an aggregate equity item", async () => {
+    expect(checkItemProfile(await base(), profiles).errors).toEqual([]);
+  });
+
+  it("reject a single-security asset, record aggregation and a restricted item", async () => {
+    const item = await base();
+    const bad: CadfItem = {
+      ...item,
+      asset: { id_scheme: "isin", id: "US0000000000", asset_class: "equity" },
+      privacy: { ...item.privacy, aggregation: "record", visibility: "restricted" },
+    };
+    const errors = checkItemProfile(bad, profiles).errors.join("\n");
+    expect(errors).toMatch(/names a single security/);
+    expect(errors).toMatch(/aggregation 'record'/);
+    expect(errors).toMatch(/visibility restricted/);
+  });
+
+  it("reject holder dimensions on an extension metric and an unknown profile key", async () => {
+    const item = await base();
+    expect(
+      checkItemProfile(
+        { ...item, metric: "example.com/flows", dimensions: { holder: "h1" } },
+        profiles,
+      ).errors.join(),
+    ).toMatch(/identifies a holder/);
+    expect(
+      checkItemProfile({ ...item, metric: "equity/share_price" }, profiles).errors.join(),
+    ).toMatch(/not a key of profile/);
+  });
+
+  it("report, not crash on, a dimension named like an Object.prototype member", async () => {
+    const item = await base();
+    for (const k of ["constructor", "toString", "__proto__"]) {
+      const result = checkItemProfile(
+        { ...item, metric: "example.com/flows", dimensions: { [k]: "x" } },
+        profiles,
+      );
+      expect(result.errors).toEqual([]);
+    }
+  });
+
+  it("parse profiles strictly: no duplicate members, no JSON numbers", () => {
+    const text = readFileSync(
+      new URL("../spec/profiles/equity/profile.json", import.meta.url),
+      "utf8",
+    );
+    expect(() => parseProfile(text)).not.toThrow();
+    expect(() => parseProfile(text.replace(/^\{/, '{"version":"9",'))).toThrow(/duplicate/);
+    expect(() => parseProfile(text.replace(/^\{/, '{"x":1,'))).toThrow(/numbers/);
+  });
+
+  it("accept extension keys outside the profile vocabulary", async () => {
+    const item = await base();
+    for (const metric of [
+      "example.com/companies_onboarded_count",
+      "example.org/canton_traffic_cc_spent",
+      "data.example-registry.co.uk/ledger_transactions_count",
+    ]) {
+      // Any unit, kind and dimension: the methodology, not the profile, defines them.
+      const r = checkItemProfile(
+        {
+          ...item,
+          metric,
+          unit: "cc",
+          dimensions: { series: "traffic" },
+          period_start: "2026-12-31T00:00:00Z",
+          period_end: "2027-01-01T00:00:00Z",
+        },
+        profiles,
+      );
+      expect(r.errors).toEqual([]);
+    }
+  });
+
+  it("still apply disclosure rules to extension keys", async () => {
+    const item = await base();
+    const ext = { ...item, metric: "example.com/cap_tables_count" };
+    for (const [bad, re] of [
+      [{ ...ext, dimensions: { company: "acme" } }, /identifies a company/],
+      [{ ...ext, dimensions: { cap_table: "t1" } }, /identifies a register/],
+      [{ ...ext, privacy: { ...ext.privacy, aggregation: "asset" as const } }, /aggregation/],
+      [{ ...ext, privacy: { ...ext.privacy, suppression: "" } }, /release rule/],
+      [
+        { ...ext, asset: { id_scheme: "isin" as const, id: "US0", asset_class: "equity" } },
+        /single security/,
+      ],
+    ] as const) {
+      expect(checkItemProfile(bad, profiles).errors.join("\n")).toMatch(re);
+    }
+  });
+
+  it("reject malformed metric keys", async () => {
+    const item = await base();
+    for (const metric of [
+      "example/cap_tables_count",
+      "Example.com/cap_tables_count",
+      "example..com/cap_tables_count",
+      "-example.com/cap_tables_count",
+      "example-.com/cap_tables_count",
+      "example.com./cap_tables_count",
+      "example.123/cap_tables_count",
+      "example.com/Cap_tables",
+      "example.com/a/b",
+      "example.com/",
+    ]) {
+      expect(isExtensionKey(metric)).toBe(false);
+      expect(checkItemProfile({ ...item, metric }, profiles).errors.join()).toMatch(
+        /neither profile|not a key of profile/,
+      );
+    }
+  });
+
+  it("hold profile keys to the profile's units, kinds and dimensions", async () => {
+    const item = await base();
+    const outstanding = {
+      ...item,
+      metric: "equity/shares_outstanding",
+      unit: "shares",
+      dimensions: { class_type: "preferred" },
+    };
+    expect(checkItemProfile(outstanding, profiles).errors).toEqual([]);
+    expect(checkItemProfile({ ...outstanding, dimensions: {} }, profiles).errors.join()).toMatch(
+      /needs dimension class_type/,
+    );
+    expect(
+      checkItemProfile(
+        { ...outstanding, dimensions: { class_type: "warrant" } },
+        profiles,
+      ).errors.join(),
+    ).toMatch(/not an allowed value/);
+    expect(checkItemProfile({ ...outstanding, unit: "count" }, profiles).errors.join()).toMatch(
+      /unit count/,
+    );
+    expect(
+      checkItemProfile(
+        { ...item, metric: "equity/shares_issued", unit: "shares" },
+        profiles,
+      ).errors.join(),
+    ).toMatch(/is a flow/);
+    // The removed working keys are not profile keys.
+    for (const metric of [
+      "equity/issuers_count",
+      "equity/registers_count",
+      "equity/tokenized_securities_count",
+    ]) {
+      expect(checkItemProfile({ ...item, metric }, profiles).errors.join()).toMatch(
+        /not a key of profile/,
+      );
+    }
+  });
+
+  it("refuse a profile that lists an extension key", () => {
+    const p = JSON.parse(
+      readFileSync(new URL("../spec/profiles/equity/profile.json", import.meta.url), "utf8"),
+    );
+    p.metrics.push({ ...p.metrics[0], key: "example.com/x" });
+    expect(() => parseProfile(JSON.stringify(p))).toThrow(/extension keys live outside profiles/);
+  });
+
+  it("warn on an unknown profile", async () => {
+    const r = checkItemProfile({ ...(await base()), profile: "bonds/0.1" }, profiles);
+    expect(r.known).toBe(false);
+    expect(r.warnings.join()).toMatch(/not known/);
+  });
+});
+
+/**
+ * Runs the publisher through three dates and a correction of one of them, in
+ * the given mode, and serves the archived snapshots and ledger declarations.
+ */
+async function publisherRunModel(mode: "root" | "full"): Promise<{
+  model: FeedModel;
+  declarations: number;
+}> {
+  const methodology = parseMethodology(
+    readFileSync(new URL("../spec/examples/methodology.json", import.meta.url), "utf8"),
+  );
+  const clock = new ManualClock("2027-01-05T00:31:00Z");
+  const store = new MemoryStore();
+  const ledger = new MemoryLedger(clock);
+  const archive = new MemoryArchive();
+  let salt = 0;
+  const count = (b: number) => fixtureSource((_k, date) => String(b + Number(date.slice(8, 10))));
+  const ctx: PublisherContext = {
+    methodology,
+    config: {
+      network: "devnet",
+      mode,
+      pad_to_tree_size: 8,
+      methodology_url: (name) => `${server.base}/methodology/${name}`,
+      observers: [],
+      feed_start: "2026-12-28",
+    },
+    adapters: {
+      sources: {
+        "example.issuers": count(40),
+        "example.registers": count(30),
+        dated_list: datedListSource,
+        "example.valuations": count(900_000_000),
+        "example.holders": count(12_000),
+        "example.ledger_activity": count(500),
+      },
+      store,
+      ledger,
+      signer: keyA,
+      archive,
+      clock,
+      salt: () => sha256Hex(utf8(`run-salt-${salt++}`)),
+    },
+  };
+  const results = await runThrough(ctx, "2027-01-03");
+  await runCorrection(ctx, "2027-01-02", ["example.com/cap_tables_count"]);
+  const published = [...results.filter((x) => x.status === "published").map((x) => x.key)];
+  published.push({ feed_id: methodology.feed_id, date: "2027-01-02", revision: 2 });
+  const snapshots = published.map((k) => JSON.parse(must(archive.text(archiveSnapshotKey(k)))));
+  const model: FeedModel = {
+    discovery: await discoveryFor(server.base, methodology, [keyA]),
+    methodologies: new Map([[`/methodology/${methodology.name}`, canonicalize(methodology)]]),
+    snapshots,
+    ledger: new Map(
+      ledger.declarations.map((d) => [
+        d.ref.contract_id,
+        {
+          status: "active" as const,
+          template_id: TEMPLATE_ID,
+          declaration: {
+            publisher: PARTY,
+            observers: d.args.observers,
+            feedId: d.args.feed_id,
+            asOf: d.args.as_of,
+            specVersion: d.args.spec_version,
+            profiles: d.args.profiles,
+            methodologyHash: d.args.methodology_sha256,
+            mode: d.args.mode === "full" ? ("Full" as const) : ("Root" as const),
+            merkleRoot: d.args.merkle_root,
+            items: d.args.items,
+            signingKeyId: d.args.signing_key_id,
+            supersedes: d.args.supersedes,
+          },
+        },
+      ]),
+    ),
+    pageSize: 5,
+  };
+  must(model.discovery.feeds[0]).feed_id = methodology.feed_id;
+  must(model.discovery.feeds[0]).mode = mode;
+  return { model, declarations: published.length };
+}
+
+describe("a publisher run passes validation", () => {
+  it("serves runThrough output and a correction, and validates them", async () => {
+    const { model, declarations } = await publisherRunModel("root");
+    const r = await validate(model, { ledger: true });
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.stats.declarations).toBe(declarations);
+  });
+
+  it("validates a full-mode feed, whose declarations carry every leaf", async () => {
+    const { model, declarations } = await publisherRunModel("full");
+    const first = must(model.snapshots[0]);
+    expect(first.declaration.mode).toBe("full");
+    expect(must(first.items[0]).evidence.anchor?.mode).toBe("full");
+    const entry = must(model.ledger.get(first.declaration.contract_id));
+    if (entry.status !== "active") throw new Error("fixture declaration is not active");
+    expect(entry.declaration.mode).toBe("Full");
+    expect(entry.declaration.items.length).toBe(Number(first.declaration.tree_size));
+    const r = await validate(model, { ledger: true });
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.stats.declarations).toBe(declarations);
+  });
+
+  it("fails a full-mode declaration whose entries differ from the served items", async () => {
+    const { model } = await publisherRunModel("full");
+    const entry = must(model.ledger.get(must(model.snapshots[0]).declaration.contract_id));
+    if (entry.status !== "active") throw new Error("fixture declaration is not active");
+    const items = [...entry.declaration.items];
+    items[0] = `${"0".repeat(64)}:${must(items[0]).split(":").slice(1).join(":")}`;
+    entry.declaration = { ...entry.declaration, items };
+    expectFailure(
+      await validate(model, { ledger: true }),
+      "ledger",
+      /full-mode items differ from the served items/,
+    );
+  });
+
+  it("fails a root-mode declaration that carries items", async () => {
+    const { model } = await publisherRunModel("root");
+    const entry = must(model.ledger.get(must(model.snapshots[0]).declaration.contract_id));
+    if (entry.status !== "active") throw new Error("fixture declaration is not active");
+    entry.declaration = { ...entry.declaration, items: ["00:"] };
+    expectFailure(
+      await validate(model, { ledger: true }),
+      "ledger",
+      /a root-mode declaration carries items/,
+    );
+  });
+});
+
+describe("ledger JSON API fetcher", () => {
+  const arg = {
+    publisher: PARTY,
+    observers: [],
+    feedId: "example-equity",
+    asOf: "2027-01-01T23:59:59Z",
+    specVersion: "0.1",
+    profiles: ["equity/0.1"],
+    methodologyHash: "a".repeat(64),
+    mode: "Root",
+    merkleRoot: "b".repeat(64),
+    items: [],
+    signingKeyId: "k",
+    supersedes: null,
+  };
+
+  it("normalizes a create argument", () => {
+    expect(parseDeclarationArgument(arg).mode).toBe("Root");
+    expect(parseDeclarationArgument({ ...arg, supersedes: { Some: "00ab" } }).supersedes).toBe(
+      "00ab",
+    );
+    expect(() => parseDeclarationArgument({ ...arg, mode: "Other" })).toThrow();
+  });
+
+  it("reads active, archived and missing contracts, with the bearer token and publisher filter", async () => {
+    const seen: { url: string; auth: string | null; body: unknown }[] = [];
+    const responses: Record<string, [number, unknown]> = {
+      active: [
+        200,
+        {
+          created: {
+            createdEvent: { templateId: TEMPLATE_ID, createArgument: arg, offset: 5 },
+            synchronizerId: "s",
+          },
+        },
+      ],
+      archived: [
+        200,
+        {
+          archived: { archivedEvent: { templateId: TEMPLATE_ID, offset: 9 }, synchronizerId: "s" },
+        },
+      ],
+      missing: [404, { code: "CONTRACT_EVENTS_NOT_FOUND" }],
+    };
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { contractId: string };
+      seen.push({ url, auth: new Headers(init.headers).get("authorization"), body });
+      const [status, payload] = must(responses[body.contractId]);
+      return new Response(JSON.stringify(payload), { status });
+    }) as typeof fetch;
+    const f = jsonApiDeclarationFetcher({
+      url: "http://ledger.invalid/",
+      token: async () => "t0k",
+      fetchImpl,
+    });
+    const ctx = { publisher_party: PARTY };
+    const active = await f.fetchDeclaration("active", ctx);
+    expect(active.status).toBe("active");
+    expect((await f.fetchDeclaration("archived", ctx)).status).toBe("archived");
+    expect((await f.fetchDeclaration("missing", ctx)).status).toBe("not_found");
+    expect(must(seen[0]).url).toBe("http://ledger.invalid/v2/events/events-by-contract-id");
+    expect(must(seen[0]).auth).toBe("Bearer t0k");
+    expect(
+      Object.keys(
+        (must(seen[0]).body as { eventFormat: { filtersByParty: object } }).eventFormat
+          .filtersByParty,
+      ),
+    ).toEqual([PARTY]);
+  });
+});
+
+describe("cli", () => {
+  it("exits 0 on a conforming feed and 1 on a broken one, 2 on bad usage", async () => {
+    const out: string[] = [];
+    const write = process.stdout.write.bind(process.stdout);
+    const errWrite = process.stderr.write.bind(process.stderr);
+    process.stdout.write = ((s: string) => {
+      out.push(s);
+      return true;
+    }) as typeof process.stdout.write;
+    process.stderr.write = ((s: string) => {
+      out.push(s);
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      server.model = await buildModel(server.base);
+      expect(await main(["validate", server.base, "--since", "c0"])).toBe(0);
+      expect(out.join("")).toMatch(/RESULT: PASS/);
+      must(must(must(server.model.snapshots[0]).items[0]).signature).sig = must(
+        must(must(server.model.snapshots[0]).items[1]).signature,
+      ).sig;
+      out.length = 0;
+      expect(await main(["validate", server.base, "--json"])).toBe(0);
+      expect(await main(["validate", server.base, "--since", "c0", "--json"])).toBe(1);
+      expect(out.join("")).toMatch(/"bad signature/);
+      expect(await main(["validate"])).toBe(2);
+      expect(await main(["validate", server.base, "--date", "27-1-1"])).toBe(2);
+      expect(await main(["validate", server.base, "--ledger"], {})).toBe(2);
+    } finally {
+      process.stdout.write = write;
+      process.stderr.write = errWrite;
+    }
+  });
+});

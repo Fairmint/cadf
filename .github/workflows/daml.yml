@@ -12,11 +12,15 @@
 #
 name: daml
 
+# Only changes under daml/ (or to this file) run it. GitHub does not apply `paths` to tag pushes, so a
+# daml-v* tag always runs it.
 on:
   push:
     branches: [main]
     tags: ['daml-v*']
+    paths: ['daml/**', '.github/workflows/daml.yml']
   pull_request:
+    paths: ['daml/**', '.github/workflows/daml.yml']
   workflow_dispatch:
 
 permissions:

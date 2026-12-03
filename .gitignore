@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.tgz
+coverage/
+
+# Daml build output
+daml/.daml/
+daml/test/.daml/
+daml/test/test-results.xml
