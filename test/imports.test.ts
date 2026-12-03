@@ -29,6 +29,24 @@ describe("the specifier scan", () => {
       "// import { j } from 'not-code';",
       '/** import "not-code-either"; */',
       'const k = "is required"; const meta = import.meta.url;',
+      // Strings and regexes that look like comments hide nothing.
+      'const l = "a/*";',
+      'import l1 from "pkg-l";',
+      'const l2 = "*/";',
+      'const m = "see //";import m1 from "pkg-m";',
+      "const n = /[\"'`]\\/\\*/; import n1 from 'pkg-n';",
+      // Comment markers and import lines inside strings and templates fake nothing.
+      "const o = \"import x from 'not-code-o'\";",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text holding a template literal
+      "const p = `${q}import x from 'not-code-p'${`${r}`}`;",
+      // String-named bindings.
+      'import x, { "quoted" as y } from "pkg-s";',
+      'export { "z" as "w" } from "pkg-t";',
+      // A multi-line import() call, and one with options.
+      'const u = await import(\n  "pkg-u"\n);',
+      'const v = await import("pkg-v", { with: { type: "json" } });',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text holding a template literal
+      "const w = import(`pkg-${x}`);",
     ].join("\n");
     expect(specifiersIn(text).sort()).toEqual(
       [
@@ -41,6 +59,14 @@ describe("the specifier scan", () => {
         "pkg-g",
         "<dynamic require>",
         "pkg-i",
+        "pkg-l",
+        "pkg-m",
+        "pkg-n",
+        "pkg-s",
+        "pkg-t",
+        "pkg-u",
+        "<dynamic import>",
+        "<dynamic import>",
       ].sort(),
     );
   });
