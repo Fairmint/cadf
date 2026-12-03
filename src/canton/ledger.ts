@@ -7,10 +7,12 @@
  * Idempotent by command id, which the ledger alone cannot guarantee: command
  * deduplication lasts only for the participant's deduplication period, and a
  * reply can be lost after the contract was created. So before every submit
- * the client looks for an active declaration with the same arguments and
- * confirms, from its update, that it was created by this command id; a
- * duplicate-command rejection is recovered the same way. A declaration that
- * matches but cannot be confirmed is an error, never a second create.
+ * the client reads the update of every active declaration for the same feed
+ * and `as_of` to find one created by this command id, whatever its
+ * arguments; a duplicate-command rejection is recovered the same way. One
+ * created by this command id with other arguments, one whose update cannot be
+ * read, or one with these arguments created by another command is an error,
+ * never a second create.
  *
  * Offers no archive: nothing here exercises a choice.
  */
@@ -293,7 +295,16 @@ export class CantonDeclarationLedger implements LedgerClient {
     return refFrom(tx, expected);
   }
 
-  /** An active declaration with these arguments, created by `commandId`, or null. */
+  /**
+   * An active declaration created by `commandId` with these arguments, or null.
+   *
+   * Looks the command up independently of the arguments: every active
+   * declaration of this publisher for the same feed and `as_of` (the command
+   * id names both) has its update read. One created by `commandId` with other
+   * arguments is an error, so a retry past the deduplication period never
+   * creates a second declaration; so is one whose update cannot be read, and
+   * one with these arguments created by another command.
+   */
   private async findExisting(
     expected: CreateArguments,
     commandId: string,
@@ -304,35 +315,49 @@ export class CantonDeclarationLedger implements LedgerClient {
       templateIds: [CADF_DECLARATION_TEMPLATE_ID],
       includeCreatedEventBlob: true,
     });
-    const candidates = (Array.isArray(active) ? active : [])
+    const sameSnapshot = (Array.isArray(active) ? active : [])
       .map((entry) => {
         if (!isRecord(entry) || !isRecord(entry.contractEntry)) return null;
         const js = entry.contractEntry.JsActiveContract;
         return isRecord(js) && isRecord(js.createdEvent) ? js.createdEvent : null;
       })
-      .filter(
-        (e): e is Record<string, unknown> =>
-          e !== null &&
-          isDeclarationTemplate(e.templateId) &&
-          argumentsMatch(e.createArgument, expected),
-      );
-    for (const event of candidates) {
+      .filter((e): e is Record<string, unknown> => {
+        if (e === null || !isDeclarationTemplate(e.templateId) || !isRecord(e.createArgument)) {
+          return false;
+        }
+        const a = e.createArgument;
+        return (
+          a.publisher === expected.publisher &&
+          a.feedId === expected.feedId &&
+          sameInstant(a.asOf, expected.asOf)
+        );
+      });
+    let unconfirmedMatch = false;
+    for (const event of sameSnapshot) {
+      const matches = argumentsMatch(event.createArgument, expected);
       const offset = Number(event.offset);
-      if (!Number.isSafeInteger(offset)) continue;
-      const tx = transactionFromResponse(
-        await this.options.api.getUpdateByOffset({
-          offset,
-          updateFormat: transactionsFor(parties),
-        }),
-      );
+      const tx = Number.isSafeInteger(offset)
+        ? transactionFromResponse(
+            await this.options.api.getUpdateByOffset({
+              offset,
+              updateFormat: transactionsFor(parties),
+            }),
+          )
+        : null;
       if (!tx) {
         throw new LedgerAnchorError(
-          `declaration ${String(event.contractId)} matches command ${commandId}, but its update at offset ${offset} cannot be read`,
+          `declaration ${String(event.contractId)} may have been created by command ${commandId}, but its update at offset ${String(event.offset)} cannot be read`,
         );
       }
-      if (tx.commandId === commandId) return refFrom(tx, expected);
+      if (tx.commandId === commandId) {
+        if (matches) return refFrom(tx, expected);
+        throw new LedgerAnchorError(
+          `command ${commandId} already created declaration ${String(event.contractId)} with different arguments`,
+        );
+      }
+      if (matches) unconfirmedMatch = true;
     }
-    if (candidates.length > 0) {
+    if (unconfirmedMatch) {
       throw new LedgerAnchorError(
         `an active declaration matches command ${commandId} but was created by another command`,
       );

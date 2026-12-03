@@ -227,6 +227,7 @@ describe("job replay under a freeze", () => {
         corrections: {
           running: async () => [],
           claim: async () => pending.shift() ?? null,
+          assign: async () => {},
           complete: async () => {},
           fail: async (id, error) => {
             throw new Error(`${id} ${error}`);
@@ -256,4 +257,25 @@ describe("job replay under a freeze", () => {
       "a1cc2455d6d6365e32e113c0f7837116dd5d12bc1ce1a5d18b60be6b584728a7",
     );
   }, 60_000);
+});
+
+describe("effectiveMethodology with a long base name", () => {
+  const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+
+  it("keeps the derived name within the schema's 128 characters", () => {
+    const short = effectiveMethodology(exampleMethodology(), [rec("tag", "customer")]);
+    const atLimit = { ...exampleMethodology(), name: "a".repeat(108) };
+    const fitting = effectiveMethodology(atLimit, [rec("tag", "customer")]);
+    expect(fitting.name).toBe(`${"a".repeat(108)}${short.name.slice(-20)}`);
+
+    const longA = { ...exampleMethodology(), name: `${"a".repeat(120)}-one` };
+    const longB = { ...exampleMethodology(), name: `${"a".repeat(120)}-two` };
+    const a = effectiveMethodology(longA, [rec("tag", "customer")]);
+    const b = effectiveMethodology(longB, [rec("tag", "customer")]);
+    expect(a.name).toHaveLength(128);
+    expect(a.name).toMatch(NAME_RE);
+    expect(a.name.startsWith("a".repeat(108))).toBe(true);
+    expect(a.name).not.toBe(b.name);
+    expect(effectiveMethodology(longA, [rec("tag", "customer")]).name).toBe(a.name);
+  });
 });

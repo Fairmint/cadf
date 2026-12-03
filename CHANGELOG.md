@@ -3,6 +3,30 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
+## 0.3.0
+
+Changed (breaking):
+
+- A correction request runs as the revision recorded with the new `CorrectionQueue.assign` before publication
+  (`runCorrection`'s `revision` option, `nextCorrectionRevision`), so a run stopped before
+  `complete` cannot publish a second one.
+  Implementations of `CorrectionQueue` must add `assign(id, revision)` and return the revision from
+  `running()` as `CorrectionTask.revision`.
+
+Fixed:
+
+- `effectiveMethodology` cuts a base name longer than 108 characters so the derived `.freeze-` name fits the
+  schema's 128 (its suffix then also hashes the full base name); shorter names are unchanged.
+- `CantonDeclarationLedger` finds a declaration by its command id whatever its arguments, so a retry
+  with other arguments after deduplication expired is refused instead of creating a second one.
+- The newest feed page (`/feed.json` and `/feed.atom` with no `since`) serves every item of the newest
+  snapshot and its corrections whatever `pageSize` or `limit` say (SPEC 9.2); they bound `since` pages only.
+- `MemoryFeedReader` orders publications, applies `settledBefore` and picks a key's first use by
+  instant, not text, so `…:00.5Z` sorts after `…:00Z`; `compareUtcTimestamps` (exported from
+  `@fairmint/cadf/server`) does the comparison.
+- The `AlertSink` docs no longer call what a sink receives restricted-safe: `snapshot` and `preview`
+  get full restricted reports, and a sink logs `report.summary` and `previewLines` instead.
+
 ## 0.2.0
 
 Added:

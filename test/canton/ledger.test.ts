@@ -258,3 +258,43 @@ describe("CantonDeclarationLedger", () => {
     expect(isReplayError(new Error("PERMISSION_DENIED"))).toBe(false);
   });
 });
+
+describe("CantonDeclarationLedger command identity past deduplication", () => {
+  it("refuses a retry with other arguments once deduplication has expired", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    await ledger.createDeclaration(ARGS, "cmd-1");
+    fake.dedupExpired = true;
+    await expect(
+      ledger.createDeclaration({ ...ARGS, merkle_root: "c".repeat(64) }, "cmd-1"),
+    ).rejects.toThrow(/already created declaration 00cid1 with different arguments/);
+    expect(fake.submits).toBe(1);
+    expect(fake.created.length).toBe(1);
+  });
+
+  it("still creates a correction for the same snapshot under a new command id", async () => {
+    const fake = new FakeLedger();
+    fake.dedupExpired = true;
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const first = await ledger.createDeclaration(ARGS, "cmd-r1");
+    const ref = await ledger.createDeclaration(
+      { ...ARGS, merkle_root: "c".repeat(64), supersedes: first.contract_id },
+      "cmd-r2",
+    );
+    expect(ref.contract_id).toBe("00cid2");
+    expect(fake.created.length).toBe(2);
+  });
+
+  it("refuses when a same-snapshot declaration's update cannot be read", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    await ledger.createDeclaration(ARGS, "cmd-1");
+    fake.dedupExpired = true;
+    // An update read that answers with no transaction (for example a pruned offset).
+    fake.getUpdateByOffset = (async () => ({})) as unknown as FakeLedger["getUpdateByOffset"];
+    await expect(
+      ledger.createDeclaration({ ...ARGS, merkle_root: "c".repeat(64) }, "cmd-1"),
+    ).rejects.toThrow(/cannot be read/);
+    expect(fake.created.length).toBe(1);
+  });
+});

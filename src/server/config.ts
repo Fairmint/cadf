@@ -21,7 +21,7 @@ export interface ServingConfig {
   declarationPackageId: string | null;
   /** Keys listed in configuration (retired keys, or keys not held by the active signer). */
   configuredKeys: SigningKey[];
-  /** Largest page served, from 1 to `MAX_PAGE_SIZE`. */
+  /** Largest `since` page served, from 1 to `MAX_PAGE_SIZE`. The newest page always holds the whole newest snapshot. */
   pageSize: number;
   /**
    * A publisher stamps `published_at` just before the transaction that saves

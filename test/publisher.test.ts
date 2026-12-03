@@ -17,6 +17,7 @@ import {
   MemoryStore,
   type Methodology,
   methodologyHash,
+  nextCorrectionRevision,
   type PublisherConfig,
   type PublisherContext,
   parseMethodology,
@@ -724,5 +725,44 @@ describe("frozen metrics", () => {
     const blocked = makeEnv({ methodology: withRule(base, CAP_TABLES, true, "cap-frozen") });
     failing(blocked, "example.registers");
     await expect(runSnapshot(blocked.ctx, "2026-12-31")).rejects.toThrow(/source unavailable/);
+  });
+});
+
+describe("corrections at an assigned revision", () => {
+  const SERIES = ["example.com/companies_onboarded_count"];
+
+  it("returns the assigned revision once it is published instead of opening another", async () => {
+    const env = makeEnv();
+    await runSnapshot(env.ctx, "2026-12-31");
+    const revision = await nextCorrectionRevision(env.ctx, "2026-12-31");
+    expect(revision).toBe(2);
+    env.overrides.set("example.com/companies_onboarded_count@2026-12-31", "999");
+    const first = await runCorrection(env.ctx, "2026-12-31", SERIES, { revision });
+    const again = await runCorrection(env.ctx, "2026-12-31", SERIES, { revision });
+    expect(again.key.revision).toBe(2);
+    expect(again.status).toBe("published");
+    expect(again.state.publish).toEqual(first.state.publish);
+    expect(env.ledger.declarations).toHaveLength(2);
+    expect(
+      await env.store.loadSnapshot({ feed_id: "example-equity", date: "2026-12-31", revision: 3 }),
+    ).toBeNull();
+    // A different series list is still refused for the finished revision.
+    await expect(
+      runCorrection(env.ctx, "2026-12-31", ["example.com/cap_tables_count"], { revision }),
+    ).rejects.toThrow(/correction of example.com\/companies_onboarded_count/);
+    // Without a revision, a new request corrects the date again.
+    expect(await nextCorrectionRevision(env.ctx, "2026-12-31")).toBe(3);
+  });
+
+  it("refuses a revision that is neither the latest nor the next", async () => {
+    const env = makeEnv();
+    await runSnapshot(env.ctx, "2026-12-31");
+    await expect(runCorrection(env.ctx, "2026-12-31", SERIES, { revision: 3 })).rejects.toThrow(
+      /not the correction to run/,
+    );
+    await expect(runCorrection(env.ctx, "2026-12-31", SERIES, { revision: 1 })).rejects.toThrow(
+      /2 or more/,
+    );
+    expect(env.ledger.declarations).toHaveLength(1);
   });
 });
