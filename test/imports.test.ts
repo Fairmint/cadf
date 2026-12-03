@@ -4,33 +4,50 @@
  * never moves in here (the canton anchor takes a structural ledger API, and
  * the runtime takes stores and sinks as interfaces).
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceFiles, specifiers, specifiersIn } from "./helpers/imports.js";
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
 
-function sources(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory()
-      ? sources(join(dir, e.name))
-      : e.name.endsWith(".ts")
-        ? [join(dir, e.name)]
-        : [],
-  );
-}
-
-const SPECIFIER =
-  /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+"([^"]+)"|\bimport\(\s*"([^"]+)"\s*\)/g;
-
-function specifiers(file: string): string[] {
-  const text = readFileSync(file, "utf8");
-  return [...text.matchAll(SPECIFIER)].map((m) => m[1] ?? m[2] ?? "");
-}
+describe("the specifier scan", () => {
+  it("catches every form a dependency can arrive in", () => {
+    const text = [
+      'import { a } from "pkg-a";',
+      "import type { B } from 'pkg-b';",
+      'import "pkg-c";',
+      "import 'pkg-d';",
+      'export * from "pkg-e";',
+      'const f = await import("pkg-f");',
+      "const g = require('pkg-g');",
+      "const h = require(name);",
+      "import {",
+      "  i, // a comment; with a semicolon",
+      '} from "pkg-i";',
+      "// import { j } from 'not-code';",
+      '/** import "not-code-either"; */',
+      'const k = "is required"; const meta = import.meta.url;',
+    ].join("\n");
+    expect(specifiersIn(text).sort()).toEqual(
+      [
+        "pkg-a",
+        "pkg-b",
+        "pkg-c",
+        "pkg-d",
+        "pkg-e",
+        "pkg-f",
+        "pkg-g",
+        "<dynamic require>",
+        "pkg-i",
+      ].sort(),
+    );
+  });
+});
 
 describe("imports", () => {
-  const files = sources(SRC);
+  const files = sourceFiles(SRC);
 
   it("finds the package's modules", () => {
     const dirs = new Set(files.map((f) => relative(SRC, f).split("/")[0]));
@@ -46,6 +63,19 @@ describe("imports", () => {
         .map((s) => `${relative(SRC, f)}: ${s}`),
     );
     expect(outside).toEqual([]);
+  });
+
+  it("declare no runtime or peer dependencies", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    for (const field of [
+      "dependencies",
+      "peerDependencies",
+      "optionalDependencies",
+      "bundleDependencies",
+      "bundledDependencies",
+    ]) {
+      expect(Object.keys(pkg[field] ?? {}), field).toEqual([]);
+    }
   });
 
   it("keep the canton anchor and the runtime apart from the validator", () => {

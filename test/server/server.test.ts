@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { fromBase64, toBase64 } from "../../src/core/bytes.js";
 import {
@@ -21,6 +22,7 @@ import {
   publishedSnapshotOf,
   signingKeys,
 } from "../../src/server/index.js";
+import { specifiers } from "../helpers/imports.js";
 import { BASE_PATH, type FeedFixture, ORIGIN, publishedFeed, request } from "./fixture.js";
 
 const SPKI_PREFIX = "302a300506032b6570032100";
@@ -271,13 +273,11 @@ describe("purity", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(5);
     for (const f of files) {
-      const text = readFileSync(new URL(f, dir), "utf8");
-      const specifiers = [
-        ...text.matchAll(/(?:^|\n)\s*(?:import|export)[^;]*?from\s+"([^"]+)"/g),
-      ].map((m) => m[1] ?? "");
       // No package import at all (no `@fairmint/*`, no database client): only relative files and node:*.
-      for (const s of specifiers) expect(s, `${f} imports ${s}`).toMatch(allowed);
-      expect(text, f).not.toMatch(/\bimport\s*\(/);
+      // The scan catches side-effect imports, require() and both quote styles; test/imports.test.ts
+      // checks the same for the whole package, and that package.json declares no dependencies.
+      for (const s of specifiers(fileURLToPath(new URL(f, dir))))
+        expect(s, `${f} imports ${s}`).toMatch(allowed);
     }
   });
 
