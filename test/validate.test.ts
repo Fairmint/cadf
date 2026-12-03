@@ -256,6 +256,17 @@ describe("profile rules", () => {
     ).toMatch(/not a key of profile/);
   });
 
+  it("report, not crash on, a dimension named like an Object.prototype member", async () => {
+    const item = await base();
+    for (const k of ["constructor", "toString", "__proto__"]) {
+      const result = checkItemProfile(
+        { ...item, metric: "example.com/flows", dimensions: { [k]: "x" } },
+        profiles,
+      );
+      expect(result.errors).toEqual([]);
+    }
+  });
+
   it("accept extension keys outside the profile vocabulary", async () => {
     const item = await base();
     for (const metric of [

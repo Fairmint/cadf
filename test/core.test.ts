@@ -51,6 +51,14 @@ describe("canonical JSON", () => {
     expect(() => canonicalize(new Date())).toThrow(/plain objects/);
     expect(() => canonicalize("\ud800")).toThrow(/surrogate/);
   });
+  it("rejects sparse arrays instead of dropping their holes", () => {
+    expect(() => canonicalize(new Array(1))).toThrow();
+    expect(() => canonicalize(new Array(2))).toThrow();
+    const holed: string[] = ["1", "2"];
+    holed.length = 3; // index 2 is a hole
+    expect(() => canonicalize(holed)).toThrow();
+    expect(canonicalize(["1", "2"])).toBe('["1","2"]');
+  });
   it("strict parser rejects duplicates, numbers and trailing data", () => {
     expect(() => parseStrictJson('{"a":"1","a":"1"}')).toThrow(/duplicate/);
     expect(() => parseStrictJson('{"a":1}')).toThrow(/numbers/);
