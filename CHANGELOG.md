@@ -3,6 +3,48 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
+## 0.5.0
+
+Changed (breaking):
+
+- Feed-scoped routes (SPEC 9, owner decision: one publisher base URL can serve several feeds).
+  Discovery, `/methodology/<name>` and `/keys/<key_id>` stay at the base URL, and discovery lists every
+  feed; each feed's pages, Atom feed and archive move under its id: `/<feed_id>/feed.json`,
+  `/<feed_id>/feed.atom`, `/<feed_id>/archive/<date>`. Consumers MUST take `feed_url`, `atom_url` and
+  `archive_url_template` from discovery and not construct them; the table is the reference layout.
+  `spec_version` stays `0.1`: the specification is a pre-1.0 draft, no document shape changes (only
+  the URLs discovery lists), and there are no external consumers yet. A publisher on 0.4 moves its feed
+  routes under `/<feed_id>/` when it upgrades (apiv2: `/cadf/<feed_id>/...`).
+- `@fairmint/cadf/server`: the handlers take a `FeedHost` (`{ feeds: FeedServerContext[] }`; a single
+  `FeedServerContext` is a host of one feed). `feedJsonResponse`, `feedAtomResponse` and
+  `archiveResponse` take the feed id after the host and answer 404 `feed_not_found` for a feed the host
+  does not serve; `discoveryResponse`, `methodologyResponse` and `keyResponse` answer for every feed.
+  A host whose feeds disagree on base URL, network, publisher, observers or declaration package id,
+  list a feed twice, or use the reserved feed ids `keys` or `methodology` answers 503
+  `host_misconfigured`. `feedUrls(base, feedId)` takes the feed id; `publisherUrls(base)` builds the
+  publisher-wide URLs. `buildDiscovery` takes `feeds: DiscoveryFeedInput[]`.
+- The package has two runtime dependencies, `@noble/hashes` 2.4.0 and `@noble/curves` 2.4.0 (exact
+  pins), for SHA-256 and Ed25519 in `core`, which no longer imports `node:crypto` or uses `Buffer`:
+  randomness is `crypto.getRandomValues`. Signatures and hashes are byte-identical (the test vectors
+  are unchanged). Ed25519 verification is strict RFC 8032 (no ZIP-215 relaxations).
+
+Added:
+
+- `@fairmint/cadf/consumer`, browser-safe: `discover` and `selectFeed`, `pollFeed` with a stored
+  cursor (`start` first, `next` while `has_more`, `If-None-Match` on an idle poll), `verifyItem`
+  (schema, id, signature under a discovery key valid at the record time, inclusion, methodology,
+  release, profile), `verifyArchive` (roots rebuilt, revision chain, items bound to their archived
+  snapshot), `ItemStore` (SPEC 3.1: replays skipped, conflicts and items with no canonical form
+  flagged and never replaced, corrections applied, `toJSON`/`fromJSON`) and `syncFeed`. Every call takes
+  an injectable `fetch`. See `docs/consuming.md`.
+- `@fairmint/cadf/validate` exports the item and snapshot checks `validateFeed` runs, as pure
+  functions (`itemIdErrors`, `correctionErrors`, `itemSignatureErrors`, `releaseProblems`,
+  `methodologyErrors`, `snapshotRootErrors`, `snapshotChainErrors`, `itemDeclarationErrors`); the
+  consumer runs the same ones. An archived snapshot that lists an item id twice now fails.
+- `@fairmint/cadf/core` exports `randomBytes`.
+- CI type-checks `consumer` and `core` without Node types (`tsconfig.browser.json`), bundles them for
+  the browser with esbuild in the tests and from the packed tarball, and fails on any `node:` import.
+
 ## 0.4.0
 
 Added:

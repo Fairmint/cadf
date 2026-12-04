@@ -1,7 +1,7 @@
 # Operating a CADF feed
 
-This page is informative. It explains, in plain words, how a CADF feed runs day to day: what a
-snapshot holds, when a number may change, and what an operator can and cannot do. The rules
+This page is informative. It explains, in plain words, how a CADF feed runs day to day: where it
+is served, what a snapshot holds, when a number may change, and what an operator can and cannot do. The rules
 themselves are in the specification ([`spec/SPEC.md`](../spec/SPEC.md)) and in how to check them
 ([`spec/VERIFY.md`](../spec/VERIFY.md)). Where this page and the specification differ, the
 specification wins.
@@ -9,6 +9,34 @@ specification wins.
 The examples use the illustrative methodology
 [`spec/examples/methodology.json`](../spec/examples/methodology.json): the `equity` profile keys
 `equity/valuation_usd` and `equity/holders_count`, and extension keys under `example.com/`.
+
+## Routes
+
+One base URL can serve several feeds of the same publisher
+([SPEC 9](../spec/SPEC.md#9-documents-and-routes)). What belongs to the publisher is served once,
+at the base URL; what belongs to one feed is under that feed's id. In the reference server
+(`@fairmint/cadf/server`) each route is one handler, and a host passes it a `FeedHost` (every
+feed's `FeedServerContext`; a single context is a host of one feed):
+
+| Route | Scope | Handler |
+| --- | --- | --- |
+| `/.well-known/canton-asset-feed.json` | Publisher: lists every feed and every signing key | `discoveryResponse(host)` |
+| `/methodology/<name>` | Publisher | `methodologyResponse(host, name)` |
+| `/keys/<key_id>` | Publisher | `keyResponse(host, keyId)` |
+| `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query)` |
+| `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query)` |
+| `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date)` |
+
+A feed-scoped handler answers 404 `feed_not_found` for a feed id the host does not serve. Every
+feed of a host shares its base URL, network, publisher, observers and declaration package id; a
+host whose feeds disagree, list a feed twice, or use the reserved feed ids `keys` or
+`methodology` answers 503 `host_misconfigured`. `feedUrls(base, feedId)` and
+`publisherUrls(base)` build the URLs, so the publisher's `methodology_url` and the discovery
+document agree.
+
+A consumer never builds these paths itself: it reads the discovery document and takes each feed's
+`feed_url`, `atom_url` and `archive_url_template` from it ([Consuming a CADF feed](consuming.md)).
+Adding a second feed is therefore invisible to existing consumers.
 
 ## Metrics are configuration
 
