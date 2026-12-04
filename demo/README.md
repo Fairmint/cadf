@@ -5,12 +5,13 @@ store it. It runs `@fairmint/cadf/consumer` in the browser against a public feed
 and each HTTP request, then gives the code to do the same. It reads only what the feed serves to
 anyone: no sign-in, no private data.
 
-| Tab | What it shows |
+| Part | What it shows |
 | --- | --- |
-| Run the integration | The consumer's steps, live: discovery, the feed and its signing keys, a poll from `start` following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`), the cursor stored. "Poll again" polls from the stored cursor; "Read from start again" shows replays skipped; a conflict (an id served with other bytes) is flagged. |
-| Reports | The stored items by snapshot date and revision: value or held state (the held reason and next release from the served `release` block), anchor details, archive binding and a badge per check. |
-| Integrate | [`examples/cadf-consumer.mjs`](examples/cadf-consumer.mjs), a complete Node.js consumer (cursor and store in a file keyed by base URL and `feed_id`, JSONL output with `item_id` and `replaces`), a browser snippet, and `cadf validate`. |
-| What a consumer does | The checklist, and the optional on-ledger check. |
+| Metrics tab | One card per metric: its latest verified value and a sparkline. A card opens the metric's chart, its values by date and, for each date, the release, the checks, the Canton anchor and the item as served. A value that failed verification, failed its archive or is in conflict is marked "Not verified" and left out of the chart as a gap. |
+| Code tab | [`examples/cadf-consumer.mjs`](examples/cadf-consumer.mjs), a complete Node.js consumer (cursor and store in a file keyed by base URL and `feed_id`, JSONL output with `item_id` and `replaces`), a browser snippet, and `cadf validate`. |
+| Status button | What the store holds (verified, with warnings, or how many items are not verified). It opens the consumer's steps: discovery, the feed and its signing keys, a poll following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`) and the cursor stored, each with its HTTP requests. "Poll again" polls from the stored cursor; "Start over" starts a new consumer. |
+
+The page uses [Mantine](https://mantine.dev) components with their defaults and no custom CSS.
 
 The publisher is picked with `?feed=`: `devnet` (the default, `https://apiv2.dev.fairmint.co/cadf`),
 `mainnet` (not live yet) or any base URL (`http` or `https`). `?feed_id=` picks one feed when the
