@@ -1,5 +1,6 @@
 import type { Discovery, DiscoveryFeed, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { useId, useState } from "react";
+import { ANCHOR_AS_SERVED, reportsPassTitle } from "../lib/canton";
 import {
   describeMetric,
   dimensionsLabel,
@@ -11,7 +12,7 @@ import {
 } from "../lib/format";
 import { buildReport, failedSnapshots, type SnapshotView } from "../lib/reports";
 import { CHECK_NAMES, checkCoverage, type ItemRecord } from "../lib/session";
-import { Badge, Callout, CheckBadge, Fact, Hash } from "./ui";
+import { Badge, Breakable, Callout, CheckBadge, Fact, Hash } from "./ui";
 
 type Methodologies = ReadonlyMap<string, MethodologyFetch>;
 
@@ -54,7 +55,7 @@ function PublisherCard({
           <Hash value={doc.publisher.party_id} keep={14} />
         </Fact>
         <Fact label="Feed id">
-          <code>{feed.feed_id}</code>
+          <Breakable value={feed.feed_id} />
         </Fact>
         <Fact label="Profiles">{feed.profiles.join(", ")}</Fact>
         <Fact label="Methodology">
@@ -63,9 +64,9 @@ function PublisherCard({
           </a>
         </Fact>
         <Fact label="Declaration template">
-          <code>{doc.declaration_template.package_name}</code>
+          <Breakable value={doc.declaration_template.package_name} />
           <br />
-          <code>{doc.declaration_template.template}</code>
+          <Breakable value={doc.declaration_template.template} />
           {doc.declaration_template.package_id ? (
             <>
               <br />
@@ -116,10 +117,10 @@ function ItemRow({
     <tr data-item-id={item.item_id} data-key={record.key}>
       <th scope="row" data-label="Metric">
         <span className="metric-name">{info.name}</span>
-        <code className="metric-key">
-          {item.metric}
-          {Object.keys(item.dimensions).length > 0 ? ` · ${dimensionsLabel(item.dimensions)}` : ""}
-        </code>
+        <Breakable
+          className="metric-key"
+          value={`${item.metric}${Object.keys(item.dimensions).length > 0 ? ` · ${dimensionsLabel(item.dimensions)}` : ""}`}
+        />
         {info.description ? (
           <span className="metric-description" title={info.description}>
             {info.description}
@@ -241,6 +242,7 @@ function SnapshotCard({
       </div>
       <details className="anchor-details">
         <summary>Anchor on Canton</summary>
+        <p className="small muted">{ANCHOR_AS_SERVED}</p>
         <dl className="facts">
           <Fact label="Declaration contract">
             {snapshot.contractId ? <Hash value={snapshot.contractId} /> : "none"}
@@ -355,13 +357,14 @@ export function ReportsPanel({
       ) : verified === total && conflicts === 0 && archiveFailures === 0 ? (
         <Callout
           tone={notRun.length > 0 ? "warn" : "ok"}
-          title={`${plural(total, "item")} in ${plural(report.dates.length, "date")}: ${notRun.length > 0 ? "no check failed" : "all verified"}`}
+          title={reportsPassTitle(total, report.dates.length, notRun.length === 0)}
         >
           {notRun.length > 0
             ? `No check failed, but ${notRun.join(", ")} did not run on every item. Every other check passed: `
             : "Every item's "}
           {passedChecks.join(", ")}; every snapshot root rebuilds from the archive, and every item
-          is the archive's item at its leaf.
+          is the archive's item at its leaf. None of this asks the ledger whether a declaration is
+          there and still active.
         </Callout>
       ) : (
         <Callout

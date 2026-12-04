@@ -1,3 +1,5 @@
+import { LEDGER_CHECK_URL } from "../lib/canton";
+
 const SPEC = "https://github.com/Fairmint/cadf/blob/main/spec/SPEC.md";
 const VERIFY = "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md";
 const DAML = "https://github.com/Fairmint/cadf/blob/main/daml/README.md";
@@ -63,13 +65,20 @@ export function ChecklistPanel({ baseUrl }: { readonly baseUrl: string }) {
         </ol>
       </section>
       <section className="card" aria-labelledby="ledger-title">
-        <h2 id="ledger-title" className="card-title">
-          Optional: check the declarations on Canton
+        <h2 id="ledger-title" className="card-title" tabIndex={-1}>
+          Check on Canton (not done by this page)
         </h2>
         <p>
           Each snapshot's Merkle root is anchored in a <code>CadfDeclaration</code> contract on
-          Canton. The checks above prove an item is committed in the root the feed names; reading
-          the declaration on the ledger proves the publisher declared that root.
+          Canton. The checks above use only what the publisher serves: they prove an item is
+          committed in the root the feed names. Only reading the declaration on the ledger proves
+          the publisher declared that root and the contract is still active. This page does not do
+          that.
+        </p>
+        <p>
+          Today that check needs Ledger API access as a party that sees the declarations: the
+          publisher or one of the observer parties discovery lists (
+          <a href={LEDGER_CHECK_URL}>VERIFY: Check a declaration on Canton</a>).
         </p>
         <ol className="checklist">
           <li>
@@ -82,16 +91,21 @@ export function ChecklistPanel({ baseUrl }: { readonly baseUrl: string }) {
           </li>
           <li>
             <strong>Send the publisher your party id</strong> and ask to be added as an observer of
-            its declarations. Discovery lists the observer parties.
+            its declarations.
           </li>
           <li>
             <strong>
               Run <code>cadf validate --ledger</code>
             </strong>{" "}
-            with a Ledger JSON API token that acts as your party. It reads each declaration and
-            checks its root, tree size, record time and mode against the feed.
+            with a Ledger JSON API token that acts as your party. For each snapshot it reads the
+            declaration, checks that it is still active, and checks its fields against the archive
+            and its update id and record time against the anchor.
           </li>
         </ol>
+        <p className="hint">
+          A route for parties that are not observers, through explicit disclosure, is planned. It is
+          not available yet.
+        </p>
       </section>
       <p className="hint">
         The <code>@fairmint/cadf</code> npm package is restricted for now; access is available on

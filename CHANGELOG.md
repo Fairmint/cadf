@@ -3,6 +3,36 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
+## 0.6.0
+
+Changed (breaking):
+
+- `ItemStore`: `add` keeps its own deep-frozen snapshot of each item, taken when it is added, so
+  changing the caller's object afterwards changes nothing held. Held copies (`StoredItem` and its
+  `raw`) are now frozen, and every read (`copiesOf`, `effective`, `unverified`, the items in
+  `toJSON()`) returns frozen copies or fresh containers. Code that mutated a returned item throws a
+  `TypeError` in strict mode and must copy it first. A value JSON text cannot carry is `invalid` and
+  not held: a cycle, a function, a symbol or bigint, a non-finite number, a hole or `undefined` in an
+  array, an accessor property, or an object that is not a plain object or array (a `Date`, `Map`,
+  `Set` or class instance). So a held copy restores from `toJSON` / `fromJSON` with the same bytes.
+
+Demo:
+
+- The browser snippet on the Integrate tab uses `syncFeed`, so it re-checks unverified copies on
+  each poll.
+- The Reports tab wraps long keys and ids after their separators instead of overflowing.
+- "Poll again" and "Read from start again" re-check every held copy that is not verified, as
+  `syncFeed` does. A copy that failed on a methodology or archive fetch error is verified on the next
+  run, its record is updated, and the step log and the run history say how many held copies were
+  re-checked and now pass (on "Read from start again", the held copies received again count too).
+- The page says it does not check Canton: a notice under the header whose link opens the on-ledger
+  step, a qualified run outcome ("verified from the served data; not checked on Canton" for `ok`; a
+  `warn` or `fail` run is never called verified) and Reports summary, a feed picker that says a feed
+  declares Canton anchors (not checked here), a line under each snapshot's
+  anchor values saying they were not checked against the ledger, and a "Check on Canton (not done by
+  this page)" step on the "What a consumer does" tab that points to `cadf validate --ledger` for an
+  observer party. A route for parties that are not observers (explicit disclosure) is planned.
+
 ## 0.5.0
 
 Consumer and server fixes (same release):

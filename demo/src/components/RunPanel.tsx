@@ -1,3 +1,4 @@
+import { runFinishedLine } from "../lib/canton";
 import type { RunMode, RunSummary, Step, StepStatus } from "../lib/session";
 import { Badge, type Tone } from "./ui";
 
@@ -136,7 +137,7 @@ export function RunPanel({
         </button>
       </div>
       <p className="visually-hidden" aria-live="polite">
-        {live ?? (current ? `Run ${current.run} finished: ${current.outcome}` : "")}
+        {live ?? (current ? runFinishedLine(current.run, current.outcome) : "")}
       </p>
       {activeMode !== null || current ? (
         <h3 className="run-title">
@@ -153,6 +154,9 @@ export function RunPanel({
       ) : (
         <p className="muted">Pick a publisher to start.</p>
       )}
+      {!busy && current ? (
+        <p className="small muted run-outcome">{runFinishedLine(current.run, current.outcome)}</p>
+      ) : null}
       {runs.length > 1 ? (
         <section aria-labelledby="history-title" className="history">
           <h3 id="history-title">Earlier runs in this session</h3>
@@ -162,6 +166,9 @@ export function RunPanel({
                 Run {r.run} ({MODE_WORDS[r.mode].toLowerCase()}): {r.counts.received} received,{" "}
                 {r.counts.added} added, {r.counts.replays} replays skipped, {r.counts.conflicts}{" "}
                 conflicts
+                {r.counts.rechecked > 0
+                  ? `, ${r.counts.rechecked} held re-checked (${r.counts.upgraded} now verified)`
+                  : ""}
               </li>
             ))}
           </ol>
