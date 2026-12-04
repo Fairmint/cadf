@@ -35,6 +35,21 @@ export function formatTimestamp(timestamp: string): string {
   return m ? `${m[1]} ${m[2]} UTC` : timestamp;
 }
 
+const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** A `YYYY-MM-DD` date (or a timestamp's date) as `Dec 3, 2026`; anything else unchanged. */
+export function formatDate(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? date : DATE.format(d);
+}
+
+/** A number for a chart axis: `1.2K`, `$3.4M`. */
+export function compactValue(n: number, unit: string): string {
+  const number = COMPACT.format(n);
+  return unit === "usd" ? `$${number}` : number;
+}
+
 /** The UTC date of an RFC 3339 timestamp. */
 export function dateOf(timestamp: string): string {
   return timestamp.slice(0, 10);
