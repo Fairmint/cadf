@@ -77,7 +77,7 @@ export function IntegratePanel({
         <p>
           <code>cadf validate</code> runs every check this page runs, over the whole history, and
           exits 0 only when all pass. <code>--ledger</code> adds the on-ledger check of each
-          declaration, for a party that can read them.
+          declaration, which this page does not do, for a party that can read them.
         </p>
         <CodeBlock language="sh" label="cadf validate" code={cliCommands(baseUrl, feedId)} />
       </section>

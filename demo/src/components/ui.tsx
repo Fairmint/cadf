@@ -171,13 +171,19 @@ export function Callout({
   tone,
   title,
   children,
+  note = false,
 }: {
   readonly tone: Tone;
   readonly title: string;
   readonly children?: ReactNode;
+  /** A standing notice (role="note") rather than a result. */
+  readonly note?: boolean;
 }) {
   return (
-    <div className={`callout callout-${tone}`} role={tone === "fail" ? "alert" : undefined}>
+    <div
+      className={`callout callout-${tone}`}
+      role={tone === "fail" ? "alert" : note ? "note" : undefined}
+    >
       <p className="callout-title">{title}</p>
       {children ? <div className="callout-body">{children}</div> : null}
     </div>

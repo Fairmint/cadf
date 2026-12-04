@@ -364,6 +364,10 @@ h1 {
   background: var(--info-soft);
 }
 
+.site-header .callout {
+  max-width: 75ch;
+}
+
 .callout-muted {
   border-left-color: var(--muted);
 }

@@ -23,6 +23,13 @@ Demo:
   `syncFeed` does. A copy that failed on a methodology or archive fetch error is verified on the next
   run, its record is updated, and the step log and the run history say how many held copies were
   re-checked and now pass (on "Read from start again", the held copies received again count too).
+- The page says it does not check Canton: a notice under the header whose link opens the on-ledger
+  step, a qualified run outcome ("verified from the served data; not checked on Canton" for `ok`; a
+  `warn` or `fail` run is never called verified) and Reports summary, a feed picker that says a feed
+  declares Canton anchors (not checked here), a line under each snapshot's
+  anchor values saying they were not checked against the ledger, and a "Check on Canton (not done by
+  this page)" step on the "What a consumer does" tab that points to `cadf validate --ledger` for an
+  observer party. A route for parties that are not observers (explicit disclosure) is planned.
 
 ## 0.5.0
 

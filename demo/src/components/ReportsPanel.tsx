@@ -1,5 +1,6 @@
 import type { Discovery, DiscoveryFeed, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { useId, useState } from "react";
+import { ANCHOR_AS_SERVED, reportsPassTitle } from "../lib/canton";
 import {
   describeMetric,
   dimensionsLabel,
@@ -241,6 +242,7 @@ function SnapshotCard({
       </div>
       <details className="anchor-details">
         <summary>Anchor on Canton</summary>
+        <p className="small muted">{ANCHOR_AS_SERVED}</p>
         <dl className="facts">
           <Fact label="Declaration contract">
             {snapshot.contractId ? <Hash value={snapshot.contractId} /> : "none"}
@@ -355,13 +357,14 @@ export function ReportsPanel({
       ) : verified === total && conflicts === 0 && archiveFailures === 0 ? (
         <Callout
           tone={notRun.length > 0 ? "warn" : "ok"}
-          title={`${plural(total, "item")} in ${plural(report.dates.length, "date")}: ${notRun.length > 0 ? "no check failed" : "all verified"}`}
+          title={reportsPassTitle(total, report.dates.length, notRun.length === 0)}
         >
           {notRun.length > 0
             ? `No check failed, but ${notRun.join(", ")} did not run on every item. Every other check passed: `
             : "Every item's "}
           {passedChecks.join(", ")}; every snapshot root rebuilds from the archive, and every item
-          is the archive's item at its leaf.
+          is the archive's item at its leaf. None of this asks the ledger whether a declaration is
+          there and still active.
         </Callout>
       ) : (
         <Callout

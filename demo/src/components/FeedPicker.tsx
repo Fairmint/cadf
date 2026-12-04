@@ -139,7 +139,8 @@ export function FeedList({
             <span>
               <strong>{f.title}</strong> <code>{f.feed_id}</code>
               <small>
-                {f.mode} mode · {f.anchored ? "anchored on Canton" : "not anchored"} ·{" "}
+                {f.mode} mode ·{" "}
+                {f.anchored ? "declares Canton anchors (not checked here)" : "no anchors"} ·{" "}
                 {f.profiles.join(", ")}
               </small>
             </span>

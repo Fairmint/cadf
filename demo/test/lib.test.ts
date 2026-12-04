@@ -1,6 +1,14 @@
 import type { CadfItem } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
 import {
+  ANCHOR_AS_SERVED,
+  LEDGER_CHECK_URL,
+  NO_CANTON_TEXT,
+  NO_CANTON_TITLE,
+  reportsPassTitle,
+  runFinishedLine,
+} from "../src/lib/canton";
+import {
   describeMetric,
   dimensionsLabel,
   formatValue,
@@ -157,5 +165,39 @@ describe("tabs", () => {
     // A snapshot anchor (a Reports "Supersedes" link) is not a tab: the tab stays.
     expect(tabFromHash("#snapshot-abc")).toBeNull();
     expect(tabFromHash("")).toBeNull();
+  });
+});
+
+describe("canton wording", () => {
+  it("qualifies a finished run so it never reads as an on-ledger check", () => {
+    expect(runFinishedLine(1, "ok")).toBe(
+      "Run 1 finished: ok (verified from the served data; not checked on Canton).",
+    );
+    expect(runFinishedLine(2, "warn")).toBe(
+      "Run 2 finished: warn (some items did not pass or need attention; not checked on Canton).",
+    );
+    expect(runFinishedLine(2, "warn")).not.toContain("verified");
+    expect(runFinishedLine(3, "fail")).toBe(
+      "Run 3 finished: fail (the run stopped; see the failed step).",
+    );
+    expect(runFinishedLine(1, "pick-feed")).not.toContain("verified");
+  });
+
+  it("qualifies the Reports summary", () => {
+    expect(reportsPassTitle(6, 1, true)).toBe(
+      "6 items in 1 date: all verified from the served data; not checked on Canton",
+    );
+    expect(reportsPassTitle(1, 2, false)).toBe(
+      "1 item in 2 dates: no check failed; not checked on Canton",
+    );
+  });
+
+  it("says the page does not check Canton and the anchor is as served", () => {
+    expect(NO_CANTON_TITLE).toBe("This page does not check Canton");
+    expect(NO_CANTON_TEXT).toContain("on the ledger and still active");
+    expect(ANCHOR_AS_SERVED).toContain("did not check them against the ledger");
+    expect(LEDGER_CHECK_URL).toBe(
+      "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton",
+    );
   });
 });
