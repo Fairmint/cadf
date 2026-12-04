@@ -115,6 +115,13 @@ describe("examples/cadf-consumer.mjs", () => {
     expect(run.code).toBe(1);
     expect(run.stderr).toContain("NOT VERIFIED");
     expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
+    // Invalid for good: the store keeps the copy, so every later run exits 1 and names it.
+    const again = await runScript();
+    expect(again.stdout).toContain("0 received");
+    expect(again.code).toBe(1);
+    expect(again.stderr).not.toContain("NOT VERIFIED");
+    expect(again.stderr).toContain(`not verified yet: ${String(tampered.item_id)}:r3`);
+    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
   });
 
   it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
@@ -198,6 +205,35 @@ describe("examples/cadf-consumer.mjs with held copies that are not verified yet"
       const ids = await itemIds();
       expect(ids).toHaveLength(6);
       expect(new Set(ids).size).toBe(6);
+    } finally {
+      pub.items = six;
+    }
+  });
+
+  it("never writes a conflicted id, even when a polled replay upgrades its held copy", async () => {
+    const six = pub.items.slice(0, 6);
+    pub.items = six;
+    dir = join(project, "cadf-data-conflict-replay");
+    pub.failPaths.add(METHODOLOGY);
+    try {
+      const first = await runScript();
+      expect(first.code).toBe(1);
+      expect(await itemIds()).toEqual([]);
+    } finally {
+      pub.failPaths.clear();
+    }
+    // A different copy of the first item under the same id, then its original bytes again.
+    const original = six[0] as (typeof six)[number];
+    const id = String(original.item_id);
+    pub.items = [...six, { ...structuredClone(original), value: "1" }, structuredClone(original)];
+    try {
+      const second = await runScript();
+      expect(second.stderr).toContain(`CONFLICT ${id}: served with two different contents`);
+      expect(second.code).toBe(1);
+      const ids = await itemIds();
+      expect(ids).not.toContain(id);
+      expect(ids).toHaveLength(5);
+      expect(new Set(ids).size).toBe(5);
     } finally {
       pub.items = six;
     }

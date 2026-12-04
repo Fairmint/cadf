@@ -48,7 +48,10 @@ export function IntegratePanel({
           <code>item_id</code> and <code>replaces</code>; a copy that failed on a network error is
           checked again on every run and written when it passes. It exits 1 while an item fails a
           check, a held copy is not verified yet, or an id is served with two different contents,
-          and 2 when the feed cannot be read (the cursor is then unchanged).
+          and 2 when the feed cannot be read (the cursor is then unchanged). The store never drops a
+          copy, so an item that is invalid for good (a bad signature, a tampered value) or an id in
+          conflict keeps every later run at exit 1, naming it, until the publisher resolves it and
+          the entry for that feed is removed from <code>state.json</code>.
         </p>
         <CodeBlock
           language="js"

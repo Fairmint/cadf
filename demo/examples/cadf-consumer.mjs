@@ -24,6 +24,13 @@
  * (each run checks those again), or an item_id was served with two different
  * contents (a conflict); 2 when the feed could not be read (the stored cursor
  * is then unchanged, so the next run retries safely).
+ *
+ * The store keeps every copy it received and never drops one. A copy that failed
+ * on a network error passes on a later run; one that is invalid for good (a bad
+ * signature, a value that does not match its archived snapshot, a tampered copy)
+ * or an item_id in conflict never does, so every later run exits 1 too, naming
+ * it, until the publisher's problem is resolved and this feed's entry is removed
+ * from state.json (the next run then polls the feed from the start again).
  */
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -114,9 +121,18 @@ async function main() {
       console.error(`NOT VERIFIED ${String(raw.item_id)}: ${problems.join("; ")}`);
     }
     // New and verified, or a held copy that failed earlier and this replay of it passed.
+    // Never an id in conflict: no copy of it is used, whichever one verified.
     const verifiedNow = added.outcome === "added" || (added.outcome === "replay" && added.upgraded);
-    if (verifiedNow && ok && verification.item && !written.has(verification.item.item_id)) {
-      written.add(verification.item.item_id);
+    const id = verification.item?.item_id;
+    if (
+      verifiedNow &&
+      ok &&
+      verification.item &&
+      id !== undefined &&
+      !written.has(id) &&
+      !store.conflicts().has(id)
+    ) {
+      written.add(id);
       lines += outputLine(verification.item);
     }
   }
