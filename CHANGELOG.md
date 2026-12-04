@@ -11,8 +11,10 @@ Changed (breaking):
   changing the caller's object afterwards changes nothing held. Held copies (`StoredItem` and its
   `raw`) are now frozen, and every read (`copiesOf`, `effective`, `unverified`, the items in
   `toJSON()`) returns frozen copies or fresh containers. Code that mutated a returned item throws a
-  `TypeError` in strict mode and must copy it first. A value that is not JSON (a cycle, a function)
-  is `invalid`.
+  `TypeError` in strict mode and must copy it first. A value JSON text cannot carry is `invalid` and
+  not held: a cycle, a function, a symbol or bigint, a non-finite number, a hole or `undefined` in an
+  array, an accessor property, or an object that is not a plain object or array (a `Date`, `Map`,
+  `Set` or class instance). So a held copy restores from `toJSON` / `fromJSON` with the same bytes.
 
 Demo:
 

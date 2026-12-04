@@ -230,6 +230,46 @@ describe("ConsumerSession", () => {
     }
   });
 
+  it("updates the record when a replay passes the methodology check but fails archive binding", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    expect(session.records.every((r) => r.verification.checks.methodology.status === "fail")).toBe(
+      true,
+    );
+    pub.failPaths.clear();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ replays: 6, rechecked: 6, upgraded: 0 });
+    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) {
+      // The latest check: the methodology passes now, the archive does not.
+      expect(r.verification.ok).toBe(true);
+      expect(r.verification.checks.methodology.status).toBe("pass");
+      expect(r.archiveProblems.length).toBeGreaterThan(0);
+      expect(r.archiveProblems.join(" ")).not.toMatch(/methodology/);
+    }
+  });
+
+  it("updates the record when a replay still fails the same way", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const before = session.records.map((r) => r.verification);
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ replays: 6, rechecked: 6, upgraded: 0 });
+    expect(session.records).toHaveLength(6);
+    for (const [k, r] of session.records.entries()) {
+      // The record holds this run's check, not the first run's.
+      expect(r.verification).not.toBe(before[k]);
+      expect(r.verification.ok).toBe(true);
+      expect(r.archiveProblems.length).toBeGreaterThan(0);
+    }
+  });
+
   it("re-checks held copies on 'poll again' after the methodology fetch failed", async () => {
     const pub = fakePublisher();
     pub.failPaths.add("/methodology/example-equity-0.1");
