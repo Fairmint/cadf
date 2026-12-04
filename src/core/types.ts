@@ -216,6 +216,19 @@ export interface ArchiveDeclaration {
   merkle_root: string;
   tree_size: string;
   created_event_blob: string | null;
+  /**
+   * The declaration's template id in package-id form
+   * (`<package id>:Cadf.Declaration:CadfDeclaration`), as the ledger reported
+   * the create. Absent for a snapshot anchored before it was recorded.
+   */
+  template_id?: string;
+  /**
+   * The synchronizer the create was committed on, as the ledger reported it.
+   * With `created_event_blob`, what a party that is not an observer needs to
+   * disclose the declaration (VERIFY, "Check a declaration on Canton").
+   * Absent for a snapshot anchored before it was recorded.
+   */
+  synchronizer_id?: string;
   supersedes: string | null;
 }
 

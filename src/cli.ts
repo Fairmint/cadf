@@ -6,6 +6,9 @@
  * Options:
  *   --ledger            also check each declaration on Canton (Ledger JSON API v2;
  *                       configuration from CADF_LEDGER_* environment variables)
+ *   --disclosure        with --ledger: check as any party (CADF_LEDGER_ACT_AS)
+ *                       through explicit disclosure instead of reading as the
+ *                       publisher or an observer; each check is a transaction
  *   --since <cursor>    also walk the feed from this cursor to the end
  *   --date <YYYY-MM-DD> also check this archive date (repeatable)
  *   --feed <feed_id>    only this feed of the discovery document
@@ -17,16 +20,24 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DATE_RE } from "./core/types.js";
-import { declarationFetcherFromEnv, LEDGER_ENV } from "./validate/ledger.js";
+import {
+  declarationFetcherFromEnv,
+  disclosureFetcherFromEnv,
+  LEDGER_ENV,
+} from "./validate/ledger.js";
 import { parseProfile } from "./validate/profiles.js";
 import { formatReport } from "./validate/report.js";
 import { type ValidateOptions, validateFeed } from "./validate/validator.js";
 
-const USAGE = `usage: cadf validate <base-url> [--ledger] [--since <cursor>] [--date <YYYY-MM-DD>]...
+const USAGE = `usage: cadf validate <base-url> [--ledger [--disclosure]] [--since <cursor>] [--date <YYYY-MM-DD>]...
                      [--feed <feed_id>] [--profile <profile.json>]... [--max-pages <n>] [--json] [--verbose]
 
 --ledger reads ${LEDGER_ENV.url}, and ${LEDGER_ENV.token} or ${LEDGER_ENV.tokenUrl} with
-${LEDGER_ENV.clientId}/${LEDGER_ENV.clientSecret}, and optionally ${LEDGER_ENV.readAs}.`;
+${LEDGER_ENV.clientId}/${LEDGER_ENV.clientSecret}, and optionally ${LEDGER_ENV.readAs}: it reads each
+declaration as the publisher or an observer.
+--ledger --disclosure checks each declaration as any party instead: ${LEDGER_ENV.actAs} names it
+(optionally ${LEDGER_ENV.userId}), and it submits one CadfDeclaration_Check per declaration with the
+served created_event_blob as a disclosed contract.`;
 
 function parseCliArgs(argv: readonly string[]) {
   return parseArgs({
@@ -34,6 +45,7 @@ function parseCliArgs(argv: readonly string[]) {
     allowPositionals: true,
     options: {
       ledger: { type: "boolean" },
+      disclosure: { type: "boolean" },
       since: { type: "string" },
       date: { type: "string", multiple: true },
       feed: { type: "string" },
@@ -75,9 +87,16 @@ export async function main(argv: readonly string[], env = process.env): Promise<
     process.stderr.write("--max-pages must be a positive integer\n");
     return 2;
   }
+  if (values.disclosure && !values.ledger) {
+    process.stderr.write(`--disclosure needs --ledger\n${USAGE}\n`);
+    return 2;
+  }
   const options: ValidateOptions = { baseUrl };
   try {
-    if (values.ledger) options.ledger = declarationFetcherFromEnv(env);
+    if (values.ledger)
+      options.ledger = values.disclosure
+        ? disclosureFetcherFromEnv(env)
+        : declarationFetcherFromEnv(env);
     if (values.profile)
       options.profiles = values.profile.map((f) => parseProfile(readFileSync(f, "utf8")));
   } catch (e) {

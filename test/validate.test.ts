@@ -4,7 +4,7 @@ import { main } from "../src/cli.js";
 import { sha256Hex, utf8 } from "../src/core/bytes.js";
 import { canonicalize } from "../src/core/canonical-json.js";
 import { signItem } from "../src/core/item.js";
-import { type CadfItem, isExtensionKey } from "../src/core/types.js";
+import { type ArchiveDeclaration, type CadfItem, isExtensionKey } from "../src/core/types.js";
 import {
   archiveSnapshotKey,
   datedListSource,
@@ -12,6 +12,7 @@ import {
   ManualClock,
   MemoryArchive,
   MemoryLedger,
+  type MemoryLedgerOptions,
   MemoryStore,
   type PublisherContext,
   parseMethodology,
@@ -22,6 +23,7 @@ import {
   bundledProfiles,
   checkItemProfile,
   type DeclarationFetcher,
+  disclosureDeclarationFetcher,
   type Finding,
   formatReport,
   jsonApiDeclarationFetcher,
@@ -30,6 +32,7 @@ import {
   type ValidationReport,
   validateFeed,
 } from "../src/validate/index.js";
+import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import {
   buildModel,
   discoveryFor,
@@ -403,16 +406,21 @@ describe("profile rules", () => {
  * Runs the publisher through three dates and a correction of one of them, in
  * the given mode, and serves the archived snapshots and ledger declarations.
  */
-async function publisherRunModel(mode: "root" | "full"): Promise<{
+async function publisherRunModel(
+  mode: "root" | "full",
+  ledgerOptions: MemoryLedgerOptions = {},
+  serveDisclosureReference = true,
+): Promise<{
   model: FeedModel;
   declarations: number;
+  ledger: MemoryLedger;
 }> {
   const methodology = parseMethodology(
     readFileSync(new URL("../spec/examples/methodology.json", import.meta.url), "utf8"),
   );
   const clock = new ManualClock("2027-01-05T00:31:00Z");
   const store = new MemoryStore();
-  const ledger = new MemoryLedger(clock);
+  const ledger = new MemoryLedger(clock, ledgerOptions);
   const archive = new MemoryArchive();
   let salt = 0;
   const count = (b: number) => fixtureSource((_k, date) => String(b + Number(date.slice(8, 10))));
@@ -425,6 +433,7 @@ async function publisherRunModel(mode: "root" | "full"): Promise<{
       methodology_url: (name) => `${server.base}/methodology/${name}`,
       observers: [],
       feed_start: "2026-12-28",
+      serve_disclosure_reference: serveDisclosureReference,
     },
     adapters: {
       sources: {
@@ -479,7 +488,7 @@ async function publisherRunModel(mode: "root" | "full"): Promise<{
   };
   must(model.discovery.feeds[0]).feed_id = methodology.feed_id;
   must(model.discovery.feeds[0]).mode = mode;
-  return { model, declarations: published.length };
+  return { model, declarations: published.length, ledger };
 }
 
 describe("a publisher run passes validation", () => {
@@ -528,6 +537,136 @@ describe("a publisher run passes validation", () => {
       "ledger",
       /a root-mode declaration carries items/,
     );
+  });
+});
+
+/** A placeholder checking party for tests only: neither the publisher nor an observer. */
+const CHECKER = `example-checker::1220${"cd".repeat(32)}`;
+
+/**
+ * A fake participant that knows the run's declarations (blob, template,
+ * synchronizer and create arguments, from the model's ledger) and answers
+ * disclosure checks of them.
+ */
+function disclosureLedgerFor(model: FeedModel, ledger: MemoryLedger): FakeDisclosureLedger {
+  const fake = new FakeDisclosureLedger();
+  fake.hosted.add(CHECKER);
+  for (const d of ledger.declarations) {
+    const entry = must(model.ledger.get(d.ref.contract_id));
+    if (entry.status !== "active") continue;
+    fake.contracts.set(d.ref.contract_id, {
+      blob: d.ref.created_event_blob,
+      templateId: d.ref.template_id ?? TEMPLATE_ID,
+      synchronizerId: d.ref.synchronizer_id ?? "example-synchronizer::1220test",
+      active: true,
+      declaration: entry.declaration,
+    });
+  }
+  return fake;
+}
+
+async function validateByDisclosure(model: FeedModel, fake: FakeDisclosureLedger) {
+  server.model = model;
+  return validateFeed({
+    baseUrl: server.base,
+    since: "start",
+    ledger: disclosureDeclarationFetcher({
+      url: "http://ledger.invalid",
+      checker: CHECKER,
+      fetchImpl: fake.fetch,
+    }),
+  });
+}
+
+describe("the ledger check through explicit disclosure", () => {
+  it("passes a publisher run, checking every declaration as a party that is not an observer", async () => {
+    const { model, declarations, ledger } = await publisherRunModel("root", {
+      templateId: TEMPLATE_ID,
+      synchronizerId: "example-synchronizer::1220test",
+    });
+    const first = must(model.snapshots[0]).declaration;
+    expect(first.template_id).toBe(TEMPLATE_ID);
+    expect(first.synchronizer_id).toBe("example-synchronizer::1220test");
+    const fake = disclosureLedgerFor(model, ledger);
+    const r = await validateByDisclosure(model, fake);
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.counts.ledger.pass).toBe(declarations);
+    expect(fake.seen.length).toBe(declarations);
+    expect(r.findings.filter((f) => f.check === "ledger" && f.status === "warn")).toEqual([]);
+  });
+
+  it("passes a full-mode run", async () => {
+    const { model, declarations, ledger } = await publisherRunModel("full", {
+      templateId: TEMPLATE_ID,
+      synchronizerId: "example-synchronizer::1220test",
+    });
+    const r = await validateByDisclosure(model, disclosureLedgerFor(model, ledger));
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.counts.ledger.pass).toBe(declarations);
+  });
+
+  it("fails a declaration whose package it cannot confirm: the archive serves no template id", async () => {
+    const { model, ledger } = await publisherRunModel("root");
+    expect(must(model.snapshots[0]).declaration.template_id).toBeUndefined();
+    expectFailure(
+      await validateByDisclosure(model, disclosureLedgerFor(model, ledger)),
+      "ledger",
+      /package is not confirmed .*archive serves no template_id/,
+    );
+  });
+
+  it("serves template and synchronizer ids only when the publisher opts in", async () => {
+    const { model, ledger } = await publisherRunModel(
+      "root",
+      { templateId: TEMPLATE_ID, synchronizerId: "example-synchronizer::1220test" },
+      false,
+    );
+    expect(must(ledger.declarations[0]).ref.template_id).toBe(TEMPLATE_ID);
+    const first = must(model.snapshots[0]).declaration;
+    expect(first.template_id).toBeUndefined();
+    expect(first.synchronizer_id).toBeUndefined();
+  });
+
+  it("reports declarations the publisher's participant cannot check by disclosure as not checked", async () => {
+    const { model, declarations, ledger } = await publisherRunModel("root", {
+      templateId: TEMPLATE_ID,
+    });
+    const fake = disclosureLedgerFor(model, ledger);
+    fake.failWith = { status: 400, body: { code: "PACKAGE_NOT_VETTED_BY_RECIPIENTS" } };
+    const r = await validateByDisclosure(model, fake);
+    expect(r.counts.ledger.fail).toBe(0);
+    expect(r.counts.ledger.skip).toBe(declarations);
+  });
+
+  it("fails a declaration the publisher archived", async () => {
+    const { model, ledger } = await publisherRunModel("root", { templateId: TEMPLATE_ID });
+    const fake = disclosureLedgerFor(model, ledger);
+    must(fake.contracts.get(must(model.snapshots[0]).declaration.contract_id)).active = false;
+    expectFailure(
+      await validateByDisclosure(model, fake),
+      "ledger",
+      /refused the check \(LOCAL_VERDICT_INACTIVE_CONTRACTS\)/,
+    );
+  });
+
+  it("fails a served blob that is not the declaration's", async () => {
+    const { model, ledger } = await publisherRunModel("root", { templateId: TEMPLATE_ID });
+    const fake = disclosureLedgerFor(model, ledger);
+    const [a, b] = [must(model.snapshots[0]), must(model.snapshots[1])];
+    a.declaration.created_event_blob = b.declaration.created_event_blob;
+    expectFailure(
+      await validateByDisclosure(model, fake),
+      "ledger",
+      /DISCLOSED_CONTRACT_AUTHENTICATION_FAILED/,
+    );
+  });
+
+  it("fails a declaration whose facts on the ledger differ from the archive", async () => {
+    const { model, ledger } = await publisherRunModel("root", { templateId: TEMPLATE_ID });
+    const fake = disclosureLedgerFor(model, ledger);
+    const contract = must(fake.contracts.get(must(model.snapshots[0]).declaration.contract_id));
+    contract.declaration = { ...contract.declaration, merkleRoot: "f".repeat(64) };
+    expectFailure(await validateByDisclosure(model, fake), "ledger", /wrong root: ledger has/);
   });
 });
 
@@ -586,7 +725,18 @@ describe("ledger JSON API fetcher", () => {
       token: async () => "t0k",
       fetchImpl,
     });
-    const ctx = { publisher_party: PARTY };
+    // The observer read uses only the contract id; the served reference is for the disclosure check.
+    const declaration: ArchiveDeclaration = {
+      contract_id: "active",
+      update_id: "1220u",
+      record_time: "2027-01-02T00:31:00Z",
+      mode: "root",
+      merkle_root: "b".repeat(64),
+      tree_size: "1",
+      created_event_blob: null,
+      supersedes: null,
+    };
+    const ctx = { publisher_party: PARTY, declaration };
     const active = await f.fetchDeclaration("active", ctx);
     expect(active.status).toBe("active");
     expect((await f.fetchDeclaration("archived", ctx)).status).toBe("archived");
@@ -629,6 +779,13 @@ describe("cli", () => {
       expect(await main(["validate"])).toBe(2);
       expect(await main(["validate", server.base, "--date", "27-1-1"])).toBe(2);
       expect(await main(["validate", server.base, "--ledger"], {})).toBe(2);
+      expect(await main(["validate", server.base, "--disclosure"], {})).toBe(2);
+      expect(
+        await main(["validate", server.base, "--ledger", "--disclosure"], {
+          CADF_LEDGER_JSON_API_URL: "http://ledger.invalid",
+        }),
+      ).toBe(2);
+      expect(out.join("")).toMatch(/CADF_LEDGER_ACT_AS/);
     } finally {
       process.stdout.write = write;
       process.stderr.write = errWrite;

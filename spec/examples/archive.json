@@ -17,6 +17,8 @@
         "merkle_root": "4ad6d742bbd2dc46ec392e31a200fbc16609dd8709527cfd80827a5c1e563a7f",
         "tree_size": "8",
         "created_event_blob": "aWxsdXN0cmF0aXZlIGNyZWF0ZWQtZXZlbnQgYmxvYiByMQ==",
+        "template_id": "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration",
+        "synchronizer_id": "example-synchronizer::122067989f92043ca11282c0118e8091853c24fed4f8beac261357e38c2e835ebd16",
         "supersedes": null
       },
       "padding_leaves": [
@@ -341,6 +343,8 @@
         "merkle_root": "b02a9e1edb6c09755897e28c0b10da56a6559e432e9069018f9b6dfdc318a30f",
         "tree_size": "1",
         "created_event_blob": "aWxsdXN0cmF0aXZlIGNyZWF0ZWQtZXZlbnQgYmxvYiByMg==",
+        "template_id": "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration",
+        "synchronizer_id": "example-synchronizer::122067989f92043ca11282c0118e8091853c24fed4f8beac261357e38c2e835ebd16",
         "supersedes": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42"
       },
       "padding_leaves": [],

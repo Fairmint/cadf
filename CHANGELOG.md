@@ -3,6 +3,62 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
+## Unreleased
+
+Not backward compatible: the next release is a minor version (0.x), not a patch. `spec_version`
+stays `0.1`.
+
+Breaking (archive readers): the archive's declaration reference gains two optional members,
+`template_id` and `synchronizer_id` (SPEC 9.4). The 0.1 archive schema allows no other declaration
+member, so `@fairmint/cadf` 0.5.0 and earlier (the validator and the consumer's `verifyArchive`)
+refuse an archive that carries them. Upgrade readers first. A publisher MUST NOT serve the members
+until its readers have upgraded: the reference publisher and server serve them only when configured
+to (`PublisherConfig.serve_disclosure_reference`, `ServingConfig.serveDisclosureReference`, both off
+by default). An archive without them stays valid to every reader.
+
+Breaking (library API, `@fairmint/cadf/validate`):
+
+- `DeclarationLookup` gains two statuses: `rejected` (the ledger refused a disclosure check because
+  of the declaration) and `uncheckable` (the declaration cannot be checked by disclosure). Code that
+  switches exhaustively on `status` must handle them.
+- `DeclarationLookup` `active`: `template_id` is now `string | null` (null when a disclosure check
+  could not confirm the package), and it gains optional `warnings`.
+- `DeclarationContext` gains an optional `declaration` (the served declaration reference). The
+  validator always passes it; existing callers and fetchers still compile.
+
+Added:
+
+- Check a declaration on Canton without being an observer, through explicit disclosure.
+  `cadf validate <base-url> --ledger --disclosure` checks each declaration as any party
+  (`CADF_LEDGER_ACT_AS`, optionally `CADF_LEDGER_USER_ID`) on a participant connected to the same
+  synchronizer: it submits one `CadfDeclaration_Check` per declaration with the archive's
+  `created_event_blob` as a disclosed contract and compares the returned fields with the archive.
+  `--ledger` alone still reads as the publisher or an observer. Library: `disclosureDeclarationFetcher`
+  and `disclosureFetcherFromEnv` in `@fairmint/cadf/validate`. VERIFY "Check a declaration on Canton"
+  gains route B with the exact request, and `docs/consuming.md` compares the two routes.
+  - The served `synchronizer_id` (the creation synchronizer) goes on the disclosed contract only,
+    never as the command's synchronizer. A check refused with it is retried once without it; a pass
+    then carries a warning that the served synchronizer is stale.
+  - Without a served `template_id` the ledger confirms only the package name, so the validator fails
+    the declaration's package check (the discovery pin, or a released package) instead of passing
+    it. Snapshots anchored before this release have no `template_id`: check them by route A.
+  - `PACKAGE_NOT_VETTED_BY_RECIPIENTS` (normally: the publisher's participant does not vet 0.2.0)
+    is reported as a skipped, not-checked ledger check, since only the publisher can change it.
+- `CantonDeclarationLedger` records the create's `template_id` (package-id form) and
+  `synchronizer_id` (`DeclarationRef.template_id`, `.synchronizer_id`); `PublishedSnapshot.templateId`
+  and `.synchronizerId` carry them to the server; `MemoryLedger` reports them when configured
+  (`MemoryLedgerOptions`).
+- The validator knows cadf-declaration 0.2.0 (package id
+  `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85`), and in the observer check also
+  compares a served `template_id` with the ledger's.
+- `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0 and includes the check choice.
+
+Daml package (versioned separately, [`daml/README.md`](daml/README.md)): **cadf-declaration 0.2.0**
+adds the nonconsuming choice `CadfDeclaration_Check` (controller: any `checker` party; returns the
+declaration; creates and archives nothing). Fields and `ensure` are unchanged, and it is a smart
+contract upgrade of 0.1.0 (`dpm upgrade-check --both` passes; CI now checks it). A publisher that wants
+its declarations checked this way vets 0.2.0 on its participant; so does each checker.
+
 ## 0.5.0
 
 Consumer and server fixes (same release):

@@ -42,6 +42,8 @@ export function publishedSnapshotOf(state: SnapshotState): PublishedSnapshot | n
     updateId: anchor.update_id,
     recordTime: anchor.record_time,
     createdEventBlob: anchor.created_event_blob,
+    templateId: anchor.template_id ?? null,
+    synchronizerId: anchor.synchronizer_id ?? null,
     mode: anchor.mode,
     signingKeyId: anchor.signing_key_id,
     items: sign.items,

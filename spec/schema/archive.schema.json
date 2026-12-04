@@ -54,6 +54,11 @@
               "created_event_blob": {
                 "anyOf": [{ "$ref": "common.schema.json#/$defs/base64" }, { "type": "null" }]
               },
+              "template_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}:Cadf\\.Declaration:CadfDeclaration$"
+              },
+              "synchronizer_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
               "supersedes": {
                 "anyOf": [{ "$ref": "common.schema.json#/$defs/nonEmpty" }, { "type": "null" }]
               }

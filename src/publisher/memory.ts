@@ -170,13 +170,23 @@ export interface MemoryDeclaration {
   ref: DeclarationRef;
 }
 
+export interface MemoryLedgerOptions {
+  /** Reported as each create's `synchronizer_id` when set; by default none is reported. */
+  synchronizerId?: string;
+  /** Reported as each create's `template_id` when set; by default none is reported. */
+  templateId?: string;
+}
+
 /** A ledger that records declarations; idempotent by command id, with no archive. */
 export class MemoryLedger implements LedgerClient {
   readonly declarations: MemoryDeclaration[] = [];
   /** Number of `createDeclaration` calls, duplicates included. */
   calls = 0;
 
-  constructor(private readonly clock: Clock) {}
+  constructor(
+    private readonly clock: Clock,
+    private readonly options: MemoryLedgerOptions = {},
+  ) {}
 
   async createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef> {
     this.calls++;
@@ -196,6 +206,8 @@ export class MemoryLedger implements LedgerClient {
         .toISOString()
         .replace(/\.[0-9]{3}Z$/, "Z"),
       created_event_blob: toBase64(utf8(canonicalize(args))),
+      ...(this.options.templateId ? { template_id: this.options.templateId } : {}),
+      ...(this.options.synchronizerId ? { synchronizer_id: this.options.synchronizerId } : {}),
     };
     this.declarations.push({ command_id: commandId, args: structuredClone(args), ref });
     return { ...ref };

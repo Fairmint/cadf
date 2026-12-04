@@ -273,6 +273,17 @@ export interface DeclarationRef {
   record_time: string;
   /** Base64 created-event blob, copied out before the participant prunes. */
   created_event_blob: string;
+  /**
+   * The created contract's template id in package-id form, as the ledger
+   * reported it. Optional: a ledger client may not report it, and a snapshot
+   * anchored before it was recorded has none.
+   */
+  template_id?: string;
+  /**
+   * The synchronizer the create was committed on, as the ledger reported it.
+   * Optional, as `template_id`.
+   */
+  synchronizer_id?: string;
 }
 
 export interface AnchorOutput extends DeclarationRef {
@@ -411,6 +422,13 @@ export interface PublisherConfig {
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
   feed_start?: string;
+  /**
+   * Serve the declaration's `template_id` and `synchronizer_id` in the archive
+   * when the ledger client recorded them (SPEC 9.4). Default false: a reader on
+   * `@fairmint/cadf` 0.5.0 or earlier refuses an archive that carries them, so
+   * turn it on only once the feed's readers have upgraded.
+   */
+  serve_disclosure_reference?: boolean;
 }
 
 export interface PublisherAdapters {

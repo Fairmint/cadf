@@ -73,6 +73,28 @@ on their own: one no verified correction confirms is listed by `store.unconfirme
 ## What verification proves
 
 A verified item was signed by a key the publisher lists, is committed in the snapshot root its
-declaration names, and follows the methodology it cites. Without Ledger API access a consumer cannot
-see the declaration itself; `cadf validate --ledger` adds that check for an observer of the
-declarations ([VERIFY, "Check a declaration on Canton"](../spec/VERIFY.md#check-a-declaration-on-canton)).
+declaration names, and follows the methodology it cites. None of that touches Canton: the consumer
+API checks what the feed serves, and does not confirm that the declaration is on the ledger or
+still active. That takes a party on Canton, in one of two ways
+([VERIFY, "Check a declaration on Canton"](../spec/VERIFY.md#check-a-declaration-on-canton)):
+
+| | Observer of the declarations | Any other party on Canton |
+| --- | --- | --- |
+| Who | A party the publisher lists in discovery `observer_parties` | Any party that can submit on a participant connected to the declarations' synchronizer |
+| Notified of a new snapshot by | Its own ledger stream: each declaration's create reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new date or revision is the signal |
+| Confirms a declaration by | Reading it (`/v2/events/events-by-contract-id`), route A | Exercising `CadfDeclaration_Check` with the archive's `created_event_blob` as a disclosed contract, route B |
+| Costs | A read | One transaction per check (traffic); the publisher's participant sees who checked |
+| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.2.0 or later |
+| Reference tool | `cadf validate --ledger` | `cadf validate --ledger --disclosure` |
+
+A non-observer checks each new snapshot's declaration once, after `syncFeed` reports the new date:
+running the check on every poll would cost a transaction each time and tell the publisher's
+participant how often the reader looks.
+
+Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.2.0 or later,
+the ledger answers `PACKAGE_NOT_VETTED_BY_RECIPIENTS`: the feed cannot be checked by disclosure, only
+the publisher can change that, and `cadf validate --ledger --disclosure` reports each declaration as
+not checked rather than as a setup error. The check also confirms the declaration's package only
+when the archive serves `template_id`; a publisher serves it (and `synchronizer_id`) only once its
+readers run a `@fairmint/cadf` release newer than 0.5.0, which refuses archives carrying them
+(SPEC 9.4). Without it the validator fails the package check, and route A is the way to check.

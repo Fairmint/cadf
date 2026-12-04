@@ -3,14 +3,23 @@
 
 -- | The on-ledger anchor of one Canton Asset Data Feed (CADF) snapshot.
 --
--- One template, no choices. The publisher creates one declaration per
--- snapshot revision and never archives it (a publisher rule: a signatory can
--- always archive its own contract, so validators report a declaration that is
--- no longer active). A correction is a new declaration whose `supersedes`
--- names the one it corrects; the superseded declaration stays active.
+-- One template. The publisher creates one declaration per snapshot revision
+-- and never archives it (a publisher rule: a signatory can always archive its
+-- own contract, so validators report a declaration that is no longer active).
+-- A correction is a new declaration whose `supersedes` names the one it
+-- corrects; the superseded declaration stays active.
+--
+-- Its one choice, `CadfDeclaration_Check` (since 0.2.0), lets any party read
+-- a declaration on the ledger: a party that is not an observer exercises it
+-- with the declaration as an explicitly disclosed contract (the served
+-- `created_event_blob`). The publisher's participant confirms the exercise
+-- only while the declaration is active, so a successful check proves the
+-- declaration exists, is active and holds the fields it returns. The choice
+-- is nonconsuming and creates nothing.
 module Cadf.Declaration
   ( Mode (..)
   , CadfDeclaration (..)
+  , CadfDeclaration_Check (..)
   , isSha256Hex
   ) where
 
@@ -69,3 +78,19 @@ template CadfDeclaration
         && (case mode of
               Root -> null items
               Full -> not (null items))
+
+    -- | Returns the declaration as the ledger holds it, to any party.
+    --
+    -- `checker` is the submitting party and the only controller, so any
+    -- party can exercise it; a party that is not a stakeholder supplies the
+    -- declaration as a disclosed contract. Nonconsuming, creates nothing and
+    -- changes nothing: the declaration stays active and unchanged. The
+    -- publisher (signatory) is an informee of every check, so its participant
+    -- sees who checked.
+    nonconsuming choice CadfDeclaration_Check : CadfDeclaration
+      with
+        checker : Party
+          -- ^ The party exercising the check.
+      controller checker
+      do
+        pure this

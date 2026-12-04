@@ -287,7 +287,9 @@ The template is `Cadf.Declaration:CadfDeclaration` in the Daml package
 `cadf-declaration`. Version 0.1.0 has package id
 `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d`;
 section 15 lists every released version, and a validator accepts only those
-package ids.
+package ids. From version 0.2.0 the template has one nonconsuming choice,
+`CadfDeclaration_Check`, with which any party can confirm a declaration on
+the ledger through explicit disclosure (section 15).
 
 The declaration's command id MUST be deterministic for (feed, date,
 revision), so a retried submission cannot create a second declaration. The
@@ -458,6 +460,26 @@ methodology URL and hash, signing key id, the declaration reference
 blob, `supersedes`), the leaf hashes of its padding leaves, and its served
 items. From an archive entry anyone can rebuild the tree and check its root.
 
+The declaration reference MAY also carry `template_id`, the declaration's
+template id in package-id form (`<package id>:Cadf.Declaration:CadfDeclaration`),
+and `synchronizer_id`, the synchronizer its create was committed on, both as
+the ledger reported the create. With the created-event blob they are what a
+party that is not an observer needs to disclose the declaration (section 12,
+step 5). A snapshot anchored before they were recorded has neither.
+
+`synchronizer_id` is the creation synchronizer, not necessarily where the
+contract is assigned now. A publisher SHOULD NOT reassign a declaration; one
+that does serves the synchronizer it is assigned to now. A checker treats the
+served value as a hint (VERIFY, route B).
+
+These members are not backward compatible for readers. A reader written
+before they were added refuses an archive that carries them, because the
+archive schema allows no other declaration member; `@fairmint/cadf` 0.5.0
+and earlier are such readers. `spec_version` stays `0.1` and an archive
+without them is valid to every reader, so a publisher MUST NOT serve them
+until the readers of its feed have upgraded. The reference publisher and
+server serve them only when configured to.
+
 The created-event blob of a full-mode declaration is served only when all
 its items are public, because the blob carries the items. The archive is
 part of conformance: it MUST be kept for the life of the feed.
@@ -514,20 +536,25 @@ See [`profiles/TEMPLATE.md`](profiles/TEMPLATE.md).
    shape against `leaf_index` and `tree_size`.
 4. Verify `signature` with the key named by `key_id` from discovery or
    `/keys/<key_id>`.
-5. Optionally, with Ledger API access as the publisher or an observer,
-   confirm the declaration (`contract_id`) is active and names the same root,
-   methodology hash and signing key id.
+5. Optionally, confirm on the ledger that the declaration (`contract_id`) is
+   active and names the same root, methodology hash and signing key id:
+   with Ledger API read access as the publisher or an observer, by reading
+   it; or as any party on a participant connected to the same synchronizer,
+   by exercising `CadfDeclaration_Check` with the archive's created-event
+   blob as a disclosed contract (section 15).
 
 The reference validator runs these checks, and the feed, archive and
 declaration checks, against a served feed:
 
 ```text
-cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--ledger] [--json]
+cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--ledger [--disclosure]] [--json]
 ```
 
 It exits 0 when every check passes, 1 when one fails and 2 on a usage error.
-`--since start` walks the whole history. `--ledger` adds step 5; the
-package README lists the `CADF_LEDGER_*` environment variables it reads.
+`--since start` walks the whole history. `--ledger` adds step 5 as a reader
+of the declarations; `--ledger --disclosure` adds it as any party, through
+explicit disclosure. The package README lists the `CADF_LEDGER_*`
+environment variables they read.
 
 [`VERIFY.md`](VERIFY.md) states every check in full, including the
 snapshot, declaration and release-rule checks, and how a reviewer with
@@ -553,17 +580,45 @@ implementation reproduces all of them.
 ## 15. Reference contract
 
 The declaration of section 6 is the template `Cadf.Declaration:CadfDeclaration` in the Daml
-package `cadf-declaration` (source in [Fairmint/cadf `daml/`](https://github.com/Fairmint/cadf/tree/main/daml), Apache-2.0). It has no choices and
-depends only on `daml-prim` and `daml-stdlib`. Its `ensure` clause refuses a create unless
+package `cadf-declaration` (source in [Fairmint/cadf `daml/`](https://github.com/Fairmint/cadf/tree/main/daml), Apache-2.0). It depends only on
+`daml-prim` and `daml-stdlib`. Its `ensure` clause refuses a create unless
 `feedId` is non-empty, `methodologyHash` and `merkleRoot` are each 64 lowercase hexadecimal
 characters, `items` is empty in `Root` mode and non-empty in `Full` mode.
 
 | Version | Daml SDK | LF target | DAR | SHA-256 | Package id |
 | --- | --- | --- | --- | --- | --- |
 | 0.1.0 | 3.4.11 | 2.1 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
+| 0.2.0 | 3.4.11 | 2.1 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
+
+Version 0.1.0 has no choice. Version 0.2.0 adds one and changes nothing else; it is a smart
+contract upgrade of 0.1.0, so a declaration created under 0.1.0 can be exercised through 0.2.0:
+
+```daml
+nonconsuming choice CadfDeclaration_Check : CadfDeclaration
+  with
+    checker : Party
+  controller checker
+  do
+    pure this
+```
+
+Any party can exercise it as `checker` and gets the declaration's fields back; it creates,
+archives and changes nothing. A party that is not a stakeholder can see the contract only
+through explicit disclosure: it submits the exercise with the archive's `created_event_blob`
+(and, when served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed
+contract. The exercise names the template by package name, so only a sent `template_id` makes
+the ledger confirm which package created the declaration. The
+submitting participant checks that the blob authenticates against the contract id, and the
+publisher's participant, which confirms as the signatory's, refuses the exercise unless the
+declaration is active. A successful check therefore shows that the declaration exists, is
+active at that point and holds the returned fields. Each check is a transaction that the
+checker's participant pays traffic for; the publisher, an informee, sees which party checked.
+The participants of the checker and of the publisher must vet a version with the choice;
+observers are not informees of a check.
 
 The build is reproducible: `dpm build` of this source with the SDK above gives these bytes. A
-validator recognizes a declaration by this package id (or a later version listed here) and
-template name. A publisher creates it by package name (`#cadf-declaration`) and template name,
-so it needs no generated bindings. Each participant that hosts the publisher or an observer must
-vet the DAR before the first declaration.
+validator recognizes a declaration by these package ids and the template name. A publisher
+creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
+bindings. Each participant that hosts the publisher or an observer must vet the DAR before the
+first declaration; a publisher that wants its declarations checked by disclosure vets 0.2.0 or
+later.
