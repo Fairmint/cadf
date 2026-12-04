@@ -47,10 +47,12 @@ export class ConsumerError extends Error {
 
 export function fetchOf(options: FetchOptions | undefined): FetchLike {
   if (options?.fetch) return options.fetch;
-  const platform = globalThis.fetch;
-  if (typeof platform !== "function")
+  if (typeof globalThis.fetch !== "function")
     throw new Error("no fetch on this platform: pass one in the options");
-  return (url, init) => platform(url, init);
+  // Called as a method of globalThis, looked up at call time: a detached
+  // `fetch` can throw "Illegal invocation" in browsers and workers, and a
+  // fetch installed or replaced later (a polyfill, a test stub) is honored.
+  return (url, init) => globalThis.fetch(url, init);
 }
 
 function errorText(e: unknown): string {
