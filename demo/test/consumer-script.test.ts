@@ -1,5 +1,5 @@
 /**
- * Runs examples/cadf-consumer.mjs, the script the Integrate tab shows, as a
+ * Runs examples/cadf-consumer.mjs, the script the Code tab shows, as a
  * consumer would: copied into a project of its own whose
  * `node_modules/@fairmint/cadf` is this repository (so it imports the build:
  * `bun run build` at the repository root first), and run with `node`
