@@ -10,7 +10,7 @@ import {
   shorten,
 } from "../lib/format";
 import { buildReport, type SnapshotView } from "../lib/reports";
-import { CHECK_NAMES, type ItemRecord } from "../lib/session";
+import { CHECK_NAMES, checkCoverage, type ItemRecord } from "../lib/session";
 import { Badge, Callout, CheckBadge, Fact, Hash } from "./ui";
 
 type Methodologies = ReadonlyMap<string, MethodologyFetch>;
@@ -333,6 +333,7 @@ export function ReportsPanel({
     .flatMap((d) => d.snapshots.flatMap((s) => s.items))
     .filter((r) => heldState(r.item).held).length;
   const conflicts = records.filter((r) => r.outcome === "conflict").length;
+  const { notRun, ranOnAll: passedChecks } = checkCoverage(records.map((r) => r.verification));
   return (
     <div className="stack">
       {total === 0 ? (
@@ -341,11 +342,13 @@ export function ReportsPanel({
         </Callout>
       ) : verified === total && conflicts === 0 ? (
         <Callout
-          tone="ok"
-          title={`${plural(total, "item")} in ${plural(report.dates.length, "date")}: all verified`}
+          tone={notRun.length > 0 ? "warn" : "ok"}
+          title={`${plural(total, "item")} in ${plural(report.dates.length, "date")}: ${notRun.length > 0 ? "no check failed" : "all verified"}`}
         >
-          Every item's Ed25519 signature, Merkle inclusion path, schema, id, methodology, release
-          block and profile check out; every snapshot root rebuilds from the archive, and every item
+          {notRun.length > 0
+            ? `No check failed, but ${notRun.join(", ")} did not run on every item. Every other check passed: `
+            : "Every item's "}
+          {passedChecks.join(", ")}; every snapshot root rebuilds from the archive, and every item
           is the archive's item at its leaf.
         </Callout>
       ) : (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildReport } from "../src/lib/reports";
-import { ConsumerSession, cursorKey } from "../src/lib/session";
+import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { BASE, example, fakePublisher } from "./fake-publisher";
 
 const CORRECTION = "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2";
@@ -170,5 +170,42 @@ describe("ConsumerSession", () => {
       ["2", true, 1],
     ]);
     expect(snapshots[1]?.supersedes).toBe(snapshots[0]?.contractId);
+  });
+
+  it("updates the record when a replay re-verifies a copy that failed on a network error", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const first = await session.run("first");
+    expect(first.counts.failed).toBe(6);
+    expect(session.effectiveIds().size).toBe(0);
+    expect(session.records.every((r) => !r.verification.ok)).toBe(true);
+    pub.failPaths.clear();
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ added: 0, replays: 6, failed: 0 });
+    expect(session.effectiveIds().size).toBe(5);
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) {
+      expect(r.verification.ok).toBe(true);
+      expect(r.archiveProblems).toEqual([]);
+      expect(r.archiveChecked).toBe(true);
+    }
+  });
+
+  it("names a check that was skipped instead of saying every check passed", async () => {
+    const session = new ConsumerSession(BASE, null, fakePublisher().fetch);
+    await session.run("first");
+    const all = session.records.map((r) => r.verification);
+    expect(checkCoverage(all).notRun).toEqual([]);
+    expect(passSummary(all)).toMatchObject({ status: "ok" });
+    const skipped = all.map((v) => ({
+      ...v,
+      checks: { ...v.checks, profile: { status: "skipped" as const, problems: [] } },
+    }));
+    expect(checkCoverage(skipped).notRun).toEqual(["profile"]);
+    const summary = passSummary(skipped);
+    expect(summary.status).toBe("warn");
+    expect(summary.summary).toContain("not run on every item: profile");
+    expect(summary.summary).not.toMatch(/Passed on all:.*profile/);
   });
 });

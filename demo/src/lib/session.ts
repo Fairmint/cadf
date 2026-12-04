@@ -132,6 +132,32 @@ const CHECK_NAMES = [
 export type CheckName = (typeof CHECK_NAMES)[number];
 export { CHECK_NAMES };
 
+/** The checks that did not run (status `skipped`) on at least one item, and those that ran on every item. */
+export function checkCoverage(verifications: readonly ItemVerification[]): {
+  readonly notRun: readonly CheckName[];
+  readonly ranOnAll: readonly CheckName[];
+} {
+  const notRun = CHECK_NAMES.filter((name) =>
+    verifications.some((v) => v.checks[name].status === "skipped"),
+  );
+  return { notRun, ranOnAll: CHECK_NAMES.filter((name) => !notRun.includes(name)) };
+}
+
+/** The verify step's status and summary when no item failed a check. */
+export function passSummary(verifications: readonly ItemVerification[]): {
+  status: "ok" | "warn";
+  summary: string;
+} {
+  const { notRun, ranOnAll } = checkCoverage(verifications);
+  const items = plural(verifications.length, "item");
+  return notRun.length > 0
+    ? {
+        status: "warn",
+        summary: `${items} ok, but not run on every item: ${notRun.join(", ")}. Passed on all: ${ranOnAll.join(", ")}`,
+      }
+    : { status: "ok", summary: `All ${items} pass: ${CHECK_NAMES.join(", ")}` };
+}
+
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -363,14 +389,15 @@ export class ConsumerSession {
       const failed = CHECK_NAMES.find((n) => v.checks[n].status === "fail");
       return `${v.item_id ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
     });
+    const passed = passSummary(verifications);
     end(
       "verify",
-      verifications.length === 0 ? "skipped" : failedItems.length > 0 ? "fail" : "ok",
+      verifications.length === 0 ? "skipped" : failedItems.length > 0 ? "fail" : passed.status,
       verifications.length === 0
         ? "No new items to verify"
         : failedItems.length > 0
           ? `${failedItems.length} of ${plural(verifications.length, "item")} failed a check`
-          : `All ${plural(verifications.length, "item")} pass: schema, id, signature, inclusion, methodology, release, profile`,
+          : passed.summary,
       verifications.length === 0
         ? []
         : [
@@ -440,6 +467,25 @@ export class ConsumerSession {
       const result = this.store.add(raw, { verified });
       if (result.outcome === "replay") {
         replays++;
+        if (result.upgraded) {
+          // The store now holds this copy as verified; the record the Reports tab
+          // renders must show the same verification, not the failure it replaces.
+          const bytes = JSON.stringify(raw);
+          const at = this.records.findIndex(
+            (r) =>
+              r.raw.item_id === result.item_id &&
+              JSON.stringify(r.raw) === bytes &&
+              !(r.verification.ok && r.archiveChecked && r.archiveProblems.length === 0),
+          );
+          const old = this.records[at];
+          if (old)
+            this.records[at] = {
+              ...old,
+              verification,
+              archiveProblems: problems,
+              archiveChecked: archiveChecked[i] ?? false,
+            };
+        }
         continue;
       }
       if (result.outcome === "invalid") {

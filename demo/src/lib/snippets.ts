@@ -69,9 +69,15 @@ console.table(store.effective().map((s) => ({ id: s.item_id, value: s.raw.value,
 `;
 }
 
+/** `value` as one POSIX shell word: single quotes, embedded `'` as `'\\''`. */
+export function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 /** The CLI commands for the picked feed. */
-export function cliCommands(baseUrl: string, feedId: string | null): string {
-  const feed = feedId === null ? "" : ` --feed ${feedId}`;
+export function cliCommands(rawBaseUrl: string, feedId: string | null): string {
+  const baseUrl = shellQuote(rawBaseUrl);
+  const feed = feedId === null ? "" : ` --feed ${shellQuote(feedId)}`;
   return `# Every check, from the first item ever published (exit code 0 when all pass)
 npx @fairmint/cadf validate ${baseUrl}${feed} --since start
 

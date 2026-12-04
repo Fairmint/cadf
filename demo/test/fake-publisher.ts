@@ -35,6 +35,8 @@ export interface FakePublisher {
   items: JsonObject[];
   /** When false, responses carry no ETag (as a browser sees a server that does not expose it). */
   exposeEtag: boolean;
+  /** Paths answered with a 500, as a transient network error does. */
+  failPaths: Set<string>;
 }
 
 export function fakePublisher(): FakePublisher {
@@ -43,11 +45,13 @@ export function fakePublisher(): FakePublisher {
     log: [],
     items: structuredClone(feedPage.items as JsonObject[]),
     exposeEtag: true,
+    failPaths: new Set(),
     fetch: async (url, init) => {
       const u = new URL(url);
       const ifNoneMatch = init.headers["if-none-match"];
       publisher.log.push(`${u.pathname}${u.search}${ifNoneMatch ? " (If-None-Match)" : ""}`);
       if (u.origin !== BASE) return response(404, "", {});
+      if (publisher.failPaths.has(u.pathname)) return response(500, "", {});
       let body: string;
       switch (u.pathname) {
         case "/.well-known/canton-asset-feed.json":
