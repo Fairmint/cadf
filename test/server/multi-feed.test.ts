@@ -4,7 +4,8 @@
  * are under its own `/<feed_id>/`, and an unknown feed id is a 404.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { parseStrictJson } from "../../src/core/canonical-json.js";
+import { sha256Hex, utf8 } from "../../src/core/bytes.js";
+import { canonicalize, parseStrictJson } from "../../src/core/canonical-json.js";
 import type { ArchiveDocument, DiscoveryDocument, FeedDocument } from "../../src/core/types.js";
 import {
   type FeedHost,
@@ -141,6 +142,36 @@ describe("methodology names across feeds", () => {
       ],
     };
     expect(hostFeeds(same)).toHaveLength(2);
+  });
+
+  it("refuses a name another feed serves from its archive with different text, and accepts identical text", async () => {
+    const name = a.context.bundled.name;
+    const archivedAs = (text: string): FeedHost => {
+      const hash = sha256Hex(utf8(text));
+      const reader = Object.assign(Object.create(b.context.reader) as typeof b.context.reader, {
+        methodologyHashes: async () => new Set([hash]),
+      });
+      return {
+        feeds: [
+          a.context,
+          {
+            ...b.context,
+            reader,
+            archive: {
+              get: async (key: string) =>
+                key === `${SECOND}/methodology/${name}.json` ? text : null,
+            },
+          },
+        ],
+      };
+    };
+    const other = canonicalize({ ...a.methodology, feed_id: SECOND, version: "9.9" });
+    const clash = await status(`/methodology/${name}`, archivedAs(other));
+    expect(clash.status).toBe(503);
+    expect(clash.body).toContain("host_misconfigured");
+    const same = await status(`/methodology/${name}`, archivedAs(a.context.bundled.text));
+    expect(same.status).toBe(200);
+    expect(same.body).toBe(a.context.bundled.text);
   });
 });
 
