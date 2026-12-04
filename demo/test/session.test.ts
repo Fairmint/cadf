@@ -1,0 +1,291 @@
+import { describe, expect, it } from "vitest";
+import { buildReport, failedSnapshots } from "../src/lib/reports";
+import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
+import { BASE, example, fakePublisher } from "./fake-publisher";
+
+const CORRECTION = "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2";
+
+describe("ConsumerSession", () => {
+  it("runs every step of a first poll from start and verifies every item", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const updates: string[] = [];
+    const run = await session.run("first", (steps) => {
+      const running = steps.find((s) => s.status === "running");
+      if (running) updates.push(running.id);
+    });
+    expect(run.outcome).toBe("ok");
+    expect(run.steps.map((s) => [s.id, s.status])).toEqual([
+      ["discovery", "ok"],
+      ["keys", "ok"],
+      ["poll", "ok"],
+      ["verify", "ok"],
+      ["archive", "ok"],
+      ["store", "ok"],
+      ["cursor", "ok"],
+    ]);
+    expect(updates).toEqual(["discovery", "keys", "poll", "verify", "archive", "store", "cursor"]);
+    expect(run.counts).toMatchObject({
+      received: 6,
+      added: 6,
+      replays: 0,
+      conflicts: 0,
+      failed: 0,
+    });
+    // Each step lists the requests it made: the feed is walked from start, page by page.
+    const poll = run.steps.find((s) => s.id === "poll");
+    expect(poll?.requests.map((r) => new URL(r.url).search)).toEqual([
+      "?since=start",
+      "?since=i2",
+      "?since=i4",
+    ]);
+    const verify = run.steps.find((s) => s.id === "verify");
+    expect(verify?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/methodology/example-equity-0.1",
+    ]);
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/example-equity/archive/2026-12-31",
+    ]);
+    expect(session.state).toEqual({ cursor: "i6", etag: null });
+    // The correction replaces the item it corrects.
+    expect(session.effectiveIds().has(CORRECTION)).toBe(true);
+    expect(session.effectiveIds().has(CORRECTION.replace(/:r2$/, ""))).toBe(false);
+    expect(session.effectiveIds().size).toBe(5);
+    const cursor = run.steps.find((s) => s.id === "cursor");
+    expect(cursor?.details[0]).toContain(cursorKey(BASE, "example-equity"));
+  });
+
+  it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
+    const pub = fakePublisher();
+    const target = pub.items[0]?.item_id as string;
+    const unsigned = `${target}:r9`;
+    pub.extraSupersessions = [{ item_id: target, replaced_by: unsigned }];
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.outcome).toBe("warn");
+    const store = run.steps.find((s) => s.id === "store");
+    expect(store?.status).toBe("warn");
+    expect(store?.summary).toContain("1 unconfirmed supersession");
+    expect(
+      store?.details.some((d) => d.startsWith(`UNCONFIRMED supersession: the page says ${target}`)),
+    ).toBe(true);
+    // The signed correction's own supersession is confirmed.
+    expect(
+      store?.details.some((d) => d.includes("confirmed by the correction's signed replaces")),
+    ).toBe(true);
+    // The unsigned entry retires nothing.
+    expect(session.effectiveIds().has(target)).toBe(true);
+    expect(session.store.unconfirmedSupersessions()).toEqual([
+      { item_id: target, replaced_by: unsigned },
+    ]);
+  });
+
+  it("polls again from the stored cursor, then answers 304 with the stored ETag", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, "example-equity", pub.fetch);
+    await session.run("first");
+    pub.log.length = 0;
+    const again = await session.run("again");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i6");
+    expect(again.counts.received).toBe(0);
+    expect(session.state?.etag).toMatch(/^"[0-9a-f]{64}"$/);
+    pub.log.length = 0;
+    const idle = await session.run("again");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i6 (If-None-Match)");
+    expect(idle.steps.find((s) => s.id === "poll")?.summary).toContain("304");
+  });
+
+  it("says why no ETag was stored when the response did not expose one", async () => {
+    const pub = fakePublisher();
+    pub.exposeEtag = false;
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const again = await session.run("again");
+    expect(session.state?.etag).toBeNull();
+    const details = again.steps.find((s) => s.id === "poll")?.details.join(" ") ?? "";
+    expect(details).toContain("Access-Control-Expose-Headers");
+  });
+
+  it("skips replays when the feed is read from start into the same store", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const replay = await session.run("replay");
+    expect(replay.counts).toMatchObject({ received: 6, added: 0, replays: 6, conflicts: 0 });
+    expect(session.records).toHaveLength(6);
+  });
+
+  it("flags a conflict when an id comes back with other bytes, and never uses it", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const first = pub.items[0];
+    if (!first) throw new Error("no items");
+    pub.items[0] = { ...first, value: "999" };
+    const replay = await session.run("replay");
+    expect(replay.counts.conflicts).toBe(1);
+    expect(replay.outcome).toBe("warn");
+    const id = String(first.item_id);
+    expect(session.store.conflicts().has(id)).toBe(true);
+    expect(session.effectiveIds().has(id)).toBe(false);
+    expect(session.records.filter((r) => r.raw.item_id === id).map((r) => r.key)).toEqual([
+      id,
+      `${id}#2`,
+    ]);
+    const store = replay.steps.find((s) => s.id === "store");
+    expect(store?.details.join("\n")).toContain(`CONFLICT: ${id}`);
+  });
+
+  it("fails the verify step for a tampered item and does not count it effective", async () => {
+    const pub = fakePublisher();
+    const first = pub.items[0];
+    if (!first) throw new Error("no items");
+    pub.items[0] = { ...first, value: "1" };
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.steps.find((s) => s.id === "verify")?.status).toBe("fail");
+    expect(run.counts.failed).toBe(1);
+    expect(session.effectiveIds().has(String(first.item_id))).toBe(false);
+  });
+
+  it("stops at discovery when the base URL serves none, and keeps the cursor", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession("https://other.example.com", null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.outcome).toBe("fail");
+    expect(run.steps[0]?.status).toBe("fail");
+    expect(run.steps.slice(1).every((s) => s.status === "skipped")).toBe(true);
+    expect(session.state).toBeNull();
+  });
+
+  it("asks for a feed when discovery lists several and none was named", async () => {
+    const pub = fakePublisher();
+    const discovery = example("discovery.json");
+    const feeds = discovery.feeds as object[];
+    const second = { ...(feeds[0] as object), feed_id: "example-other" };
+    const fetch: typeof pub.fetch = async (url, init) => {
+      if (url.endsWith("/.well-known/canton-asset-feed.json"))
+        return {
+          status: 200,
+          headers: { get: () => null },
+          text: async () => JSON.stringify({ ...discovery, feeds: [...feeds, second] }),
+        };
+      return pub.fetch(url, init);
+    };
+    const session = new ConsumerSession(BASE, null, fetch);
+    const run = await session.run("first");
+    expect(run.outcome).toBe("pick-feed");
+    expect(session.discovery?.document.feeds.map((f) => f.feed_id)).toEqual([
+      "example-equity",
+      "example-other",
+    ]);
+  });
+
+  it("builds the report: one date, one snapshot, archive checked", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const report = buildReport(session.records, session.archives);
+    expect(report.unreadable).toEqual([]);
+    expect(report.dates.map((d) => d.date)).toEqual(["2026-12-31"]);
+    const snapshots = report.dates[0]?.snapshots ?? [];
+    expect(snapshots.map((s) => [s.revision, s.archiveOk, s.items.length])).toEqual([
+      ["1", true, 5],
+      ["2", true, 1],
+    ]);
+    expect(failedSnapshots(report)).toBe(0);
+    expect(snapshots[1]?.supersedes).toBe(snapshots[0]?.contractId);
+  });
+
+  it("updates the record when a replay re-verifies a copy that failed on a network error", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const first = await session.run("first");
+    expect(first.counts.failed).toBe(6);
+    expect(session.effectiveIds().size).toBe(0);
+    expect(session.records.every((r) => !r.verification.ok)).toBe(true);
+    pub.failPaths.clear();
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ added: 0, replays: 6, failed: 0 });
+    expect(session.effectiveIds().size).toBe(5);
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) {
+      expect(r.verification.ok).toBe(true);
+      expect(r.archiveProblems).toEqual([]);
+      expect(r.archiveChecked).toBe(true);
+    }
+  });
+
+  it("names a check that was skipped instead of saying every check passed", async () => {
+    const session = new ConsumerSession(BASE, null, fakePublisher().fetch);
+    await session.run("first");
+    const all = session.records.map((r) => r.verification);
+    expect(checkCoverage(all).notRun).toEqual([]);
+    expect(passSummary(all)).toMatchObject({ status: "ok" });
+    const skipped = all.map((v) => ({
+      ...v,
+      checks: { ...v.checks, profile: { status: "skipped" as const, problems: [] } },
+    }));
+    expect(checkCoverage(skipped).notRun).toEqual(["profile"]);
+    const summary = passSummary(skipped);
+    expect(summary.status).toBe("warn");
+    expect(summary.summary).toContain("not run on every item: profile");
+    expect(summary.summary).not.toMatch(/Passed on all:.*profile/);
+  });
+  it("updates the record when the re-verifying replay has its members in another order", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    pub.failPaths.clear();
+    // Same canonical JSON, other member order: still a replay.
+    pub.items = pub.items.map(
+      (item) => Object.fromEntries(Object.entries(item).reverse()) as typeof item,
+    );
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ added: 0, replays: 6, failed: 0 });
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) expect(r.verification.ok).toBe(true);
+  });
+
+  it("fails every item and its snapshot when the archive document itself fails", async () => {
+    const pub = fakePublisher();
+    const fetch: typeof pub.fetch = async (url, init) => {
+      const r = await pub.fetch(url, init);
+      if (!url.includes("/archive/")) return r;
+      const body = JSON.parse(await r.text()) as Record<string, unknown>;
+      const text = JSON.stringify({ ...body, feed_id: "example-other" });
+      return { ...r, text: async () => text };
+    };
+    const session = new ConsumerSession(BASE, null, fetch);
+    const run = await session.run("first");
+    expect(run.counts.failed).toBe(6);
+    expect(session.effectiveIds().size).toBe(0);
+    for (const r of session.records)
+      expect(r.archiveProblems.some((p) => p.includes("feed_id example-other"))).toBe(true);
+    const report = buildReport(session.records, session.archives);
+    expect(failedSnapshots(report)).toBe(2);
+    for (const s of report.dates[0]?.snapshots ?? []) {
+      expect(s.archiveOk).toBe(false);
+      expect(s.archiveProblems.join(" ")).toContain("feed_id example-other");
+    }
+  });
+
+  it("says the archive was not read, not that it lacks the declaration", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const report = buildReport(session.records, session.archives);
+    const snapshots = report.dates[0]?.snapshots ?? [];
+    expect(snapshots.length).toBeGreaterThan(0);
+    for (const s of snapshots) {
+      expect(s.archiveOk).toBe(false);
+      const text = s.archiveProblems.join(" ");
+      expect(text).toContain("the archive was not read");
+      expect(text).not.toContain("does not list");
+    }
+  });
+});

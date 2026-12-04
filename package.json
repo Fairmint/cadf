@@ -1,7 +1,7 @@
 {
   "name": "@fairmint/cadf",
-  "version": "0.4.0",
-  "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, Canton anchor and feed job",
+  "version": "0.5.0",
+  "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, browser-safe consumer, Canton anchor and feed job",
   "license": "Apache-2.0",
   "type": "module",
   "keywords": [
@@ -33,6 +33,11 @@
       "types": "./dist/core/index.d.ts",
       "import": "./dist/core/index.js",
       "default": "./dist/core/index.js"
+    },
+    "./consumer": {
+      "types": "./dist/consumer/index.d.ts",
+      "import": "./dist/consumer/index.js",
+      "default": "./dist/consumer/index.js"
     },
     "./publisher": {
       "types": "./dist/publisher/index.d.ts",
@@ -92,6 +97,10 @@
   "engines": {
     "node": ">=22"
   },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  },
   "peerDependencies": {
     "@daml/types": ">=3.4.0",
     "@mojotech/json-type-validation": "^3.1.0"
@@ -109,7 +118,7 @@
   },
   "scripts": {
     "build": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.browser.json",
     "test": "vitest run",
     "lint": "biome check .",
     "format": "biome format --write .",
@@ -124,6 +133,7 @@
     "@daml/types": "3.7.3",
     "@mojotech/json-type-validation": "3.1.0",
     "@types/node": "25.6.0",
+    "esbuild": "0.28.2",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   },

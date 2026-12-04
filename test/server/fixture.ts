@@ -25,6 +25,7 @@ import { daysBetween } from "../../src/rules/dates.js";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
+  type FeedHost,
   type FeedServerContext,
   feedUrls,
   MemoryFeedReader,
@@ -36,6 +37,9 @@ import { routeFeedRequest } from "../fixtures/feed-router.js";
 export const BASE_PATH = "/cadf";
 export const ORIGIN = "https://feed.example";
 export const BASE_URL = `${ORIGIN}${BASE_PATH}`;
+/** The example feed's id, and the path its feed-scoped routes are under. */
+export const FEED_ID = "example-equity";
+export const FEED_PATH = `${BASE_PATH}/${FEED_ID}`;
 export const FEED_START = "2026-12-27";
 export const THROUGH = "2027-01-02";
 /** A made-up party id for tests only. */
@@ -56,9 +60,16 @@ export interface FeedFixture {
   keyId: string;
 }
 
-export async function publishedFeed(): Promise<FeedFixture> {
-  const methodology = exampleMethodology();
-  const seed = new Uint8Array(32).fill(9);
+/**
+ * The example feed, or with `feedId` the same methodology under another feed
+ * id and methodology name (`<feed id>-0.1`), signed with another key: a
+ * second feed for a host that serves several.
+ */
+export async function publishedFeed(feedId?: string): Promise<FeedFixture> {
+  const example = exampleMethodology();
+  const methodology =
+    feedId === undefined ? example : { ...example, feed_id: feedId, name: `${feedId}-0.1` };
+  const seed = new Uint8Array(32).fill(feedId === undefined ? 9 : 11);
   const probe = ed25519SeedSigner("probe", seed);
   const active = activeKeyFor(methodology.feed_id, await probe.publicKey());
   const signer = ed25519SeedSigner(active.keyId, seed);
@@ -66,7 +77,7 @@ export async function publishedFeed(): Promise<FeedFixture> {
   const clock = new ManualClock("2027-01-03T00:31:00Z");
   const ledger = new MemoryLedger(clock);
   const archive = new MemoryArchive();
-  const urls = feedUrls(BASE_URL);
+  const urls = feedUrls(BASE_URL, methodology.feed_id);
   const day = (date: string) => daysBetween(FEED_START, date);
   const count = (base: number, perDay: number) =>
     fixtureSource((_key, date) => String(base + Math.floor(day(date) * perDay)));
@@ -136,7 +147,7 @@ export interface Served {
 
 /** A request against `context`, by absolute URL under `BASE_URL`. */
 export async function request(
-  context: FeedServerContext,
+  context: FeedServerContext | FeedHost,
   url: string,
   headers: Record<string, string> = {},
 ): Promise<Served> {
@@ -155,7 +166,7 @@ export async function request(
 }
 
 /** The validator's HTTP client, served in process. */
-export function httpClient(context: () => FeedServerContext): HttpClient {
+export function httpClient(context: () => FeedServerContext | FeedHost): HttpClient {
   return {
     async get(url, headers) {
       const res = await request(context(), url, headers ?? {});

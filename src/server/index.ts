@@ -1,6 +1,7 @@
 /**
  * `@fairmint/cadf/server`: the public feed routes (SPEC.md 9) as plain
- * functions over a `FeedServerContext`, with no web framework and no storage.
+ * functions over a `FeedHost` (one or more `FeedServerContext`s under one
+ * base URL), with no web framework and no storage.
  * A host supplies a `PublicFeedReader` over its storage and routes requests
  * to the handlers; every document is canonical JSON with a strong `ETag`.
  */
@@ -10,9 +11,16 @@ export {
   feedUrls,
   MAX_PAGE_SIZE,
   parseSigningKeys,
+  publisherUrls,
+  RESERVED_FEED_IDS,
   type ServingConfig,
 } from "./config.js";
-export { FeedHttpError, type FeedHttpStatus, type FeedServerContext } from "./context.js";
+export {
+  type FeedHost,
+  FeedHttpError,
+  type FeedHttpStatus,
+  type FeedServerContext,
+} from "./context.js";
 export { CursorError, decodeCursor, encodeCursor, START_CURSOR } from "./cursor.js";
 export {
   buildArchive,
@@ -21,6 +29,7 @@ export {
   buildFeedPage,
   DECLARATION_PACKAGE_NAME,
   DECLARATION_TEMPLATE,
+  type DiscoveryFeedInput,
   EMPTY_FEED_GENERATED_AT,
   type PublisherIdentity,
   toJsonText,
@@ -29,8 +38,10 @@ export {
   archiveResponse,
   discoveryResponse,
   feedAtomResponse,
+  feedContext,
   feedJsonResponse,
   feedPage,
+  hostFeeds,
   keyResponse,
   methodologyResponse,
 } from "./handlers.js";

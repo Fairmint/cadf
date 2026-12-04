@@ -3,7 +3,7 @@
  * on a matching `If-None-Match` (SPEC.md 9.2), so a poll costs one request
  * when nothing changed.
  */
-import { createHash } from "node:crypto";
+import { sha256Hex, utf8 } from "../core/bytes.js";
 
 export const CONTENT_TYPE = {
   json: "application/json; charset=utf-8",
@@ -17,7 +17,7 @@ export const CACHE_CONTROL = {
 } as const;
 
 export function strongEtag(body: string): string {
-  return `"${createHash("sha256").update(body, "utf8").digest("hex")}"`;
+  return `"${sha256Hex(utf8(body))}"`;
 }
 
 /** RFC 9110 13.1.2: `*`, or any listed tag equal under weak comparison. */

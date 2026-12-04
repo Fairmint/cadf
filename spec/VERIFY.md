@@ -17,10 +17,11 @@ The reference tool runs every public check and, with `--ledger`, the
 declaration check:
 
 ```bash
-cadf validate <feed base URL>                          # discovery, latest feed page, its items, their archive dates
-cadf validate <feed base URL> --since <cursor>         # also walk the feed from a cursor
-cadf validate <feed base URL> --date 2026-12-31        # also check one archive date (repeatable)
-cadf validate <feed base URL> --ledger                 # also check each declaration on Canton
+cadf validate <base URL>                          # discovery, each feed's latest page, its items, their archive dates
+cadf validate <base URL> --since <cursor>         # also walk each feed from a cursor
+cadf validate <base URL> --date 2026-12-31        # also check one archive date (repeatable)
+cadf validate <base URL> --feed <feed_id>         # only one feed of the discovery document
+cadf validate <base URL> --ledger                 # also check each declaration on Canton
 ```
 
 `--ledger` reads the Ledger JSON API URL and credentials from
@@ -33,7 +34,7 @@ without the reference tool.
 
 ## Check an item
 
-Input: one served item (from `/feed.json`, `/archive/<date>`, or the JSON
+Input: one served item (from the feed's pages, its archive, or the JSON
 content of an Atom entry, never its text) and the publisher's signing keys
 (`signing_keys` in `/.well-known/canton-asset-feed.json`, or
 `/keys/<key_id>`).
@@ -128,7 +129,9 @@ fails both checks.
 
 ## Check a snapshot
 
-Input: `/archive/<date>` (section 9.4). For each snapshot in it:
+Input: the feed's archive for one date (section 9.4; its
+`archive_url_template` from discovery, `/<feed_id>/archive/<date>` in the
+reference layout). For each snapshot in it:
 
 1. Validate against [`schema/archive.schema.json`](schema/archive.schema.json).
 2. Check every item as above. All of them carry the snapshot's root,

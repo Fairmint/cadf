@@ -362,22 +362,40 @@ revision** for the same date:
 ## 9. Documents and routes
 
 All routes are public, read-only and cacheable. A publisher serves them
-under one base URL; the discovery document gives the others.
+under one base URL, which can serve several feeds. The discovery document,
+the methodology versions and the signing keys are the publisher's and are
+served once, at the base URL; each feed's pages, Atom feed and archive are
+under the feed's own path. The reference layout is:
 
-| Route | Returns | Schema |
-| --- | --- | --- |
-| `/.well-known/canton-asset-feed.json` | Discovery document | [`discovery.schema.json`](schema/discovery.schema.json) |
-| `/feed.json` | A feed page | [`feed.schema.json`](schema/feed.schema.json) |
-| `/feed.atom` | The same items as Atom 1.0 | Section 9.3 |
-| `/archive/<date>` | Every snapshot for that date | [`archive.schema.json`](schema/archive.schema.json) |
-| `/methodology/<name>` | One methodology version, byte for byte as hashed | [`methodology.schema.json`](schema/methodology.schema.json) |
-| `/keys/<key_id>` | One signing key (the `signingKey` object of the discovery document) | `common.schema.json#/$defs/signingKey` |
+| Route | Scope | Returns | Schema |
+| --- | --- | --- | --- |
+| `/.well-known/canton-asset-feed.json` | Publisher | Discovery document, listing every feed | [`discovery.schema.json`](schema/discovery.schema.json) |
+| `/methodology/<name>` | Publisher | One methodology version, byte for byte as hashed | [`methodology.schema.json`](schema/methodology.schema.json) |
+| `/keys/<key_id>` | Publisher | One signing key (the `signingKey` object of the discovery document) | `common.schema.json#/$defs/signingKey` |
+| `/<feed_id>/feed.json` | Feed | A feed page | [`feed.schema.json`](schema/feed.schema.json) |
+| `/<feed_id>/feed.atom` | Feed | The same items as Atom 1.0 | Section 9.3 |
+| `/<feed_id>/archive/<date>` | Feed | Every snapshot of the feed for that date | [`archive.schema.json`](schema/archive.schema.json) |
+
+Paths are relative to the base URL, for example
+`https://feed.example.com/example-equity/feed.json` for the feed
+`example-equity` under the base URL `https://feed.example.com`. In this
+layout the feed ids `keys` and `methodology` are not used.
+
+A consumer starts from the discovery document and MUST take each feed's
+`feed_url`, `atom_url` and `archive_url_template` from it; it MUST NOT
+construct them from the base URL or the feed id. The layout above is the
+reference layout, which the reference server implements and a publisher
+SHOULD follow; a publisher MAY place the feed routes elsewhere, and the
+discovery document then says where. The discovery document is always at
+`/.well-known/canton-asset-feed.json` under the base URL, and the signing
+keys at `/keys/<key_id>` under it. A methodology version is at the URL that
+items name in `evidence.methodology`.
 
 ### 9.1 Discovery
 
 `/.well-known/canton-asset-feed.json` lists the publisher (party id,
-display name, optional CNS name), the network, each feed (its URLs,
-profiles, mode, whether it is anchored), every signing key ever used with
+display name, optional CNS name), the network, every feed the base URL
+serves (its URLs, profiles, mode, whether it is anchored), every signing key ever used with
 its status and validity, the observer parties, and the declaration template
 (package name, template, package id once released). The discovery URL MAY
 also be written to the publisher's CNS entry metadata.
@@ -391,12 +409,15 @@ Items are in **publication order**: snapshots in the order they were
 published, and within a snapshot in leaf order. A correction is published
 after the snapshot it corrects.
 
-- `GET /feed.json` returns the newest items: at least every item of the
+`GET <feed_url>` below is the feed's `feed_url` from discovery
+(`/<feed_id>/feed.json` in the reference layout).
+
+- `GET <feed_url>` returns the newest items: at least every item of the
   latest published snapshot.
-- `GET /feed.json?since=<cursor>` returns the items published after the
+- `GET <feed_url>?since=<cursor>` returns the items published after the
   cursor, oldest first, up to a publisher-chosen page size.
 - `start` is a reserved cursor: the position before the first item ever
-  published. `GET /feed.json?since=start` returns the feed from its first
+  published. `GET <feed_url>?since=start` returns the feed from its first
   item, so a consumer with no stored cursor walks the whole history from it.
   A publisher MUST accept `start` and MUST NOT issue it for any other
   position; on a feed with no items yet, `next` is `start`.
@@ -428,7 +449,9 @@ Verification uses the embedded JSON item, never the Atom text.
 
 ### 9.4 Archive
 
-`/archive/<date>` returns every snapshot for that date, superseded ones
+The feed's archive (`archive_url_template` with `{date}` replaced,
+`/<feed_id>/archive/<date>` in the reference layout) returns every snapshot
+of the feed for that date, superseded ones
 included, in revision order. Each snapshot has its revision, `as_of`,
 methodology URL and hash, signing key id, the declaration reference
 (contract id, update id, record time, mode, root, tree size, created-event
@@ -454,7 +477,8 @@ methodology_sha256 = SHA-256( canonical_json(methodology file) )
 ```
 
 A methodology version is served at `/methodology/<name>` for the life of
-the feed, and a name is never reused for different content. Adding,
+the feed, and a name is never reused for different content under the same
+base URL, whichever of its feeds it belongs to. Adding,
 removing or retuning a metric is a new methodology version, and its new hash
 shows the change in every later declaration.
 

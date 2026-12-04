@@ -8,6 +8,7 @@
 import {
   archiveResponse,
   discoveryResponse,
+  type FeedHost,
   FeedHttpError,
   type FeedServerContext,
   feedAtomResponse,
@@ -46,30 +47,20 @@ function feedQuery(query: URLSearchParams): { since?: string; limit?: number } |
   return out;
 }
 
-/** Serves one request against `ctx`. `path` is relative to the feed root. */
+/**
+ * Serves one request against `host` (one feed's context, or several feeds
+ * under one base URL). `path` is relative to the base URL: the publisher-wide
+ * routes at the root, each feed's routes under `/<feed id>/`.
+ */
 export async function routeFeedRequest(
-  ctx: FeedServerContext,
+  host: FeedHost | FeedServerContext,
   path: string,
   query: URLSearchParams,
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
   try {
     if (path === "/.well-known/canton-asset-feed.json") {
-      return await discoveryResponse(ctx, ifNoneMatch);
-    }
-    if (path === "/feed.json" || path === "/feed.atom") {
-      const q = feedQuery(query);
-      if (q instanceof Response) return q;
-      return path === "/feed.json"
-        ? await feedJsonResponse(ctx, q, ifNoneMatch)
-        : await feedAtomResponse(ctx, q, ifNoneMatch);
-    }
-    const archive = /^\/archive\/([^/]+)$/.exec(path);
-    if (archive?.[1] !== undefined) {
-      if (!isCalendarDate(archive[1])) {
-        return errorResponse(400, "bad_request", "not a calendar date");
-      }
-      return await archiveResponse(ctx, archive[1], ifNoneMatch);
+      return await discoveryResponse(host, ifNoneMatch);
     }
     const methodology = /^\/methodology\/([^/]+)$/.exec(path);
     if (methodology?.[1] !== undefined) {
@@ -77,11 +68,27 @@ export async function routeFeedRequest(
       if (!METHODOLOGY_NAME_RE.test(name)) {
         return errorResponse(400, "bad_request", "not a methodology name");
       }
-      return await methodologyResponse(ctx, name, ifNoneMatch);
+      return await methodologyResponse(host, name, ifNoneMatch);
     }
     const key = /^\/keys\/([^/]+)$/.exec(path);
     if (key?.[1] !== undefined) {
-      return await keyResponse(ctx, decodeURIComponent(key[1]), ifNoneMatch);
+      return await keyResponse(host, decodeURIComponent(key[1]), ifNoneMatch);
+    }
+    const feed = /^\/([^/]+)\/(feed\.json|feed\.atom)$/.exec(path);
+    if (feed?.[1] !== undefined) {
+      const q = feedQuery(query);
+      if (q instanceof Response) return q;
+      const feedId = decodeURIComponent(feed[1]);
+      return feed[2] === "feed.json"
+        ? await feedJsonResponse(host, feedId, q, ifNoneMatch)
+        : await feedAtomResponse(host, feedId, q, ifNoneMatch);
+    }
+    const archive = /^\/([^/]+)\/archive\/([^/]+)$/.exec(path);
+    if (archive?.[1] !== undefined && archive[2] !== undefined) {
+      if (!isCalendarDate(archive[2])) {
+        return errorResponse(400, "bad_request", "not a calendar date");
+      }
+      return await archiveResponse(host, decodeURIComponent(archive[1]), archive[2], ifNoneMatch);
     }
     return errorResponse(404, "not_found", "no such route");
   } catch (error) {

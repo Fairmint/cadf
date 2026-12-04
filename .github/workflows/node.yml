@@ -2,9 +2,12 @@
 #
 # - check: typecheck, biome, the generated files (src/validate/spec.generated.ts, vectors/ and
 #   spec/examples/) regenerate byte-identical, build, and the npm tarball holds the build and installs
-#   into an empty project where the `cadf` bin and every export resolve. (daml.yml checks daml-js/,
+#   into an empty project where the `cadf` bin and every export resolve, and the consumer bundles for a
+#   browser (test/consumer/browser-bundle.test.ts checks the source the same way). (daml.yml checks daml-js/,
 #   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
+# - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
+#   the build) and the static build. pages.yml deploys it from main. biome in check covers demo/ too.
 #
 # The Daml package has its own workflow (daml.yml); a change only under daml/ does not run this one.
 #
@@ -69,7 +72,7 @@ jobs:
           npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
           files="$(jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json")"
           for f in package.json README.md LICENSE CHANGELOG.md dist/cli.js dist/index.js dist/index.d.ts \
-                   dist/core/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
+                   dist/core/index.d.ts dist/consumer/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
                    dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
                    dist/runtime/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
                    spec/SPEC.md vectors/merkle.json; do
@@ -92,6 +95,7 @@ jobs:
             import { createRequire } from "node:module";
             import * as root from "@fairmint/cadf";
             import { canonicalize } from "@fairmint/cadf/core";
+            import { discover, ItemStore, verifyItem } from "@fairmint/cadf/consumer";
             import { CantonDeclarationLedger } from "@fairmint/cadf/canton";
             import { runSnapshot, SourceNotReadyError } from "@fairmint/cadf/publisher";
             import { normalizeDecimal } from "@fairmint/cadf/rules";
@@ -102,11 +106,21 @@ jobs:
             require.resolve("@fairmint/cadf/spec/examples/methodology.json");
             require.resolve("@fairmint/cadf/vectors/merkle.json");
             const { version } = require("@fairmint/cadf/package.json");
-            for (const f of [canonicalize, runSnapshot, SourceNotReadyError, normalizeDecimal,
+            for (const f of [canonicalize, discover, ItemStore, verifyItem, runSnapshot, SourceNotReadyError, normalizeDecimal,
                              CantonDeclarationLedger, runJob, feedJsonResponse, validateFeed]) {
               if (typeof f !== "function") throw new Error("missing export");
             }
             console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
+          '
+          # The consumer, as installed, bundles for a browser: no Node.js built-in anywhere in its graph.
+          npm install --no-audit --no-fund esbuild@0.28.2
+          node --input-type=module -e '
+            import { build } from "esbuild";
+            const r = await build({
+              stdin: { contents: "export * from \"@fairmint/cadf/consumer\"; export * from \"@fairmint/cadf/core\";", resolveDir: "." },
+              bundle: true, platform: "browser", format: "esm", write: false, logLevel: "error",
+            });
+            console.log(`@fairmint/cadf/consumer: browser bundle ${r.outputFiles[0].contents.length} bytes`);
           '
           # The Daml JS bindings load with their optional peers installed.
           npm install --no-audit --no-fund @daml/types@3.7.3 @mojotech/json-type-validation@3.1.0
@@ -116,6 +130,40 @@ jobs:
             lookupTemplate(`${packageId}:Cadf.Declaration:CadfDeclaration`);
             console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
           '
+
+  demo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: |
+          bun install --frozen-lockfile
+          bun install --frozen-lockfile --cwd demo
+
+      # The demo's tests run examples/cadf-consumer.mjs against the package build.
+      - name: Build the package
+        run: bun run build
+
+      - name: Typecheck
+        working-directory: demo
+        run: bun run typecheck
+
+      - name: Test
+        working-directory: demo
+        run: npm test
+
+      - name: Build the site
+        working-directory: demo
+        run: bun run build
 
   test:
     runs-on: ubuntu-24.04

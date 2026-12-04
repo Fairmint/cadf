@@ -1,0 +1,132 @@
+/**
+ * A fake publisher for the consumer tests, built from the spec's example
+ * documents and the test vectors only (synthetic data, never a live feed):
+ * the example discovery, methodology and archive, and a feed whose items a
+ * test sets, paged by `pageSize` with `next` cursors, strong `ETag`s and
+ * `304 Not Modified`. Every request is logged.
+ */
+import { readFileSync } from "node:fs";
+import type { FetchLike, FetchResponse, JsonObject } from "../../src/consumer/index.js";
+import { sha256Hex, utf8 } from "../../src/core/bytes.js";
+import { canonicalize, type JsonValue, parseStrictJson } from "../../src/core/canonical-json.js";
+import { signItem } from "../../src/core/item.js";
+import { ed25519SeedSigner } from "../../src/core/signing.js";
+import type { CadfItem } from "../../src/core/types.js";
+
+export const BASE = "https://feed.example.com";
+
+export function example(name: string): JsonObject {
+  const text = readFileSync(new URL(`../../spec/examples/${name}`, import.meta.url), "utf8");
+  return parseStrictJson(text) as JsonObject;
+}
+
+export function vector(name: string): JsonObject {
+  const text = readFileSync(new URL(`../../vectors/${name}`, import.meta.url), "utf8");
+  return parseStrictJson(text) as JsonObject;
+}
+
+/** A deep copy, so a test can change it freely. */
+export function copy<T extends JsonValue>(value: T): T {
+  return structuredClone(value);
+}
+
+/** The example feed page's items (five revision 1 items and one correction), in publication order. */
+export function exampleItems(): JsonObject[] {
+  return copy(example("feed.json").items as JsonObject[]);
+}
+
+/** Re-signs an item with the published test vector key (its seed ships in the vector, for tests). */
+export async function resign(item: JsonObject): Promise<JsonObject> {
+  const key = vector("snapshot.json").key as JsonObject;
+  const seed = Uint8Array.from(
+    (key.seed_hex as string).match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? [],
+  );
+  const signer = ed25519SeedSigner(key.key_id as string, seed);
+  return (await signItem(item as unknown as CadfItem, signer)) as unknown as JsonObject;
+}
+
+export interface FakePublisher {
+  fetch: FetchLike;
+  /** Requested URLs, with ` (If-None-Match)` appended to a conditional one. */
+  log: string[];
+  model: {
+    discovery: JsonObject;
+    methodology: JsonObject | string;
+    archive: JsonObject;
+    items: JsonObject[];
+    pageSize: number;
+    /** Served path to a raw body that replaces the route's own. */
+    raw: Map<string, string>;
+  };
+}
+
+function response(status: number, body: string, headers: Record<string, string>): FetchResponse {
+  const lower = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  return {
+    status,
+    headers: { get: (n) => lower.get(n.toLowerCase()) ?? null },
+    text: async () => body,
+  };
+}
+
+function document(body: string, ifNoneMatch: string | undefined): FetchResponse {
+  const etag = `"${sha256Hex(utf8(body))}"`;
+  if (ifNoneMatch === etag) return response(304, "", { etag });
+  return response(200, body, { etag, "content-type": "application/json" });
+}
+
+export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublisher {
+  const model: FakePublisher["model"] = {
+    discovery: example("discovery.json"),
+    methodology: example("methodology.json"),
+    archive: example("archive.json"),
+    items,
+    pageSize: 2,
+    raw: new Map(),
+  };
+  const log: string[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const u = new URL(url);
+    const ifNoneMatch = init.headers["if-none-match"];
+    log.push(`${u.pathname}${u.search}${ifNoneMatch ? " (If-None-Match)" : ""}`);
+    if (u.origin !== BASE) return response(404, "", {});
+    const raw = model.raw.get(u.pathname);
+    if (raw !== undefined) return document(raw, ifNoneMatch);
+    switch (u.pathname) {
+      case "/.well-known/canton-asset-feed.json":
+        return document(canonicalize(model.discovery), ifNoneMatch);
+      case "/methodology/example-equity-0.1":
+        return document(
+          typeof model.methodology === "string"
+            ? model.methodology
+            : canonicalize(model.methodology),
+          ifNoneMatch,
+        );
+      case "/example-equity/archive/2026-12-31":
+        return document(canonicalize(model.archive), ifNoneMatch);
+      case "/example-equity/feed.json": {
+        const since = u.searchParams.get("since") ?? "start";
+        const from = since === "start" ? 0 : Number(since.replace(/^i/, ""));
+        const page = model.items.slice(from, from + model.pageSize);
+        const to = from + page.length;
+        const body = canonicalize({
+          spec_version: "0.1",
+          feed_id: "example-equity",
+          publisher: example("feed.json").publisher as JsonValue,
+          network: "devnet",
+          generated_at: "2027-01-01T00:32:00Z",
+          next: page.length === 0 ? since : `i${to}`,
+          has_more: to < model.items.length,
+          supersessions: page.flatMap((i) =>
+            typeof i.replaces === "string" ? [{ item_id: i.replaces, replaced_by: i.item_id }] : [],
+          ),
+          items: page,
+        });
+        return document(body, ifNoneMatch);
+      }
+      default:
+        return response(404, "", {});
+    }
+  };
+  return { fetch, log, model };
+}

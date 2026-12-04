@@ -10,9 +10,9 @@
       "feed_id": "example-equity",
       "title": "Example Registry equity aggregates",
       "profiles": ["equity/0.1"],
-      "feed_url": "https://feed.example.com/feed.json",
-      "atom_url": "https://feed.example.com/feed.atom",
-      "archive_url_template": "https://feed.example.com/archive/{date}",
+      "feed_url": "https://feed.example.com/example-equity/feed.json",
+      "atom_url": "https://feed.example.com/example-equity/feed.atom",
+      "archive_url_template": "https://feed.example.com/example-equity/archive/{date}",
       "methodology_url": "https://feed.example.com/methodology/example-equity-0.1",
       "mode": "root",
       "anchored": true

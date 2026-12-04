@@ -7,7 +7,8 @@ and its reference tooling. Apache-2.0.
 | --- | --- |
 | [`spec/SPEC.md`](spec/SPEC.md) | The specification (0.x draft) |
 | [`spec/VERIFY.md`](spec/VERIFY.md) | How anyone checks an item, a snapshot, a declaration and the release rules |
-| [`docs/operating.md`](docs/operating.md) | Operating a feed: snapshots and held values, the job, freezes, corrections and methodology changes (informative) |
+| [`docs/operating.md`](docs/operating.md) | Operating a feed: routes, snapshots and held values, the job, freezes, corrections and methodology changes (informative) |
+| [`docs/consuming.md`](docs/consuming.md) | Consuming a feed: discovery, polling with a cursor, verifying items and archives, deduplication (informative) |
 | [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, methodology, profile |
 | [`spec/examples/`](spec/examples/) | Example documents, validated by the tests |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
@@ -15,6 +16,7 @@ and its reference tooling. Apache-2.0.
 | [`src/`](src/) | `@fairmint/cadf`, the TypeScript library and the `cadf` CLI (below); changes in [`CHANGELOG.md`](CHANGELOG.md) |
 | [`daml/`](daml/) | `CadfDeclaration`, the contract that anchors each feed snapshot on the ledger, with its Daml Script tests |
 | [`daml-js/`](daml-js/) | Its Daml JS bindings (generated), shipped as `@fairmint/cadf/daml-js` |
+| [`demo/`](demo/) | The public demo site: what a consumer does to pull, verify and store a feed, run live in the browser (below) |
 
 ## Releases
 
@@ -25,8 +27,13 @@ and its reference tooling. Apache-2.0.
 
 ## TypeScript package
 
-`@fairmint/cadf` has no runtime dependencies: it imports only Node's standard library and runs on
-Node 22 or later. It is ESM only, except the generated Daml JS bindings (`@fairmint/cadf/daml-js`). For now it is published as a restricted package: installing it needs
+`@fairmint/cadf` runs on Node 22 or later. Its only runtime dependencies are
+[`@noble/hashes`](https://github.com/paulmillr/noble-hashes) and
+[`@noble/curves`](https://github.com/paulmillr/noble-curves) (SHA-256 and Ed25519, pinned exactly), so
+`core` and `consumer` also run in a browser. On Node 22.3 or later, `core` uses the native `node:crypto` instead
+(reached through `process.getBuiltinModule`, not an import, and only after it passes a known-answer
+test, so a runtime whose `node:crypto` refuses Ed25519, such as Node in FIPS mode, keeps `@noble`), with
+byte-identical results; on Node 22.0 to 22.2 it uses `@noble`; the other modules use Node's standard library. It is ESM only, except the generated Daml JS bindings (`@fairmint/cadf/daml-js`). For now it is published as a restricted package: installing it needs
 read access to the `@fairmint` npm organization (see "Releasing").
 
 ```sh
@@ -36,11 +43,12 @@ npm install @fairmint/cadf
 | Import | Contents |
 | --- | --- |
 | `@fairmint/cadf` | `core`, `rules`, `publisher` and `validate` together |
-| `@fairmint/cadf/core` | RFC 8785 canonical JSON, salted RFC 6962 Merkle tree, Ed25519 item signing, key ids, the document types |
+| `@fairmint/cadf/core` | RFC 8785 canonical JSON, salted RFC 6962 Merkle tree, Ed25519 item signing, key ids, the document types. Browser-safe |
+| `@fairmint/cadf/consumer` | Read and verify a feed anywhere, a browser included: `discover`, `pollFeed` with a stored cursor and `ETag`, `verifyItem`, `verifyArchive`, the deduplicating `ItemStore`, and `syncFeed` for all of it ([`docs/consuming.md`](docs/consuming.md)). Browser-safe |
 | `@fairmint/cadf/rules` | The release-rule engine: schedules, lag, rounding, never decrease, holdout, max share, minimum contributors, freeze |
 | `@fairmint/cadf/publisher` | Methodology type and hash, adapter interfaces, the seven-step run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters and a kit for writing metric sources (strict `source_params` readers, `lazySource`, `SourceNotReadyError`, `SourceInputMissingError`) |
-| `@fairmint/cadf/validate` | A small JSON Schema validator, the document schemas and `validateFeed` |
-| `@fairmint/cadf/server` | The public routes (SPEC 9) as framework-free handlers that return `Response`s: discovery, paged feed with cursors, Atom, archive, methodology and keys, with strong `ETag`s and `304`; the `PublicFeedReader` interface and `MemoryFeedReader` |
+| `@fairmint/cadf/validate` | A small JSON Schema validator, the document schemas, the item and snapshot checks (`itemSignatureErrors`, `snapshotRootErrors`, ...) and `validateFeed` |
+| `@fairmint/cadf/server` | The public routes (SPEC 9) as framework-free handlers that return `Response`s, for one or several feeds under one base URL: discovery, paged feed with cursors, Atom, archive, methodology and keys, with strong `ETag`s and `304`; the `PublicFeedReader` interface and `MemoryFeedReader` |
 | `@fairmint/cadf/canton` | `CantonDeclarationLedger`: the publisher's `LedgerClient` on Canton, creating `CadfDeclaration` contracts through any Ledger JSON API v2 client, idempotent by command id |
 | `@fairmint/cadf/runtime` | The feed job (`runJob`: catch-up of missed days, the quarter-end preview, one queued correction), the `AlertSink` it reports to, operator freezes over a `FreezeStore`, and the correction-request check |
 | `@fairmint/cadf/daml-js` | The `cadf-declaration` DAR's Daml JS bindings (CommonJS, from `dpm codegen-js`): importing it registers `Cadf.Declaration:CadfDeclaration` with `@daml/types`, for tools that read contracts through it, such as Canton Ops. It needs `@daml/types` and `@mojotech/json-type-validation`, optional peer dependencies, so it shares the consumer's template registry |
@@ -59,16 +67,31 @@ its `source_key`.
 
 `@fairmint/cadf/server` holds no storage and no web framework. A host implements `PublicFeedReader`
 over the snapshots its publisher stored (`MemoryFeedReader.fromStore` does it for `MemoryStore`),
-builds a `FeedServerContext`, and routes each request to a handler. A handler returns a complete
-`Response`, or throws `FeedHttpError` (`status` 400, 404 or 503, a stable `code` and a safe
+builds a `FeedServerContext` per feed, and routes each request to a handler. A handler returns a
+complete `Response`, or throws `FeedHttpError` (`status` 400, 404 or 503, a stable `code` and a safe
 `message`) for the host to map to its own error response.
+
+One base URL serves one or several feeds (a `FeedHost`; a single context is a host of one feed).
+Discovery, methodology versions and keys are publisher-wide, at the base URL; each feed's pages, Atom
+feed and archive are under `/<feed_id>/`:
+
+| Route | Handler |
+| --- | --- |
+| `/.well-known/canton-asset-feed.json` | `discoveryResponse(host, ifNoneMatch)`: every feed |
+| `/methodology/<name>` | `methodologyResponse(host, name, ifNoneMatch)` |
+| `/keys/<key_id>` | `keyResponse(host, keyId, ifNoneMatch)` |
+| `/<feed_id>/feed.json` | `feedJsonResponse(host, feedId, { since, limit }, ifNoneMatch)` |
+| `/<feed_id>/feed.atom` | `feedAtomResponse(host, feedId, { since, limit }, ifNoneMatch)` |
+| `/<feed_id>/archive/<date>` | `archiveResponse(host, feedId, date, ifNoneMatch)` |
 
 ```ts
 import {
   activeKeyFor,
   bundledMethodologyFrom,
+  type FeedHost,
   type FeedServerContext,
   feedJsonResponse,
+  feedUrls,
   MemoryFeedReader,
 } from "@fairmint/cadf/server";
 
@@ -82,15 +105,45 @@ const context: FeedServerContext = {
   feedStart: "2027-01-01",
   now: () => new Date(),
 };
-const response = await feedJsonResponse(context, { since: "start" }, ifNoneMatch);
+const host: FeedHost = { feeds: [context /*, another feed's context */] };
+const response = await feedJsonResponse(host, "example-equity", { since: "start" }, ifNoneMatch);
+// The publisher's methodology_url: feedUrls("https://feed.example", feedId).methodology
 ```
 
-The host checks request syntax before calling a handler: an archive date is a calendar date
+A feed-scoped handler answers 404 `feed_not_found` for a feed the host does not serve. The feeds of
+a host share the base URL, network, publisher, observers and declaration package id, and the feed ids
+`keys` and `methodology` are reserved; otherwise the handlers answer 503 `host_misconfigured`. The
+host checks request syntax before calling a handler: an archive date is a calendar date
 (`isCalendarDate`), `since` is at most 512 `[A-Za-z0-9_-]` characters, and `limit` is from 1 to
 `MAX_PAGE_SIZE` (the feed handlers also refuse any other `limit` with 400 `invalid_limit`). `limit` and
 the configured page size bound `since` pages only: the newest page always holds the whole newest snapshot.
 Signing key ids follow the SPEC 7 convention (`signingKeyIdFor` in
 `@fairmint/cadf/core`).
+
+### Consume a feed
+
+`@fairmint/cadf/consumer` imports no Node built-in, so it runs in a browser as well as in Node
+([`docs/consuming.md`](docs/consuming.md)). It takes every feed URL from the discovery document:
+
+```ts
+import { discover, ItemStore, selectFeed, syncFeed } from "@fairmint/cadf/consumer";
+
+const discovery = await discover("https://feed.example");
+const feed = selectFeed(discovery, "example-equity");
+const store = new ItemStore();
+const { state, items } = await syncFeed({ discovery, feed, store, state: null });
+// Store `state` and `store.toJSON()`; pass them back on the next sync.
+const current = store.effective(); // verified, deduplicated, corrections applied
+```
+
+### Demo site
+
+[`demo/`](demo/README.md) is a public site that runs this consumer in the browser against a live feed
+(DevNet by default, or any publisher's base URL), step by step with every HTTP request, shows the
+verified reports, and gives a complete Node.js consumer script
+([`demo/examples/cadf-consumer.mjs`](demo/examples/cadf-consumer.mjs)) and the consumer checklist.
+It builds from `src/` and deploys to GitHub Pages from `main`
+([`.github/workflows/pages.yml`](.github/workflows/pages.yml)).
 
 ### Write a metric source
 
@@ -164,8 +217,8 @@ npx @fairmint/cadf validate <base-url> [--ledger] [--since <cursor>] [--date <YY
 ```
 
 Installed, the command is `cadf validate`. `<base-url>` is the base the discovery document is served
-under (`<base-url>/.well-known/canton-asset-feed.json`). The validator checks the discovery document,
-the newest feed page and a walk from its `next`, the Atom feed, the archive dates the items name, the
+under (`<base-url>/.well-known/canton-asset-feed.json`). The validator checks the discovery document
+and, for each feed it lists (at the URLs it gives), the newest feed page and a walk from its `next`, the Atom feed, the archive dates the items name, the
 methodology, every item's signature and inclusion proof, and the profile rules. Exit code 0 when every
 check passes, 1 when any fails, 2 on a usage error.
 
