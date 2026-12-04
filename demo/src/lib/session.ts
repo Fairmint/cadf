@@ -476,11 +476,14 @@ export class ConsumerSession {
         if (result.upgraded) {
           // The store now holds this copy as verified; the record the Reports tab
           // renders must show the same verification, not the failure it replaces.
-          const bytes = JSON.stringify(raw);
+          // Matched on canonical JSON, as the store recognizes the replay: member
+          // order does not matter.
+          const canonical = verification.canonical;
           const at = this.records.findIndex(
             (r) =>
               r.raw.item_id === result.item_id &&
-              JSON.stringify(r.raw) === bytes &&
+              canonical !== null &&
+              r.verification.canonical === canonical &&
               !(r.verification.ok && r.archiveChecked && r.archiveProblems.length === 0),
           );
           const old = this.records[at];

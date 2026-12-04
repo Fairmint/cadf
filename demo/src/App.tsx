@@ -15,19 +15,7 @@ import {
   searchFor,
   sourceFromParam,
 } from "./lib/source";
-
-const TABS = [
-  { id: "run", label: "Run the integration" },
-  { id: "reports", label: "Reports" },
-  { id: "integrate", label: "Integrate" },
-  { id: "checklist", label: "What a consumer does" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
-
-function tabFromHash(hash: string): TabId {
-  const id = hash.replace(/^#/, "");
-  return TABS.find((t) => t.id === id)?.id ?? "run";
-}
+import { TABS, type TabId, tabFromHash } from "./lib/tabs";
 
 function initial() {
   const params = new URLSearchParams(window.location.search);
@@ -38,7 +26,7 @@ function initial() {
 export function App() {
   const [{ source, draft: loadedDraft, feedId }, setSelection] = useState(initial);
   const [draft, setDraft] = useState(loadedDraft);
-  const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash));
+  const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash) ?? "run");
   const [session, setSession] = useState<ConsumerSession | null>(null);
   const [steps, setSteps] = useState<readonly Step[]>([]);
   const [activeMode, setActiveMode] = useState<RunMode | null>(null);
@@ -87,7 +75,12 @@ export function App() {
   }, [source, loadedDraft, feedId, start]);
 
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash(window.location.hash));
+    // Only a hash that names a tab switches tabs: a snapshot anchor (#snapshot-…) keeps the
+    // current tab, so following it scrolls to the snapshot instead of unmounting it.
+    const onHash = () => {
+      const named = tabFromHash(window.location.hash);
+      if (named !== null) setTab(named);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);

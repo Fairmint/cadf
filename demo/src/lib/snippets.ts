@@ -18,9 +18,13 @@ function literal(value: string): string {
 export function nodeConsumerScript(baseUrl: string, feedId: string | null): string {
   if (!consumerScript.includes(BASE_LINE) || !consumerScript.includes(FEED_LINE))
     throw new Error("examples/cadf-consumer.mjs no longer has its BASE_URL or FEED_ID line");
+  // Callbacks, so `$&`, `$'` and the like in a value are inserted literally.
   return consumerScript
-    .replace(BASE_LINE, `const BASE_URL = process.env.CADF_BASE_URL || ${literal(baseUrl)};`)
-    .replace(FEED_LINE, `const FEED_ID = process.env.CADF_FEED_ID || ${literal(feedId ?? "")};`);
+    .replace(BASE_LINE, () => `const BASE_URL = process.env.CADF_BASE_URL || ${literal(baseUrl)};`)
+    .replace(
+      FEED_LINE,
+      () => `const FEED_ID = process.env.CADF_FEED_ID || ${literal(feedId ?? "")};`,
+    );
 }
 
 /** A browser snippet: the same steps with the cursor in `localStorage`. */

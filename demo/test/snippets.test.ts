@@ -44,3 +44,14 @@ describe("snippets", () => {
     expect(quoted).toContain(String.raw`--feed 'a'\''b' --since start`);
   });
 });
+
+describe("snippets with replacement patterns in values", () => {
+  it("inserts $& and $' literally", () => {
+    const url = "https://feed.example.com/$&$'x";
+    const script = nodeConsumerScript(url, "f$&$'");
+    expect(script).toContain(
+      `const BASE_URL = process.env.CADF_BASE_URL || ${JSON.stringify(url)};`,
+    );
+    expect(script).toContain(`const FEED_ID = process.env.CADF_FEED_ID || "f$&$'";`);
+  });
+});

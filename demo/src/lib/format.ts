@@ -40,10 +40,15 @@ export function dateOf(timestamp: string): string {
   return timestamp.slice(0, 10);
 }
 
-function addDays(date: string, days: number): string {
+/** `date` plus `days`, or null when either is not a usable date (an invalid date, an extreme lag). */
+function addDays(date: string, days: number): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(days)) return null;
   const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return null;
   d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+  if (Number.isNaN(d.getTime())) return null;
+  const out = d.toISOString();
+  return /^\d{4}-/.test(out) ? out.slice(0, 10) : null;
 }
 
 /** `N` from a `lag_days-N` part of `privacy.suppression` (SPEC 4.3); 0 without one. */
@@ -53,9 +58,12 @@ export function lagDaysOf(suppression: string): number {
 }
 
 export interface HeldState {
-  /** True when the item repeats an earlier release (SPEC 4.2). */
-  readonly held: boolean;
-  /** Why, in words, from the served `release` and `privacy.suppression`; null when not held. */
+  /**
+   * True when the item repeats an earlier release (SPEC 4.2); null when that
+   * cannot be computed (an invalid `as_of` or an out-of-range lag).
+   */
+  readonly held: boolean | null;
+  /** Why, in words, from the served `release` and `privacy.suppression`; null when released. */
   readonly reason: string | null;
   /** `release.next_release_not_before`, or a note when it is null. */
   readonly nextRelease: string;
@@ -69,8 +77,14 @@ export interface HeldState {
 export function heldState(item: CadfItem): HeldState {
   const suppression = item.privacy.suppression;
   const releasedFor = addDays(dateOf(item.as_of), -lagDaysOf(suppression));
-  const held = item.release.value_as_of < releasedFor;
   const nextRelease = item.release.next_release_not_before ?? "not scheduled (frozen)";
+  if (releasedFor === null)
+    return {
+      held: null,
+      reason: `Whether it is held cannot be computed from as_of ${item.as_of} and ${suppression}`,
+      nextRelease,
+    };
+  const held = item.release.value_as_of < releasedFor;
   if (!held) return { held: false, reason: null, nextRelease };
   const frozen = /(?:^|; )freeze(?:;|$)/.test(suppression);
   const reason = frozen

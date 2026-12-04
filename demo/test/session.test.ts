@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport } from "../src/lib/reports";
+import { buildReport, failedSnapshots } from "../src/lib/reports";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { BASE, example, fakePublisher } from "./fake-publisher";
 
@@ -194,6 +194,7 @@ describe("ConsumerSession", () => {
       ["1", true, 5],
       ["2", true, 1],
     ]);
+    expect(failedSnapshots(report)).toBe(0);
     expect(snapshots[1]?.supersedes).toBe(snapshots[0]?.contractId);
   });
 
@@ -232,5 +233,59 @@ describe("ConsumerSession", () => {
     expect(summary.status).toBe("warn");
     expect(summary.summary).toContain("not run on every item: profile");
     expect(summary.summary).not.toMatch(/Passed on all:.*profile/);
+  });
+  it("updates the record when the re-verifying replay has its members in another order", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    pub.failPaths.clear();
+    // Same canonical JSON, other member order: still a replay.
+    pub.items = pub.items.map(
+      (item) => Object.fromEntries(Object.entries(item).reverse()) as typeof item,
+    );
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ added: 0, replays: 6, failed: 0 });
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) expect(r.verification.ok).toBe(true);
+  });
+
+  it("fails every item and its snapshot when the archive document itself fails", async () => {
+    const pub = fakePublisher();
+    const fetch: typeof pub.fetch = async (url, init) => {
+      const r = await pub.fetch(url, init);
+      if (!url.includes("/archive/")) return r;
+      const body = JSON.parse(await r.text()) as Record<string, unknown>;
+      const text = JSON.stringify({ ...body, feed_id: "example-other" });
+      return { ...r, text: async () => text };
+    };
+    const session = new ConsumerSession(BASE, null, fetch);
+    const run = await session.run("first");
+    expect(run.counts.failed).toBe(6);
+    expect(session.effectiveIds().size).toBe(0);
+    for (const r of session.records)
+      expect(r.archiveProblems.some((p) => p.includes("feed_id example-other"))).toBe(true);
+    const report = buildReport(session.records, session.archives);
+    expect(failedSnapshots(report)).toBe(2);
+    for (const s of report.dates[0]?.snapshots ?? []) {
+      expect(s.archiveOk).toBe(false);
+      expect(s.archiveProblems.join(" ")).toContain("feed_id example-other");
+    }
+  });
+
+  it("says the archive was not read, not that it lacks the declaration", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const report = buildReport(session.records, session.archives);
+    const snapshots = report.dates[0]?.snapshots ?? [];
+    expect(snapshots.length).toBeGreaterThan(0);
+    for (const s of snapshots) {
+      expect(s.archiveOk).toBe(false);
+      const text = s.archiveProblems.join(" ");
+      expect(text).toContain("the archive was not read");
+      expect(text).not.toContain("does not list");
+    }
   });
 });

@@ -9,7 +9,7 @@ import {
   plural,
   shorten,
 } from "../lib/format";
-import { buildReport, type SnapshotView } from "../lib/reports";
+import { buildReport, failedSnapshots, type SnapshotView } from "../lib/reports";
 import { CHECK_NAMES, checkCoverage, type ItemRecord } from "../lib/session";
 import { Badge, Callout, CheckBadge, Fact, Hash } from "./ui";
 
@@ -129,7 +129,13 @@ function ItemRow({
       <td data-label="Value">
         <span className="value">{formatValue(item.value, item.unit)}</span>
         <span className="badges">
-          {held.held ? <Badge tone="warn">held</Badge> : <Badge tone="ok">released</Badge>}
+          {held.held === null ? (
+            <Badge tone="muted">held: unknown</Badge>
+          ) : held.held ? (
+            <Badge tone="warn">held</Badge>
+          ) : (
+            <Badge tone="ok">released</Badge>
+          )}
           {effective ? (
             <Badge tone="ok">effective</Badge>
           ) : (
@@ -199,8 +205,10 @@ function SnapshotCard({
   readonly heldOnly: boolean;
 }) {
   const titleId = useId();
-  const items = heldOnly ? snapshot.items.filter((r) => heldState(r.item).held) : snapshot.items;
-  const heldCount = snapshot.items.filter((r) => heldState(r.item).held).length;
+  const items = heldOnly
+    ? snapshot.items.filter((r) => heldState(r.item).held === true)
+    : snapshot.items;
+  const heldCount = snapshot.items.filter((r) => heldState(r.item).held === true).length;
   const verified = snapshot.items.filter(verifiedOf).length;
   return (
     <section
@@ -329,9 +337,13 @@ export function ReportsPanel({
   const report = buildReport(records, archives);
   const total = records.length;
   const verified = records.filter(verifiedOf).length;
-  const held = report.dates
+  const archiveFailures = failedSnapshots(report);
+  const heldStates = report.dates
     .flatMap((d) => d.snapshots.flatMap((s) => s.items))
-    .filter((r) => heldState(r.item).held).length;
+    .map((r) => heldState(r.item).held);
+  const held = heldStates.filter((h) => h === true).length;
+  const released = heldStates.filter((h) => h === false).length;
+  const unknown = heldStates.length - held - released;
   const conflicts = records.filter((r) => r.outcome === "conflict").length;
   const { notRun, ranOnAll: passedChecks } = checkCoverage(records.map((r) => r.verification));
   return (
@@ -340,7 +352,7 @@ export function ReportsPanel({
         <Callout tone="muted" title="No items yet">
           Discovery answered, but the feed has published no snapshot.
         </Callout>
-      ) : verified === total && conflicts === 0 ? (
+      ) : verified === total && conflicts === 0 && archiveFailures === 0 ? (
         <Callout
           tone={notRun.length > 0 ? "warn" : "ok"}
           title={`${plural(total, "item")} in ${plural(report.dates.length, "date")}: ${notRun.length > 0 ? "no check failed" : "all verified"}`}
@@ -354,7 +366,7 @@ export function ReportsPanel({
       ) : (
         <Callout
           tone="fail"
-          title={`${plural(total - verified, "item")} of ${total} not verified${conflicts > 0 ? `, ${plural(conflicts, "conflict")}` : ""}`}
+          title={`${plural(total - verified, "item")} of ${total} not verified${conflicts > 0 ? `, ${plural(conflicts, "conflict")}` : ""}${archiveFailures > 0 ? `, ${plural(archiveFailures, "snapshot")} failed the archive check` : ""}`}
         >
           A consumer keeps such items out of what it uses. Hover a red badge for the reason.
         </Callout>
@@ -362,9 +374,9 @@ export function ReportsPanel({
       <PublisherCard discovery={discovery} feed={feed} methodologies={methodologies} />
       <div className="toolbar between">
         <p className="small">
-          {held} held and {total - held} released item{total - held === 1 ? "" : "s"}. A held item
-          repeats its last released value (SPEC 4.2): an old “value as of” means “not released
-          since”, never “no activity”.
+          {held} held and {released} released item{released === 1 ? "" : "s"}
+          {unknown > 0 ? ` (${unknown} unknown)` : ""}. A held item repeats its last released value
+          (SPEC 4.2): an old “value as of” means “not released since”, never “no activity”.
         </p>
         <label className="switch">
           <input

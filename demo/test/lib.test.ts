@@ -15,6 +15,7 @@ import {
   sourceFromParam,
   sourceToParam,
 } from "../src/lib/source";
+import { tabFromHash } from "../src/lib/tabs";
 import { example } from "./fake-publisher";
 
 function item(overrides: {
@@ -133,5 +134,28 @@ describe("format", () => {
     expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
     expect(dimensionsLabel({})).toBe("all");
     expect(shorten("abcdefghijklmnopqrstuvwxyz", 3)).toBe("abc…xyz");
+  });
+});
+
+describe("heldState with values it cannot compute", () => {
+  it("renders an unknown held state for an extreme lag instead of throwing", () => {
+    const state = heldState(item({ suppression: "daily; lag_days-1000000000" }));
+    expect(state.held).toBeNull();
+    expect(state.reason).toContain("cannot");
+  });
+
+  it("renders an unknown held state for an invalid as_of", () => {
+    const state = heldState(item({ as_of: "2026-13-45T00:00:00Z" }));
+    expect(state.held).toBeNull();
+  });
+});
+
+describe("tabs", () => {
+  it("names a tab only for a known tab hash", () => {
+    expect(tabFromHash("#reports")).toBe("reports");
+    expect(tabFromHash("#integrate")).toBe("integrate");
+    // A snapshot anchor (a Reports "Supersedes" link) is not a tab: the tab stays.
+    expect(tabFromHash("#snapshot-abc")).toBeNull();
+    expect(tabFromHash("")).toBeNull();
   });
 });

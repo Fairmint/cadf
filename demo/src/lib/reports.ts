@@ -84,12 +84,19 @@ export function buildReport(
         mode: anchor?.mode ?? null,
         revision: archived?.revision ?? null,
         supersedes: archived?.declaration.supersedes ?? null,
-        archiveOk: checked ? checked.ok : archive ? false : null,
-        archiveProblems: checked
-          ? checked.problems
-          : archive
-            ? [...archive.problems, "the archive does not list this declaration"]
-            : [],
+        // A problem with the archive document itself (unreadable, wrong feed_id
+        // or date) fails every snapshot of the date, whatever its own root says.
+        archiveOk: archive ? archive.problems.length === 0 && checked?.ok === true : null,
+        archiveProblems: archive
+          ? [
+              ...archive.problems,
+              ...(checked
+                ? checked.problems
+                : archive.archive === null
+                  ? ["the archive was not read, so this declaration could not be checked"]
+                  : ["the archive does not list this declaration"]),
+            ]
+          : [],
         items: [],
       };
       snapshots.set(key, snapshot);
@@ -104,4 +111,12 @@ export function buildReport(
       snapshots: [...snapshots.values()].sort((a, b) => revisionNumber(a) - revisionNumber(b)),
     }));
   return { dates, unreadable };
+}
+
+/** Snapshots whose archive check failed (the document, its root or its items). */
+export function failedSnapshots(report: ReportModel): number {
+  return report.dates.reduce(
+    (n, d) => n + d.snapshots.filter((s) => s.archiveOk === false).length,
+    0,
+  );
 }
