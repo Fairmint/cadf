@@ -16,15 +16,7 @@
  */
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
-import {
-  compareItemIds,
-  fullModeEntry,
-  hashedText,
-  itemLeafHash,
-  makeItemId,
-  verifyItemAnchor,
-  verifyItemSignature,
-} from "../core/item.js";
+import { compareItemIds, fullModeEntry, hashedText, verifyItemAnchor } from "../core/item.js";
 import { leafHash, merkleRoot } from "../core/merkle.js";
 import {
   type ArchiveDocument,
@@ -36,8 +28,17 @@ import {
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
-import type { Methodology, MethodologyMetric } from "../publisher/types.js";
-import { isFrozen, suppressionString } from "../rules/engine.js";
+import type { Methodology } from "../publisher/types.js";
+import {
+  correctionErrors,
+  itemDeclarationErrors,
+  itemIdErrors,
+  itemSignatureErrors,
+  methodologyErrors,
+  releaseProblems,
+  snapshotChainErrors,
+  snapshotRootErrors,
+} from "./checks.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
 import type { DeclarationFetcher, DeclarationLookup } from "./ledger.js";
 import {
@@ -126,19 +127,6 @@ function schemaMessages(kind: DocumentKind, value: unknown): string[] {
   return validateDocument(kind, value).map((e) => `schema: ${e.path || "/"} ${e.message}`);
 }
 
-function sameDims(a: Record<string, string>, b: Record<string, string>): boolean {
-  return canonicalize(a) === canonicalize(b);
-}
-
-/** Parses `<base>:<date>[:rN]` item ids. */
-function parseRevision(
-  itemId: string,
-): { base: string; revision: number; suffix: string | null } | null {
-  const m = /^(.+:[0-9]{4}-[0-9]{2}-[0-9]{2})(?::r([0-9]+))?$/.exec(itemId);
-  if (!m?.[1]) return null;
-  return { base: m[1], revision: m[2] ? Number(m[2]) : 1, suffix: m[2] ?? null };
-}
-
 function withQuery(url: string, key: string, value: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(value)}`;
 }
@@ -151,6 +139,8 @@ class Validation {
   readonly declarations = new Map<string, DeclarationEntry>();
   readonly methodologies = new Map<string, MethodologyEntry>();
   readonly keys = new Map<string, { key: SigningKey; raw: Uint8Array | null }>();
+  /** The discovery document's keys by id, as the item checks take them. */
+  readonly publishedKeys = new Map<string, SigningKey>();
   readonly stats = { pages: 0, items: 0, snapshots: 0, declarations: 0, archive_dates: 0 };
   discovery: DiscoveryDocument | null = null;
   keysBase = "";
@@ -326,6 +316,7 @@ class Validation {
         this.r.fail("keys", k.key_id, "valid_until is before valid_from");
       }
       this.keys.set(k.key_id, { key: k, raw });
+      this.publishedKeys.set(k.key_id, k);
       const keyUrl = `${this.keysBase}/keys/${encodeURIComponent(k.key_id)}`;
       const got = await this.getJson("keys", keyUrl);
       if (!got) continue;
@@ -676,21 +667,7 @@ class Validation {
     let previous: ArchiveSnapshot | null = null;
     for (const [i, s] of a.snapshots.entries()) {
       const subject = `${url} r${s.revision}`;
-      const errors: string[] = [];
-      if (s.revision !== String(i + 1))
-        errors.push(
-          `snapshot ${i + 1} has revision ${s.revision}; revisions run 1, 2, ... in order`,
-        );
-      if (s.as_of.slice(0, 10) !== date) errors.push(`as_of ${s.as_of} is not on ${date}`);
-      const expectSupersedes = previous ? previous.declaration.contract_id : null;
-      if (s.declaration.supersedes !== expectSupersedes) {
-        errors.push(
-          expectSupersedes === null
-            ? "revision 1 supersedes nothing"
-            : `supersedes ${s.declaration.supersedes ?? "nothing"}, expected revision ${previous?.revision}'s ${expectSupersedes}`,
-        );
-      }
-      if (s.items.length === 0) errors.push("a snapshot has at least one item");
+      const errors = snapshotChainErrors(date, s, i, previous);
       const other = this.declarations.get(s.declaration.contract_id);
       if (other) {
         if (other.date !== date || other.snapshot.revision !== s.revision) {
@@ -702,69 +679,11 @@ class Validation {
         this.stats.snapshots++;
       }
       this.declarations.set(s.declaration.contract_id, { date, snapshot: s });
-      if (
-        s.declaration.mode === "full" &&
-        s.declaration.created_event_blob !== null &&
-        s.items.some((it) => it.privacy.visibility !== "public")
-      ) {
-        errors.push("a full-mode created-event blob is served while some items are restricted");
-      }
       this.r.expect("archive", subject, errors, "revision chain");
-      this.checkSnapshotRoot(s, subject);
+      this.r.expect("declaration", subject, snapshotRootErrors(s), "root rebuilt from the archive");
       for (const item of s.items) this.addItem(item as unknown as JsonValue, subject);
       previous = s;
     }
-  }
-
-  /** Rebuilds the snapshot's tree from its items and padding leaves. */
-  checkSnapshotRoot(s: ArchiveSnapshot, subject: string): void {
-    const errors: string[] = [];
-    const leaves: string[] = [];
-    const sorted = [...s.items].sort((x, y) => compareItemIds(x.item_id, y.item_id));
-    for (const [i, item] of sorted.entries()) {
-      const anchor = item.evidence.anchor;
-      if (!anchor) {
-        errors.push(`${item.item_id} has no anchor`);
-        continue;
-      }
-      if (anchor.leaf_index !== String(i)) {
-        errors.push(
-          `${item.item_id} has leaf_index ${anchor.leaf_index}; by item id order it is ${i}`,
-        );
-      }
-      if (anchor.contract_id !== s.declaration.contract_id)
-        errors.push(`${item.item_id} names declaration ${anchor.contract_id}`);
-      if (item.signature?.key_id !== s.signing_key_id)
-        errors.push(
-          `${item.item_id} is signed by ${item.signature?.key_id}, the snapshot says ${s.signing_key_id}`,
-        );
-      if (item.evidence.methodology_sha256 !== s.methodology_sha256)
-        errors.push(`${item.item_id} names another methodology hash`);
-      if (item.as_of !== s.as_of)
-        errors.push(`${item.item_id} as_of ${item.as_of} is not the snapshot's ${s.as_of}`);
-      const rev = parseRevision(item.item_id);
-      if (rev && String(rev.revision) !== s.revision)
-        errors.push(`${item.item_id} is not a revision ${s.revision} id`);
-      try {
-        leaves.push(itemLeafHash(item, anchor.leaf_salt));
-      } catch (e) {
-        errors.push(`${item.item_id}: ${errorText(e)}`);
-      }
-    }
-    leaves.push(...s.padding_leaves);
-    if (String(leaves.length) !== s.declaration.tree_size) {
-      errors.push(
-        `items and padding make ${leaves.length} leaves; the declaration says tree_size ${s.declaration.tree_size}`,
-      );
-    } else if (errors.length === 0) {
-      const root = merkleRoot(leaves);
-      if (root !== s.declaration.merkle_root) {
-        errors.push(
-          `root rebuilt from the items and padding is ${root}; the declaration says ${s.declaration.merkle_root}`,
-        );
-      }
-    }
-    this.r.expect("declaration", subject, errors, "root rebuilt from the archive");
   }
 
   /* ---------------------------------------------------------------- */
@@ -780,74 +699,15 @@ class Validation {
     const date = item.as_of.slice(0, 10);
 
     // Id grammar and corrections.
-    const idErrors: string[] = [];
-    const rev = parseRevision(id);
-    if (item.feed_id !== feed.feed_id)
-      idErrors.push(`feed_id ${item.feed_id} is not ${feed.feed_id}`);
-    if (!rev) {
-      idErrors.push("item_id does not end in a date");
-    } else {
-      if (rev.suffix !== null && rev.revision < 2)
-        idErrors.push(`:r${rev.suffix} is invalid; only revisions 2 and up carry a suffix`);
-      try {
-        const expected = makeItemId({
-          feedId: item.feed_id,
-          metric: item.metric,
-          dimensions: item.dimensions,
-          date,
-          revision: Math.max(1, rev.revision),
-        });
-        if (expected !== id) idErrors.push(`item_id should be ${expected}`);
-      } catch (e) {
-        idErrors.push(errorText(e));
-      }
-    }
-    this.r.expect("item.id", id, idErrors);
-    if (rev) {
-      const errors: string[] = [];
-      if (rev.revision >= 2 && item.replaces === undefined)
-        errors.push(`a revision ${rev.revision} item must name the item it replaces`);
-      if (rev.revision === 1 && item.replaces !== undefined)
-        errors.push("a revision 1 item replaces nothing");
-      if (item.replaces !== undefined) {
-        const r = parseRevision(item.replaces);
-        if (!r || r.base !== rev.base || r.revision >= rev.revision) {
-          errors.push(
-            `replaces ${item.replaces}, which is not an earlier revision of the same metric and date`,
-          );
-        }
-      }
-      if (item.replaces !== undefined || rev.revision >= 2) this.r.expect("correction", id, errors);
-    }
+    this.r.expect("item.id", id, itemIdErrors(item, feed.feed_id));
+    const correction = correctionErrors(item);
+    if (correction) this.r.expect("correction", id, correction);
 
     // Signature.
-    const keyId = signature.key_id;
-    const key = this.keys.get(keyId);
-    if (!key) {
-      this.r.fail(
-        "item.signature",
-        id,
-        `signing key ${keyId} is not published in discovery (missing key)`,
-      );
-    } else if (!key.raw) {
-      this.r.fail("item.signature", id, `signing key ${keyId} has an unusable public key`);
-    } else if (!verifyItemSignature(item, key.raw)) {
-      this.r.fail("item.signature", id, `bad signature: does not verify under key ${keyId}`);
-    } else {
-      const t = ms(anchor.record_time);
-      if (
-        t < ms(key.key.valid_from) ||
-        (key.key.valid_until !== null && t > ms(key.key.valid_until))
-      ) {
-        this.r.fail(
-          "item.signature",
-          id,
-          `signed for a declaration recorded at ${anchor.record_time}, outside key ${keyId}'s validity`,
-        );
-      } else {
-        this.r.pass("item.signature", id);
-      }
-    }
+    const signatureErrors = itemSignatureErrors(item, this.publishedKeys);
+    if (signatureErrors.length > 0)
+      for (const e of signatureErrors) this.r.fail("item.signature", id, e);
+    else this.r.pass("item.signature", id);
 
     // Inclusion proof, and the anchor against the declaration it names.
     const check = verifyItemAnchor(item);
@@ -861,50 +721,17 @@ class Validation {
         `declaration ${anchor.contract_id} is not in the archive for ${date}`,
       );
     } else {
-      const d = decl.snapshot.declaration;
-      const errors: string[] = [];
-      if (decl.date !== date) errors.push(`its declaration is archived under ${decl.date}`);
-      if (anchor.merkle_root !== d.merkle_root)
-        errors.push(
-          `wrong root: anchor names ${anchor.merkle_root}, the declaration ${d.merkle_root}`,
-        );
-      if (anchor.tree_size !== d.tree_size)
-        errors.push(`tree_size ${anchor.tree_size} is not the declaration's ${d.tree_size}`);
-      if (
-        anchor.update_id !== d.update_id ||
-        anchor.record_time !== d.record_time ||
-        anchor.mode !== d.mode
-      ) {
-        errors.push("anchor update_id, record_time or mode differs from the declaration");
-      }
-      const archived = decl.snapshot.items.find((x) => x.item_id === id);
-      if (!archived)
-        errors.push(`not among the archived items of ${date} r${decl.snapshot.revision}`);
-      else if (canonicalize(archived) !== seen.canonical)
-        errors.push("differs from the archived item with the same id");
-      this.r.expect("declaration", id, errors);
+      this.r.expect(
+        "declaration",
+        id,
+        itemDeclarationErrors(item, seen.canonical, decl.snapshot, decl.date),
+      );
     }
 
     // Release block.
-    const releaseErrors: string[] = [];
-    if (item.release.value_as_of > date)
-      releaseErrors.push(
-        `value_as_of ${item.release.value_as_of} is after the snapshot date ${date}`,
-      );
-    if (ms(item.release.released_at) > ms(anchor.record_time)) {
-      releaseErrors.push(
-        `released_at ${item.release.released_at} is after the declaration's record_time ${anchor.record_time}`,
-      );
-    }
-    const next = item.release.next_release_not_before;
-    if (next !== null && next <= date) {
-      this.r.warn(
-        "item.release",
-        id,
-        `next_release_not_before ${next} is not after the snapshot date`,
-      );
-    }
-    this.r.expect("item.release", id, releaseErrors);
+    const release = releaseProblems(item);
+    for (const w of release.warnings) this.r.warn("item.release", id, w);
+    this.r.expect("item.release", id, release.errors);
 
     // Methodology.
     const m = await this.methodology(item.evidence.methodology, feed.feed_id);
@@ -921,48 +748,13 @@ class Validation {
         `methodology hash does not resolve: ${item.evidence.methodology} hashes to ${m.sha256}, the item says ${item.evidence.methodology_sha256}`,
       );
     } else {
-      this.r.expect("item.methodology", id, this.methodologyErrors(item, m.methodology));
+      this.r.expect("item.methodology", id, methodologyErrors(item, m.methodology));
     }
 
     // Profile.
     const p = checkItemProfile(item, this.profiles);
     for (const w of p.warnings) this.r.warn("item.profile", id, w);
     if (p.known) this.r.expect("item.profile", id, p.errors);
-  }
-
-  methodologyErrors(item: CadfItem, m: Methodology): string[] {
-    const metric: MethodologyMetric | undefined = m.metrics.find(
-      (x) => x.key === item.metric && sameDims(x.dimensions, item.dimensions),
-    );
-    if (!metric)
-      return [`${item.metric} with these dimensions is not a metric of methodology ${m.name}`];
-    const errors: string[] = [];
-    if (metric.unit !== item.unit)
-      errors.push(`unit ${item.unit} is not the methodology's ${metric.unit}`);
-    if (metric.profile !== item.profile)
-      errors.push(`profile ${item.profile} is not the methodology's ${metric.profile}`);
-    if (metric.trust !== item.trust)
-      errors.push(`trust ${item.trust} is not the methodology's ${metric.trust}`);
-    if (metric.aggregation !== item.privacy.aggregation)
-      errors.push(
-        `aggregation ${item.privacy.aggregation} is not the methodology's ${metric.aggregation}`,
-      );
-    if (metric.rule.schedule !== item.release.schedule)
-      errors.push(`schedule ${item.release.schedule} is not the rule's ${metric.rule.schedule}`);
-    try {
-      const expected = suppressionString(metric.rule, isFrozen(m, metric));
-      if (expected !== item.privacy.suppression) {
-        errors.push(
-          `privacy.suppression '${item.privacy.suppression}' is not the methodology rule '${expected}'`,
-        );
-      }
-    } catch (e) {
-      errors.push(`methodology rule: ${errorText(e)}`);
-    }
-    const asset = metric.asset ?? m.asset;
-    if (canonicalize(asset) !== canonicalize(item.asset))
-      errors.push("asset differs from the methodology's");
-    return errors;
   }
 
   /* ---------------------------------------------------------------- */
