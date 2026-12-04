@@ -250,9 +250,11 @@ check passes, 1 when any fails, 2 on a usage error.
 Without `--disclosure`, only the publisher and the declaration's observers can read a declaration, so
 the token must read as one of them. With it, any party on a participant connected to the
 declarations' synchronizer can check them, provided that participant and the publisher's vet
-cadf-declaration 0.2.0 or later; each check is a transaction, and the publisher's participant sees
-which party checked. A publisher whose participant has not vetted 0.2.0 cannot be checked this way
-(each declaration is reported as not checked), and the package is confirmed only when the archive
+cadf-declaration 0.2.0; each check exercises the choice of that released package, pinned by package id
+(`CADF_CHECK_PACKAGES`, sent as the command's package preference), is a transaction, and the
+publisher's participant sees which party checked. A publisher whose participant has not vetted 0.2.0
+cannot be checked this way: Canton's routing refuses the check, and each declaration is reported as not
+checked when the refusal gives that reason (a text match; VERIFY route B, outcome 3), and the package is confirmed only when the archive
 serves `template_id`, which a publisher turns on with `serve_disclosure_reference` /
 `serveDisclosureReference` once its readers run a release newer than 0.5.0 (SPEC 9.4).
 

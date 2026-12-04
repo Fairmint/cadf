@@ -7,12 +7,17 @@ import { describe, expect, it } from "vitest";
 import type { ArchiveDeclaration } from "../src/core/types.js";
 import {
   CADF_CHECK_CHOICE,
+  CADF_CHECK_PACKAGE_ID,
+  CADF_CHECK_PACKAGES,
   CADF_DECLARATION_BY_NAME,
+  cadfCheckTemplateId,
   type DeclarationContext,
   disclosureDeclarationFetcher,
   disclosureFetcherFromEnv,
+  KNOWN_DECLARATION_PACKAGES,
   type LedgerDeclaration,
   LedgerError,
+  ledgerErrorCode,
 } from "../src/validate/index.js";
 import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import { must, PARTY, TEMPLATE_ID } from "./fixtures/feed-server.js";
@@ -22,6 +27,9 @@ const CHECKER = `example-checker::1220${"cd".repeat(32)}`;
 const SYNCHRONIZER = `example-synchronizer::1220${"ef".repeat(32)}`;
 const CID = `00${"11".repeat(32)}`;
 const BLOB = "ZXhhbXBsZSBibG9i";
+/** The template whose choice the check runs: cadf-declaration 0.2.0, by package id. */
+const CHECK_TEMPLATE =
+  "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration";
 
 const DECLARATION: LedgerDeclaration = {
   publisher: PARTY,
@@ -90,6 +98,7 @@ describe("disclosure declaration fetcher", () => {
       commands: [
         {
           ExerciseCommand: {
+            // By package name, pinned by the package preference: the package-id form is deprecated.
             templateId: CADF_DECLARATION_BY_NAME,
             contractId: CID,
             choice: CADF_CHECK_CHOICE,
@@ -99,6 +108,7 @@ describe("disclosure declaration fetcher", () => {
       ],
       commandId: "cadf-check-test",
       actAs: [CHECKER],
+      packageIdSelectionPreference: [CADF_CHECK_PACKAGE_ID],
       disclosedContracts: [
         {
           contractId: CID,
@@ -113,6 +123,67 @@ describe("disclosure declaration fetcher", () => {
     // The nonconsuming exercise is visible only in the ledger-effects shape.
     expect(seen.body.transactionFormat.transactionShape).toBe("TRANSACTION_SHAPE_LEDGER_EFFECTS");
     expect(Object.keys(seen.body.transactionFormat.eventFormat.filtersByParty)).toEqual([CHECKER]);
+  });
+
+  it("pins the exercise to a released check package, not the package name or the creation package", () => {
+    expect(CADF_CHECK_PACKAGE_ID).toBe(
+      "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
+    );
+    expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
+    // Every check package is a release the validator knows, with the declaration template.
+    for (const p of CADF_CHECK_PACKAGES) {
+      expect(KNOWN_DECLARATION_PACKAGES).toContainEqual({
+        version: p.version,
+        package_name: "cadf-declaration",
+        template: "Cadf.Declaration:CadfDeclaration",
+        package_id: p.package_id,
+      });
+    }
+    // 0.1.0 has no check choice, so it is never a check package.
+    expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.1.0");
+    expect(() =>
+      disclosureDeclarationFetcher({
+        url: "http://ledger.invalid",
+        checker: CHECKER,
+        checkPackageId: "16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d",
+      }),
+    ).toThrow(/not a released cadf-declaration package with CadfDeclaration_Check/);
+  });
+
+  it("still exercises the pinned package when the served template id names a package it does not know", async () => {
+    const { ledger, ctx } = setup();
+    // A declaration created under a package that is not a release (a custom build).
+    const unknown = `${"9".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
+    must(ledger.contracts.get(CID)).templateId = unknown;
+    const lookup = await fetcher(ledger).fetchDeclaration(CID, {
+      ...ctx,
+      declaration: { ...SERVED, template_id: unknown },
+    });
+    // The fetcher reports the creation package; the validator fails it against discovery.
+    expect(lookup).toEqual({ status: "active", template_id: unknown, declaration: DECLARATION });
+    const body = must(ledger.seen[0]).body;
+    expect(body.commands.commands[0]?.ExerciseCommand?.templateId).toBe(CADF_DECLARATION_BY_NAME);
+    expect(body.commands.packageIdSelectionPreference).toEqual([CADF_CHECK_PACKAGE_ID]);
+    expect(body.commands.disclosedContracts?.[0]?.templateId).toBe(unknown);
+  });
+
+  it("refuses a result the ledger reports under another package than the pinned one", async () => {
+    const { ledger, ctx } = setup();
+    ledger.reportTemplateId = `${"8".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
+    await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
+      /ran under template 8{64}:.*not the pinned f574e2f3/,
+    );
+  });
+
+  it("refuses a result from a participant that ignores the package preference", async () => {
+    const { ledger, ctx } = setup();
+    // A later or custom upgrade every participant vets, selected instead of the pinned package.
+    const custom = "7".repeat(64);
+    ledger.vetted.add(custom);
+    ledger.selectInstead = custom;
+    await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
+      /ran under template 7{64}:.*not the pinned f574e2f3/,
+    );
   });
 
   it("checks a declaration the archive serves without template or synchronizer id", async () => {
@@ -195,14 +266,151 @@ describe("disclosure declaration fetcher", () => {
     expect(ledger.seen.length).toBe(2);
   });
 
-  it("reports a publisher that has not vetted the check choice as uncheckable, not a setup error", async () => {
+  it("reports a publisher that has not vetted the check package as uncheckable, from Canton's routing refusal", async () => {
+    // Routing checks vetting before submission: with the served synchronizer the refusal is
+    // INVALID_PRESCRIBED_SYNCHRONIZER_ID, without it NO_SYNCHRONIZER_FOR_SUBMISSION.
+    for (const [served, code] of [
+      [SERVED, "INVALID_PRESCRIBED_SYNCHRONIZER_ID"],
+      [(({ synchronizer_id: _s, ...rest }) => rest)(SERVED), "NO_SYNCHRONIZER_FOR_SUBMISSION"],
+    ] as const) {
+      const { ledger, ctx } = setup();
+      ledger.vetted.clear();
+      const lookup = await fetcher(ledger).fetchDeclaration(CID, { ...ctx, declaration: served });
+      expect(lookup.status).toBe("uncheckable");
+      if (lookup.status === "uncheckable") {
+        expect(lookup.reason).toMatch(/only the publisher can change/);
+        expect(lookup.reason).toContain("cadf-declaration 0.2.0 (f574e2f3");
+        expect(lookup.reason).toContain(`(${code})`);
+      }
+      // Not a stale synchronizer: no retry.
+      expect(ledger.seen.length).toBe(1);
+    }
+  });
+
+  it("reports PACKAGE_NOT_VETTED_BY_RECIPIENTS (a vetting change in flight) as uncheckable", async () => {
     const { ledger, ctx } = setup();
     ledger.failWith = { status: 400, body: { code: "PACKAGE_NOT_VETTED_BY_RECIPIENTS" } };
     const lookup = await fetcher(ledger).fetchDeclaration(CID, ctx);
     expect(lookup.status).toBe("uncheckable");
     if (lookup.status === "uncheckable") {
-      expect(lookup.reason).toMatch(/only the publisher can change/);
-      expect(lookup.reason).toContain("PACKAGE_NOT_VETTED_BY_RECIPIENTS");
+      expect(lookup.reason).toContain("(PACKAGE_NOT_VETTED_BY_RECIPIENTS)");
+    }
+  });
+
+  it("throws on other routing refusals, and on an unknown-package reason anywhere but the cause's start", async () => {
+    const bodies = [
+      {
+        code: "INVALID_PRESCRIBED_SYNCHRONIZER_ID",
+        cause: `Cannot submit transaction to prescribed synchronizer \`${SYNCHRONIZER}\` because: Synchronizer is not connected`,
+      },
+      {
+        code: "NO_SYNCHRONIZER_FOR_SUBMISSION",
+        cause: `No valid synchronizer for submission found. Discarded synchronizers: ${SYNCHRONIZER}: not connected`,
+        context: { reason: "Some packages are not known to all informees" },
+      },
+      {
+        code: "INVALID_ARGUMENT",
+        cause: `Cannot submit transaction to prescribed synchronizer \`${SYNCHRONIZER}\` because: Some packages are not known to all informees`,
+      },
+      {
+        code: "INVALID_PRESCRIBED_SYNCHRONIZER_ID",
+        cause: "upstream: Some packages are not known to all informees",
+      },
+    ];
+    for (const body of bodies) {
+      const { ledger, ctx } = setup();
+      ledger.failWith = { status: 400, body };
+      await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(LedgerError);
+    }
+    // A Canton error id before the message is read past.
+    const { ledger, ctx } = setup();
+    ledger.failWith = {
+      status: 400,
+      body: {
+        code: "NO_SYNCHRONIZER_FOR_SUBMISSION",
+        cause: `NO_SYNCHRONIZER_FOR_SUBMISSION(9,ab12): No valid synchronizer for submission found. Discarded synchronizers: ${SYNCHRONIZER}: Some packages are not known to all informees on synchronizer ${SYNCHRONIZER}`,
+      },
+    };
+    expect((await fetcher(ledger).fetchDeclaration(CID, ctx)).status).toBe("uncheckable");
+  });
+
+  it("classifies a refusal by its structured code, never by text the body echoes", async () => {
+    const echoes = [
+      // An INVALID_ARGUMENT whose cause and context echo the codes: a failed lookup.
+      {
+        code: "INVALID_ARGUMENT",
+        cause: "synchronizer PACKAGE_NOT_VETTED_BY_RECIPIENTS::1220ab is not known",
+        context: { synchronizerId: "PACKAGE_NOT_VETTED_BY_RECIPIENTS::1220ab" },
+      },
+      {
+        code: "INVALID_ARGUMENT",
+        cause: "LOCAL_VERDICT_INACTIVE_CONTRACTS and CONTRACT_NOT_FOUND",
+        context: { commandId: "CONTRACT_NOT_FOUND(11,ab)" },
+      },
+      // No structured code: a code in the middle of the cause is not an error id.
+      { cause: "upstream said PACKAGE_NOT_VETTED_BY_RECIPIENTS(9,ab): retry" },
+      { cause: "upstream said CONTRACT_NOT_FOUND(11,ab): retry" },
+    ];
+    for (const body of echoes) {
+      const { ledger, ctx } = setup();
+      ledger.failWith = { status: 400, body };
+      await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(LedgerError);
+    }
+    const { ledger, ctx } = setup();
+    ledger.failWith = { status: 400, body: echoes[0] ?? {} };
+    await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
+      /HTTP 400 \(INVALID_ARGUMENT\)/,
+    );
+  });
+
+  it("reads a Canton error id at the start of the cause when the body has no code", async () => {
+    for (const [cause, status] of [
+      ["PACKAGE_NOT_VETTED_BY_RECIPIENTS(9,0a1b2c3d): not vetted", "uncheckable"],
+      ["LOCAL_VERDICT_INACTIVE_CONTRACTS(5,0a1b2c3d): inactive", "rejected"],
+    ] as const) {
+      const { ledger, ctx } = setup();
+      ledger.failWith = { status: 409, body: { cause } };
+      expect((await fetcher(ledger).fetchDeclaration(CID, ctx)).status).toBe(status);
+    }
+  });
+
+  it("reads the error code of a Ledger JSON API error", () => {
+    expect(ledgerErrorCode(JSON.stringify({ code: "CONTRACT_NOT_FOUND", cause: "x" }))).toBe(
+      "CONTRACT_NOT_FOUND",
+    );
+    expect(ledgerErrorCode(JSON.stringify({ code: "CONTRACT_NOT_FOUND(11,ab): gone" }))).toBe(
+      "CONTRACT_NOT_FOUND",
+    );
+    // The structured code decides, even when the cause starts with another id.
+    expect(
+      ledgerErrorCode(
+        JSON.stringify({ code: "INVALID_ARGUMENT", cause: "CONTRACT_NOT_FOUND(11,ab): x" }),
+      ),
+    ).toBe("INVALID_ARGUMENT");
+    expect(ledgerErrorCode("CONTRACT_NOT_FOUND(11,ab): gone")).toBe("CONTRACT_NOT_FOUND");
+    expect(ledgerErrorCode("proxy error: CONTRACT_NOT_FOUND(11,ab)")).toBeNull();
+    expect(
+      ledgerErrorCode(JSON.stringify({ message: "PACKAGE_NOT_VETTED_BY_RECIPIENTS" })),
+    ).toBeNull();
+    expect(ledgerErrorCode(JSON.stringify(["CONTRACT_NOT_FOUND"]))).toBeNull();
+  });
+
+  it("does not read a plain-text body that only mentions a code", async () => {
+    const { ctx } = setup();
+    for (const [text, expected] of [
+      ["gateway: PACKAGE_NOT_VETTED_BY_RECIPIENTS", "throws"],
+      ["CONTRACT_NOT_FOUND(11,ab): contract unknown", "rejected"],
+    ] as const) {
+      const f = disclosureDeclarationFetcher({
+        url: "http://ledger.invalid",
+        checker: CHECKER,
+        fetchImpl: (async () => new Response(text, { status: 502 })) as typeof fetch,
+      });
+      if (expected === "throws") {
+        await expect(f.fetchDeclaration(CID, ctx)).rejects.toThrow(/HTTP 502 for/);
+      } else {
+        expect((await f.fetchDeclaration(CID, ctx)).status).toBe("rejected");
+      }
     }
   });
 

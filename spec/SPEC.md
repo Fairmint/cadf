@@ -606,8 +606,15 @@ Any party can exercise it as `checker` and gets the declaration's fields back; i
 archives and changes nothing. A party that is not a stakeholder can see the contract only
 through explicit disclosure: it submits the exercise with the archive's `created_event_blob`
 (and, when served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed
-contract. The exercise names the template by package name, so only a sent `template_id` makes
-the ledger confirm which package created the declaration. The
+contract. The exercise pins the package id of a released version with the choice (0.2.0): it
+names the template by package name and sends that package id as its package selection
+preference (the package-id template id in commands is deprecated in Canton 3.x). The choice that
+runs is then the released one above, not whichever vetted package named `cadf-declaration` the
+participants prefer; under smart contract upgrades a declaration created under 0.1.0 is
+exercised through it. The checker confirms that the exercised event reports that package, which
+also catches a participant that ignores the preference. The check's package says nothing of
+the package that created the declaration: only a sent `template_id` makes the ledger confirm
+that. The
 submitting participant checks that the blob authenticates against the contract id, and the
 publisher's participant, which confirms as the signatory's, refuses the exercise unless the
 declaration is active. A successful check therefore shows that the declaration exists, is
@@ -620,5 +627,5 @@ The build is reproducible: `dpm build` of this source with the SDK above gives t
 validator recognizes a declaration by these package ids and the template name. A publisher
 creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
 bindings. Each participant that hosts the publisher or an observer must vet the DAR before the
-first declaration; a publisher that wants its declarations checked by disclosure vets 0.2.0 or
-later.
+first declaration; a publisher that wants its declarations checked by disclosure vets 0.2.0, the
+package a check names.

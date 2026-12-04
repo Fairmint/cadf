@@ -21,6 +21,7 @@ import {
 } from "../src/publisher/index.js";
 import {
   bundledProfiles,
+  CADF_CHECK_PACKAGE_ID,
   checkItemProfile,
   type DeclarationFetcher,
   disclosureDeclarationFetcher,
@@ -43,6 +44,7 @@ import {
   keyB,
   modelLedger,
   must,
+  PACKAGE_ID,
   PARTY,
   startFixtureServer,
   TEMPLATE_ID,
@@ -615,6 +617,21 @@ describe("the ledger check through explicit disclosure", () => {
     );
   });
 
+  it("fails a declaration created under a package discovery does not pin, though the pinned check passes", async () => {
+    const unknown = `${"9".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
+    const { model, ledger } = await publisherRunModel("root", { templateId: unknown });
+    const fake = disclosureLedgerFor(model, ledger);
+    expectFailure(
+      await validateByDisclosure(model, fake),
+      "ledger",
+      new RegExp(`package id ${"9".repeat(64)} is not ${PACKAGE_ID}`),
+    );
+    // Each check still ran the released check package, not the creation package.
+    for (const s of fake.seen) {
+      expect(s.body.commands.packageIdSelectionPreference).toEqual([CADF_CHECK_PACKAGE_ID]);
+    }
+  });
+
   it("serves template and synchronizer ids only when the publisher opts in", async () => {
     const { model, ledger } = await publisherRunModel(
       "root",
@@ -633,6 +650,18 @@ describe("the ledger check through explicit disclosure", () => {
     });
     const fake = disclosureLedgerFor(model, ledger);
     fake.failWith = { status: 400, body: { code: "PACKAGE_NOT_VETTED_BY_RECIPIENTS" } };
+    const r = await validateByDisclosure(model, fake);
+    expect(r.counts.ledger.fail).toBe(0);
+    expect(r.counts.ledger.skip).toBe(declarations);
+  });
+
+  it("reports declarations as not checked from Canton's routing refusal of an unvetted check package", async () => {
+    const { model, declarations, ledger } = await publisherRunModel("root", {
+      templateId: TEMPLATE_ID,
+    });
+    const fake = disclosureLedgerFor(model, ledger);
+    // The publisher's participant vets no check package: routing refuses before submission.
+    fake.vetted.clear();
     const r = await validateByDisclosure(model, fake);
     expect(r.counts.ledger.fail).toBe(0);
     expect(r.counts.ledger.skip).toBe(declarations);

@@ -39,11 +39,27 @@ Added:
   - The served `synchronizer_id` (the creation synchronizer) goes on the disclosed contract only,
     never as the command's synchronizer. A check refused with it is retried once without it; a pass
     then carries a warning that the served synchronizer is stale.
-  - Without a served `template_id` the ledger confirms only the package name, so the validator fails
+  - The check exercises the choice through a released package pinned by package id
+    (`CADF_CHECK_PACKAGES`, today cadf-declaration 0.2.0; `CADF_CHECK_PACKAGE_ID`,
+    `cadfCheckTemplateId`; option `checkPackageId`), so a later or custom vetted upgrade cannot
+    supply the result; a declaration created under 0.1.0 is exercised through it as a smart contract
+    upgrade. The command names the template by package name (`CADF_DECLARATION_BY_NAME`) and pins
+    the package with `packageIdSelectionPreference`, since Canton 3.x deprecates package-id template
+    ids in commands. The exercised event must report the pinned package, or the lookup fails, which
+    also catches a participant that ignores the preference.
+  - Refusals are classified by the JSON API error's structured `code` (or, without one, a Canton
+    error id at the start of its `cause`; `ledgerErrorCode`), never by text elsewhere in the body,
+    which can echo request data.
+  - Without a served `template_id` the ledger does not confirm the creation package, so the validator fails
     the declaration's package check (the discovery pin, or a released package) instead of passing
     it. Snapshots anchored before this release have no `template_id`: check them by route A.
-  - `PACKAGE_NOT_VETTED_BY_RECIPIENTS` (normally: the publisher's participant does not vet 0.2.0)
-    is reported as a skipped, not-checked ledger check, since only the publisher can change it.
+  - A check package a participant of the check does not vet (normally the publisher's) is reported
+    as a skipped, not-checked ledger check, since only the publisher can change it. Canton 3.x
+    routing refuses it before submission with `INVALID_PRESCRIBED_SYNCHRONIZER_ID` (the served
+    synchronizer) or `NO_SYNCHRONIZER_FOR_SUBMISSION` (none); those codes count only when the
+    `cause` starts with Canton's message and gives the reason "Some packages are not known to all
+    informees", a text match. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`, raised only when vetting changes
+    while a check is in flight, counts too. Any other form is a failed lookup.
 - `CantonDeclarationLedger` records the create's `template_id` (package-id form) and
   `synchronizer_id` (`DeclarationRef.template_id`, `.synchronizer_id`); `PublishedSnapshot.templateId`
   and `.synchronizerId` carry them to the server; `MemoryLedger` reports them when configured

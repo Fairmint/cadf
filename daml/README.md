@@ -52,9 +52,12 @@ and holds the returned fields.
 What a check costs and shows:
 
 - It is a ledger transaction: the checker's participant pays its traffic.
-- The participants of the checker and of the publisher must both vet a version with the choice
-  (0.2.0 or later): the exercise runs with that package, and the publisher's participant
-  confirms it. Observers are not informees of the check, so their participants need not.
+- The participants of the checker and of the publisher must both vet the released version the
+  check pins by package id (0.2.0): the exercise runs with that package, whichever version
+  created the declaration, and the publisher's participant confirms it. A checker never relies on
+  the package name alone, which would run whatever version the participants prefer: it sends the
+  package id as its package selection preference and checks the exercised event's package.
+  Observers are not informees of the check, so their participants need not.
 - The publisher is an informee of every check: its participant sees which party checked, and
   when.
 

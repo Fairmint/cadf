@@ -822,11 +822,12 @@ class Validation {
       for (const w of lookup.warnings ?? []) this.r.warn("ledger", cid, w);
       const errors: string[] = [];
       if (lookup.template_id === null) {
-        // A disclosure check exercises by package name: without a served template_id the
-        // ledger confirmed some package named cadf-declaration, not the pinned or a released one.
+        // A disclosure check runs a released package's choice, which says nothing of the
+        // package that created the declaration: only a served template_id, sent with the
+        // disclosed contract, has the ledger confirm that.
         const expectedPkg = d.declaration_template.package_id;
         errors.push(
-          `the declaration's package is not confirmed (${expectedPkg !== null ? `discovery pins ${expectedPkg}` : "it must be a released cadf-declaration"}): the archive serves no template_id, so the disclosure check confirmed only the package name; read the declaration as the publisher or an observer instead`,
+          `the declaration's package is not confirmed (${expectedPkg !== null ? `discovery pins ${expectedPkg}` : "it must be a released cadf-declaration"}): the archive serves no template_id, so the disclosure check does not confirm which package created it; read the declaration as the publisher or an observer instead`,
         );
       } else {
         const [pkg, ...rest] = lookup.template_id.split(":");

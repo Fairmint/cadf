@@ -9,10 +9,20 @@
  * is not the blob's (`INVALID_DISCLOSED_CONTRACT`) or whose synchronizer is not
  * the contract's (`DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH`), and the
  * publisher's participant refuses an archived contract at confirmation
- * (`LOCAL_VERDICT_INACTIVE_CONTRACTS`). The exercise returns the contract's
- * create arguments.
+ * (`LOCAL_VERDICT_INACTIVE_CONTRACTS`). The exercise names its template by
+ * package name and pins the package with `packageIdSelectionPreference` (or,
+ * deprecated, by package id). A package not in `vetted` is refused as Canton
+ * 3.x routing refuses one an informee has not vetted, before submission:
+ * `INVALID_PRESCRIBED_SYNCHRONIZER_ID` when the disclosed contract names its
+ * synchronizer, `NO_SYNCHRONIZER_FOR_SUBMISSION` when it does not. As under
+ * smart contract upgrades, a contract created under one package is exercised
+ * through the selected one, and the exercised event reports that package.
+ * The exercise returns the contract's create arguments.
  */
-import type { LedgerDeclaration } from "../../src/validate/ledger.js";
+import { CADF_CHECK_PACKAGE_ID, type LedgerDeclaration } from "../../src/validate/ledger.js";
+
+const PACKAGE_ID_TEMPLATE = /^([0-9a-f]{64}):Cadf\.Declaration:CadfDeclaration$/;
+const BY_NAME = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
 
 export interface FakeContract {
   blob: string;
@@ -36,6 +46,7 @@ export interface SubmitBody {
     }[];
     commandId: string;
     actAs: string[];
+    packageIdSelectionPreference?: string[];
     userId?: string;
     disclosedContracts?: {
       contractId: string;
@@ -66,6 +77,12 @@ export class FakeDisclosureLedger {
   failWith: { status: number; body: Json } | null = null;
   /** Parties the participant hosts with submission rights. */
   readonly hosted = new Set<string>();
+  /** Package ids every participant of a check vets (default: the released check package). */
+  readonly vetted = new Set<string>([CADF_CHECK_PACKAGE_ID]);
+  /** When set, a package-name exercise runs this package, ignoring the preference. */
+  selectInstead: string | null = null;
+  /** When set, the exercised event reports this template id instead of the exercised one. */
+  reportTemplateId: string | null = null;
 
   readonly fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -80,14 +97,39 @@ export class FakeDisclosureLedger {
     const { commands, transactionFormat: format } = body;
     const actAs = commands.actAs;
     const exercise = commands.commands[0]?.ExerciseCommand;
+    const preferred = commands.packageIdSelectionPreference?.[0];
+    const exercisedPackage = !exercise
+      ? undefined
+      : exercise.templateId === BY_NAME
+        ? (this.selectInstead ?? preferred)
+        : PACKAGE_ID_TEMPLATE.exec(exercise.templateId)?.[1];
     if (
       !exercise ||
       exercise.choice !== "CadfDeclaration_Check" ||
-      exercise.templateId !== "#cadf-declaration:Cadf.Declaration:CadfDeclaration" ||
+      exercisedPackage === undefined ||
       actAs.length !== 1 ||
       exercise.choiceArgument.checker !== actAs[0]
     ) {
       return reply(400, { code: "INVALID_ARGUMENT" });
+    }
+    if (!this.vetted.has(exercisedPackage)) {
+      // Canton 3.x routing checks vetting before submission and answers with a routing code.
+      const prescribed = (commands.disclosedContracts ?? []).find(
+        (d) => d.contractId === exercise.contractId,
+      )?.synchronizerId;
+      const reason = (sync: string) =>
+        `Some packages are not known to all informees on synchronizer ${sync}: ${exercisedPackage}`;
+      const sync = this.contracts.get(exercise.contractId)?.synchronizerId ?? "unknown::1220";
+      return prescribed !== undefined
+        ? reply(400, {
+            code: "INVALID_PRESCRIBED_SYNCHRONIZER_ID",
+            cause: `Cannot submit transaction to prescribed synchronizer \`${prescribed}\` because: ${reason(prescribed)}`,
+            context: { synchronizerId: prescribed },
+          })
+        : reply(400, {
+            code: "NO_SYNCHRONIZER_FOR_SUBMISSION",
+            cause: `No valid synchronizer for submission found. Discarded synchronizers: ${sync}: ${reason(sync)}`,
+          });
     }
     const checker = actAs[0] as string;
     if (!this.hosted.has(checker)) return reply(403, { code: "PERMISSION_DENIED" });
@@ -123,7 +165,9 @@ export class FakeDisclosureLedger {
               {
                 ExercisedEvent: {
                   contractId,
-                  templateId: contract.templateId,
+                  // The template whose choice ran: the exercised package, not the creation one.
+                  templateId:
+                    this.reportTemplateId ?? `${exercisedPackage}:Cadf.Declaration:CadfDeclaration`,
                   choice: "CadfDeclaration_Check",
                   choiceArgument: { checker },
                   actingParties: [checker],

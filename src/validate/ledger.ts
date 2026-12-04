@@ -10,10 +10,11 @@
  *   (the publisher or an observer): `/v2/events/events-by-contract-id`.
  * - `disclosureDeclarationFetcher` checks it as any party on a participant
  *   connected to the same synchronizer: it exercises the nonconsuming
- *   `CadfDeclaration_Check` choice (cadf-declaration 0.2.0 and later) with the
- *   served created-event blob as an explicitly disclosed contract. The
- *   publisher's participant confirms the exercise only while the declaration
- *   is active, so success proves it is active and returns its fields.
+ *   `CadfDeclaration_Check` choice of a released cadf-declaration package
+ *   (0.2.0), pinned by package id, with the served created-event blob as an
+ *   explicitly disclosed contract. The publisher's participant confirms the
+ *   exercise only while the declaration is active, so success proves it is
+ *   active and returns its fields.
  *
  * URLs, credentials and parties come from configuration (the environment),
  * never from code.
@@ -63,8 +64,8 @@ export type DeclarationLookup =
   /**
    * The declaration could not be checked this way, through no fault of the
    * declaration: a disclosure check the participants cannot run because one of
-   * them (normally the publisher's) has not vetted a cadf-declaration version
-   * with `CadfDeclaration_Check`. Only the publisher can change that; the
+   * them (normally the publisher's) has not vetted the released package the
+   * check names (`CADF_CHECK_PACKAGES`). Only the publisher can change that; the
    * validator reports the declaration as not checked.
    */
   | { status: "uncheckable"; reason: string };
@@ -209,10 +210,45 @@ export function jsonApiDeclarationFetcher(
   };
 }
 
-/** The template by package name: the participant picks its preferred vetted version of the package. */
+/** The declaration template by package name, as a disclosure check names it (with a package preference). */
 export const CADF_DECLARATION_BY_NAME = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
 /** The choice a party that is not a stakeholder exercises to check a declaration (0.2.0 and later). */
 export const CADF_CHECK_CHOICE = "CadfDeclaration_Check";
+
+/**
+ * Released cadf-declaration versions whose `CadfDeclaration_Check` this
+ * library knows returns the declaration unchanged (`pure this`, SPEC.md
+ * section 15), oldest first. A disclosure check exercises the choice through
+ * one of these packages, pinned by package id: by package name alone, the
+ * participants would run whichever vetted package called `cadf-declaration`
+ * they prefer, and a later or custom upgrade's check could return other
+ * fields. The exercise names the template by package name and pins the
+ * package with `packageIdSelectionPreference` (a package-id template id in a
+ * command is deprecated in Canton 3.x), and the exercised event must report
+ * the pinned package. Under smart contract upgrades a declaration created
+ * under any upgrade-compatible version (0.1.0 included) is exercised through
+ * the pinned package. Add a release here when it is published.
+ */
+export const CADF_CHECK_PACKAGES: ReadonlyArray<{ version: string; package_id: string }> = [
+  {
+    version: "0.2.0",
+    package_id: "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
+  },
+];
+
+const DECLARATION_TEMPLATE = "Cadf.Declaration:CadfDeclaration";
+
+/** The template id a check exercises through: `<package id>:Cadf.Declaration:CadfDeclaration`. */
+export function cadfCheckTemplateId(packageId: string): string {
+  return `${packageId}:${DECLARATION_TEMPLATE}`;
+}
+
+/** The package a check runs by default: the newest entry of `CADF_CHECK_PACKAGES`. */
+export const CADF_CHECK_PACKAGE_ID: string = (() => {
+  const newest = CADF_CHECK_PACKAGES[CADF_CHECK_PACKAGES.length - 1];
+  if (newest === undefined) throw new LedgerError("no released check-capable package");
+  return newest.package_id;
+})();
 
 /**
  * Canton error codes (3.4) with which a participant refuses a disclosure
@@ -223,14 +259,45 @@ export const CADF_CHECK_CHOICE = "CadfDeclaration_Check";
  * (`DISCLOSED_CONTRACT_AUTHENTICATION_FAILED`, `CONTRACT_AUTHENTICATION_FAILED`,
  * `INVALID_DISCLOSED_CONTRACT`), or a served synchronizer id the contract is
  * not on (`DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH`). A package the
- * participants have not vetted (`PACKAGE_NOT_VETTED_BY_RECIPIENTS`) means the
- * declaration cannot be checked this way (UNVETTED). Any other refusal
- * (authentication, no shared synchronizer, a bad request) is a setup problem
- * of the checker and throws.
+ * participants have not vetted means the declaration cannot be checked this
+ * way (`isUnvetted`). Any other refusal (authentication, no shared
+ * synchronizer, a bad request) is a setup problem of the checker and throws.
+ *
+ * These are matched against the error's code (`ledgerErrorCode`), never
+ * against its message or context, which can echo request data.
  */
-const CONTRACT_REFUSAL =
-  /\b(LOCAL_VERDICT_INACTIVE_CONTRACTS|CONTRACT_NOT_ACTIVE|CONTRACT_NOT_FOUND|DISCLOSED_CONTRACT_AUTHENTICATION_FAILED|CONTRACT_AUTHENTICATION_FAILED|INVALID_DISCLOSED_CONTRACT|DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH)\b/;
-const UNVETTED = /\bPACKAGE_NOT_VETTED_BY_RECIPIENTS\b/;
+const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "LOCAL_VERDICT_INACTIVE_CONTRACTS",
+  "CONTRACT_NOT_ACTIVE",
+  "CONTRACT_NOT_FOUND",
+  "DISCLOSED_CONTRACT_AUTHENTICATION_FAILED",
+  "CONTRACT_AUTHENTICATION_FAILED",
+  "INVALID_DISCLOSED_CONTRACT",
+  "DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH",
+]);
+/** Raised after submission, normally only when vetting changes while the check is in flight. */
+const UNVETTED_CODE = "PACKAGE_NOT_VETTED_BY_RECIPIENTS";
+/**
+ * How Canton 3.x routing normally refuses a package an informee has not
+ * vetted: it checks vetting before submission and answers with a routing code,
+ * not `PACKAGE_NOT_VETTED_BY_RECIPIENTS`. The prescribed synchronizer (the
+ * disclosed contract's) gives `INVALID_PRESCRIBED_SYNCHRONIZER_ID`, none gives
+ * `NO_SYNCHRONIZER_FOR_SUBMISSION`. The codes cover other routing failures
+ * too, so only a `cause` that starts with Canton's message for the code and
+ * gives the unknown-package reason counts. This is text-based: the reason
+ * sentence has spaces, so no identifier the request sends (party, synchronizer
+ * or contract id) can echo it.
+ */
+const UNVETTED_ROUTING: ReadonlyMap<string, RegExp> = new Map([
+  [
+    "INVALID_PRESCRIBED_SYNCHRONIZER_ID",
+    /^Cannot submit transaction to prescribed synchronizer \S+ because: Some packages are not known to all informees\b/,
+  ],
+  [
+    "NO_SYNCHRONIZER_FOR_SUBMISSION",
+    /^No valid synchronizer for submission found\..*\bSome packages are not known to all informees\b/s,
+  ],
+]);
 
 export interface DisclosureDeclarationFetcherOptions {
   /** Ledger JSON API base URL of the checker's participant. */
@@ -245,23 +312,82 @@ export interface DisclosureDeclarationFetcherOptions {
   timeoutMs?: number;
   /** Command ids; default a random UUID per check. */
   commandId?: () => string;
+  /**
+   * The package id to exercise the check through; one of `CADF_CHECK_PACKAGES`
+   * (default: the newest, `CADF_CHECK_PACKAGE_ID`).
+   */
+  checkPackageId?: string;
 }
 
-/** The error code of a Ledger JSON API error body (`{ "code": ... }`), or null. */
-function errorCode(text: string): string | null {
+/** A Canton error code on its own, as the JSON API's `code` member holds it. */
+const ERROR_CODE = /^[A-Z][A-Z0-9_]*[A-Z0-9]$/;
+/**
+ * A Canton error id at the start of a text: `CODE(<category>,<correlation id>)`,
+ * as a Canton error's description begins. Only the start counts: a code
+ * elsewhere in a text may be echoed request data.
+ */
+const ERROR_ID_PREFIX = /^([A-Z][A-Z0-9_]*[A-Z0-9])\(\d+,[0-9A-Za-z-]*\)/;
+
+/** The `cause` of a Ledger JSON API error body, without a leading Canton error id, or null. */
+function ledgerErrorCause(text: string): string | null {
+  let body: unknown;
   try {
-    const body: unknown = JSON.parse(text);
-    if (isObj(body) && typeof body.code === "string") return body.code;
+    body = JSON.parse(text);
   } catch {
-    // Not JSON: fall through to the raw text.
+    return null;
   }
+  if (!isObj(body) || typeof body.cause !== "string") return null;
+  const cause = body.cause.trimStart();
+  const id = ERROR_ID_PREFIX.exec(cause);
+  return id ? cause.slice(id[0].length).replace(/^:\s*/, "") : cause;
+}
+
+/**
+ * Whether a refusal means a participant of the check has not vetted the check
+ * package: `PACKAGE_NOT_VETTED_BY_RECIPIENTS`, or a routing refusal whose
+ * cause gives the unknown-package reason (`UNVETTED_ROUTING`).
+ */
+function isUnvetted(code: string | null, text: string): boolean {
+  if (code === UNVETTED_CODE) return true;
+  const pattern = code === null ? undefined : UNVETTED_ROUTING.get(code);
+  if (pattern === undefined) return false;
+  const cause = ledgerErrorCause(text);
+  return cause !== null && pattern.test(cause);
+}
+
+/**
+ * The error code of a Ledger JSON API error response, or null. The structured
+ * `code` member decides when it is present. Without it, only a Canton error id
+ * at the very start of `cause` (or of a body that is not JSON) is read; the
+ * rest of the body (message, context, resources) is never searched, since it
+ * can echo request data such as a synchronizer id.
+ */
+export function ledgerErrorCode(text: string): string | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return ERROR_ID_PREFIX.exec(text.trimStart())?.[1] ?? null;
+  }
+  if (!isObj(body)) return null;
+  if (typeof body.code === "string") {
+    const code = body.code.trim();
+    if (ERROR_CODE.test(code)) return code;
+    const prefixed = ERROR_ID_PREFIX.exec(code)?.[1];
+    if (prefixed !== undefined) return prefixed;
+  }
+  if (typeof body.cause === "string")
+    return ERROR_ID_PREFIX.exec(body.cause.trimStart())?.[1] ?? null;
   return null;
 }
 
 /**
  * A `DeclarationFetcher` that checks each declaration through explicit
  * disclosure: one `submit-and-wait-for-transaction` per declaration,
- * exercising `CadfDeclaration_Check` as `checker` with the served
+ * exercising `CadfDeclaration_Check` of a released package pinned by package
+ * id (`checkPackageId`, default `CADF_CHECK_PACKAGE_ID`; sent as the
+ * command's `packageIdSelectionPreference` with the template by package name)
+ * as `checker` with the served
  * `created_event_blob` (and `template_id` and `synchronizer_id` when served)
  * as a disclosed contract. The served `synchronizer_id` is the creation
  * synchronizer, so it is never sent as the command's synchronizer; when the
@@ -269,8 +395,8 @@ function errorCode(text: string): string | null {
  * a pass then carries a warning.
  *
  * Each check is a ledger transaction: it costs the checker's participant
- * traffic, needs a cadf-declaration version with the choice (0.2.0 or later)
- * vetted by the checker's and the publisher's participants, and shows the
+ * traffic, needs that package vetted by the checker's and the publisher's
+ * participants, and shows the
  * publisher's participant which party checked.
  */
 export function disclosureDeclarationFetcher(
@@ -279,10 +405,22 @@ export function disclosureDeclarationFetcher(
   const doFetch = opts.fetchImpl ?? fetch;
   const base = trimTrailingSlashes(opts.url);
   const newCommandId = opts.commandId ?? (() => `cadf-check-${globalThis.crypto.randomUUID()}`);
+  const checkPackageId = opts.checkPackageId ?? CADF_CHECK_PACKAGE_ID;
+  const checkVersion = CADF_CHECK_PACKAGES.find((p) => p.package_id === checkPackageId)?.version;
+  if (checkVersion === undefined) {
+    throw new LedgerError(
+      `${checkPackageId} is not a released cadf-declaration package with ${CADF_CHECK_CHOICE}`,
+    );
+  }
+  // Pinned by package id: the check's result comes from released code, whatever the
+  // participants vet under the package name or whichever package created the declaration.
+  // The command names the template by package name and prefers the pinned package (the
+  // package-id form in commands is deprecated); the exercised event must report it.
+  const checkTemplateId = cadfCheckTemplateId(checkPackageId);
   type Outcome =
     | { kind: "ok"; result: unknown }
     | { kind: "refused"; code: string }
-    | { kind: "unvetted" };
+    | { kind: "unvetted"; code: string };
 
   const submit = async (
     contractId: string,
@@ -312,6 +450,7 @@ export function disclosureDeclarationFetcher(
       ],
       commandId: newCommandId(),
       actAs: [opts.checker],
+      packageIdSelectionPreference: [checkPackageId],
       ...(opts.userId ? { userId: opts.userId } : {}),
       disclosedContracts: [disclosed],
     };
@@ -344,12 +483,10 @@ export function disclosureDeclarationFetcher(
     });
     const text = await res.text();
     if (res.status === 200) return { kind: "ok", result: JSON.parse(text) };
-    // The body may describe the request; it never holds the token.
-    const code = errorCode(text);
-    const all = `${code ?? ""} ${text}`;
-    if (UNVETTED.test(all)) return { kind: "unvetted" };
-    const refusal = CONTRACT_REFUSAL.exec(all)?.[1];
-    if (refusal) return { kind: "refused", code: refusal };
+    // The body may describe the request; it never holds the token. Only its code classifies it.
+    const code = ledgerErrorCode(text);
+    if (isUnvetted(code, text)) return { kind: "unvetted", code: code ?? UNVETTED_CODE };
+    if (code !== null && CONTRACT_REFUSAL_CODES.has(code)) return { kind: "refused", code };
     throw new LedgerError(
       `ledger JSON API returned HTTP ${res.status}${code ? ` (${code})` : ""} for the disclosure check`,
     );
@@ -396,8 +533,7 @@ export function disclosureDeclarationFetcher(
       if (outcome.kind === "unvetted") {
         return {
           status: "uncheckable",
-          reason:
-            "not checkable by disclosure: a participant of the check (normally the publisher's) has not vetted a cadf-declaration version with CadfDeclaration_Check (0.2.0 or later), which only the publisher can change (PACKAGE_NOT_VETTED_BY_RECIPIENTS)",
+          reason: `not checkable by disclosure: a participant of the check (normally the publisher's) has not vetted cadf-declaration ${checkVersion} (${checkPackageId}), the package the check runs, which only the publisher can change (${outcome.code})`,
         };
       }
       if (outcome.kind === "refused") {
@@ -422,9 +558,17 @@ export function disclosureDeclarationFetcher(
         );
       }
       if (first.consuming === true) throw new LedgerError("the check exercise was consuming");
+      // The exercised event names the template whose choice ran: it must be the pinned package,
+      // which also catches a participant that ignored the package preference.
+      if (first.templateId !== checkTemplateId) {
+        throw new LedgerError(
+          `the check ran under template ${typeof first.templateId === "string" ? first.templateId : "(none reported)"}, not the pinned ${checkTemplateId}`,
+        );
+      }
       return {
         status: "active",
-        // Sent as the disclosed contract's template id, the ledger checked it against the blob.
+        // The creation package, not the check's: sent as the disclosed contract's template id,
+        // the ledger checked it against the blob.
         template_id: servedTemplate,
         declaration: parseDeclarationArgument(first.exerciseResult),
         ...(warnings.length > 0 ? { warnings } : {}),

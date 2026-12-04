@@ -197,19 +197,30 @@ them, for each snapshot:
 
 Any party that can submit commands on a participant connected to the
 declaration's synchronizer can check it, with no help from the publisher
-beyond what the archive serves. It needs cadf-declaration 0.2.0 or later,
-which adds the nonconsuming choice `CadfDeclaration_Check` (section 15):
+beyond what the archive serves. It needs cadf-declaration 0.2.0, which adds
+the nonconsuming choice `CadfDeclaration_Check` (section 15):
 
-- The checker's participant must vet a cadf-declaration version with the
-  choice (0.2.0 or later), and so must the publisher's participant, which
-  confirms every check. A publisher whose participant vets only 0.1.0
-  cannot be checked this way.
+- The check pins the package id of a released version with the choice,
+  today 0.2.0
+  (`f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85`).
+  By package name alone, the participants would run whichever vetted
+  package called `cadf-declaration` they prefer, and the check choice of a
+  later or custom upgrade could return other fields than the declaration's.
+  The command names the template by package name and sends the package id
+  as `packageIdSelectionPreference`: Canton 3.x deprecates the package-id
+  form of a command's template id. The response check in step 1 enforces
+  the pin. Under smart contract upgrades a declaration created under 0.1.0
+  or 0.2.0 is exercised through the pinned package.
+- The checker's participant must upload and vet that package, and so must
+  the publisher's participant, which confirms every check. A publisher
+  whose participant does not vet it cannot be checked this way.
 - The archive must serve the declaration's `created_event_blob` (a
   full-mode declaration with restricted items has none). `template_id` and
-  `synchronizer_id`, when served, are sent too. Without `template_id` the
-  ledger confirms only the package name, not the package id discovery pins,
-  so the check cannot pass step 2 of route A; read the declaration by route
-  A instead.
+  `synchronizer_id`, when served, are sent too. The check's package says
+  nothing of the package that created the declaration: only a sent
+  `templateId`, which the ledger authenticates against the blob, confirms
+  that. Without `template_id` the check cannot pass step 2 of route A; read
+  the declaration by route A instead.
 
 For each snapshot of the archive, submit one command through the Ledger JSON
 API v2 of the checker's participant, as the checking party `<checker>`:
@@ -233,6 +244,7 @@ Content-Type: application/json
     ],
     "commandId": "<a new unique id>",
     "actAs": ["<checker>"],
+    "packageIdSelectionPreference": ["f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85"],
     "disclosedContracts": [
       {
         "contractId": "<declaration.contract_id>",
@@ -258,8 +270,12 @@ Content-Type: application/json
 }
 ```
 
-Leave out the `templateId` and `synchronizerId` members the archive does not
-serve. Do not set the command's own `synchronizerId`: the served
+The exercise names the template by package name and pins the check package
+(0.2.0, above) in `packageIdSelectionPreference`, whatever the archive
+serves. The disclosed contract's `templateId` is the archive's
+`template_id`, the package that created the declaration. Leave out the
+disclosed contract's `templateId` and `synchronizerId` members the archive
+does not serve. Do not set the command's own `synchronizerId`: the served
 `synchronizer_id` is where the declaration was created, and routing must be
 free to find it if it was reassigned since. Add `userId` to `commands` when the token names no participant user
 (an unauthenticated local ledger). The ledger-effects shape is required: a
@@ -269,15 +285,19 @@ Then:
 
 1. **Success** (HTTP 200): the transaction holds one `ExercisedEvent` of
    `CadfDeclaration_Check` on the contract, nonconsuming, whose
-   `exerciseResult` is the declaration. The ledger has shown that the
+   `templateId` (the template whose choice ran) is
+   `<check package id>:Cadf.Declaration:CadfDeclaration`, and whose
+   `exerciseResult` is the declaration. An event naming any other package
+   (a participant that ignored the preference) is not a check result:
+   report the lookup as failed. The ledger has shown that the
    contract exists, that the blob is its own (the submitting participant
    authenticates the blob against the contract id, and against `templateId`
    when sent) and that it was active when the publisher's participant
    confirmed the check. Compare the result as in route A, step 3: its
    `feedId`, `asOf`, `methodologyHash`, `mode`, `merkleRoot`,
    `signingKeyId` and `supersedes` equal the archive's values, and its
-   `publisher` is the publisher party from discovery. When `templateId` was
-   sent, its package id is the one discovery pins (or one the specification
+   `publisher` is the publisher party from discovery. When the disclosed
+   contract's `templateId` was sent, its package id is the one discovery pins (or one the specification
    lists, when discovery pins none). Without it the ledger has not said
    which package created the contract: report the package as not confirmed,
    a failure.
@@ -293,17 +313,39 @@ Then:
    served synchronizer is stale. Otherwise each is a failure to report: the
    declaration is archived, unknown, or served wrongly. The check cannot
    tell which.
-3. **`PACKAGE_NOT_VETTED_BY_RECIPIENTS`**: a participant of the check,
-   normally the publisher's, does not vet a version with the choice. The
-   declaration is not checkable by disclosure, and only the publisher can
-   change that (by vetting 0.2.0 or later); nothing in the feed says in
-   advance whether it has. Report the declaration as not checked, not as a
-   failure, and use route A if you can.
+3. **The check package is not vetted**: a participant of the check,
+   normally the publisher's, does not vet it. Canton 3.x routing checks
+   vetting before submission and refuses with a routing code, not a
+   package code: `INVALID_PRESCRIBED_SYNCHRONIZER_ID` when the disclosed
+   contract names its synchronizer (cause: ``Cannot submit transaction to
+   prescribed synchronizer `<id>` because: Some packages are not known to
+   all informees ...``), or `NO_SYNCHRONIZER_FOR_SUBMISSION` when it does
+   not (cause: `No valid synchronizer for submission found. ...` giving
+   the same reason). These codes also cover other routing failures, so
+   only that reason counts, and recognizing it is a match on Canton's
+   message text, at the start of the `cause`. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`
+   comes only when vetting changes while the check is in flight, and
+   counts too. The declaration is not checkable by disclosure, and only the
+   publisher can change that (by vetting 0.2.0); nothing in the feed says
+   in advance whether it has. The refusal does not say whose participant
+   lacks the package: a checker whose own participant does not vet it gets
+   the same refusal, so vet it before checking. Report the declaration as
+   not checked, not as a failure, and use route A if you can.
 4. **Any other refusal** says nothing about the declaration and is the
-   checker's to fix: authentication, `PACKAGE_SELECTION_FAILED` (the
-   checker's participant vets no version with the choice),
-   `NO_SYNCHRONIZER_FOR_SUBMISSION` (no shared synchronizer), a bad
-   request. Fix the setup and check again.
+   checker's to fix: authentication, the check package not uploaded on the
+   checker's participant, `INVALID_PRESCRIBED_SYNCHRONIZER_ID` or
+   `NO_SYNCHRONIZER_FOR_SUBMISSION` for another reason (no shared
+   synchronizer), a bad request. Report the lookup as failed, fix the
+   setup and check again.
+
+Classify a refusal by its error code: the `code` member of the JSON API
+error body, or, when the body has none, a Canton error id
+(`CODE(<category>,<correlation id>)`) at the very start of its `cause`.
+Never search the rest of the body for a code: its message and context can
+echo request data, such as a synchronizer id that happens to contain one.
+The one text match, the unknown-package reason of outcome 3, is read only
+from the start of the `cause` of those two routing codes; it has spaces, so
+no identifier the request sends can echo it.
 
 Route B does not check the create's update id or record time: the check is
 a new transaction, and the create stays invisible to the checker.
