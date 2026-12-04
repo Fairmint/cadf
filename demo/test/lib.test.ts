@@ -1,13 +1,18 @@
-import type { CadfItem } from "@fairmint/cadf/consumer";
+import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
 import {
+  compactValue,
   describeMetric,
   dimensionsLabel,
+  formatDate,
+  formatDay,
   formatValue,
   heldState,
   lagDaysOf,
   shorten,
 } from "../src/lib/format";
+import { buildSeries } from "../src/lib/series";
+import type { ItemRecord } from "../src/lib/session";
 import {
   baseUrlProblem,
   DEVNET_BASE_URL,
@@ -120,20 +125,134 @@ describe("format", () => {
     expect(frozen.nextRelease).toContain("frozen");
   });
 
-  it("names metrics from the methodology", () => {
+  it("names metrics from the methodology, without repeating the name", () => {
     const methodology = {
       metrics: [
         { key: "example.com/cap_tables_count", description: "Cap tables: registers held." },
+        { key: "example.com/traffic_bytes", description: "Synchronizer traffic, in bytes." },
       ],
     } as unknown as Parameters<typeof describeMetric>[1];
     expect(describeMetric("example.com/cap_tables_count", methodology)).toEqual({
       name: "Cap tables",
-      description: "Cap tables: registers held.",
+      description: "Registers held.",
     });
-    expect(describeMetric("equity/holders_count", null).name).toBe("Holders count");
+    expect(describeMetric("example.com/traffic_bytes", methodology)).toEqual({
+      name: "Traffic bytes",
+      description: "Synchronizer traffic, in bytes.",
+    });
+    // Without a methodology entry, the key: a trailing "count" dropped, "cc" as CC.
+    expect(describeMetric("equity/holders_count", null)).toEqual({
+      name: "Holders",
+      description: null,
+    });
+    expect(describeMetric("example.com/canton_traffic_cc_spent", null).name).toBe(
+      "Canton traffic CC spent",
+    );
     expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
     expect(dimensionsLabel({})).toBe("all");
     expect(shorten("abcdefghijklmnopqrstuvwxyz", 3)).toBe("abc…xyz");
+  });
+
+  it("formats dates in UTC, long for text and short for chart labels", () => {
+    expect(formatDate("2026-12-03")).toBe("Dec 3, 2026");
+    expect(formatDate("2026-12-03T23:59:59Z")).toBe("Dec 3, 2026");
+    expect(formatDate("not scheduled (frozen)")).toBe("not scheduled (frozen)");
+    expect(formatDay("2026-12-03")).toBe("Dec 3");
+    expect(compactValue(1234, "count")).toBe("1.2K");
+    expect(compactValue(3_400_000, "usd")).toBe("$3.4M");
+  });
+});
+
+/** A stored record of `item` for buildSeries, which reads only the item and the outcome. */
+function record(
+  over: {
+    metric?: string;
+    dimensions?: Record<string, string>;
+    as_of: string;
+    value_as_of?: string;
+  },
+  outcome: ItemRecord["outcome"] = "added",
+): ItemRecord {
+  const base = item({
+    as_of: over.as_of,
+    release: { value_as_of: over.value_as_of ?? over.as_of.slice(0, 10) },
+  });
+  const metric = over.metric ?? "example.com/a_count";
+  const dims = over.dimensions ?? {};
+  const it = {
+    ...base,
+    metric,
+    dimensions: dims,
+    item_id: `${metric} ${JSON.stringify(dims)} ${over.as_of}`,
+  };
+  return { key: it.item_id, raw: {}, verification: { item: it }, outcome } as unknown as ItemRecord;
+}
+
+describe("buildSeries", () => {
+  const url = item({}).evidence.methodology;
+  const methodologies = new Map<string, MethodologyFetch>([
+    [
+      url,
+      {
+        ok: true,
+        methodology: {
+          metrics: [
+            { key: "example.com/b_count", description: "Beta items: second." },
+            { key: "example.com/a_count", description: "Alpha items: first." },
+          ],
+        },
+      } as unknown as MethodologyFetch,
+    ],
+  ]);
+  const ids = (records: ItemRecord[]) =>
+    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+
+  it("groups by metric and dimensions, in the methodology's order", () => {
+    const records = [
+      record({ as_of: "2026-12-01T23:59:59Z" }),
+      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/b_count" }),
+      record({ as_of: "2026-12-01T23:59:59Z", dimensions: { class: "x" } }),
+    ];
+    const series = buildSeries(records, ids(records), methodologies);
+    expect(series.map((s) => s.name)).toEqual([
+      "Beta items",
+      "Alpha items",
+      "Alpha items (class=x)",
+    ]);
+    expect(series.map((s) => s.description)).toEqual(["Second.", "First.", "First."]);
+  });
+
+  it("gives one point per value_as_of, oldest first, the newest snapshot of a held value winning", () => {
+    const records = [
+      record({ as_of: "2026-12-03T23:59:59Z", value_as_of: "2026-12-01" }),
+      record({ as_of: "2026-12-01T23:59:59Z" }),
+      record({ as_of: "2026-12-02T23:59:59Z", value_as_of: "2026-12-01" }),
+      record({ as_of: "2026-11-30T23:59:59Z" }),
+    ];
+    const [series] = buildSeries(records, ids(records), methodologies);
+    expect(series?.points.map((p) => [p.item.release.value_as_of, p.item.as_of])).toEqual([
+      ["2026-11-30", "2026-11-30T23:59:59Z"],
+      ["2026-12-01", "2026-12-03T23:59:59Z"],
+    ]);
+  });
+
+  it("keeps a value that cannot be used as a point marked not effective, never dropping it", () => {
+    const ok = record({ as_of: "2026-12-01T23:59:59Z" });
+    const failed = record({ as_of: "2026-12-02T23:59:59Z" });
+    const conflict = record({ as_of: "2026-12-03T23:59:59Z" }, "conflict");
+    const records = [ok, failed, conflict];
+    // Only `ok` is effective: `failed` failed a check, `conflict` was served with other bytes.
+    const [series] = buildSeries(records, ids([ok, conflict]), methodologies);
+    expect(series?.points.map((p) => p.effective)).toEqual([true, false, false]);
+  });
+
+  it("lets a usable value stand for its date over one that is not", () => {
+    const usable = record({ as_of: "2026-12-01T23:59:59Z" });
+    const failed = record({ as_of: "2026-12-02T23:59:59Z", value_as_of: "2026-12-01" });
+    const [series] = buildSeries([usable, failed], ids([usable]), methodologies);
+    expect(series?.points.map((p) => [p.item.as_of, p.effective])).toEqual([
+      ["2026-12-01T23:59:59Z", true],
+    ]);
   });
 });
 
@@ -152,10 +271,9 @@ describe("heldState with values it cannot compute", () => {
 
 describe("tabs", () => {
   it("names a tab only for a known tab hash", () => {
-    expect(tabFromHash("#reports")).toBe("reports");
-    expect(tabFromHash("#integrate")).toBe("integrate");
-    // A snapshot anchor (a Reports "Supersedes" link) is not a tab: the tab stays.
-    expect(tabFromHash("#snapshot-abc")).toBeNull();
+    expect(tabFromHash("#metrics")).toBe("metrics");
+    expect(tabFromHash("#code")).toBe("code");
+    expect(tabFromHash("#reports")).toBeNull();
     expect(tabFromHash("")).toBeNull();
   });
 });

@@ -11,11 +11,11 @@ import {
   Timeline,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import type { RunMode, Step, StepStatus } from "../lib/session";
+import type { Step, StepStatus } from "../lib/session";
 
 const COLOR: Record<StepStatus, string> = {
   pending: "gray",
-  running: "indigo",
+  running: "blue",
   ok: "teal",
   warn: "yellow",
   fail: "red",
@@ -71,7 +71,7 @@ export function VerifyDrawer({
   steps,
   busy,
   canPollAgain,
-  onRun,
+  onPollAgain,
   onRestart,
 }: {
   opened: boolean;
@@ -79,7 +79,7 @@ export function VerifyDrawer({
   steps: readonly Step[];
   busy: boolean;
   canPollAgain: boolean;
-  onRun: (mode: RunMode) => void;
+  onPollAgain: () => void;
   onRestart: () => void;
 }) {
   // The last step that finished: the timeline's line is drawn up to it.
@@ -93,16 +93,8 @@ export function VerifyDrawer({
         What every consumer does, run in your browser with <Code>@fairmint/cadf/consumer</Code>.
       </Text>
       <Group gap="xs" mt="md">
-        <Button size="xs" onClick={() => onRun("again")} disabled={busy || !canPollAgain}>
+        <Button size="xs" onClick={onPollAgain} disabled={busy || !canPollAgain}>
           Poll again
-        </Button>
-        <Button
-          size="xs"
-          variant="default"
-          onClick={() => onRun("replay")}
-          disabled={busy || !canPollAgain}
-        >
-          Re-read from start
         </Button>
         <Button size="xs" variant="default" onClick={onRestart} disabled={busy}>
           Start over
@@ -116,9 +108,11 @@ export function VerifyDrawer({
             color={COLOR[step.status]}
             bullet={step.status === "running" ? <Loader size={10} color="white" /> : null}
           >
-            <Text size="sm" c="dimmed">
-              {step.summary || step.status}
-            </Text>
+            {step.summary ? (
+              <Text size="sm" c="dimmed">
+                {step.summary}
+              </Text>
+            ) : null}
             <StepDetails step={step} />
           </Timeline.Item>
         ))}

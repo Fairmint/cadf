@@ -2,7 +2,6 @@ import {
   Alert,
   Anchor,
   Button,
-  Card,
   Container,
   Group,
   Loader,
@@ -19,6 +18,7 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import { type FormEvent, useEffect, useState } from "react";
 import { CodePanel } from "./components/CodePanel";
+import { InfoTip } from "./components/InfoTip";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
 import { VerifyDrawer } from "./components/VerifyDrawer";
@@ -33,6 +33,7 @@ import {
   searchFor,
   sourceFromParam,
 } from "./lib/source";
+import { type StoreStatus, storeStatus } from "./lib/status";
 import { type TabId, tabFromHash } from "./lib/tabs";
 import { useConsumer } from "./lib/useConsumer";
 
@@ -68,10 +69,9 @@ export function App() {
   }, [selection]);
 
   const selectTab = (value: string | null) => {
-    const id = tabFromHash(value ?? "");
-    if (!id) return;
-    setTab(id);
-    window.history.replaceState(null, "", `#${id}`);
+    if (value !== "metrics" && value !== "code") return;
+    setTab(value);
+    window.history.replaceState(null, "", `#${value}`);
   };
 
   const pick = (kind: SourceKind) => {
@@ -92,25 +92,33 @@ export function App() {
   const discovery = session?.discovery?.document ?? null;
   const feed = session?.feed ?? null;
   const lastRun = session?.runs.at(-1);
-  const series = session ? buildSeries(session.effectiveRecords(), session.methodologyDocs) : [];
-  const latest = series.flatMap((s) => s.points.map((p) => p.item.as_of)).sort().at(-1);
-  const failedStep = lastRun?.steps.find((s) => s.status === "fail");
+  const series = session
+    ? buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
+    : [];
+  const latest = series
+    .flatMap((s) => s.points.filter((p) => p.effective).map((p) => p.item.as_of))
+    .sort()
+    .at(-1);
+  const failedStep =
+    lastRun?.outcome === "fail" && !busy
+      ? lastRun.steps.find((s) => s.status === "fail")
+      : undefined;
   const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
-
-  const status = busy
-    ? { color: "gray", label: "Verifying…" }
-    : lastRun?.outcome === "ok"
-      ? { color: "teal", label: `${plural(session?.records.length ?? 0, "item")} verified` }
-      : lastRun?.outcome === "warn"
-        ? { color: "yellow", label: "Verified with warnings" }
-        : lastRun?.outcome === "fail"
-          ? { color: "red", label: "Verification failed" }
-          : { color: "gray", label: "Verification" };
+  const showStatus = busy || (session?.records.length ?? 0) > 0;
+  const status = session && !busy ? storeStatus(session) : null;
+  const empty =
+    source.kind === "mainnet"
+      ? "MainNet is not live yet."
+      : lastRun?.outcome === "pick-feed"
+        ? "Pick a feed above."
+        : lastRun && lastRun.outcome !== "fail"
+          ? "No values yet."
+          : null;
 
   return (
     <Container size="lg" py="xl">
       <Group justify="space-between" mb={40}>
-        <Text fw={700}>
+        <Text fw={600}>
           CADF{" "}
           <Text span c="dimmed" fw={400}>
             Canton Asset Data Feed
@@ -146,38 +154,35 @@ export function App() {
         </form>
       ) : null}
 
-      {source.kind === "mainnet" ? (
-        <Alert title="MainNet is not live yet" mb="xl">
-          Pick DevNet to see a live feed, or enter any publisher's URL.
-        </Alert>
-      ) : null}
-
-      {discovery ? (
+      {discovery || showStatus ? (
         <Group justify="space-between" align="flex-end" mb="lg">
           <div>
-            <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
-            <Text c="dimmed" size="sm" mt={4}>
-              {discovery.publisher.display_name} · {discovery.network}
-              {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
-            </Text>
+            {feed ? (
+              <Title order={2}>
+                {feed.title}{" "}
+                <InfoTip>
+                  Signed daily metrics, anchored on Canton. Your browser checks every value before
+                  showing it.
+                </InfoTip>
+              </Title>
+            ) : null}
+            {discovery ? (
+              <Text c="dimmed" size="sm" mt={4}>
+                {discovery.publisher.display_name}
+                {latest ? ` · Updated ${formatDate(latest)}` : ""}
+              </Text>
+            ) : null}
           </div>
-          <Button
-            variant="light"
-            color={status.color}
-            onClick={drawer.open}
-            leftSection={busy ? <Loader size={14} color="gray" /> : null}
-          >
-            {status.label}
-          </Button>
+          {showStatus ? <StatusButton status={status} onClick={drawer.open} /> : null}
         </Group>
       ) : null}
 
-      {discovery && discovery.feeds.length > 1 ? (
+      {discovery && (discovery.feeds.length > 1 || (feedId !== null && feed === null)) ? (
         <Select
           label="Feed"
           placeholder="Pick a feed"
           data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
-          value={feed?.feed_id ?? feedId}
+          value={feed?.feed_id ?? null}
           onChange={(id) => setSelection({ ...selection, feedId: id })}
           allowDeselect={false}
           maw={360}
@@ -185,9 +190,12 @@ export function App() {
         />
       ) : null}
 
-      {failedStep && !busy ? (
-        <Alert color="red" title="The consumer stopped" mb="lg">
-          {failedStep.summary}{" "}
+      {failedStep ? (
+        <Alert color="red" title="Could not read this feed" mb="lg">
+          {failedStep.summary}
+          {failedStep.id === "discovery" && source.kind === "custom"
+            ? ". If the URL opens in a new tab, the publisher does not allow cross-origin reads (CORS)."
+            : ""}{" "}
           <Anchor component="button" size="sm" onClick={drawer.open}>
             See the steps
           </Anchor>
@@ -210,22 +218,14 @@ export function App() {
           ) : busy ? (
             <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
               {[1, 2, 3].map((n) => (
-                <Skeleton key={n} h={170} radius="md" />
+                <Skeleton key={n} h={150} radius="md" />
               ))}
             </SimpleGrid>
-          ) : (
-            <Card withBorder padding="xl">
-              <Text c="dimmed" ta="center">
-                {!session
-                  ? "Pick a publisher to read its feed."
-                  : lastRun?.outcome === "pick-feed"
-                    ? "This publisher lists several feeds. Pick one above."
-                    : lastRun?.outcome === "fail"
-                      ? "Nothing to show: the feed could not be read and verified."
-                      : "No verified values yet."}
-              </Text>
-            </Card>
-          )}
+          ) : empty ? (
+            <Text c="dimmed" ta="center" py="xl">
+              {empty}
+            </Text>
+          ) : null}
         </Tabs.Panel>
 
         <Tabs.Panel value="code" pt="lg">
@@ -238,7 +238,7 @@ export function App() {
 
       <Stack gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
-          Read and verified by your browser from the publisher's public routes.
+          A CADF consumer running in your browser, reading the publisher's public feed.
         </Text>
         <Group gap="md" justify="center">
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
@@ -262,10 +262,34 @@ export function App() {
         onClose={drawer.close}
         steps={steps}
         busy={busy}
-        canPollAgain={(session?.state ?? null) !== null}
-        onRun={run}
+        canPollAgain={Boolean(session?.state)}
+        onPollAgain={() => run("again")}
         onRestart={restart}
       />
     </Container>
+  );
+}
+
+const STATUS_COLOR = { ok: "teal", warn: "yellow", fail: "red" } as const;
+
+/** The one status on the page: what the store holds, coloured by state. Opens the steps. */
+function StatusButton({ status, onClick }: { status: StoreStatus | null; onClick: () => void }) {
+  const label =
+    status === null
+      ? "Verifying…"
+      : status.tone === "fail"
+        ? `${plural(status.count, "item")} not verified`
+        : status.tone === "warn"
+          ? "Verified with warnings"
+          : `${plural(status.count, "item")} verified`;
+  return (
+    <Button
+      variant="light"
+      color={status ? STATUS_COLOR[status.tone] : "gray"}
+      onClick={onClick}
+      leftSection={status ? null : <Loader size={14} color="gray" />}
+    >
+      {label}
+    </Button>
   );
 }

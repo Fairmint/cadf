@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, failedSnapshots } from "../src/lib/reports";
+import { buildSeries } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
+import { storeStatus } from "../src/lib/status";
 import { BASE, example, fakePublisher } from "./fake-publisher";
 
 const CORRECTION = "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2";
@@ -79,6 +80,7 @@ describe("ConsumerSession", () => {
     expect(session.store.unconfirmedSupersessions()).toEqual([
       { item_id: target, replaced_by: unsigned },
     ]);
+    expect(storeStatus(session)).toEqual({ tone: "warn" });
   });
 
   it("polls again from the stored cursor, then answers 304 with the stored ETag", async () => {
@@ -135,6 +137,10 @@ describe("ConsumerSession", () => {
     ]);
     const store = replay.steps.find((s) => s.id === "store");
     expect(store?.details.join("\n")).toContain(`CONFLICT: ${id}`);
+    // A later clean poll does not hide it: the status reads the store, not the last run.
+    const again = await session.run("again");
+    expect(again.outcome).toBe("ok");
+    expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 
   it("fails the verify step for a tampered item and does not count it effective", async () => {
@@ -147,6 +153,14 @@ describe("ConsumerSession", () => {
     expect(run.steps.find((s) => s.id === "verify")?.status).toBe("fail");
     expect(run.counts.failed).toBe(1);
     expect(session.effectiveIds().has(String(first.item_id))).toBe(false);
+    // The failed value stays on the chart as not usable instead of vanishing.
+    const points = buildSeries(
+      session.records,
+      session.effectiveIds(),
+      session.methodologyDocs,
+    ).flatMap((s) => s.points);
+    expect(points.find((p) => p.item.item_id === first.item_id)?.effective).toBe(false);
+    expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 
   it("stops at discovery when the base URL serves none, and keeps the cursor", async () => {
@@ -182,20 +196,21 @@ describe("ConsumerSession", () => {
     ]);
   });
 
-  it("builds the report: one date, one snapshot, archive checked", async () => {
-    const pub = fakePublisher();
-    const session = new ConsumerSession(BASE, null, pub.fetch);
+  it("charts the stored items: one series per metric, the correction winning its date", async () => {
+    const session = new ConsumerSession(BASE, null, fakePublisher().fetch);
     await session.run("first");
-    const report = buildReport(session.records, session.archives);
-    expect(report.unreadable).toEqual([]);
-    expect(report.dates.map((d) => d.date)).toEqual(["2026-12-31"]);
-    const snapshots = report.dates[0]?.snapshots ?? [];
-    expect(snapshots.map((s) => [s.revision, s.archiveOk, s.items.length])).toEqual([
-      ["1", true, 5],
-      ["2", true, 1],
-    ]);
-    expect(failedSnapshots(report)).toBe(0);
-    expect(snapshots[1]?.supersedes).toBe(snapshots[0]?.contractId);
+    expect(session.records.every((r) => r.archiveChecked && r.archiveProblems.length === 0)).toBe(
+      true,
+    );
+    const series = buildSeries(session.records, session.effectiveIds(), session.methodologyDocs);
+    const points = series.flatMap((s) => s.points);
+    // The corrected item and its correction share a date: the correction stands for it.
+    expect(points).toHaveLength(session.effectiveIds().size);
+    expect(points.every((p) => p.effective)).toBe(true);
+    expect(points.map((p) => p.item.item_id)).toContain(CORRECTION);
+    for (const s of series)
+      expect(s.points.map((p) => p.item.release.value_as_of)).toEqual(["2026-12-31"]);
+    expect(storeStatus(session)).toEqual({ tone: "ok", count: 5 });
   });
 
   it("updates the record when a replay re-verifies a copy that failed on a network error", async () => {
@@ -223,6 +238,7 @@ describe("ConsumerSession", () => {
     await session.run("first");
     const all = session.records.map((r) => r.verification);
     expect(checkCoverage(all).notRun).toEqual([]);
+    expect(storeStatus(session).tone).toBe("ok");
     expect(passSummary(all)).toMatchObject({ status: "ok" });
     const skipped = all.map((v) => ({
       ...v,
@@ -265,12 +281,10 @@ describe("ConsumerSession", () => {
     expect(session.effectiveIds().size).toBe(0);
     for (const r of session.records)
       expect(r.archiveProblems.some((p) => p.includes("feed_id example-other"))).toBe(true);
-    const report = buildReport(session.records, session.archives);
-    expect(failedSnapshots(report)).toBe(2);
-    for (const s of report.dates[0]?.snapshots ?? []) {
-      expect(s.archiveOk).toBe(false);
-      expect(s.archiveProblems.join(" ")).toContain("feed_id example-other");
-    }
+    // Every value is still charted, marked as not usable, and the status says how many.
+    const series = buildSeries(session.records, session.effectiveIds(), session.methodologyDocs);
+    expect(series.flatMap((s) => s.points).some((p) => p.effective)).toBe(false);
+    expect(storeStatus(session)).toEqual({ tone: "fail", count: 6 });
   });
 
   it("says the archive was not read, not that it lacks the declaration", async () => {
@@ -278,13 +292,10 @@ describe("ConsumerSession", () => {
     pub.failPaths.add("/example-equity/archive/2026-12-31");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
-    const report = buildReport(session.records, session.archives);
-    const snapshots = report.dates[0]?.snapshots ?? [];
-    expect(snapshots.length).toBeGreaterThan(0);
-    for (const s of snapshots) {
-      expect(s.archiveOk).toBe(false);
-      const text = s.archiveProblems.join(" ");
-      expect(text).toContain("the archive was not read");
+    expect(session.records.length).toBeGreaterThan(0);
+    for (const r of session.records) {
+      const text = r.archiveProblems.join(" ");
+      expect(text).toContain("could not be checked");
       expect(text).not.toContain("does not list");
     }
   });

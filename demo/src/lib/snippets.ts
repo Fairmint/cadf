@@ -1,5 +1,5 @@
 /**
- * The code the Integrate tab shows, filled in with the feed the reader
+ * The code the Code tab shows, filled in with the feed the reader
  * picked. The Node script is `examples/cadf-consumer.mjs`, checked in, type
  * checked and run by the tests; only its two defaults change here.
  */

@@ -19,7 +19,6 @@
 import {
   type AddOutcome,
   type ArchiveVerification,
-  type CadfItem,
   ConsumerError,
   type Discovery,
   type DiscoveryFeed,
@@ -230,15 +229,6 @@ export class ConsumerSession {
   /** Copies of items held, by `item_id`, that `effective()` returns. */
   effectiveIds(): ReadonlySet<string> {
     return new Set(this.store.effective().map((s) => s.item_id));
-  }
-
-  /** The records of the effective items: what a consumer uses. */
-  effectiveRecords(): (ItemRecord & { readonly item: CadfItem })[] {
-    const ids = this.effectiveIds();
-    return this.records.flatMap((r) => {
-      const item = r.verification.item;
-      return item && r.outcome === "added" && ids.has(item.item_id) ? [{ ...r, item }] : [];
-    });
   }
 
   /**
@@ -484,7 +474,7 @@ export class ConsumerSession {
       if (result.outcome === "replay") {
         replays++;
         if (result.upgraded) {
-          // The store now holds this copy as verified; the record the Reports tab
+          // The store now holds this copy as verified; the record the page
           // renders must show the same verification, not the failure it replaces.
           // Matched on canonical JSON, as the store recognizes the replay: member
           // order does not matter.

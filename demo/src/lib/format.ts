@@ -36,12 +36,25 @@ export function formatTimestamp(timestamp: string): string {
 }
 
 const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** The UTC day of a `YYYY-MM-DD` date or a timestamp, or null when it is not one. */
+function utcDay(date: string): Date | null {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 /** A `YYYY-MM-DD` date (or a timestamp's date) as `Dec 3, 2026`; anything else unchanged. */
 export function formatDate(date: string): string {
-  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? date : DATE.format(d);
+  const d = utcDay(date);
+  return d ? DATE.format(d) : date;
+}
+
+/** A date as a short chart label, `Dec 3`; anything else unchanged. */
+export function formatDay(date: string): string {
+  const d = utcDay(date);
+  return d ? DAY.format(d) : date;
 }
 
 /** A number for a chart axis: `1.2K`, `$3.4M`. */
@@ -115,17 +128,30 @@ export interface MetricInfo {
   readonly description: string | null;
 }
 
-function humanizeKey(metric: string): string {
-  const name = metric.slice(metric.indexOf("/") + 1).replace(/_/g, " ");
-  return name.charAt(0).toUpperCase() + name.slice(1);
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A metric's readable name and description from the methodology the item cites. */
+/** A metric key's name part, readable: `x/traffic_cc_spent` as `Traffic CC spent`, `x/holders_count` as `Holders`. */
+function humanizeKey(metric: string): string {
+  const name = metric
+    .slice(metric.indexOf("/") + 1)
+    .replace(/_/g, " ")
+    .replace(/ count$/, "")
+    .replace(/\bcc\b/g, "CC");
+  return capitalize(name);
+}
+
+/**
+ * A metric's readable name and description from the methodology the item
+ * cites. A description that opens with `Name: ` gives the name, and the rest
+ * is the description.
+ */
 export function describeMetric(metric: string, methodology: Methodology | null): MetricInfo {
-  const entry = methodology?.metrics.find((m) => m.key === metric);
-  const description = entry?.description ?? null;
-  const lead = description ? /^([^:.]{3,48}):\s/.exec(description)?.[1] : undefined;
-  return { name: lead ?? humanizeKey(metric), description };
+  const description = methodology?.metrics.find((m) => m.key === metric)?.description ?? null;
+  const lead = description ? /^([^:.]{3,48}):\s+/.exec(description) : null;
+  if (!description || !lead?.[1]) return { name: humanizeKey(metric), description };
+  return { name: lead[1], description: capitalize(description.slice(lead[0].length)) || null };
 }
 
 /** `key=value` pairs sorted by key, or `all` (the item id's `<dims>`, SPEC 3.1). */
