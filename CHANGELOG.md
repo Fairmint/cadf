@@ -12,10 +12,20 @@ Consumer and server fixes (same release):
   supersession target no longer retires a verified item. `syncFeed` re-checks unverified held copies
   each sync (`reverify`, default true; `SyncResult.upgraded`), so a failed archive or methodology fetch
   does not leave a valid item out for good.
+- `ItemStore`: a page's `supersessions` entry no longer retires anything on its own. An item is
+  retired only by a verified copy of a correction whose signed `replaces` names it; a supersession no
+  such correction confirms is listed by `unconfirmedSupersessions()` and, per sync,
+  `SyncResult.unconfirmedSupersessions`. `toJSON().supersessions` now holds the pages' entries only.
+- `verifyArchive`: checks every archived item in full for the requested feed (id, correction,
+  methodology, release and profile, as `verifyItem`, besides signature and inclusion) and binds it to
+  the snapshot that holds it; a failure fails that snapshot. A document problem (another `feed_id` or
+  date) now fails every binding, so `syncFeed`, re-verification included, no longer marks those items
+  verified. It takes optional `methodologies` and `profiles`; `syncFeed` passes its own.
 - `verifyItem`: an unknown profile reports `checks.profile.status` `skipped` (not `pass`) and does not
   fail the item.
 - `hostFeeds`: two feeds that bundle one methodology name with different text are `503
-  host_misconfigured`.
+  host_misconfigured`. `methodologyResponse` resolves a name across every feed (bundled or archived)
+  and answers `503 host_misconfigured` when two feeds resolve it to different text.
 
 Changed (breaking):
 

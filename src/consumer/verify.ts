@@ -255,16 +255,20 @@ export interface ArchiveVerification {
 
 /**
  * VERIFY.md "Check a snapshot" for one date of `feed` (its
- * `archive_url_template` from discovery): the revision chain, each root
- * rebuilt from its items and padding leaves, each archived item's signature
- * and inclusion, and, for every item in `bind` (items from the feed's pages),
- * that the archive holds the same item under the declaration its anchor
- * names. Never throws for a bad archive; an unreadable one fails.
+ * `archive_url_template` from discovery): the document's feed id and date,
+ * the revision chain, each root rebuilt from its items and padding leaves,
+ * every archived item checked in full as `verifyItem` does for `feed` and
+ * bound to the snapshot that holds it, and, for every item in `bind` (items
+ * from the feed's pages), that the archive holds the same item under the
+ * declaration its anchor names. A problem with the document itself fails
+ * every binding too. Never throws for a bad archive; an unreadable one fails.
  */
 export async function verifyArchive(
   feed: DiscoveryFeed,
   date: string,
-  context: Pick<VerifyContext, "discovery"> & FetchOptions & { bind?: readonly JsonValue[] },
+  context: Pick<VerifyContext, "discovery"> &
+    Partial<Pick<VerifyContext, "methodologies" | "profiles">> &
+    FetchOptions & { bind?: readonly JsonValue[] },
 ): Promise<ArchiveVerification> {
   const url = archiveUrl(feed, date);
   const bind = context.bind ?? [];
@@ -297,15 +301,27 @@ export async function verifyArchive(
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
   if (archive.date !== date) problems.push(`date ${archive.date} is not the requested ${date}`);
 
+  const itemContext: VerifyContext = {
+    discovery: context.discovery,
+    feed,
+    methodologies:
+      context.methodologies ?? new MethodologyCache(context.fetch ? { fetch: context.fetch } : {}),
+    ...(context.profiles ? { profiles: context.profiles } : {}),
+  };
   const snapshots: SnapshotVerification[] = [];
   for (const [i, s] of archive.snapshots.entries()) {
     const previous = i > 0 ? (archive.snapshots[i - 1] ?? null) : null;
     const errors = [...snapshotChainErrors(date, s, i, previous), ...snapshotRootErrors(s)];
-    for (const item of s.items) {
-      for (const e of itemSignatureErrors(item, context.discovery.keys))
-        errors.push(`${item.item_id}: ${e}`);
-      const anchor = verifyItemAnchor(item);
-      if (!anchor.ok) errors.push(`${item.item_id}: wrong root: ${anchor.reason}`);
+    const checked = await Promise.all(
+      s.items.map((item) => verifyItem(item as unknown as JsonValue, itemContext)),
+    );
+    for (const [k, v] of checked.entries()) {
+      const id = s.items[k]?.item_id ?? `item ${k}`;
+      for (const [name, c] of Object.entries(v.checks))
+        for (const p of c.problems) errors.push(`${id}: ${name}: ${p}`);
+      if (v.item && v.canonical !== null)
+        for (const e of itemDeclarationErrors(v.item, v.canonical, s, date))
+          errors.push(`${id}: ${e}`);
     }
     snapshots.push({
       revision: s.revision,
@@ -319,7 +335,11 @@ export async function verifyArchive(
     const itemId = isJsonObject(raw) && typeof raw.item_id === "string" ? raw.item_id : null;
     const canonical = canonicalOf(raw);
     if (canonical === null || schemaProblems("servedItem", raw).length > 0)
-      return { item_id: itemId, ok: false, problems: ["not a served item"] };
+      return {
+        item_id: itemId,
+        ok: false,
+        problems: [...problems.map((p) => `archive: ${p}`), "not a served item"],
+      };
     const item = raw as unknown as CadfItem;
     const contractId = item.evidence.anchor?.contract_id;
     const snapshot = archive.snapshots.find((s) => s.declaration.contract_id === contractId);
@@ -327,10 +347,16 @@ export async function verifyArchive(
       return {
         item_id: itemId,
         ok: false,
-        problems: [`declaration ${contractId ?? "(none)"} is not in the archive for ${date}`],
+        problems: [
+          ...problems.map((p) => `archive: ${p}`),
+          `declaration ${contractId ?? "(none)"} is not in the archive for ${date}`,
+        ],
       };
     const verified = snapshots.find((s) => s.contract_id === contractId);
-    const errors = itemDeclarationErrors(item, canonical, snapshot, date);
+    const errors = [
+      ...problems.map((p) => `archive: ${p}`),
+      ...itemDeclarationErrors(item, canonical, snapshot, date),
+    ];
     if (verified && !verified.ok)
       errors.push(`its snapshot r${snapshot.revision} fails its checks`);
     return { item_id: itemId, ok: errors.length === 0, problems: errors };

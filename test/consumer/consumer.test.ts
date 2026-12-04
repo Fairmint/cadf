@@ -392,6 +392,7 @@ describe("syncFeed", () => {
     });
     expect(run.items.every((i) => i.verification.ok && i.archiveProblems.length === 0)).toBe(true);
     expect(run.items.map((i) => i.added.outcome)).toEqual(Array(6).fill("added"));
+    expect(run.unconfirmedSupersessions).toEqual([]);
     const effective = store.effective().map((i) => i.item_id);
     const replaced = "example-equity:example.com/companies_onboarded_count:all:2026-12-31";
     expect(effective).toHaveLength(5);
@@ -512,5 +513,113 @@ describe("ItemStore unverified corrections", () => {
     expect(store.add(original(), { verified: true }).upgraded).toBe(true);
     expect(store.add(original(), { verified: false }).upgraded).toBe(false);
     expect(store.copiesOf(original().item_id as string)[0]?.verified).toBe(true);
+  });
+});
+
+describe("ItemStore page supersessions", () => {
+  const a = () => item(exampleItems(), 0);
+  const b = () => item(exampleItems(), 1);
+
+  it("a supersession naming a verified item that does not replace the retired one retires nothing", () => {
+    const store = new ItemStore();
+    store.add(a(), { verified: true });
+    store.add(b(), { verified: true });
+    const unsigned = { item_id: a().item_id as string, replaced_by: b().item_id as string };
+    store.addSupersessions([unsigned]);
+    expect(store.replacementsOf(a().item_id as string)).toEqual([]);
+    expect(store.effective().map((i) => i.item_id)).toContain(a().item_id);
+    expect(store.unconfirmedSupersessions()).toEqual([unsigned]);
+    const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
+    expect(restored.effective().map((i) => i.item_id)).toContain(a().item_id);
+    expect(restored.unconfirmedSupersessions()).toEqual([unsigned]);
+  });
+
+  it("a supersession naming a verified correction of another item retires nothing", () => {
+    const items = exampleItems();
+    const correction = items.find((i) => typeof i.replaces === "string");
+    if (!correction) throw new Error("no correction");
+    const store = new ItemStore();
+    for (const i of items) store.add(i, { verified: true });
+    const other = items.find((i) => i !== correction && i.item_id !== correction.replaces);
+    if (!other) throw new Error("no other item");
+    store.addSupersessions([
+      { item_id: other.item_id as string, replaced_by: correction.item_id as string },
+    ]);
+    expect(store.effective().map((i) => i.item_id)).toContain(other.item_id);
+    expect(store.effective().map((i) => i.item_id)).not.toContain(correction.replaces);
+    expect(store.unconfirmedSupersessions()).toHaveLength(1);
+  });
+
+  it("a supersession the signed correction confirms is not reported", () => {
+    const store = new ItemStore();
+    for (const i of exampleItems()) store.add(i, { verified: true });
+    const correction = exampleItems().find((i) => typeof i.replaces === "string");
+    if (!correction) throw new Error("no correction");
+    store.addSupersessions([
+      { item_id: correction.replaces as string, replaced_by: correction.item_id as string },
+    ]);
+    expect(store.unconfirmedSupersessions()).toEqual([]);
+  });
+});
+
+describe("verifyArchive checks the document and every archived item", () => {
+  it("an archive document for another feed or date fails every binding, and syncFeed verifies nothing", async () => {
+    for (const change of [
+      (x: JsonObject) => {
+        x.feed_id = "other-feed";
+      },
+      (x: JsonObject) => {
+        x.date = "2026-12-30";
+      },
+    ]) {
+      const { publisher, discovery, feed } = await setup();
+      change(publisher.model.archive);
+      const a = await verifyArchive(feed, "2026-12-31", {
+        discovery,
+        fetch: publisher.fetch,
+        bind: exampleItems(),
+      });
+      expect(a.ok).toBe(false);
+      expect(a.problems.length).toBeGreaterThan(0);
+      expect(
+        a.bindings.every((x) => !x.ok && x.problems.some((p) => p.startsWith("archive:"))),
+      ).toBe(true);
+      const store = new ItemStore();
+      const run = await syncFeed({ discovery, feed, store, state: null, fetch: publisher.fetch });
+      expect(run.items.every((i) => i.archiveProblems.length > 0)).toBe(true);
+      expect(store.effective()).toEqual([]);
+      // Re-verification applies the same check: held unverified copies stay unverified.
+      const again = await syncFeed({
+        discovery,
+        feed,
+        store,
+        state: run.state,
+        fetch: publisher.fetch,
+      });
+      expect(again.upgraded).toEqual([]);
+      expect(store.unverified()).toHaveLength(6);
+    }
+  });
+
+  it("an archive relabeled for another feed fails the archived items' feed checks, with no bind", async () => {
+    const { publisher, discovery, feed } = await setup();
+    publisher.model.archive.feed_id = "other-feed";
+    const other = { ...feed, feed_id: "other-feed" };
+    const a = await verifyArchive(other, "2026-12-31", { discovery, fetch: publisher.fetch });
+    expect(a.problems).toEqual([]);
+    expect(a.ok).toBe(false);
+    expect(a.snapshots.every((s) => !s.ok)).toBe(true);
+    expect(a.snapshots[0]?.problems.join()).toMatch(/other-feed/);
+  });
+
+  it("an archived item whose methodology does not resolve fails its snapshot", async () => {
+    const { publisher, discovery, feed } = await setup();
+    publisher.model.methodology = {
+      ...(publisher.model.methodology as JsonObject),
+      description: "edited",
+    };
+    const a = await verifyArchive(feed, "2026-12-31", { discovery, fetch: publisher.fetch });
+    expect(a.ok).toBe(false);
+    expect(a.snapshots[0]?.problems.join()).toMatch(/methodology/);
   });
 });

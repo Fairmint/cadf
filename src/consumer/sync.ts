@@ -3,7 +3,7 @@
  * new item (and, by default, bind it to its archived snapshot), and add it
  * to the store. The caller keeps `state` and the store between calls.
  */
-import type { DiscoveryFeed } from "../core/types.js";
+import type { DiscoveryFeed, Supersession } from "../core/types.js";
 import type { Discovery } from "./discovery.js";
 import type { FetchOptions, JsonObject } from "./http.js";
 import { type PollState, pollFeed } from "./poll.js";
@@ -59,6 +59,12 @@ export interface SyncResult {
   readonly newlyConflicted: readonly string[];
   /** Ids of held copies that were unverified and passed this sync's re-check. */
   readonly upgraded: readonly string[];
+  /**
+   * This poll's page supersessions that no verified correction in the store
+   * confirms with a signed `replaces` (`ItemStore.unconfirmedSupersessions`).
+   * They retire nothing; one that stays here is worth a warning.
+   */
+  readonly unconfirmedSupersessions: readonly Supersession[];
 }
 
 /**
@@ -100,6 +106,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       const archive = await verifyArchive(options.feed, date, {
         ...fetchOptions,
         discovery: options.discovery,
+        methodologies,
+        ...(options.profiles ? { profiles: options.profiles } : {}),
         bind: indexes.map((i) => raws[i] as JsonObject),
       });
       archives.push(archive);
@@ -124,6 +132,10 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     const added = options.store.add(raw, { verified: true });
     if (added.upgraded && added.item_id !== null) upgraded.push(added.item_id);
   }
+  const unconfirmed = options.store.unconfirmedSupersessions();
+  const unconfirmedSupersessions = poll.supersessions.filter((s) =>
+    unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by),
+  );
   return {
     state: poll.state,
     notModified: poll.notModified,
@@ -132,5 +144,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     archives,
     newlyConflicted,
     upgraded,
+    unconfirmedSupersessions,
   };
 }

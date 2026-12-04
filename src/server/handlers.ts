@@ -315,14 +315,18 @@ export async function archiveResponse(
 }
 
 /**
- * A methodology version by name, from the first feed of the host that serves
- * it (a name is never reused for different content under one base URL).
+ * A methodology version by name, from any feed of the host that serves it
+ * (bundled, or archived for a published snapshot). A name is one document
+ * under one base URL: when two feeds resolve it to different text the host
+ * is misconfigured (503 `host_misconfigured`), since one feed's signed
+ * methodology URL would otherwise resolve to another feed's content.
  */
 export async function methodologyResponse(
   host: FeedHost | FeedServerContext,
   name: string,
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
+  let found: { feedId: string; text: string } | null = null;
   for (const ctx of hostFeeds(host)) {
     const text = await methodologyText({
       name,
@@ -331,9 +335,15 @@ export async function methodologyResponse(
       archive: ctx.archive,
       publishedHashes: () => ctx.reader.methodologyHashes(ctx.bundled.feedId),
     });
-    if (text !== null)
-      return documentResponse(ifNoneMatch, text, CONTENT_TYPE.json, CACHE_CONTROL.document);
+    if (text === null) continue;
+    if (found && found.text !== text)
+      throw misconfigured(
+        `feeds ${found.feedId} and ${ctx.bundled.feedId} serve a methodology named ${name} with different text`,
+      );
+    found ??= { feedId: ctx.bundled.feedId, text };
   }
+  if (found)
+    return documentResponse(ifNoneMatch, found.text, CONTENT_TYPE.json, CACHE_CONTROL.document);
   throw new FeedHttpError(404, "methodology_not_found", `no methodology named ${name}`);
 }
 

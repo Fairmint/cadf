@@ -10,10 +10,12 @@
  * - An item with no canonical form (a JSON number, an unpaired surrogate)
  *   can never be compared, so it flags its id as a conflict too, and any
  *   later copy under that id stays conflicted.
- * - Corrections: an item that `replaces` another (or a page's
- *   `supersessions` entry) retires the replaced id from `effective()` once
- *   a verified copy of the correction is held (SPEC.md 8). An unverified
- *   correction retires nothing.
+ * - Corrections: an item that `replaces` another retires the replaced id
+ *   from `effective()` once a verified copy of the correction, carrying that
+ *   signed `replaces`, is held (SPEC.md 8). An unverified correction retires
+ *   nothing. A page's `supersessions` are outside every signature, so they
+ *   retire nothing on their own: one that no verified, signed `replaces`
+ *   confirms is listed by `unconfirmedSupersessions()`.
  * - The same bytes added again as verified upgrade a held unverified copy,
  *   so a later check can fix a first one that failed for a network reason.
  *
@@ -71,12 +73,20 @@ function fingerprint(raw: JsonObject, canonical: string | null): string | null {
   }
 }
 
+function link(map: Map<string, Set<string>>, replaced: string, by: string): void {
+  const set = map.get(replaced);
+  if (set) set.add(by);
+  else map.set(replaced, new Set([by]));
+}
+
 export class ItemStore {
   private readonly copies = new Map<string, StoredItem[]>();
   private readonly prints = new Map<string, Set<string>>();
   private readonly flagged = new Set<string>();
-  /** Replaced id to the ids that replace it. */
+  /** Replaced id to the ids of held items whose `replaces` names it. */
   private readonly replacedBy = new Map<string, Set<string>>();
+  /** The pages' supersessions, by replaced id (unsigned: informational only). */
+  private readonly listed = new Map<string, Set<string>>();
 
   /**
    * Adds one received item. `verified` is the caller's verification result
@@ -116,7 +126,7 @@ export class ItemStore {
       if (prints) prints.add(print);
       else this.prints.set(id, new Set([print]));
     }
-    if (typeof raw.replaces === "string") this.link(raw.replaces, id);
+    if (typeof raw.replaces === "string") link(this.replacedBy, raw.replaces, id);
     const conflict = held !== undefined || canonical === null;
     if (!conflict)
       return { outcome: "added", item_id: id, newlyConflicted: false, upgraded: false };
@@ -125,15 +135,33 @@ export class ItemStore {
     return { outcome: "conflict", item_id: id, newlyConflicted, upgraded: false };
   }
 
-  /** Records a page's supersessions (SPEC.md 9.2). */
+  /**
+   * Records a page's supersessions (SPEC.md 9.2). They are not signed, so
+   * they never retire an item: only a verified correction's own `replaces`
+   * does. One no such correction confirms is listed by
+   * `unconfirmedSupersessions()`.
+   */
   addSupersessions(supersessions: readonly Supersession[]): void {
-    for (const s of supersessions) this.link(s.item_id, s.replaced_by);
+    for (const s of supersessions) link(this.listed, s.item_id, s.replaced_by);
   }
 
-  private link(replaced: string, by: string): void {
-    const set = this.replacedBy.get(replaced);
-    if (set) set.add(by);
-    else this.replacedBy.set(replaced, new Set([by]));
+  /**
+   * The pages' supersessions that no verified copy of `replaced_by` confirms
+   * with a signed `replaces` naming `item_id`: a page that lists a
+   * replacement the publisher did not sign (or one whose correction is not
+   * held or not verified yet). Worth a warning; they retire nothing.
+   */
+  unconfirmedSupersessions(): Supersession[] {
+    const out: Supersession[] = [];
+    for (const [item_id, by] of this.listed)
+      for (const replaced_by of by)
+        if (!this.confirms(replaced_by, item_id)) out.push({ item_id, replaced_by });
+    return out;
+  }
+
+  /** True when a verified copy of `by` carries a signed `replaces` naming `replaced`. */
+  private confirms(by: string, replaced: string): boolean {
+    return this.copies.get(by)?.some((c) => c.verified && c.raw.replaces === replaced) ?? false;
   }
 
   /** Every copy held under `itemId`, in the order received. */
@@ -153,15 +181,15 @@ export class ItemStore {
 
   /**
    * The held ids that replace `itemId`. A replacement counts only when some
-   * held copy of it is verified: an unverified correction (or a supersession
-   * naming one) is unauthenticated and never retires a verified item. A
-   * conflicted correction with a verified copy still counts: its value is
-   * unknown, so the replaced item is not effective either.
+   * verified copy of it carries a signed `replaces` naming `itemId`: an
+   * unverified correction, or a page supersession alone, is unauthenticated
+   * and never retires a verified item. A conflicted correction with such a
+   * verified copy still counts: the publisher signed that it replaces
+   * `itemId` and its value is unknown, so the replaced item is not effective
+   * either.
    */
   replacementsOf(itemId: string): string[] {
-    return [...(this.replacedBy.get(itemId) ?? [])].filter((id) =>
-      this.copies.get(id)?.some((c) => c.verified),
-    );
+    return [...(this.replacedBy.get(itemId) ?? [])].filter((id) => this.confirms(id, itemId));
   }
 
   /** Number of ids held. */
@@ -188,7 +216,7 @@ export class ItemStore {
 
   toJSON(): ItemStoreState {
     const supersessions: Supersession[] = [];
-    for (const [item_id, by] of this.replacedBy)
+    for (const [item_id, by] of this.listed)
       for (const replaced_by of by) supersessions.push({ item_id, replaced_by });
     return {
       version: 1,
