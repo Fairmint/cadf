@@ -23,6 +23,14 @@
 import type { ArchiveDeclaration } from "../core/types.js";
 import { trimTrailingSlashes } from "./text-scan.js";
 
+/**
+ * The platform's `fetch`, looked up and called as a method of `globalThis` on
+ * every request. A detached copy (`const f = fetch; f(url)`) throws "Illegal
+ * invocation" in browsers and some runtimes, and a copy taken once would miss a
+ * `fetch` installed or replaced later.
+ */
+const platformFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+
 /** The `CadfDeclaration` create arguments, normalized. */
 export interface LedgerDeclaration {
   publisher: string;
@@ -156,7 +164,7 @@ export interface JsonApiDeclarationFetcherOptions {
 export function jsonApiDeclarationFetcher(
   opts: JsonApiDeclarationFetcherOptions,
 ): DeclarationFetcher {
-  const doFetch = opts.fetchImpl ?? fetch;
+  const doFetch = opts.fetchImpl ?? platformFetch;
   const base = trimTrailingSlashes(opts.url);
   return {
     async fetchDeclaration(contractId, context) {
@@ -402,7 +410,7 @@ export function ledgerErrorCode(text: string): string | null {
 export function disclosureDeclarationFetcher(
   opts: DisclosureDeclarationFetcherOptions,
 ): DeclarationFetcher {
-  const doFetch = opts.fetchImpl ?? fetch;
+  const doFetch = opts.fetchImpl ?? platformFetch;
   const base = trimTrailingSlashes(opts.url);
   const newCommandId = opts.commandId ?? (() => `cadf-check-${globalThis.crypto.randomUUID()}`);
   const checkPackageId = opts.checkPackageId ?? CADF_CHECK_PACKAGE_ID;
@@ -586,7 +594,7 @@ export function clientCredentialsToken(args: {
   scope?: string;
   fetchImpl?: typeof fetch;
 }): () => Promise<string> {
-  const doFetch = args.fetchImpl ?? fetch;
+  const doFetch = args.fetchImpl ?? platformFetch;
   let cached: { token: string; expires: number } | null = null;
   return async () => {
     if (cached && cached.expires > Date.now()) return cached.token;

@@ -211,6 +211,24 @@ describe("disclosure declaration fetcher", () => {
     expect(seen.body.commands.commandId).toMatch(/^cadf-check-[0-9a-f-]{36}$/);
   });
 
+  it("without fetchImpl, calls the platform fetch as a method of globalThis on each request", async () => {
+    const { ledger, ctx } = setup();
+    const original = globalThis.fetch;
+    // A browser's fetch throws "Illegal invocation" when called detached.
+    const strict = function (this: unknown, input: string | URL | Request, init?: RequestInit) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return ledger.fetch(input, init);
+    } as typeof fetch;
+    // Installed after the fetcher is built: the lookup must happen per request.
+    const f = disclosureDeclarationFetcher({ url: "http://ledger.invalid", checker: CHECKER });
+    globalThis.fetch = strict;
+    try {
+      expect((await f.fetchDeclaration(CID, ctx)).status).toBe("active");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it("reports an archived declaration as rejected", async () => {
     const { ledger, ctx } = setup();
     must(ledger.contracts.get(CID)).active = false;
