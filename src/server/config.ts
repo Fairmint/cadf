@@ -10,6 +10,12 @@ export const DEFAULT_PAGE_SIZE = 500;
 export const MAX_PAGE_SIZE = 1000;
 export const DEFAULT_SETTLE_SECONDS = 120;
 
+/**
+ * One feed's serving configuration. When one base URL serves several feeds
+ * (a `FeedHost`), every feed's `network`, `publisher` (party id, display
+ * name, CNS name), `observers` and `declarationPackageId` must be the same:
+ * they are the publisher's, and the discovery document states them once.
+ */
 export interface ServingConfig {
   network: Network;
   /** `partyId` null makes the routes that need it answer 503; the methodology and key routes still answer. */
@@ -100,15 +106,39 @@ export function parseSigningKeys(
   return { keys, problems };
 }
 
-/** Every public URL of the feed, from its root. A publisher's `methodology_url` must match `methodology`. */
-export function feedUrls(base: string) {
+/**
+ * Feed ids the reference route layout cannot serve, because `/<feed_id>/...`
+ * would share a first path segment with a publisher-wide route
+ * (`/keys/<key_id>`, `/methodology/<name>`). `.well-known` cannot be a feed id.
+ */
+export const RESERVED_FEED_IDS: ReadonlySet<string> = new Set(["keys", "methodology"]);
+
+/**
+ * The publisher-wide URLs under one base URL (SPEC.md 9): the discovery
+ * document, which lists every feed, and the methodology versions and signing
+ * keys. `base` has no trailing slash. A publisher's `methodology_url` must
+ * match `methodology`.
+ */
+export function publisherUrls(base: string) {
   return {
     discovery: `${base}/.well-known/canton-asset-feed.json`,
-    feed: `${base}/feed.json`,
-    atom: `${base}/feed.atom`,
-    archiveTemplate: `${base}/archive/{date}`,
-    archive: (date: string) => `${base}/archive/${date}`,
     methodology: (name: string) => `${base}/methodology/${encodeURIComponent(name)}`,
     key: (keyId: string) => `${base}/keys/${encodeURIComponent(keyId)}`,
+  };
+}
+
+/**
+ * Every public URL of one feed: the publisher-wide ones, and the feed page,
+ * Atom feed and archive under `<base>/<feed_id>/` (SPEC.md 9). Consumers take
+ * these from the discovery document and never build them.
+ */
+export function feedUrls(base: string, feedId: string) {
+  const root = `${base}/${encodeURIComponent(feedId)}`;
+  return {
+    ...publisherUrls(base),
+    feed: `${root}/feed.json`,
+    atom: `${root}/feed.atom`,
+    archiveTemplate: `${root}/archive/{date}`,
+    archive: (date: string) => `${root}/archive/${date}`,
   };
 }

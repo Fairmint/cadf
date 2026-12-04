@@ -178,7 +178,7 @@ async function respond(model: FeedModel, base: string, url: URL, ifNoneMatch?: s
     url.searchParams,
     model.ignoreIfNoneMatch ? undefined : ifNoneMatch,
   );
-  if (model.falseHasMore && url.pathname === "/feed.json" && res.status === 200) {
+  if (model.falseHasMore && url.pathname.endsWith("/feed.json") && res.status === 200) {
     // Test switch: the page lies that nothing follows.
     const doc = JSON.parse(await res.text()) as { has_more: boolean };
     doc.has_more = false;
@@ -395,9 +395,9 @@ export async function discoveryFor(
         feed_id: FEED_ID,
         title: "Example Registry equity aggregates",
         profiles: ["equity/0.1"],
-        feed_url: `${base}/feed.json`,
-        atom_url: `${base}/feed.atom`,
-        archive_url_template: `${base}/archive/{date}`,
+        feed_url: `${base}/${FEED_ID}/feed.json`,
+        atom_url: `${base}/${FEED_ID}/feed.atom`,
+        archive_url_template: `${base}/${FEED_ID}/archive/{date}`,
         methodology_url: `${base}/methodology/${methodology.name}`,
         mode: "root",
         anchored: true,

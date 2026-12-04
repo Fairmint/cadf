@@ -108,15 +108,21 @@ export function buildArchive(
   };
 }
 
-export function buildDiscovery(args: {
-  publisher: PublisherIdentity;
-  network: Network;
+/** One feed of a discovery document. */
+export interface DiscoveryFeedInput {
   feedId: string;
   title: string;
   profiles: string[];
   urls: Urls;
   methodologyUrl: string;
   mode: PublicationMode;
+}
+
+/** The discovery document of a base URL: the publisher, and every feed it serves there. */
+export function buildDiscovery(args: {
+  publisher: PublisherIdentity;
+  network: Network;
+  feeds: readonly DiscoveryFeedInput[];
   signingKeys: SigningKey[];
   observers: string[];
   declarationPackageId: string | null;
@@ -129,19 +135,17 @@ export function buildDiscovery(args: {
       ...(args.publisher.cnsName ? { cns_name: args.publisher.cnsName } : {}),
     },
     network: args.network,
-    feeds: [
-      {
-        feed_id: args.feedId,
-        title: args.title,
-        profiles: args.profiles,
-        feed_url: args.urls.feed,
-        atom_url: args.urls.atom,
-        archive_url_template: args.urls.archiveTemplate,
-        methodology_url: args.methodologyUrl,
-        mode: args.mode,
-        anchored: true,
-      },
-    ],
+    feeds: args.feeds.map((f) => ({
+      feed_id: f.feedId,
+      title: f.title,
+      profiles: f.profiles,
+      feed_url: f.urls.feed,
+      atom_url: f.urls.atom,
+      archive_url_template: f.urls.archiveTemplate,
+      methodology_url: f.methodologyUrl,
+      mode: f.mode,
+      anchored: true,
+    })),
     signing_keys: args.signingKeys,
     observer_parties: args.observers,
     declaration_template: {

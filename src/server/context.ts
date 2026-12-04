@@ -7,6 +7,7 @@ import type { ServingConfig } from "./config.js";
 import type { PublicFeedReader } from "./reader.js";
 import type { ActiveKey, ArchiveReader, BundledMethodology } from "./sources.js";
 
+/** One feed's context: what its routes answer from. */
 export interface FeedServerContext {
   config: ServingConfig;
   bundled: BundledMethodology;
@@ -22,11 +23,23 @@ export interface FeedServerContext {
   now(): Date;
 }
 
+/**
+ * Every feed one base URL serves (SPEC.md 9). The publisher-wide routes
+ * (discovery, methodology, keys) answer for all of them; the feed-scoped
+ * routes take a feed id. Every feed shares the base URL, network, publisher,
+ * observers and declaration package id. A single `FeedServerContext` is a
+ * host of one feed wherever a host is expected.
+ */
+export interface FeedHost {
+  feeds: readonly FeedServerContext[];
+}
+
 export type FeedHttpStatus = 400 | 404 | 503;
 
 /**
  * A request the feed refuses: 400 (a cursor it did not issue), 404 (no such
- * archive date, methodology or key) or 503 (the feed is not configured yet).
+ * feed, archive date, methodology or key) or 503 (the feed is not configured
+ * yet, or a host's feeds disagree on what they must share).
  * The host maps it to its own error response; `message` is safe to show.
  */
 export class FeedHttpError extends Error {

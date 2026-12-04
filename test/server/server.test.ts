@@ -20,6 +20,7 @@ import {
   methodologyText,
   parseSigningKeys,
   publishedSnapshotOf,
+  publisherUrls,
   signingKeys,
 } from "../../src/server/index.js";
 import { specifiers } from "../helpers/imports.js";
@@ -242,12 +243,21 @@ describe("documents", () => {
     expect(DECLARATION_TEMPLATE).toBe("Cadf.Declaration:CadfDeclaration");
   });
 
-  it("build every feed URL from the root", () => {
-    const u = feedUrls("https://feed.example");
+  it("build the publisher-wide URLs at the base and the feed's under /<feed_id>/", () => {
+    const u = feedUrls("https://feed.example", "example-equity");
     expect(u.discovery).toBe("https://feed.example/.well-known/canton-asset-feed.json");
-    expect(u.archive("2027-01-01")).toBe("https://feed.example/archive/2027-01-01");
     expect(u.methodology("a b")).toBe("https://feed.example/methodology/a%20b");
     expect(u.key("k/1")).toBe("https://feed.example/keys/k%2F1");
+    expect(u.feed).toBe("https://feed.example/example-equity/feed.json");
+    expect(u.atom).toBe("https://feed.example/example-equity/feed.atom");
+    expect(u.archiveTemplate).toBe("https://feed.example/example-equity/archive/{date}");
+    expect(u.archive("2027-01-01")).toBe("https://feed.example/example-equity/archive/2027-01-01");
+    const p = publisherUrls("https://feed.example");
+    expect([p.discovery, p.methodology("a b"), p.key("k/1")]).toEqual([
+      u.discovery,
+      u.methodology("a b"),
+      u.key("k/1"),
+    ]);
   });
 
   it("match If-None-Match under weak comparison", () => {
@@ -272,12 +282,12 @@ describe("documents", () => {
     const fx = await publishedFeed();
     const paths = [
       "/.well-known/canton-asset-feed.json",
-      "/feed.json",
-      "/feed.json?since=start&limit=4",
-      "/feed.atom",
-      "/feed.atom?since=start",
-      "/archive/2026-12-30",
-      "/archive/2027-01-01",
+      "/example-equity/feed.json",
+      "/example-equity/feed.json?since=start&limit=4",
+      "/example-equity/feed.atom",
+      "/example-equity/feed.atom?since=start",
+      "/example-equity/archive/2026-12-30",
+      "/example-equity/archive/2027-01-01",
       `/methodology/${fx.methodology.name}`,
       `/keys/${fx.keyId}`,
     ];

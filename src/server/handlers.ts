@@ -1,31 +1,39 @@
 /**
  * The public routes' behaviour (SPEC.md 9), independent of any web framework.
- * Each handler reads the context only and returns a complete `Response` with a
- * strong `ETag`, or throws `FeedHttpError`. A host routes requests to them:
+ * Each handler reads its context only and returns a complete `Response` with
+ * a strong `ETag`, or throws `FeedHttpError`.
+ *
+ * One base URL can serve several feeds (a `FeedHost`; a single
+ * `FeedServerContext` is a host of one feed). The discovery document, the
+ * methodology versions and the signing keys are publisher-wide, at the base
+ * URL; each feed's pages, Atom feed and archive are under `/<feed_id>/`. A
+ * host routes requests to the handlers:
  *
  * | Route | Handler |
  * | --- | --- |
- * | `/.well-known/canton-asset-feed.json` | `discoveryResponse` |
- * | `/feed.json?since=&limit=` | `feedJsonResponse` |
- * | `/feed.atom?since=&limit=` | `feedAtomResponse` |
- * | `/archive/<date>` | `archiveResponse` |
- * | `/methodology/<name>` | `methodologyResponse` |
- * | `/keys/<key id>` | `keyResponse` |
+ * | `/.well-known/canton-asset-feed.json` | `discoveryResponse(host)`: every feed |
+ * | `/methodology/<name>` | `methodologyResponse(host, name)` |
+ * | `/keys/<key id>` | `keyResponse(host, keyId)` |
+ * | `/<feed id>/feed.json?since=&limit=` | `feedJsonResponse(host, feedId, query)` |
+ * | `/<feed id>/feed.atom?since=&limit=` | `feedAtomResponse(host, feedId, query)` |
+ * | `/<feed id>/archive/<date>` | `archiveResponse(host, feedId, date)` |
  *
- * The host checks request syntax first (a calendar date, a cursor of at most
- * 512 `[A-Za-z0-9_-]` characters, `limit` from 1 to `MAX_PAGE_SIZE`). The feed
- * handlers check `limit` again and refuse anything else with 400
- * `invalid_limit`, so a page always moves forward.
+ * A feed-scoped handler answers 404 `feed_not_found` for a feed id the host
+ * does not serve. The host checks request syntax first (a calendar date, a
+ * cursor of at most 512 `[A-Za-z0-9_-]` characters, `limit` from 1 to
+ * `MAX_PAGE_SIZE`). The feed handlers check `limit` again and refuse anything
+ * else with 400 `invalid_limit`, so a page always moves forward.
  */
 import type { FeedDocument, SigningKey } from "../core/types.js";
-import { feedUrls, MAX_PAGE_SIZE } from "./config.js";
-import { FeedHttpError, type FeedServerContext } from "./context.js";
+import { feedUrls, MAX_PAGE_SIZE, RESERVED_FEED_IDS } from "./config.js";
+import { type FeedHost, FeedHttpError, type FeedServerContext } from "./context.js";
 import { CursorError, decodeCursor, encodeCursor, START_CURSOR } from "./cursor.js";
 import {
   buildArchive,
   buildAtom,
   buildDiscovery,
   buildFeedPage,
+  type DiscoveryFeedInput,
   EMPTY_FEED_GENERATED_AT,
   type PublisherIdentity,
   toJsonText,
@@ -43,6 +51,48 @@ function publisherOf(ctx: FeedServerContext): PublisherIdentity {
       "the feed's publisher party is not configured",
     );
   return { partyId, displayName, cnsName };
+}
+
+function misconfigured(message: string): FeedHttpError {
+  return new FeedHttpError(503, "host_misconfigured", message);
+}
+
+/** The members every feed of a host must share, as comparable text. */
+function sharedPart(ctx: FeedServerContext): string {
+  const { network, publisher, observers, declarationPackageId } = ctx.config;
+  return toJsonText([ctx.baseUrl, network, publisher, observers, declarationPackageId]);
+}
+
+/**
+ * The feeds of a host, checked: at least one, distinct feed ids that the
+ * route layout can serve, and the same base URL, network, publisher,
+ * observers and declaration package id. Throws `FeedHttpError` 503
+ * `host_misconfigured` otherwise.
+ */
+export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServerContext[] {
+  const feeds = "feeds" in host ? host.feeds : [host];
+  const first = feeds[0];
+  if (!first) throw misconfigured("the host serves no feed");
+  const shared = sharedPart(first);
+  const ids = new Set<string>();
+  for (const f of feeds) {
+    const id = f.bundled.feedId;
+    if (ids.has(id)) throw misconfigured(`feed ${id} is configured twice`);
+    if (RESERVED_FEED_IDS.has(id)) throw misconfigured(`feed id ${id} is reserved by the routes`);
+    if (sharedPart(f) !== shared)
+      throw misconfigured(
+        `feed ${id} differs from feed ${first.bundled.feedId} in base URL, network, publisher, observers or declaration package id`,
+      );
+    ids.add(id);
+  }
+  return feeds;
+}
+
+/** The context of the feed `feedId` on `host`; throws `FeedHttpError` 404 `feed_not_found` when it serves none. */
+export function feedContext(host: FeedHost | FeedServerContext, feedId: string): FeedServerContext {
+  const ctx = hostFeeds(host).find((f) => f.bundled.feedId === feedId);
+  if (!ctx) throw new FeedHttpError(404, "feed_not_found", `no feed ${feedId}`);
+  return ctx;
 }
 
 function isoSeconds(date: Date): string {
@@ -155,43 +205,51 @@ export async function feedPage(
 }
 
 export async function feedJsonResponse(
-  ctx: FeedServerContext,
+  host: FeedHost | FeedServerContext,
+  feedId: string,
   query: { since?: string | undefined; limit?: number | undefined },
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
-  const page = await feedPage(ctx, query);
+  const page = await feedPage(feedContext(host, feedId), query);
   return documentResponse(ifNoneMatch, toJsonText(page), CONTENT_TYPE.json, CACHE_CONTROL.feed);
 }
 
 export async function feedAtomResponse(
-  ctx: FeedServerContext,
+  host: FeedHost | FeedServerContext,
+  feedId: string,
   query: { since?: string | undefined; limit?: number | undefined },
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
+  const ctx = feedContext(host, feedId);
   const page = await feedPage(ctx, query);
   return documentResponse(
     ifNoneMatch,
-    buildAtom(page, feedUrls(ctx.baseUrl)),
+    buildAtom(page, feedUrls(ctx.baseUrl, ctx.bundled.feedId)),
     CONTENT_TYPE.atom,
     CACHE_CONTROL.feed,
   );
 }
 
-export async function discoveryResponse(
-  ctx: FeedServerContext,
-  ifNoneMatch: string | undefined,
-): Promise<Response> {
-  const publisher = publisherOf(ctx);
-  const urls = feedUrls(ctx.baseUrl);
-  const [keys, latest] = await Promise.all([
-    allKeys(ctx),
-    ctx.reader.latestPublication(ctx.bundled.feedId, settledBefore(ctx)),
-  ]);
-  if (keys.length === 0)
-    throw new FeedHttpError(503, "no_signing_key", "the feed has no signing key configured");
-  const doc = buildDiscovery({
-    publisher,
-    network: ctx.config.network,
+/** Every signing key of every feed, once each; a key id listed twice with different content is a 503. */
+async function hostKeys(feeds: readonly FeedServerContext[]): Promise<SigningKey[]> {
+  const byId = new Map<string, SigningKey>();
+  for (const keys of await Promise.all(feeds.map(allKeys))) {
+    for (const k of keys) {
+      const seen = byId.get(k.key_id);
+      if (seen && toJsonText(seen) !== toJsonText(k))
+        throw misconfigured(`signing key ${k.key_id} is listed with different content`);
+      byId.set(k.key_id, k);
+    }
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.key_id < b.key_id ? -1 : a.key_id > b.key_id ? 1 : 0,
+  );
+}
+
+async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput> {
+  const urls = feedUrls(ctx.baseUrl, ctx.bundled.feedId);
+  const latest = await ctx.reader.latestPublication(ctx.bundled.feedId, settledBefore(ctx));
+  return {
     feedId: ctx.bundled.feedId,
     title: ctx.config.feedTitle,
     profiles: ctx.bundled.profiles,
@@ -199,18 +257,41 @@ export async function discoveryResponse(
     // The methodology the newest items cite (an operator freeze has its own version), else the file's.
     methodologyUrl: latest?.methodologyUrl ?? urls.methodology(ctx.bundled.name),
     mode: ctx.config.mode,
+  };
+}
+
+/** The discovery document: the publisher, every feed of the host, and every signing key. */
+export async function discoveryResponse(
+  host: FeedHost | FeedServerContext,
+  ifNoneMatch: string | undefined,
+): Promise<Response> {
+  const feeds = hostFeeds(host);
+  const first = feeds[0] as FeedServerContext;
+  const publisher = publisherOf(first);
+  const [keys, entries] = await Promise.all([
+    hostKeys(feeds),
+    Promise.all(feeds.map(discoveryFeed)),
+  ]);
+  if (keys.length === 0)
+    throw new FeedHttpError(503, "no_signing_key", "the feed has no signing key configured");
+  const doc = buildDiscovery({
+    publisher,
+    network: first.config.network,
+    feeds: entries,
     signingKeys: keys,
-    observers: ctx.config.observers,
-    declarationPackageId: ctx.config.declarationPackageId,
+    observers: first.config.observers,
+    declarationPackageId: first.config.declarationPackageId,
   });
   return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.feed);
 }
 
 export async function archiveResponse(
-  ctx: FeedServerContext,
+  host: FeedHost | FeedServerContext,
+  feedId: string,
   date: string,
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
+  const ctx = feedContext(host, feedId);
   const snapshots = await ctx.reader.snapshotsOn(ctx.bundled.feedId, date);
   if (snapshots.length === 0)
     throw new FeedHttpError(404, "archive_not_found", `no published snapshot for ${date}`);
@@ -218,34 +299,41 @@ export async function archiveResponse(
     ctx.bundled.feedId,
     date,
     snapshots,
-    feedUrls(ctx.baseUrl).methodology(ctx.bundled.name),
+    feedUrls(ctx.baseUrl, ctx.bundled.feedId).methodology(ctx.bundled.name),
   );
   return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.document);
 }
 
+/**
+ * A methodology version by name, from the first feed of the host that serves
+ * it (a name is never reused for different content under one base URL).
+ */
 export async function methodologyResponse(
-  ctx: FeedServerContext,
+  host: FeedHost | FeedServerContext,
   name: string,
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
-  const text = await methodologyText({
-    name,
-    feedId: ctx.bundled.feedId,
-    bundled: ctx.bundled,
-    archive: ctx.archive,
-    publishedHashes: () => ctx.reader.methodologyHashes(ctx.bundled.feedId),
-  });
-  if (text === null)
-    throw new FeedHttpError(404, "methodology_not_found", `no methodology named ${name}`);
-  return documentResponse(ifNoneMatch, text, CONTENT_TYPE.json, CACHE_CONTROL.document);
+  for (const ctx of hostFeeds(host)) {
+    const text = await methodologyText({
+      name,
+      feedId: ctx.bundled.feedId,
+      bundled: ctx.bundled,
+      archive: ctx.archive,
+      publishedHashes: () => ctx.reader.methodologyHashes(ctx.bundled.feedId),
+    });
+    if (text !== null)
+      return documentResponse(ifNoneMatch, text, CONTENT_TYPE.json, CACHE_CONTROL.document);
+  }
+  throw new FeedHttpError(404, "methodology_not_found", `no methodology named ${name}`);
 }
 
+/** One signing key of any feed of the host. */
 export async function keyResponse(
-  ctx: FeedServerContext,
+  host: FeedHost | FeedServerContext,
   keyId: string,
   ifNoneMatch: string | undefined,
 ): Promise<Response> {
-  const key = (await allKeys(ctx)).find((k) => k.key_id === keyId);
+  const key = (await hostKeys(hostFeeds(host))).find((k) => k.key_id === keyId);
   if (!key) throw new FeedHttpError(404, "key_not_found", `no signing key ${keyId}`);
   return documentResponse(ifNoneMatch, toJsonText(key), CONTENT_TYPE.json, CACHE_CONTROL.document);
 }

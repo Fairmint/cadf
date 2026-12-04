@@ -16,6 +16,7 @@ import { validateDocument, validateFeed } from "../../src/validate/index.js";
 import {
   BASE_PATH,
   BASE_URL,
+  FEED_PATH,
   type FeedFixture,
   httpClient,
   ORIGIN,
@@ -32,7 +33,7 @@ async function get(path: string, headers: Record<string, string> = {}) {
 }
 
 async function feedPage(query = ""): Promise<FeedDocument> {
-  const res = await get(`${BASE_PATH}/feed.json${query}`);
+  const res = await get(`${FEED_PATH}/feed.json${query}`);
   expect(res.status, res.body).toBe(200);
   return parseStrictJson(res.body) as unknown as FeedDocument;
 }
@@ -86,10 +87,10 @@ describe("documents", () => {
     expect(discovery.body).toBe(canonicalize(d));
     expect(discovery.headers.get("content-type")).toMatch(/^application\/json/);
 
-    const page = await get(`${BASE_PATH}/feed.json`);
+    const page = await get(`${FEED_PATH}/feed.json`);
     expect(validateDocument("feed", parseStrictJson(page.body))).toEqual([]);
 
-    const archive = await get(`${BASE_PATH}/archive/2026-12-30`);
+    const archive = await get(`${FEED_PATH}/archive/2026-12-30`);
     const a = parseStrictJson(archive.body) as unknown as { snapshots: { revision: string }[] };
     expect(validateDocument("archive", a as never)).toEqual([]);
     expect(a.snapshots.map((s) => s.revision)).toEqual(["1", "2"]);
@@ -148,14 +149,14 @@ describe("documents", () => {
   });
 
   it("404 a date with no snapshot and 400 a malformed date", async () => {
-    expect((await get(`${BASE_PATH}/archive/2026-01-01`)).status).toBe(404);
-    expect((await get(`${BASE_PATH}/archive/yesterday`)).status).toBe(400);
-    expect((await get(`${BASE_PATH}/archive/2026-99-99`)).status).toBe(400);
-    expect((await get(`${BASE_PATH}/archive/2026-02-30`)).status).toBe(400);
+    expect((await get(`${FEED_PATH}/archive/2026-01-01`)).status).toBe(404);
+    expect((await get(`${FEED_PATH}/archive/yesterday`)).status).toBe(400);
+    expect((await get(`${FEED_PATH}/archive/2026-99-99`)).status).toBe(400);
+    expect((await get(`${FEED_PATH}/archive/2026-02-30`)).status).toBe(400);
   });
 
   it("render the same items as Atom 1.0", async () => {
-    const res = await get(`${BASE_PATH}/feed.atom`);
+    const res = await get(`${FEED_PATH}/feed.atom`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^application\/atom\+xml/);
     const ids = [...res.body.matchAll(/<entry>\s*<id>([^<]*)<\/id>/g)].map((m) => m[1]);
@@ -167,10 +168,10 @@ describe("documents", () => {
 describe("ETag and 304", () => {
   const paths = [
     "/.well-known/canton-asset-feed.json",
-    "/feed.json",
-    `/feed.json?since=${START_CURSOR}&limit=2`,
-    "/feed.atom",
-    "/archive/2026-12-31",
+    "/example-equity/feed.json",
+    `/example-equity/feed.json?since=${START_CURSOR}&limit=2`,
+    "/example-equity/feed.atom",
+    "/example-equity/archive/2026-12-31",
     "/methodology/example-equity-0.1",
     "/keys/<active key>",
   ];
@@ -267,10 +268,10 @@ describe("paging", () => {
   });
 
   it("refuses a cursor it did not issue", async () => {
-    expect((await get(`${BASE_PATH}/feed.json?since=bogus`)).status).toBe(400);
-    expect((await get(`${BASE_PATH}/feed.json?since=a%20b`)).status).toBe(400);
+    expect((await get(`${FEED_PATH}/feed.json?since=bogus`)).status).toBe(400);
+    expect((await get(`${FEED_PATH}/feed.json?since=a%20b`)).status).toBe(400);
     const forged = Buffer.from("v1|2027-01-01T00:00:00Z|2026-12-30|1|007").toString("base64url");
-    const res = await get(`${BASE_PATH}/feed.json?since=${forged}`);
+    const res = await get(`${FEED_PATH}/feed.json?since=${forged}`);
     expect(res.status).toBe(400);
     expect(JSON.parse(res.body)).toMatchObject({ error: "invalid_cursor" });
   });
@@ -314,7 +315,7 @@ describe("configuration", () => {
         config: { ...context.config, publisher: { ...context.config.publisher, partyId: null } },
       },
       async () => {
-        const res = await get(`${BASE_PATH}/feed.json`);
+        const res = await get(`${FEED_PATH}/feed.json`);
         expect(res.status).toBe(503);
         expect(JSON.parse(res.body)).toMatchObject({ error: "publisher_not_configured" });
         expect((await get(`${BASE_PATH}/methodology/${fx.methodology.name}`)).status).toBe(200);
