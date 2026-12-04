@@ -8,6 +8,7 @@ import {
   type Discovery,
   discover,
   discoveryUrl,
+  type FetchLike,
   ItemStore,
   initialPollState,
   type JsonObject,
@@ -95,6 +96,29 @@ describe("discover", () => {
     await expect(discover("https://nowhere.example", { fetch: publisher.fetch })).rejects.toThrow(
       /HTTP 404/,
     );
+  });
+});
+
+describe("the default fetch", () => {
+  it("calls globalThis.fetch as a method of globalThis, looked up at call time", async () => {
+    const publisher = fakePublisher();
+    const original = globalThis.fetch;
+    const receivers: unknown[] = [];
+    // Like a browser's fetch: refuse any receiver but the global object.
+    function strictFetch(this: unknown, url: string, init: Parameters<FetchLike>[1]) {
+      receivers.push(this);
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return publisher.fetch(url, init);
+    }
+    globalThis.fetch = strictFetch as unknown as typeof globalThis.fetch;
+    try {
+      const discovery = await discover(BASE);
+      expect(discovery.keys.size).toBe(1);
+      expect(receivers.length).toBeGreaterThan(0);
+      expect(receivers.every((r) => r === globalThis)).toBe(true);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });
 
