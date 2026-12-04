@@ -162,6 +162,9 @@ export function RunPanel({
                 Run {r.run} ({MODE_WORDS[r.mode].toLowerCase()}): {r.counts.received} received,{" "}
                 {r.counts.added} added, {r.counts.replays} replays skipped, {r.counts.conflicts}{" "}
                 conflicts
+                {r.counts.rechecked > 0
+                  ? `, ${r.counts.rechecked} held re-checked (${r.counts.upgraded} now verified)`
+                  : ""}
               </li>
             ))}
           </ol>

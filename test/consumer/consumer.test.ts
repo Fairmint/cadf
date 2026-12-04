@@ -540,6 +540,105 @@ describe("ItemStore unverified corrections", () => {
   });
 });
 
+describe("ItemStore holds its own frozen snapshot", () => {
+  const first = () => item(exampleItems(), 0);
+
+  it("changing the caller's object after add changes nothing held", () => {
+    const raw = first();
+    const value = raw.value;
+    const store = new ItemStore();
+    store.add(raw, { verified: true });
+    const [held] = store.effective();
+    const canonical = held?.canonical;
+    raw.value = "999";
+    raw.item_id = "changed";
+    (raw.dimensions as JsonObject).changed = "x";
+    const [after] = store.effective();
+    expect(after?.raw.value).toEqual(value);
+    expect(after?.item_id).toBe(first().item_id);
+    expect(after?.raw.dimensions).toEqual(first().dimensions);
+    expect(after?.canonical).toBe(canonical);
+    // The original bytes are still a replay, not a conflict.
+    expect(store.add(first(), { verified: true }).outcome).toBe("replay");
+  });
+
+  it("what a read returns cannot change the store", () => {
+    const store = new ItemStore();
+    store.add(first(), { verified: false });
+    const id = first().item_id as string;
+    const [copyHeld] = store.copiesOf(id);
+    if (!copyHeld) throw new Error("not held");
+    expect(Object.isFrozen(copyHeld)).toBe(true);
+    expect(Object.isFrozen(copyHeld.raw)).toBe(true);
+    expect(Object.isFrozen(copyHeld.raw.evidence)).toBe(true);
+    expect(() => {
+      (copyHeld.raw as JsonObject).value = "999";
+    }).toThrow(TypeError);
+    expect(() => {
+      (copyHeld as { verified: boolean }).verified = true;
+    }).toThrow(TypeError);
+    (store.copiesOf(id) as unknown as unknown[]).length = 0;
+    (store.unverified() as unknown[]).length = 0;
+    (store.conflicts() as Set<string>).add(id);
+    expect(store.copiesOf(id)).toHaveLength(1);
+    expect(store.unverified()).toHaveLength(1);
+    expect(store.conflicts().has(id)).toBe(false);
+    const state = store.toJSON();
+    expect(() => {
+      (state.items[0]?.item as JsonObject).value = "999";
+    }).toThrow(TypeError);
+    expect(store.copiesOf(id)[0]?.raw.value).toEqual(first().value);
+  });
+
+  it("a store from fromJSON holds frozen snapshots too", () => {
+    const store = new ItemStore();
+    store.add(first(), { verified: true });
+    const state = JSON.parse(JSON.stringify(store.toJSON())) as ReturnType<ItemStore["toJSON"]>;
+    const restored = ItemStore.fromJSON(state);
+    (state.items[0]?.item as JsonObject).value = "999";
+    const [held] = restored.effective();
+    expect(held?.raw.value).toEqual(first().value);
+    expect(Object.isFrozen(held?.raw)).toBe(true);
+  });
+
+  it("a key named __proto__ stays a plain key in the snapshot", () => {
+    const raw = JSON.parse('{"item_id":"x","__proto__":{"polluted":true}}') as JsonObject;
+    const store = new ItemStore();
+    store.add(raw, { verified: false });
+    const [held] = store.copiesOf("x");
+    expect(Object.getPrototypeOf(held?.raw)).toBe(Object.prototype);
+    expect(Object.keys(held?.raw ?? {})).toContain("__proto__");
+  });
+
+  it("a cyclic object is not held", () => {
+    const raw: JsonObject = { item_id: "x" };
+    raw.self = raw;
+    expect(new ItemStore().add(raw, { verified: true }).outcome).toBe("invalid");
+  });
+
+  it("syncFeed re-checks the stored bytes, not an object the caller changed", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const store = new ItemStore();
+    const raws = exampleItems();
+    for (const raw of raws) store.add(raw, { verified: false });
+    // Tampering with the caller's objects after add cannot reach the store:
+    // the re-check verifies the held bytes, which are the publisher's.
+    for (const raw of raws) raw.value = "999";
+    // From the end of the feed: nothing new to poll, only the held copies to re-check.
+    const end = await pollFeed(feed, null, { fetch: publisher.fetch });
+    const run = await syncFeed({
+      discovery,
+      feed,
+      store,
+      state: end.state,
+      fetch: publisher.fetch,
+    });
+    expect(run.items).toEqual([]);
+    expect(run.upgraded).toHaveLength(6);
+    expect(store.effective().every((s) => s.raw.value !== "999")).toBe(true);
+  });
+});
+
 describe("ItemStore page supersessions", () => {
   const a = () => item(exampleItems(), 0);
   const b = () => item(exampleItems(), 1);

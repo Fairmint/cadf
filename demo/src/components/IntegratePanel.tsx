@@ -64,8 +64,9 @@ export function IntegratePanel({
           In a browser
         </h2>
         <p>
-          The same steps written out, with the state in <code>localStorage</code>. This page runs
-          them.
+          The same steps in one <code>syncFeed</code> call, with the state in{" "}
+          <code>localStorage</code>. Like the Node script, each run checks again the held copies
+          that failed earlier (say on a network error), so they verify once the publisher answers.
         </p>
         <CodeBlock language="js" label="Browser module" code={browserSnippet(baseUrl, feedId)} />
       </section>

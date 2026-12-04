@@ -11,7 +11,7 @@ import {
 } from "../lib/format";
 import { buildReport, failedSnapshots, type SnapshotView } from "../lib/reports";
 import { CHECK_NAMES, checkCoverage, type ItemRecord } from "../lib/session";
-import { Badge, Callout, CheckBadge, Fact, Hash } from "./ui";
+import { Badge, Breakable, Callout, CheckBadge, Fact, Hash } from "./ui";
 
 type Methodologies = ReadonlyMap<string, MethodologyFetch>;
 
@@ -54,7 +54,7 @@ function PublisherCard({
           <Hash value={doc.publisher.party_id} keep={14} />
         </Fact>
         <Fact label="Feed id">
-          <code>{feed.feed_id}</code>
+          <Breakable value={feed.feed_id} />
         </Fact>
         <Fact label="Profiles">{feed.profiles.join(", ")}</Fact>
         <Fact label="Methodology">
@@ -63,9 +63,9 @@ function PublisherCard({
           </a>
         </Fact>
         <Fact label="Declaration template">
-          <code>{doc.declaration_template.package_name}</code>
+          <Breakable value={doc.declaration_template.package_name} />
           <br />
-          <code>{doc.declaration_template.template}</code>
+          <Breakable value={doc.declaration_template.template} />
           {doc.declaration_template.package_id ? (
             <>
               <br />
@@ -116,10 +116,10 @@ function ItemRow({
     <tr data-item-id={item.item_id} data-key={record.key}>
       <th scope="row" data-label="Metric">
         <span className="metric-name">{info.name}</span>
-        <code className="metric-key">
-          {item.metric}
-          {Object.keys(item.dimensions).length > 0 ? ` · ${dimensionsLabel(item.dimensions)}` : ""}
-        </code>
+        <Breakable
+          className="metric-key"
+          value={`${item.metric}${Object.keys(item.dimensions).length > 0 ? ` · ${dimensionsLabel(item.dimensions)}` : ""}`}
+        />
         {info.description ? (
           <span className="metric-description" title={info.description}>
             {info.description}

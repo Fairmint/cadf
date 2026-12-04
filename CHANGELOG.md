@@ -3,6 +3,27 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
+## 0.6.0
+
+Changed (breaking):
+
+- `ItemStore`: `add` keeps its own deep-frozen snapshot of each item, taken when it is added, so
+  changing the caller's object afterwards changes nothing held. Held copies (`StoredItem` and its
+  `raw`) are now frozen, and every read (`copiesOf`, `effective`, `unverified`, the items in
+  `toJSON()`) returns frozen copies or fresh containers. Code that mutated a returned item throws a
+  `TypeError` in strict mode and must copy it first. A value that is not JSON (a cycle, a function)
+  is `invalid`.
+
+Demo:
+
+- The browser snippet on the Integrate tab uses `syncFeed`, so it re-checks unverified copies on
+  each poll.
+- The Reports tab wraps long keys and ids after their separators instead of overflowing.
+- "Poll again" and "Read from start again" re-check every held copy that is not verified, as
+  `syncFeed` does. A copy that failed on a methodology or archive fetch error is verified on the next
+  run, its record is updated, and the step log and the run history say how many held copies were
+  re-checked and now pass (on "Read from start again", the held copies received again count too).
+
 ## 0.5.0
 
 Consumer and server fixes (same release):

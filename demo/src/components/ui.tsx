@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { shorten } from "../lib/format";
 
 export type Tone = "ok" | "warn" | "fail" | "info" | "muted";
@@ -111,6 +111,42 @@ export function Hash({ value, keep = 10 }: { readonly value: string; readonly ke
           <span className="visually-hidden">{value}</span>
         </>
       )}
+    </code>
+  );
+}
+
+/** The pieces of a long key or id, each ending after a separator (`_ . : / , = -`). */
+export function breakPoints(value: string): string[] {
+  return value.match(/[^_.:/,=-]*(?:[_.:/,=-]+|$)/g)?.filter((part) => part !== "") ?? [value];
+}
+
+/**
+ * A long key or id that wraps after its separators (a line break opportunity
+ * after each `_`, `.`, `:` and the like) instead of inside a word, with the
+ * full text as its tooltip. The text itself is unchanged: it copies as it is.
+ */
+export function Breakable({
+  value,
+  className,
+}: {
+  readonly value: string;
+  readonly className?: string;
+}) {
+  const parts = breakPoints(value);
+  let start = 0;
+  const pieces = parts.map((text) => {
+    const piece = { text, start };
+    start += text.length;
+    return piece;
+  });
+  return (
+    <code className={className ? `breakable ${className}` : "breakable"} title={value}>
+      {pieces.map((piece) => (
+        <Fragment key={piece.start}>
+          {piece.text}
+          {piece.start + piece.text.length < value.length ? <wbr /> : null}
+        </Fragment>
+      ))}
     </code>
   );
 }

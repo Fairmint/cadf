@@ -18,6 +18,10 @@
  *   confirms is listed by `unconfirmedSupersessions()`.
  * - The same bytes added again as verified upgrade a held unverified copy,
  *   so a later check can fix a first one that failed for a network reason.
+ * - The store holds its own deep-frozen snapshot of each item, taken when it
+ *   is added: changing the caller's object afterwards changes nothing held,
+ *   and every read returns frozen copies or fresh containers, so held bytes
+ *   only ever change through `add` (SPEC.md 3.1: a copy is its bytes).
  *
  * The state round-trips through `toJSON` / `ItemStore.fromJSON`, so a
  * consumer keeps it between polls next to its `PollState`.
@@ -29,6 +33,7 @@ import { isJsonObject, type JsonObject } from "./http.js";
 /** One copy of an item as held. */
 export interface StoredItem {
   readonly item_id: string;
+  /** The store's snapshot of the item as added, deep-frozen: it cannot be changed. */
   readonly raw: JsonObject;
   /** Canonical JSON, or null when the item has none. */
   readonly canonical: string | null;
@@ -63,6 +68,50 @@ export interface ItemStoreState {
   readonly supersessions: readonly Supersession[];
 }
 
+/**
+ * A deep, frozen copy of a JSON value: plain objects and arrays only, each
+ * own enumerable property read once (a getter cannot answer differently
+ * later), `__proto__` kept as a plain key. Throws on a cycle or a value that
+ * is not JSON.
+ */
+function snapshot(value: JsonValue, ancestors: Set<object> = new Set()): JsonValue {
+  if (value === null || typeof value !== "object") {
+    if (
+      value === null ||
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    )
+      return value;
+    throw new TypeError("not a JSON value");
+  }
+  if (ancestors.has(value)) throw new TypeError("a cycle is not a JSON value");
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const list = value.map((v) => snapshot(v, ancestors));
+      Object.freeze(list);
+      return list;
+    }
+    const copy: Record<string, JsonValue> = {};
+    for (const [k, v] of Object.entries(value))
+      Object.defineProperty(copy, k, {
+        value: snapshot(v, ancestors),
+        enumerable: true,
+        writable: false,
+        configurable: false,
+      });
+    Object.freeze(copy);
+    return copy;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
+function freezeCopy(copy: StoredItem): StoredItem {
+  return Object.freeze(copy);
+}
+
 /** Text that compares two copies: canonical JSON, else a plain serialization, else nothing. */
 function fingerprint(raw: JsonObject, canonical: string | null): string | null {
   if (canonical !== null) return `c:${canonical}`;
@@ -93,9 +142,23 @@ export class ItemStore {
    * for this copy (`verifyItem(...).ok`, and its archive binding); only
    * verified, unconflicted, unreplaced items are `effective()`.
    */
-  add(raw: JsonValue, options: { verified: boolean }): AddResult {
-    if (!isJsonObject(raw) || typeof raw.item_id !== "string")
-      return { outcome: "invalid", item_id: null, newlyConflicted: false, upgraded: false };
+  add(input: JsonValue, options: { verified: boolean }): AddResult {
+    const invalid: AddResult = {
+      outcome: "invalid",
+      item_id: null,
+      newlyConflicted: false,
+      upgraded: false,
+    };
+    // Everything below reads the store's own frozen snapshot, never `input`:
+    // the canonical form, the fingerprint and the held copy all describe the
+    // same bytes, and the caller cannot change them later.
+    let raw: JsonValue;
+    try {
+      raw = snapshot(input);
+    } catch {
+      return invalid;
+    }
+    if (!isJsonObject(raw) || typeof raw.item_id !== "string") return invalid;
     const id = raw.item_id;
     let canonical: string | null;
     try {
@@ -112,13 +175,13 @@ export class ItemStore {
       const list = this.copies.get(id) ?? [];
       for (const [i, c] of list.entries()) {
         if (options.verified && !c.verified && fingerprint(c.raw, c.canonical) === print) {
-          list[i] = { ...c, verified: true };
+          list[i] = freezeCopy({ ...c, verified: true });
           upgraded = true;
         }
       }
       return { outcome: "replay", item_id: id, newlyConflicted: false, upgraded };
     }
-    const copy: StoredItem = { item_id: id, raw, canonical, verified: options.verified };
+    const copy = freezeCopy({ item_id: id, raw, canonical, verified: options.verified });
     const held = this.copies.get(id);
     if (held) held.push(copy);
     else this.copies.set(id, [copy]);
@@ -166,12 +229,12 @@ export class ItemStore {
 
   /** Every copy held under `itemId`, in the order received. */
   copiesOf(itemId: string): readonly StoredItem[] {
-    return this.copies.get(itemId) ?? [];
+    return [...(this.copies.get(itemId) ?? [])];
   }
 
-  /** The ids flagged as conflicts. */
+  /** The ids flagged as conflicts (a copy: changing it changes nothing held). */
   conflicts(): ReadonlySet<string> {
-    return this.flagged;
+    return new Set(this.flagged);
   }
 
   /** Every held copy whose check did not pass, in the order received. */

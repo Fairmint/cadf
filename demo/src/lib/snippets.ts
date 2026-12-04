@@ -27,11 +27,14 @@ export function nodeConsumerScript(baseUrl: string, feedId: string | null): stri
     );
 }
 
-/** A browser snippet: the same steps with the cursor in `localStorage`. */
+/**
+ * A browser snippet: the Node script's steps through `syncFeed`, with the
+ * cursor and the store in `localStorage`. `syncFeed` also checks again every
+ * held copy that is not verified yet, so an item whose archive or methodology
+ * fetch failed once is verified on a later run, after the cursor has moved on.
+ */
 export function browserSnippet(baseUrl: string, feedId: string | null): string {
-  return `import {
-  discover, ItemStore, MethodologyCache, pollFeed, selectFeed, verifyArchive, verifyItem,
-} from "@fairmint/cadf/consumer";
+  return `import { discover, ItemStore, selectFeed, syncFeed } from "@fairmint/cadf/consumer";
 
 const BASE_URL = ${literal(baseUrl)};
 const FEED_ID = ${feedId === null ? "undefined" : literal(feedId)};
@@ -44,36 +47,20 @@ const key = \`cadf:\${BASE_URL} \${feed.feed_id}\`;
 const saved = JSON.parse(localStorage.getItem(key) ?? "null");
 const store = saved ? ItemStore.fromJSON(saved.store) : new ItemStore();
 
-// Poll from the stored cursor ("start" the first time), following next while has_more.
-const poll = await pollFeed(feed, saved?.poll ?? null);
+// Poll from the stored cursor ("start" the first time); verify each item (schema, id,
+// Ed25519 signature, Merkle inclusion, methodology hash); bind it to its archived
+// snapshot; store it (replays skipped, conflicts flagged, signed corrections applied).
+// Held copies that failed earlier, say on a network error, are checked again too.
+const result = await syncFeed({ discovery, feed, store, state: saved?.poll ?? null });
+localStorage.setItem(key, JSON.stringify({ poll: result.state, store: store.toJSON() }));
 
-// Verify each item: schema, id, Ed25519 signature, Merkle inclusion, methodology hash.
-const methodologies = new MethodologyCache();
-const checked = await Promise.all(
-  poll.items.map((raw) => verifyItem(raw, { discovery, feed, methodologies })),
-);
-
-// Rebuild each date's snapshot roots from the archive and bind the items to them.
-const dates = [...new Set(checked.flatMap((v) => (v.item ? [v.item.as_of.slice(0, 10)] : [])))];
-const unbound = new Set();
-for (const date of dates) {
-  const bind = poll.items.filter((raw) => String(raw.as_of).startsWith(date));
-  // Every archived item is checked in full (signature, inclusion, methodology...).
-  const archive = await verifyArchive(feed, date, { discovery, methodologies, bind });
-  archive.bindings.forEach((b, i) => { if (!b.ok) unbound.add(bind[i]); });
-}
-
-// Store: replays skipped, conflicts flagged, signed corrections applied.
-store.addSupersessions(poll.supersessions);
-poll.items.forEach((raw, i) =>
-  store.add(raw, { verified: checked[i].ok && !unbound.has(raw) }),
-);
-localStorage.setItem(key, JSON.stringify({ poll: poll.state, store: store.toJSON() }));
-
+for (const id of result.newlyConflicted) console.warn(\`conflict: \${id}\`);
 // Page supersessions are not signed and retire nothing on their own; only a
 // verified correction's signed \`replaces\` does. Warn about any it does not back.
-for (const s of store.unconfirmedSupersessions())
+for (const s of result.unconfirmedSupersessions)
   console.warn(\`unconfirmed supersession: \${s.item_id} -> \${s.replaced_by}\`);
+const pending = store.unverified().length;
+if (pending > 0) console.warn(\`\${pending} held copies not verified yet (checked again next run)\`);
 
 console.table(store.effective().map((s) => ({ id: s.item_id, value: s.raw.value, unit: s.raw.unit })));
 `;
