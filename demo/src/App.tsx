@@ -5,6 +5,7 @@ import { IntegratePanel } from "./components/IntegratePanel";
 import { ReportsPanel } from "./components/ReportsPanel";
 import { RunPanel } from "./components/RunPanel";
 import { Callout } from "./components/ui";
+import { LEDGER_HASH, NO_CANTON_TEXT, NO_CANTON_TITLE } from "./lib/canton";
 import { ConsumerSession, type RunMode, type Step } from "./lib/session";
 import {
   baseUrlProblem,
@@ -32,6 +33,7 @@ export function App() {
   const [activeMode, setActiveMode] = useState<RunMode | null>(null);
   const [, setVersion] = useState(0);
   const sessionRef = useRef<ConsumerSession | null>(null);
+  const [ledgerFocus, setLedgerFocus] = useState(0);
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
 
   const run = useCallback(async (target: ConsumerSession, mode: RunMode) => {
@@ -77,13 +79,34 @@ export function App() {
   useEffect(() => {
     // Only a hash that names a tab switches tabs: a snapshot anchor (#snapshot-…) keeps the
     // current tab, so following it scrolls to the snapshot instead of unmounting it.
+    // The header notice's #check-on-canton opens the checklist tab and brings its on-ledger
+    // step into view: the tab panel sits below the fold, so switching tabs alone shows no change.
+    // The hash is then rewritten to #checklist, so following the link again fires hashchange.
     const onHash = () => {
+      if (window.location.hash === `#${LEDGER_HASH}`) {
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}#checklist`,
+        );
+        setTab("checklist");
+        setLedgerFocus((n) => n + 1);
+        return;
+      }
       const named = tabFromHash(window.location.hash);
       if (named !== null) setTab(named);
     };
+    onHash();
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  useEffect(() => {
+    if (ledgerFocus === 0) return;
+    const heading = document.getElementById("ledger-title");
+    heading?.scrollIntoView({ block: "start" });
+    heading?.focus({ preventScroll: true });
+  }, [ledgerFocus]);
 
   const selectTab = (id: TabId, focus = false) => {
     setTab(id);
@@ -171,6 +194,11 @@ export function App() {
             every item and stores it, live in your browser, with the{" "}
             <code>@fairmint/cadf/consumer</code> library. Then it shows the code to do the same.
           </p>
+          <Callout tone="warn" title={NO_CANTON_TITLE} note>
+            {NO_CANTON_TEXT} To confirm that, run an on-ledger check (see{" "}
+            <a href={`#${LEDGER_HASH}`}>Check on Canton</a>
+            ).
+          </Callout>
           <nav aria-label="Specification" className="header-links">
             <a href="https://github.com/Fairmint/cadf/blob/main/spec/SPEC.md">Specification</a>
             <a href="https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md">Verifying</a>

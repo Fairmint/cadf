@@ -251,6 +251,16 @@ h1 {
   display: block;
 }
 
+/* A long key or id (`Breakable`): it wraps at the <wbr> after each separator,
+   and inside a word only when one piece is wider than the space. break-word,
+   unlike the body's anywhere, keeps a table column from shrinking below its
+   longest piece. A wrapped inline code box keeps its padding on every line. */
+.breakable {
+  overflow-wrap: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 .hint,
 .muted {
   color: var(--muted);
@@ -352,6 +362,10 @@ h1 {
 .callout-info {
   border-left-color: var(--info);
   background: var(--info-soft);
+}
+
+.site-header .callout {
+  max-width: 75ch;
 }
 
 .callout-muted {
