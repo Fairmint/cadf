@@ -7,8 +7,10 @@
  * 2. feed and keys: `selectFeed(discovery, feedId)`; the keys come with discovery
  * 3. poll: `pollFeed(feed, state)`, from `start` the first time
  * 4. verify items: `verifyItem(raw, context)`
- * 5. verify archive dates: `verifyArchive(feed, date, { bind })`
- * 6. store: `ItemStore.add`, `addSupersessions`, `effective()`
+ * 5. verify archive dates: `verifyArchive(feed, date, { bind, methodologies })`
+ *    (every archived item checked in full, the page's items bound to it)
+ * 6. store: `ItemStore.add`, `addSupersessions`, `effective()`, and
+ *    `unconfirmedSupersessions()` for page supersessions no signed correction backs
  * 7. store the cursor: the poll's `state`
  *
  * The session keeps the cursor, the store and the methodology cache between
@@ -30,6 +32,7 @@ import {
   type PollState,
   pollFeed,
   START,
+  type Supersession,
   selectFeed,
   verifyArchive,
   verifyItem,
@@ -425,6 +428,9 @@ export class ConsumerSession {
       const indexes = byDate.get(date) ?? [];
       const archive = await verifyArchive(feed, date, {
         discovery: this.discovery,
+        // The same cache as the item checks: every archived item is checked in
+        // full, methodology included, without fetching a document twice.
+        methodologies: this.methodologies,
         fetch: this.logged,
         bind: indexes.map((i) => poll.items[i] as JsonObject),
       });
@@ -516,18 +522,26 @@ export class ConsumerSession {
       `${plural(this.store.size, "id")} held, ${effective} effective (verified, not conflicted, not replaced by a correction)`,
       "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.1).",
     ];
+    // Page supersessions are not signed: they retire nothing on their own. Only a
+    // verified correction whose signed `replaces` names the item does (SPEC 8).
+    const unconfirmed = this.store.unconfirmedSupersessions();
+    const isUnconfirmed = (s: Supersession) =>
+      unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by);
+    const unconfirmedCount = poll.supersessions.filter(isUnconfirmed).length;
     if (poll.supersessions.length > 0)
       storeDetails.push(
-        ...poll.supersessions.map(
-          (s) => `Supersession: ${s.item_id} is replaced by ${s.replaced_by}`,
+        ...poll.supersessions.map((s) =>
+          isUnconfirmed(s)
+            ? `UNCONFIRMED supersession: the page says ${s.item_id} is replaced by ${s.replaced_by}, but no verified copy of ${s.replaced_by} signs replaces = ${s.item_id}; ${s.item_id} is not retired`
+            : `Supersession: ${s.item_id} is replaced by ${s.replaced_by} (confirmed by the correction's signed replaces)`,
         ),
       );
     if (conflictIds.length > 0)
       storeDetails.push(...conflictIds.map((id) => `CONFLICT: ${id} was served with other bytes`));
     end(
       "store",
-      conflicts > 0 || failed > 0 ? "warn" : "ok",
-      `${added} added, ${replays} replays skipped, ${conflicts} conflicts`,
+      conflicts > 0 || failed > 0 || unconfirmedCount > 0 ? "warn" : "ok",
+      `${added} added, ${replays} replays skipped, ${conflicts} conflicts${unconfirmedCount > 0 ? `, ${plural(unconfirmedCount, "unconfirmed supersession")}` : ""}`,
       storeDetails,
     );
 
@@ -538,7 +552,7 @@ export class ConsumerSession {
       JSON.stringify({ [cursorKey(this.baseUrl, feed.feed_id)]: poll.state }, null, 2),
       "Keyed by base URL and feed_id. This page keeps it in memory; a consumer writes it to disk or a database after the items, and polls with it tomorrow.",
     ]);
-    return finish(conflicts > 0 || failed > 0 ? "warn" : "ok");
+    return finish(conflicts > 0 || failed > 0 || unconfirmedCount > 0 ? "warn" : "ok");
   }
 }
 

@@ -54,16 +54,22 @@ const dates = [...new Set(checked.flatMap((v) => (v.item ? [v.item.as_of.slice(0
 const unbound = new Set();
 for (const date of dates) {
   const bind = poll.items.filter((raw) => String(raw.as_of).startsWith(date));
-  const archive = await verifyArchive(feed, date, { discovery, bind });
+  // Every archived item is checked in full (signature, inclusion, methodology...).
+  const archive = await verifyArchive(feed, date, { discovery, methodologies, bind });
   archive.bindings.forEach((b, i) => { if (!b.ok) unbound.add(bind[i]); });
 }
 
-// Store: replays skipped, conflicts flagged, corrections applied.
+// Store: replays skipped, conflicts flagged, signed corrections applied.
 store.addSupersessions(poll.supersessions);
 poll.items.forEach((raw, i) =>
   store.add(raw, { verified: checked[i].ok && !unbound.has(raw) }),
 );
 localStorage.setItem(key, JSON.stringify({ poll: poll.state, store: store.toJSON() }));
+
+// Page supersessions are not signed and retire nothing on their own; only a
+// verified correction's signed \`replaces\` does. Warn about any it does not back.
+for (const s of store.unconfirmedSupersessions())
+  console.warn(\`unconfirmed supersession: \${s.item_id} -> \${s.replaced_by}\`);
 
 console.table(store.effective().map((s) => ({ id: s.item_id, value: s.raw.value, unit: s.raw.unit })));
 `;

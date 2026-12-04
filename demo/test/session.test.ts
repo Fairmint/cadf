@@ -56,6 +56,31 @@ describe("ConsumerSession", () => {
     expect(cursor?.details[0]).toContain(cursorKey(BASE, "example-equity"));
   });
 
+  it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
+    const pub = fakePublisher();
+    const target = pub.items[0]?.item_id as string;
+    const unsigned = `${target}:r9`;
+    pub.extraSupersessions = [{ item_id: target, replaced_by: unsigned }];
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.outcome).toBe("warn");
+    const store = run.steps.find((s) => s.id === "store");
+    expect(store?.status).toBe("warn");
+    expect(store?.summary).toContain("1 unconfirmed supersession");
+    expect(
+      store?.details.some((d) => d.startsWith(`UNCONFIRMED supersession: the page says ${target}`)),
+    ).toBe(true);
+    // The signed correction's own supersession is confirmed.
+    expect(
+      store?.details.some((d) => d.includes("confirmed by the correction's signed replaces")),
+    ).toBe(true);
+    // The unsigned entry retires nothing.
+    expect(session.effectiveIds().has(target)).toBe(true);
+    expect(session.store.unconfirmedSupersessions()).toEqual([
+      { item_id: target, replaced_by: unsigned },
+    ]);
+  });
+
   it("polls again from the stored cursor, then answers 304 with the stored ETag", async () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, "example-equity", pub.fetch);

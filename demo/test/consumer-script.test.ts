@@ -116,4 +116,18 @@ describe("examples/cadf-consumer.mjs", () => {
     expect(run.stderr).toContain("NOT VERIFIED");
     expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
   });
+
+  it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
+    pub.items = pub.items.slice(0, 6);
+    const target = String(pub.items[0]?.item_id);
+    pub.extraSupersessions = [{ item_id: target, replaced_by: `${target}:r9` }];
+    dir = join(project, "cadf-data-unconfirmed");
+    const run = await runScript();
+    pub.extraSupersessions = [];
+    expect(run.code).toBe(0);
+    expect(run.stderr).toContain(`UNCONFIRMED SUPERSESSION ${target} -> ${target}:r9`);
+    // The signed correction's supersession is confirmed, so it is not reported.
+    expect(run.stderr.match(/UNCONFIRMED SUPERSESSION/g)).toHaveLength(1);
+    expect(run.stdout).toContain("5 effective (1 corrections)");
+  });
 });

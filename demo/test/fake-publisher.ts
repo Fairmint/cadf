@@ -37,6 +37,8 @@ export interface FakePublisher {
   exposeEtag: boolean;
   /** Paths answered with a 500, as a transient network error does. */
   failPaths: Set<string>;
+  /** Unsigned supersessions added to the first page, beyond those the items' `replaces` imply. */
+  extraSupersessions: { item_id: string; replaced_by: string }[];
 }
 
 export function fakePublisher(): FakePublisher {
@@ -46,6 +48,7 @@ export function fakePublisher(): FakePublisher {
     items: structuredClone(feedPage.items as JsonObject[]),
     exposeEtag: true,
     failPaths: new Set(),
+    extraSupersessions: [],
     fetch: async (url, init) => {
       const u = new URL(url);
       const ifNoneMatch = init.headers["if-none-match"];
@@ -72,11 +75,14 @@ export function fakePublisher(): FakePublisher {
             ...feedPage,
             next: page.length === 0 ? since : `i${to}`,
             has_more: to < publisher.items.length,
-            supersessions: page.flatMap((i) =>
-              typeof i.replaces === "string"
-                ? [{ item_id: i.replaces, replaced_by: i.item_id }]
-                : [],
-            ),
+            supersessions: [
+              ...(from === 0 ? publisher.extraSupersessions : []),
+              ...page.flatMap((i) =>
+                typeof i.replaces === "string"
+                  ? [{ item_id: i.replaces, replaced_by: i.item_id }]
+                  : [],
+              ),
+            ],
             items: page,
           });
           break;

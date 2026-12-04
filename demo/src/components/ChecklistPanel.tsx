@@ -43,9 +43,10 @@ export function ChecklistPanel({ baseUrl }: { readonly baseUrl: string }) {
             under one id (<a href={`${SPEC}#31-item-ids`}>SPEC 3.1</a>).
           </li>
           <li>
-            <strong>Honour corrections.</strong> An item with <code>replaces</code>, or a page's{" "}
-            <code>supersessions</code> entry, replaces the item it names. The value for a date is
-            each revision 1 item replaced by its latest correction (
+            <strong>Honour corrections.</strong> A verified item whose signed <code>replaces</code>{" "}
+            names another item replaces it. A page's <code>supersessions</code> are not signed: they
+            retire nothing on their own, and one no verified correction backs is worth a warning.
+            The value for a date is each revision 1 item replaced by its latest correction (
             <a href={`${SPEC}#8-corrections`}>SPEC 8</a>).
           </li>
           <li>
