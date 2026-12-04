@@ -6,6 +6,7 @@ import {
   dimensionsLabel,
   formatDate,
   formatDay,
+  formatTimestamp,
   formatValue,
   heldState,
   lagDaysOf,
@@ -158,6 +159,8 @@ describe("format", () => {
     expect(formatDate("2026-12-03T23:59:59Z")).toBe("Dec 3, 2026");
     expect(formatDate("not scheduled (frozen)")).toBe("not scheduled (frozen)");
     expect(formatDay("2026-12-03")).toBe("Dec 3");
+    expect(formatTimestamp("2026-12-04T00:30:12Z")).toBe("Dec 4, 2026, 00:30 UTC");
+    expect(formatTimestamp("soon")).toBe("soon");
     expect(compactValue(1234, "count")).toBe("1.2K");
     expect(compactValue(3_400_000, "usd")).toBe("$3.4M");
   });

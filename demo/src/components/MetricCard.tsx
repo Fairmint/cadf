@@ -6,14 +6,16 @@ import type { Series } from "../lib/series";
 /** One metric at a glance: its latest usable value and its history. Click for the details. */
 export function MetricCard({ series, onOpen }: { series: Series; onOpen: () => void }) {
   const latest = series.points.filter((p) => p.effective).at(-1)?.item;
-  const newest = series.points.at(-1);
-  // A date line only when it says something: the value is held, or the newest value failed.
-  const stale = newest && !newest.effective ? newest.item.release.value_as_of : null;
+  const failed = series.points.filter((p) => !p.effective);
+  // A date line only when it says something: the value is held, or a value failed.
   const held = latest && heldState(latest).held === true ? latest.release.value_as_of : null;
-  const line = [
-    held && `Held since ${formatDate(held)}`,
-    stale && `${formatDate(stale)} not verified`,
-  ].filter(Boolean);
+  const notVerified =
+    failed.length === 1
+      ? `${formatDate(failed[0].item.release.value_as_of)} not verified`
+      : failed.length > 1
+        ? `${failed.length} dates not verified`
+        : null;
+  const line = [held && `Held since ${formatDate(held)}`, notVerified].filter(Boolean);
   return (
     <Card
       withBorder
@@ -29,7 +31,7 @@ export function MetricCard({ series, onOpen }: { series: Series; onOpen: () => v
         {latest ? formatValue(latest.value, latest.unit) : "–"}
       </Text>
       {line.length > 0 ? (
-        <Text size="xs" c={stale ? "red" : "dimmed"}>
+        <Text size="xs" c={notVerified ? "red" : "dimmed"}>
           {line.join(" · ")}
         </Text>
       ) : null}

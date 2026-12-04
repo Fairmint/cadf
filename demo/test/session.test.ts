@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSeries } from "../src/lib/series";
+import { buildSeries, pointProblems } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { storeStatus } from "../src/lib/status";
 import { BASE, example, fakePublisher } from "./fake-publisher";
@@ -137,6 +137,13 @@ describe("ConsumerSession", () => {
     ]);
     const store = replay.steps.find((s) => s.id === "store");
     expect(store?.details.join("\n")).toContain(`CONFLICT: ${id}`);
+    // The value shows both copies and says why it cannot be used.
+    const point = buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
+      .flatMap((s) => s.points)
+      .find((p) => p.item.item_id === id);
+    if (!point) throw new Error("the conflicted value is not charted");
+    expect(point.copies.map((raw) => raw.value)).toEqual([first.value, "999"]);
+    expect(pointProblems(point)).toEqual(["conflict: another copy was served with other bytes"]);
     // A later clean poll does not hide it: the status reads the store, not the last run.
     const again = await session.run("again");
     expect(again.outcome).toBe("ok");
@@ -298,5 +305,13 @@ describe("ConsumerSession", () => {
       expect(text).toContain("could not be checked");
       expect(text).not.toContain("does not list");
     }
+    // The value's details say the same.
+    const points = buildSeries(
+      session.records,
+      session.effectiveIds(),
+      session.methodologyDocs,
+    ).flatMap((s) => s.points);
+    expect(points.length).toBeGreaterThan(0);
+    for (const p of points) expect(pointProblems(p).join("\n")).toContain("could not be checked");
   });
 });

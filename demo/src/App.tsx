@@ -103,17 +103,29 @@ export function App() {
     lastRun?.outcome === "fail" && !busy
       ? lastRun.steps.find((s) => s.status === "fail")
       : undefined;
+  // An unknown ?feed_id= is a choice to make again, not an outage.
+  const unknownFeed = failedStep?.id === "keys" && feedId !== null;
+  const unreadable = session?.records.filter((r) => r.verification.item === null) ?? [];
+  const publisher = discovery?.publisher.display_name ?? "";
+  const byline = [
+    feed?.title.startsWith(publisher) ? null : publisher,
+    latest ? `Updated ${formatDate(latest)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
   const showStatus = busy || (session?.records.length ?? 0) > 0;
   const status = session && !busy ? storeStatus(session) : null;
   const empty =
     source.kind === "mainnet"
       ? "MainNet is not live yet."
-      : lastRun?.outcome === "pick-feed"
-        ? "Pick a feed above."
-        : lastRun && lastRun.outcome !== "fail"
-          ? "No values yet."
-          : null;
+      : unknownFeed
+        ? `No feed named "${feedId}". Pick one above.`
+        : lastRun?.outcome === "pick-feed"
+          ? "Pick a feed above."
+          : lastRun && lastRun.outcome !== "fail"
+            ? "No values yet."
+            : null;
 
   return (
     <Container size="lg" py="xl">
@@ -158,18 +170,19 @@ export function App() {
         <Group justify="space-between" align="flex-end" mb="lg">
           <div>
             {feed ? (
-              <Title order={2}>
-                {feed.title}{" "}
+              <Group gap={4} wrap="nowrap">
+                <Title order={2} fz={{ base: "h3", sm: "h2" }}>
+                  {feed.title}
+                </Title>
                 <InfoTip>
                   Signed daily metrics, anchored on Canton. Your browser checks every value before
                   showing it.
                 </InfoTip>
-              </Title>
+              </Group>
             ) : null}
-            {discovery ? (
+            {byline ? (
               <Text c="dimmed" size="sm" mt={4}>
-                {discovery.publisher.display_name}
-                {latest ? ` · Updated ${formatDate(latest)}` : ""}
+                {byline}
               </Text>
             ) : null}
           </div>
@@ -190,15 +203,21 @@ export function App() {
         />
       ) : null}
 
-      {failedStep ? (
+      {failedStep && !unknownFeed ? (
         <Alert color="red" title="Could not read this feed" mb="lg">
-          {failedStep.summary}
           {failedStep.id === "discovery" && source.kind === "custom"
-            ? ". If the URL opens in a new tab, the publisher does not allow cross-origin reads (CORS)."
-            : ""}{" "}
-          <Anchor component="button" size="sm" onClick={drawer.open}>
-            See the steps
-          </Anchor>
+            ? "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS)."
+            : failedStep.requests.some((r) => r.status === null || r.status >= 500)
+              ? "The publisher did not answer. Try again in a minute."
+              : "The publisher served a document that does not pass the checks."}
+          <Group gap="xs" mt="sm">
+            <Button size="xs" variant="default" onClick={restart}>
+              Try again
+            </Button>
+            <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
+              See the steps
+            </Button>
+          </Group>
         </Alert>
       ) : null}
 
@@ -226,6 +245,15 @@ export function App() {
               {empty}
             </Text>
           ) : null}
+          {unreadable.length > 0 ? (
+            <Stack gap={4} mt="md">
+              {unreadable.map((r) => (
+                <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+                  Could not read {r.key}: {r.verification.checks.schema.problems[0] ?? "invalid"}
+                </Text>
+              ))}
+            </Stack>
+          ) : null}
         </Tabs.Panel>
 
         <Tabs.Panel value="code" pt="lg">
@@ -238,7 +266,7 @@ export function App() {
 
       <Stack gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
-          A CADF consumer running in your browser, reading the publisher's public feed.
+          Runs a CADF consumer in your browser.
         </Text>
         <Group gap="md" justify="center">
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>

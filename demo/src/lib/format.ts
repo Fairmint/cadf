@@ -29,12 +29,6 @@ export function formatValue(value: string, unit: string): string {
   }
 }
 
-/** An RFC 3339 UTC timestamp as `YYYY-MM-DD HH:MM UTC`; anything else unchanged. */
-export function formatTimestamp(timestamp: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(timestamp);
-  return m ? `${m[1]} ${m[2]} UTC` : timestamp;
-}
-
 const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -49,6 +43,12 @@ function utcDay(date: string): Date | null {
 export function formatDate(date: string): string {
   const d = utcDay(date);
   return d ? DATE.format(d) : date;
+}
+
+/** An RFC 3339 UTC timestamp as `Dec 4, 2026, 00:30 UTC`; anything else unchanged. */
+export function formatTimestamp(timestamp: string): string {
+  const m = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.exec(timestamp);
+  return m ? `${formatDate(timestamp)}, ${m[1]} UTC` : timestamp;
 }
 
 /** A date as a short chart label, `Dec 3`; anything else unchanged. */

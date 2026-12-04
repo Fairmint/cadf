@@ -1,9 +1,19 @@
 import { AreaChart } from "@mantine/charts";
-import { Accordion, Code, Modal, ScrollArea, Stack, Table, Text } from "@mantine/core";
+import {
+  Accordion,
+  Code,
+  Modal,
+  ScrollArea,
+  Stack,
+  Table,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { type ReactNode, useState } from "react";
 import {
   compactValue,
+  dateOf,
   formatDate,
   formatDay,
   formatTimestamp,
@@ -11,34 +21,27 @@ import {
   heldState,
   shorten,
 } from "../lib/format";
-import type { Point, Series } from "../lib/series";
-import { CHECK_NAMES } from "../lib/session";
+import { type Point, pointProblems, type Series } from "../lib/series";
 import { InfoTip } from "./InfoTip";
 
-/** Label and value rows. */
+/** Label and value rows; a row whose value is null is left out. */
 function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
   return (
     <Table variant="vertical" layout="fixed" fz="sm">
       <Table.Tbody>
-        {rows.map(([label, value]) => (
-          <Table.Tr key={label}>
-            <Table.Th w={120}>{label}</Table.Th>
-            <Table.Td style={{ overflowWrap: "anywhere" }}>{value}</Table.Td>
-          </Table.Tr>
-        ))}
+        {rows
+          .filter(([, value]) => value !== null)
+          .map(([label, value]) => (
+            <Table.Tr key={label}>
+              <Table.Th w={120}>{label}</Table.Th>
+              <Table.Td style={{ overflowWrap: "anywhere", whiteSpace: "pre-line" }}>
+                {value}
+              </Table.Td>
+            </Table.Tr>
+          ))}
       </Table.Tbody>
     </Table>
   );
-}
-
-/** "All pass", or what did not: the checks that failed or did not run, the archive, a conflict. */
-function checksText(point: Point): string {
-  const notPassed: string[] = CHECK_NAMES.filter(
-    (name) => point.verification.checks[name].status !== "pass",
-  );
-  if (!point.archiveChecked || point.archiveProblems.length > 0) notPassed.push("archive");
-  if (notPassed.length > 0) return `Did not pass: ${notPassed.join(", ")}`;
-  return point.effective ? "All pass" : "All pass, but another copy was served with other bytes";
 }
 
 /** Everything about one value: its release and checks, its anchor and the item as served. */
@@ -53,8 +56,11 @@ function PointDetails({ point }: { point: Point }) {
         <Accordion.Panel>
           <Facts
             rows={[
-              ["Checks", checksText(point)],
-              ["Snapshot", formatDate(item.as_of)],
+              ["Checks", pointProblems(point).join("\n") || "All pass"],
+              [
+                "Snapshot",
+                dateOf(item.as_of) === item.release.value_as_of ? null : formatDate(item.as_of),
+              ],
               ["Released", formatTimestamp(item.release.released_at)],
               ["Next release", formatDate(held.nextRelease)],
               ["Held", held.reason ?? "No"],
@@ -79,9 +85,20 @@ function PointDetails({ point }: { point: Point }) {
         </Accordion.Item>
       ) : null}
       <Accordion.Item value="raw">
-        <Accordion.Control>Item as served</Accordion.Control>
+        <Accordion.Control>
+          {point.copies.length > 1 ? "Copies as served" : "Item as served"}
+        </Accordion.Control>
         <Accordion.Panel>
-          <Code block>{JSON.stringify(point.raw, null, 2)}</Code>
+          <Stack gap="xs">
+            {point.copies.map((raw) => {
+              const json = JSON.stringify(raw, null, 2);
+              return (
+                <Code key={json} block>
+                  {json}
+                </Code>
+              );
+            })}
+          </Stack>
         </Accordion.Panel>
       </Accordion.Item>
     </Accordion>
@@ -101,7 +118,16 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
     </>
   ) : null;
   return (
-    <Modal opened={series !== null} onClose={onClose} size="xl" fullScreen={phone} title={title}>
+    <Modal
+      opened={series !== null}
+      onClose={() => {
+        setPicked(null);
+        onClose();
+      }}
+      size="xl"
+      fullScreen={phone}
+      title={title}
+    >
       <Stack gap="md">
         {points.length > 1 ? (
           <AreaChart
@@ -140,7 +166,14 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
                   style={{ cursor: "pointer" }}
                 >
                   <Table.Td>
-                    {formatDate(p.item.release.value_as_of)}
+                    <UnstyledButton
+                      fz="sm"
+                      fw="inherit"
+                      aria-pressed={p === point}
+                      onClick={() => setPicked(p.key)}
+                    >
+                      {formatDate(p.item.release.value_as_of)}
+                    </UnstyledButton>
                     {p.item.replaces ? (
                       <Text span size="xs" c="dimmed" ml="xs">
                         corrected

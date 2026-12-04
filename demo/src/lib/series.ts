@@ -5,12 +5,17 @@
  * usable (verified, not in conflict, not replaced by a correction), so a chart
  * shows a value that failed as a gap instead of leaving it out.
  */
-import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import type { CadfItem, JsonObject, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describeMetric, dimensionsLabel } from "./format";
-import type { ItemRecord } from "./session";
+import { CHECK_NAMES, type ItemRecord } from "./session";
 
 /** A stored record with its typed item, and whether a consumer may use its value. */
-export type Point = ItemRecord & { readonly item: CadfItem; readonly effective: boolean };
+export type Point = ItemRecord & {
+  readonly item: CadfItem;
+  readonly effective: boolean;
+  /** Every copy held under this `item_id`: one, or more when it is in conflict. */
+  readonly copies: readonly JsonObject[];
+};
 
 export interface Series {
   /** The metric, then its dimensions when it has any. */
@@ -38,6 +43,8 @@ export function buildSeries(
   effectiveIds: ReadonlySet<string>,
   methodologies: ReadonlyMap<string, MethodologyFetch>,
 ): Series[] {
+  const copies = new Map<unknown, JsonObject[]>();
+  for (const { raw } of records) copies.set(raw.item_id, [...(copies.get(raw.item_id) ?? []), raw]);
   const groups = new Map<string, Map<string, Point>>();
   for (const record of records) {
     const item = record.verification.item;
@@ -46,6 +53,7 @@ export function buildSeries(
       ...record,
       item,
       effective: record.outcome === "added" && effectiveIds.has(item.item_id),
+      copies: copies.get(item.item_id) ?? [record.raw],
     };
     const key = seriesKey(item);
     const byDate = groups.get(key) ?? new Map<string, Point>();
@@ -75,4 +83,25 @@ export function buildSeries(
   });
   const rank = (s: Series) => order.get(s.key) ?? Number.MAX_SAFE_INTEGER;
   return series.sort((a, b) => rank(a) - rank(b) || (a.key < b.key ? -1 : 1));
+}
+
+/**
+ * Why a value cannot be used, or a check that did not run on it: one line per
+ * reason, empty when every check passed and the value is usable.
+ */
+export function pointProblems(point: Point): string[] {
+  const lines = CHECK_NAMES.flatMap((name) => {
+    const check = point.verification.checks[name];
+    if (check.status === "pass") return [];
+    return [`${name}: ${check.status === "skipped" ? "not run" : (check.problems[0] ?? "failed")}`];
+  });
+  if (!point.archiveChecked) lines.push("archive: not checked");
+  lines.push(...point.archiveProblems);
+  if (lines.length === 0 && !point.effective)
+    lines.push(
+      point.copies.length > 1
+        ? "conflict: another copy was served with other bytes"
+        : "replaced by a correction",
+    );
+  return lines;
 }
