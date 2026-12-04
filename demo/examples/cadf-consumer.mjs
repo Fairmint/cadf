@@ -15,12 +15,15 @@
  *
  * What it writes, in CADF_DATA_DIR:
  *   state.json   per base URL and feed_id: the poll cursor (and ETag) and the item store
- *   items.jsonl  one line per new verified item, append-only, with item_id and replaces
+ *   items.jsonl  one line per item when it first verifies (new, or a held copy that failed
+ *                earlier, say on a network error, and passed later), append-only, with
+ *                item_id and replaces
  *
- * Exit code 0 when every new item verified, 1 when any item failed a check or
- * an item_id was served with two different contents (a conflict), 2 when the
- * feed could not be read (the stored cursor is then unchanged, so the next
- * run retries safely).
+ * Exit code 0 when every held item is verified and no item_id is in conflict;
+ * 1 when an item failed a check in this run, a held copy is still not verified
+ * (each run checks those again), or an item_id was served with two different
+ * contents (a conflict); 2 when the feed could not be read (the stored cursor
+ * is then unchanged, so the next run retries safely).
  */
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -96,6 +99,8 @@ async function main() {
 
   let failed = 0;
   let lines = "";
+  /** @type {Set<string>} */
+  const written = new Set();
   for (const { raw, verification, archiveProblems, added } of result.items) {
     const ok = verification.ok && archiveProblems.length === 0;
     if (!ok) {
@@ -108,14 +113,21 @@ async function main() {
       ];
       console.error(`NOT VERIFIED ${String(raw.item_id)}: ${problems.join("; ")}`);
     }
-    if (added.outcome === "added" && ok && verification.item)
+    // New and verified, or a held copy that failed earlier and this replay of it passed.
+    const verifiedNow = added.outcome === "added" || (added.outcome === "replay" && added.upgraded);
+    if (verifiedNow && ok && verification.item && !written.has(verification.item.item_id)) {
+      written.add(verification.item.item_id);
       lines += outputLine(verification.item);
+    }
   }
-  // Copies that failed earlier for a network reason and passed this time.
-  for (const id of result.upgraded)
-    for (const copy of store.copiesOf(id))
-      if (copy.verified)
-        lines += outputLine(/** @type {CadfItem} */ (/** @type {unknown} */ (copy.raw)));
+  // Held copies that failed earlier (say on a network error) and passed this run's re-check.
+  for (const id of result.upgraded) {
+    if (written.has(id) || store.conflicts().has(id)) continue;
+    const copy = store.copiesOf(id).find((c) => c.verified);
+    if (!copy) continue;
+    written.add(id);
+    lines += outputLine(/** @type {CadfItem} */ (/** @type {unknown} */ (copy.raw)));
+  }
   for (const id of result.newlyConflicted)
     console.error(`CONFLICT ${id}: served with two different contents; no copy is used`);
   // A page's supersessions are not signed: they retire nothing on their own.
@@ -139,7 +151,13 @@ async function main() {
       `${result.items.filter((i) => i.added.outcome === "replay").length} replays skipped, ` +
       `${effective.length} effective (${corrections} corrections)`,
   );
-  return failed > 0 || store.conflicts().size > 0 ? 1 : 0;
+  const unverified = store.unverified();
+  if (unverified.length > 0)
+    console.error(
+      `${unverified.length} held ${unverified.length === 1 ? "copy is" : "copies are"} not verified yet: ` +
+        `${[...new Set(unverified.map((c) => c.item_id))].join(", ")} (checked again on the next run)`,
+    );
+  return failed > 0 || unverified.length > 0 || store.conflicts().size > 0 ? 1 : 0;
 }
 
 main().then(

@@ -44,9 +44,11 @@ export function IntegratePanel({
         <p>
           Run it once a day. It keeps the cursor and the item store in{" "}
           <code>cadf-data/state.json</code>, keyed by base URL and <code>feed_id</code>, and appends
-          each new verified item to <code>cadf-data/items.jsonl</code> with its <code>item_id</code>{" "}
-          and <code>replaces</code>. It exits 1 when an item fails a check or an id is served with
-          two different contents, and 2 when the feed cannot be read (the cursor is then unchanged).
+          each item to <code>cadf-data/items.jsonl</code> once it verifies, with its{" "}
+          <code>item_id</code> and <code>replaces</code>; a copy that failed on a network error is
+          checked again on every run and written when it passes. It exits 1 while an item fails a
+          check, a held copy is not verified yet, or an id is served with two different contents,
+          and 2 when the feed cannot be read (the cursor is then unchanged).
         </p>
         <CodeBlock
           language="js"

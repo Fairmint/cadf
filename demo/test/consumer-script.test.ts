@@ -131,3 +131,75 @@ describe("examples/cadf-consumer.mjs", () => {
     expect(run.stdout).toContain("5 effective (1 corrections)");
   });
 });
+
+async function itemIds(): Promise<string[]> {
+  try {
+    const text = await readFile(join(dir, "items.jsonl"), "utf8");
+    return text
+      .trim()
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => (JSON.parse(l) as { item_id: string }).item_id);
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return [];
+    throw e;
+  }
+}
+
+describe("examples/cadf-consumer.mjs with held copies that are not verified yet", () => {
+  const ARCHIVE = "/example-equity/archive/2026-12-31";
+  const METHODOLOGY = "/methodology/example-equity-0.1";
+
+  it("keeps exiting 1 while a held copy is unverified, and writes it once it verifies", async () => {
+    pub.items = pub.items.slice(0, 6);
+    pub.extraSupersessions = [];
+    dir = join(project, "cadf-data-archive-down");
+    pub.failPaths.add(ARCHIVE);
+    try {
+      const first = await runScript();
+      expect(first.code).toBe(1);
+      expect(await itemIds()).toEqual([]);
+      // The cursor moved past the items, which are still not verified.
+      const second = await runScript();
+      expect(second.stdout).toContain("0 received");
+      expect(second.code).toBe(1);
+      expect(await itemIds()).toEqual([]);
+    } finally {
+      pub.failPaths.clear();
+    }
+    const third = await runScript();
+    expect(third.code).toBe(0);
+    const ids = await itemIds();
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
+    const fourth = await runScript();
+    expect(fourth.code).toBe(0);
+    expect(await itemIds()).toHaveLength(6);
+  });
+
+  it("writes a copy upgraded by a polled replay, once", async () => {
+    const six = pub.items.slice(0, 6);
+    pub.items = six;
+    dir = join(project, "cadf-data-polled-replay");
+    pub.failPaths.add(METHODOLOGY);
+    try {
+      const first = await runScript();
+      expect(first.code).toBe(1);
+      expect(await itemIds()).toEqual([]);
+    } finally {
+      pub.failPaths.clear();
+    }
+    // The publisher serves the first item again, the same bytes, after the cursor.
+    pub.items = [...six, structuredClone(six[0] as (typeof six)[number])];
+    try {
+      const second = await runScript();
+      expect(second.stdout).toContain("1 received, 0 new, 1 replays skipped");
+      expect(second.code).toBe(0);
+      const ids = await itemIds();
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids).size).toBe(6);
+    } finally {
+      pub.items = six;
+    }
+  });
+});
