@@ -90,7 +90,7 @@
       }
     },
     {
-      "includes": ["scripts/**/*.ts"],
+      "includes": ["scripts/**/*.ts", "demo/examples/**"],
       "linter": {
         "rules": {
           "suspicious": {

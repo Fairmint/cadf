@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { buildReport } from "../src/lib/reports";
+import { ConsumerSession, cursorKey } from "../src/lib/session";
+import { BASE, example, fakePublisher } from "./fake-publisher";
+
+const CORRECTION = "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2";
+
+describe("ConsumerSession", () => {
+  it("runs every step of a first poll from start and verifies every item", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const updates: string[] = [];
+    const run = await session.run("first", (steps) => {
+      const running = steps.find((s) => s.status === "running");
+      if (running) updates.push(running.id);
+    });
+    expect(run.outcome).toBe("ok");
+    expect(run.steps.map((s) => [s.id, s.status])).toEqual([
+      ["discovery", "ok"],
+      ["keys", "ok"],
+      ["poll", "ok"],
+      ["verify", "ok"],
+      ["archive", "ok"],
+      ["store", "ok"],
+      ["cursor", "ok"],
+    ]);
+    expect(updates).toEqual(["discovery", "keys", "poll", "verify", "archive", "store", "cursor"]);
+    expect(run.counts).toMatchObject({
+      received: 6,
+      added: 6,
+      replays: 0,
+      conflicts: 0,
+      failed: 0,
+    });
+    // Each step lists the requests it made: the feed is walked from start, page by page.
+    const poll = run.steps.find((s) => s.id === "poll");
+    expect(poll?.requests.map((r) => new URL(r.url).search)).toEqual([
+      "?since=start",
+      "?since=i2",
+      "?since=i4",
+    ]);
+    const verify = run.steps.find((s) => s.id === "verify");
+    expect(verify?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/methodology/example-equity-0.1",
+    ]);
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/example-equity/archive/2026-12-31",
+    ]);
+    expect(session.state).toEqual({ cursor: "i6", etag: null });
+    // The correction replaces the item it corrects.
+    expect(session.effectiveIds().has(CORRECTION)).toBe(true);
+    expect(session.effectiveIds().has(CORRECTION.replace(/:r2$/, ""))).toBe(false);
+    expect(session.effectiveIds().size).toBe(5);
+    const cursor = run.steps.find((s) => s.id === "cursor");
+    expect(cursor?.details[0]).toContain(cursorKey(BASE, "example-equity"));
+  });
+
+  it("polls again from the stored cursor, then answers 304 with the stored ETag", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, "example-equity", pub.fetch);
+    await session.run("first");
+    pub.log.length = 0;
+    const again = await session.run("again");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i6");
+    expect(again.counts.received).toBe(0);
+    expect(session.state?.etag).toMatch(/^"[0-9a-f]{64}"$/);
+    pub.log.length = 0;
+    const idle = await session.run("again");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i6 (If-None-Match)");
+    expect(idle.steps.find((s) => s.id === "poll")?.summary).toContain("304");
+  });
+
+  it("says why no ETag was stored when the response did not expose one", async () => {
+    const pub = fakePublisher();
+    pub.exposeEtag = false;
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const again = await session.run("again");
+    expect(session.state?.etag).toBeNull();
+    const details = again.steps.find((s) => s.id === "poll")?.details.join(" ") ?? "";
+    expect(details).toContain("Access-Control-Expose-Headers");
+  });
+
+  it("skips replays when the feed is read from start into the same store", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const replay = await session.run("replay");
+    expect(replay.counts).toMatchObject({ received: 6, added: 0, replays: 6, conflicts: 0 });
+    expect(session.records).toHaveLength(6);
+  });
+
+  it("flags a conflict when an id comes back with other bytes, and never uses it", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const first = pub.items[0];
+    if (!first) throw new Error("no items");
+    pub.items[0] = { ...first, value: "999" };
+    const replay = await session.run("replay");
+    expect(replay.counts.conflicts).toBe(1);
+    expect(replay.outcome).toBe("warn");
+    const id = String(first.item_id);
+    expect(session.store.conflicts().has(id)).toBe(true);
+    expect(session.effectiveIds().has(id)).toBe(false);
+    expect(session.records.filter((r) => r.raw.item_id === id).map((r) => r.key)).toEqual([
+      id,
+      `${id}#2`,
+    ]);
+    const store = replay.steps.find((s) => s.id === "store");
+    expect(store?.details.join("\n")).toContain(`CONFLICT: ${id}`);
+  });
+
+  it("fails the verify step for a tampered item and does not count it effective", async () => {
+    const pub = fakePublisher();
+    const first = pub.items[0];
+    if (!first) throw new Error("no items");
+    pub.items[0] = { ...first, value: "1" };
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.steps.find((s) => s.id === "verify")?.status).toBe("fail");
+    expect(run.counts.failed).toBe(1);
+    expect(session.effectiveIds().has(String(first.item_id))).toBe(false);
+  });
+
+  it("stops at discovery when the base URL serves none, and keeps the cursor", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession("https://other.example.com", null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.outcome).toBe("fail");
+    expect(run.steps[0]?.status).toBe("fail");
+    expect(run.steps.slice(1).every((s) => s.status === "skipped")).toBe(true);
+    expect(session.state).toBeNull();
+  });
+
+  it("asks for a feed when discovery lists several and none was named", async () => {
+    const pub = fakePublisher();
+    const discovery = example("discovery.json");
+    const feeds = discovery.feeds as object[];
+    const second = { ...(feeds[0] as object), feed_id: "example-other" };
+    const fetch: typeof pub.fetch = async (url, init) => {
+      if (url.endsWith("/.well-known/canton-asset-feed.json"))
+        return {
+          status: 200,
+          headers: { get: () => null },
+          text: async () => JSON.stringify({ ...discovery, feeds: [...feeds, second] }),
+        };
+      return pub.fetch(url, init);
+    };
+    const session = new ConsumerSession(BASE, null, fetch);
+    const run = await session.run("first");
+    expect(run.outcome).toBe("pick-feed");
+    expect(session.discovery?.document.feeds.map((f) => f.feed_id)).toEqual([
+      "example-equity",
+      "example-other",
+    ]);
+  });
+
+  it("builds the report: one date, one snapshot, archive checked", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const report = buildReport(session.records, session.archives);
+    expect(report.unreadable).toEqual([]);
+    expect(report.dates.map((d) => d.date)).toEqual(["2026-12-31"]);
+    const snapshots = report.dates[0]?.snapshots ?? [];
+    expect(snapshots.map((s) => [s.revision, s.archiveOk, s.items.length])).toEqual([
+      ["1", true, 5],
+      ["2", true, 1],
+    ]);
+    expect(snapshots[1]?.supersedes).toBe(snapshots[0]?.contractId);
+  });
+});

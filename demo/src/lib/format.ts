@@ -1,0 +1,115 @@
+/**
+ * Display helpers for served items. They read only what the item itself
+ * carries (its value, unit, `release` and `privacy.suppression`), so they
+ * show exactly what a public consumer sees.
+ */
+import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+
+type Methodology = Extract<MethodologyFetch, { ok: true }>["methodology"];
+
+function groupThousands(digits: string): string {
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/** A CADF decimal string, formatted exactly (no float rounding), with its unit. */
+export function formatValue(value: string, unit: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!m) return `${value} ${unit}`;
+  const [, sign = "", whole = "0", fraction] = m;
+  const number = `${groupThousands(whole)}${fraction ? `.${fraction}` : ""}`;
+  switch (unit) {
+    case "usd":
+      return `${sign}$${number}`;
+    case "count":
+      return `${sign}${number}`;
+    case "cc":
+      return `${sign}${number} CC`;
+    default:
+      return `${sign}${number} ${unit}`;
+  }
+}
+
+/** An RFC 3339 UTC timestamp as `YYYY-MM-DD HH:MM UTC`; anything else unchanged. */
+export function formatTimestamp(timestamp: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(timestamp);
+  return m ? `${m[1]} ${m[2]} UTC` : timestamp;
+}
+
+/** The UTC date of an RFC 3339 timestamp. */
+export function dateOf(timestamp: string): string {
+  return timestamp.slice(0, 10);
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** `N` from a `lag_days-N` part of `privacy.suppression` (SPEC 4.3); 0 without one. */
+export function lagDaysOf(suppression: string): number {
+  const m = /(?:^|; )lag_days-(\d+)(?:;|$)/.exec(suppression);
+  return m ? Number(m[1]) : 0;
+}
+
+export interface HeldState {
+  /** True when the item repeats an earlier release (SPEC 4.2). */
+  readonly held: boolean;
+  /** Why, in words, from the served `release` and `privacy.suppression`; null when not held. */
+  readonly reason: string | null;
+  /** `release.next_release_not_before`, or a note when it is null. */
+  readonly nextRelease: string;
+}
+
+/**
+ * SPEC 4.2: on a day the rule does not release, the item repeats the last
+ * released value with its old `value_as_of`. A release on snapshot day D
+ * with a lag of N days has `value_as_of` D - N, so an older one is held.
+ */
+export function heldState(item: CadfItem): HeldState {
+  const suppression = item.privacy.suppression;
+  const releasedFor = addDays(dateOf(item.as_of), -lagDaysOf(suppression));
+  const held = item.release.value_as_of < releasedFor;
+  const nextRelease = item.release.next_release_not_before ?? "not scheduled (frozen)";
+  if (!held) return { held: false, reason: null, nextRelease };
+  const frozen = /(?:^|; )freeze(?:;|$)/.test(suppression);
+  const reason = frozen
+    ? `Frozen by the publisher at the value as of ${item.release.value_as_of}`
+    : item.release.schedule === "quarter_start"
+      ? `Released once a quarter; the value as of ${item.release.value_as_of} is repeated until the next release`
+      : `Not released since ${item.release.value_as_of} (${item.release.schedule} schedule)`;
+  return { held: true, reason, nextRelease };
+}
+
+export interface MetricInfo {
+  readonly name: string;
+  readonly description: string | null;
+}
+
+function humanizeKey(metric: string): string {
+  const name = metric.slice(metric.indexOf("/") + 1).replace(/_/g, " ");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** A metric's readable name and description from the methodology the item cites. */
+export function describeMetric(metric: string, methodology: Methodology | null): MetricInfo {
+  const entry = methodology?.metrics.find((m) => m.key === metric);
+  const description = entry?.description ?? null;
+  const lead = description ? /^([^:.]{3,48}):\s/.exec(description)?.[1] : undefined;
+  return { name: lead ?? humanizeKey(metric), description };
+}
+
+/** `key=value` pairs sorted by key, or `all` (the item id's `<dims>`, SPEC 3.1). */
+export function dimensionsLabel(dimensions: Readonly<Record<string, string>>): string {
+  const keys = Object.keys(dimensions).sort();
+  return keys.length === 0 ? "all" : keys.map((k) => `${k}=${dimensions[k] ?? ""}`).join(",");
+}
+
+/** A long id or hash with its middle elided. */
+export function shorten(value: string, keep = 10): string {
+  return value.length <= keep * 2 + 1 ? value : `${value.slice(0, keep)}…${value.slice(-keep)}`;
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}

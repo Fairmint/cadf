@@ -16,6 +16,7 @@ and its reference tooling. Apache-2.0.
 | [`src/`](src/) | `@fairmint/cadf`, the TypeScript library and the `cadf` CLI (below); changes in [`CHANGELOG.md`](CHANGELOG.md) |
 | [`daml/`](daml/) | `CadfDeclaration`, the contract that anchors each feed snapshot on the ledger, with its Daml Script tests |
 | [`daml-js/`](daml-js/) | Its Daml JS bindings (generated), shipped as `@fairmint/cadf/daml-js` |
+| [`demo/`](demo/) | The public demo site: what a consumer does to pull, verify and store a feed, run live in the browser (below) |
 
 ## Releases
 
@@ -131,6 +132,15 @@ const { state, items } = await syncFeed({ discovery, feed, store, state: null })
 // Store `state` and `store.toJSON()`; pass them back on the next sync.
 const current = store.effective(); // verified, deduplicated, corrections applied
 ```
+
+### Demo site
+
+[`demo/`](demo/README.md) is a public site that runs this consumer in the browser against a live feed
+(DevNet by default, or any publisher's base URL), step by step with every HTTP request, shows the
+verified reports, and gives a complete Node.js consumer script
+([`demo/examples/cadf-consumer.mjs`](demo/examples/cadf-consumer.mjs)) and the consumer checklist.
+It builds from `src/` and deploys to GitHub Pages from `main`
+([`.github/workflows/pages.yml`](.github/workflows/pages.yml)).
 
 ### Write a metric source
 

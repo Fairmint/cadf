@@ -1,0 +1,137 @@
+import type { CadfItem } from "@fairmint/cadf/consumer";
+import { describe, expect, it } from "vitest";
+import {
+  describeMetric,
+  dimensionsLabel,
+  formatValue,
+  heldState,
+  lagDaysOf,
+  shorten,
+} from "../src/lib/format";
+import {
+  baseUrlProblem,
+  DEVNET_BASE_URL,
+  searchFor,
+  sourceFromParam,
+  sourceToParam,
+} from "../src/lib/source";
+import { example } from "./fake-publisher";
+
+function item(overrides: {
+  as_of?: string;
+  suppression?: string;
+  release?: Partial<CadfItem["release"]>;
+}): CadfItem {
+  const base = structuredClone(example("item.json")) as unknown as CadfItem;
+  return {
+    ...base,
+    as_of: overrides.as_of ?? "2026-12-31T23:59:59Z",
+    privacy: { ...base.privacy, suppression: overrides.suppression ?? "daily" },
+    release: {
+      schedule: "daily",
+      value_as_of: "2026-12-31",
+      released_at: "2027-01-01T00:31:10Z",
+      next_release_not_before: "2027-01-02",
+      ...overrides.release,
+    },
+  };
+}
+
+describe("source", () => {
+  it("defaults to DevNet and reads ?feed=", () => {
+    expect(sourceFromParam(null)).toMatchObject({ kind: "devnet", baseUrl: DEVNET_BASE_URL });
+    expect(sourceFromParam("devnet")).toMatchObject({ kind: "devnet" });
+    expect(sourceFromParam(`${DEVNET_BASE_URL}/`)).toMatchObject({ kind: "devnet" });
+    expect(sourceFromParam("mainnet")).toMatchObject({ kind: "mainnet", baseUrl: "" });
+    expect(sourceFromParam("https://feed.example.com/cadf/")).toMatchObject({
+      kind: "custom",
+      baseUrl: "https://feed.example.com/cadf",
+    });
+  });
+
+  it("never selects a URL that is not absolute http(s)", () => {
+    for (const bad of [
+      "javascript:alert(1)",
+      "ftp://feed.example.com",
+      "feed.example.com",
+      "/cadf",
+      "data:text/plain,x",
+      "https://user:pw@feed.example.com",
+      "https://feed.example.com/?x=1",
+    ]) {
+      expect(baseUrlProblem(bad), bad).not.toBeNull();
+      expect(sourceFromParam(bad)).toMatchObject({ kind: "custom", baseUrl: "", draft: bad });
+    }
+    expect(baseUrlProblem("http://localhost:3000/cadf")).toBeNull();
+    expect(baseUrlProblem("https://feed.example.com")).toBeNull();
+  });
+
+  it("round-trips a source through the query string", () => {
+    const custom = { kind: "custom", baseUrl: "https://feed.example.com" } as const;
+    expect(sourceToParam({ kind: "devnet", baseUrl: DEVNET_BASE_URL }, "")).toBeNull();
+    expect(sourceToParam({ kind: "mainnet", baseUrl: "" }, "")).toBe("mainnet");
+    expect(searchFor("?x=1", custom, "", "example-equity")).toBe(
+      "?x=1&feed=https%3A%2F%2Ffeed.example.com&feed_id=example-equity",
+    );
+    expect(searchFor("?feed=mainnet&feed_id=a", { kind: "devnet", baseUrl: "" }, "", null)).toBe(
+      "",
+    );
+    const search = searchFor("", custom, "", null);
+    expect(sourceFromParam(new URLSearchParams(search).get("feed"))).toMatchObject(custom);
+  });
+});
+
+describe("format", () => {
+  it("formats decimal strings exactly", () => {
+    expect(formatValue("1234567.891", "usd")).toBe("$1,234,567.891");
+    expect(formatValue("-1500", "usd")).toBe("-$1,500");
+    expect(formatValue("12", "count")).toBe("12");
+    expect(formatValue("100000000000000000001", "cc")).toBe("100,000,000,000,000,000,001 CC");
+    expect(formatValue("7", "shares")).toBe("7 shares");
+  });
+
+  it("tells a released value from a held one (SPEC 4.2)", () => {
+    expect(heldState(item({})).held).toBe(false);
+    expect(lagDaysOf("daily; lag_days-2; never_decrease")).toBe(2);
+    expect(
+      heldState(item({ suppression: "daily; lag_days-2", release: { value_as_of: "2026-12-29" } }))
+        .held,
+    ).toBe(false);
+    const held = heldState(
+      item({
+        suppression: "quarter_start; round_down-100",
+        release: {
+          schedule: "quarter_start",
+          value_as_of: "2026-09-30",
+          next_release_not_before: "2027-01-01",
+        },
+      }),
+    );
+    expect(held).toMatchObject({ held: true, nextRelease: "2027-01-01" });
+    expect(held.reason).toContain("once a quarter");
+    const frozen = heldState(
+      item({
+        suppression: "daily; freeze",
+        release: { value_as_of: "2026-11-30", next_release_not_before: null },
+      }),
+    );
+    expect(frozen.reason).toContain("Frozen");
+    expect(frozen.nextRelease).toContain("frozen");
+  });
+
+  it("names metrics from the methodology", () => {
+    const methodology = {
+      metrics: [
+        { key: "example.com/cap_tables_count", description: "Cap tables: registers held." },
+      ],
+    } as unknown as Parameters<typeof describeMetric>[1];
+    expect(describeMetric("example.com/cap_tables_count", methodology)).toEqual({
+      name: "Cap tables",
+      description: "Cap tables: registers held.",
+    });
+    expect(describeMetric("equity/holders_count", null).name).toBe("Holders count");
+    expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
+    expect(dimensionsLabel({})).toBe("all");
+    expect(shorten("abcdefghijklmnopqrstuvwxyz", 3)).toBe("abc…xyz");
+  });
+});

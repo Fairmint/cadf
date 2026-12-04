@@ -6,6 +6,8 @@
 #   browser (test/consumer/browser-bundle.test.ts checks the source the same way). (daml.yml checks daml-js/,
 #   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
+# - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
+#   the build) and the static build. pages.yml deploys it from main. biome in check covers demo/ too.
 #
 # The Daml package has its own workflow (daml.yml); a change only under daml/ does not run this one.
 #
@@ -128,6 +130,40 @@ jobs:
             lookupTemplate(`${packageId}:Cadf.Declaration:CadfDeclaration`);
             console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
           '
+
+  demo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: |
+          bun install --frozen-lockfile
+          bun install --frozen-lockfile --cwd demo
+
+      # The demo's tests run examples/cadf-consumer.mjs against the package build.
+      - name: Build the package
+        run: bun run build
+
+      - name: Typecheck
+        working-directory: demo
+        run: bun run typecheck
+
+      - name: Test
+        working-directory: demo
+        run: npm test
+
+      - name: Build the site
+        working-directory: demo
+        run: bun run build
 
   test:
     runs-on: ubuntu-24.04

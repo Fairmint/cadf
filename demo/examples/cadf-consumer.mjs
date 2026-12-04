@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// @ts-check
+/**
+ * A complete CADF consumer: pull, verify and store one feed. Run it once a
+ * day (cron, a scheduled job); each run reads only what was published since
+ * the last one.
+ *
+ *   npm install @fairmint/cadf
+ *   node cadf-consumer.mjs
+ *
+ * Node.js 22 or later. Configuration (all optional):
+ *   CADF_BASE_URL   the publisher's base URL (its discovery document is under it)
+ *   CADF_FEED_ID    the feed to follow; may be empty when the publisher lists one feed
+ *   CADF_DATA_DIR   where the cursor, the store and the output go (default ./cadf-data)
+ *
+ * What it writes, in CADF_DATA_DIR:
+ *   state.json   per base URL and feed_id: the poll cursor (and ETag) and the item store
+ *   items.jsonl  one line per new verified item, append-only, with item_id and replaces
+ *
+ * Exit code 0 when every new item verified, 1 when any item failed a check or
+ * an item_id was served with two different contents (a conflict), 2 when the
+ * feed could not be read (the stored cursor is then unchanged, so the next
+ * run retries safely).
+ */
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { discover, ItemStore, selectFeed, syncFeed } from "@fairmint/cadf/consumer";
+
+const BASE_URL = process.env.CADF_BASE_URL || "https://apiv2.dev.fairmint.co/cadf";
+const FEED_ID = process.env.CADF_FEED_ID || "";
+const DATA_DIR = process.env.CADF_DATA_DIR || "cadf-data";
+
+const STATE_FILE = join(DATA_DIR, "state.json");
+const ITEMS_FILE = join(DATA_DIR, "items.jsonl");
+
+/**
+ * @typedef {import("@fairmint/cadf/consumer").PollState} PollState
+ * @typedef {import("@fairmint/cadf/consumer").ItemStoreState} ItemStoreState
+ * @typedef {import("@fairmint/cadf/consumer").CadfItem} CadfItem
+ * @typedef {{ poll: PollState | null, store: ItemStoreState | null }} FeedState
+ */
+
+/** @returns {Promise<Record<string, FeedState>>} */
+async function readState() {
+  try {
+    return JSON.parse(await readFile(STATE_FILE, "utf8"));
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return {};
+    throw e;
+  }
+}
+
+/**
+ * Written to a temporary file and renamed, so a crash never leaves half a state file.
+ * @param {Record<string, FeedState>} state
+ */
+async function writeState(state) {
+  await writeFile(`${STATE_FILE}.tmp`, `${JSON.stringify(state)}\n`);
+  await rename(`${STATE_FILE}.tmp`, STATE_FILE);
+}
+
+/** @param {CadfItem} item */
+function outputLine(item) {
+  return `${JSON.stringify({
+    item_id: item.item_id,
+    replaces: item.replaces ?? null,
+    feed_id: item.feed_id,
+    metric: item.metric,
+    dimensions: item.dimensions,
+    value: item.value,
+    unit: item.unit,
+    as_of: item.as_of,
+    value_as_of: item.release.value_as_of,
+    next_release_not_before: item.release.next_release_not_before,
+    item,
+  })}\n`;
+}
+
+async function main() {
+  await mkdir(DATA_DIR, { recursive: true });
+
+  // 1. Discovery: every other URL (feed pages, archive, methodology) comes from it.
+  const discovery = await discover(BASE_URL);
+  const feed = selectFeed(discovery, FEED_ID || undefined);
+  const key = `${BASE_URL} ${feed.feed_id}`;
+
+  // 2. The stored cursor and item store for this base URL and feed.
+  const all = await readState();
+  const saved = all[key] ?? { poll: null, store: null };
+  const store = saved.store ? ItemStore.fromJSON(saved.store) : new ItemStore();
+
+  // 3. Poll from the cursor (`start` the first time, with If-None-Match after an
+  //    empty page), verify every item and bind it to its archived snapshot, and
+  //    add it to the store: replays are skipped, conflicts flagged.
+  const result = await syncFeed({ discovery, feed, store, state: saved.poll });
+
+  let failed = 0;
+  let lines = "";
+  for (const { raw, verification, archiveProblems, added } of result.items) {
+    const ok = verification.ok && archiveProblems.length === 0;
+    if (!ok) {
+      failed++;
+      const problems = [
+        ...Object.entries(verification.checks).flatMap(([name, c]) =>
+          c.status === "fail" ? c.problems.map((p) => `${name}: ${p}`) : [],
+        ),
+        ...archiveProblems.map((p) => `archive: ${p}`),
+      ];
+      console.error(`NOT VERIFIED ${String(raw.item_id)}: ${problems.join("; ")}`);
+    }
+    if (added.outcome === "added" && ok && verification.item)
+      lines += outputLine(verification.item);
+  }
+  // Copies that failed earlier for a network reason and passed this time.
+  for (const id of result.upgraded)
+    for (const copy of store.copiesOf(id))
+      if (copy.verified)
+        lines += outputLine(/** @type {CadfItem} */ (/** @type {unknown} */ (copy.raw)));
+  for (const id of result.newlyConflicted)
+    console.error(`CONFLICT ${id}: served with two different contents; no copy is used`);
+
+  // 4. Items first, then the cursor: after a crash in between, the next run
+  //    polls the same items again. Readers of items.jsonl dedupe on item_id.
+  if (lines) await appendFile(ITEMS_FILE, lines);
+  all[key] = { poll: result.state, store: store.toJSON() };
+  await writeState(all);
+
+  const effective = store.effective();
+  const corrections = effective.filter((s) => typeof s.raw.replaces === "string").length;
+  console.log(
+    `${feed.feed_id}: ${result.notModified ? "not modified" : `${result.items.length} received`}, ` +
+      `${result.items.filter((i) => i.added.outcome === "added").length} new, ` +
+      `${result.items.filter((i) => i.added.outcome === "replay").length} replays skipped, ` +
+      `${effective.length} effective (${corrections} corrections)`,
+  );
+  return failed > 0 || store.conflicts().size > 0 ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(2);
+  },
+);

@@ -1,0 +1,119 @@
+/**
+ * Runs examples/cadf-consumer.mjs, the script the Integrate tab shows, as a
+ * consumer would: copied into a project of its own whose
+ * `node_modules/@fairmint/cadf` is this repository (so it imports the build:
+ * `bun run build` at the repository root first), and run with `node`
+ * several times against the synthetic example publisher.
+ */
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BASE, type FakePublisher, fakePublisher } from "./fake-publisher";
+
+const SCRIPT = fileURLToPath(new URL("../examples/cadf-consumer.mjs", import.meta.url));
+const PRELOAD = fileURLToPath(new URL("./redirect-fetch.mjs", import.meta.url));
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
+const BUILD = join(REPO, "dist/consumer/index.js");
+
+let server: Server;
+let origin: string;
+let pub: FakePublisher;
+let project: string;
+let dir: string;
+
+beforeAll(async () => {
+  if (!existsSync(BUILD))
+    throw new Error("the package is not built: run `bun run build` at the repository root");
+  pub = fakePublisher();
+  server = createServer(async (req, res) => {
+    const headers: Record<string, string> = {};
+    const inm = req.headers["if-none-match"];
+    if (typeof inm === "string") headers["if-none-match"] = inm;
+    const r = await pub.fetch(`${BASE}${req.url ?? "/"}`, { method: "GET", headers });
+    const etag = r.headers.get("etag");
+    res.writeHead(r.status, etag ? { etag } : {});
+    res.end(await r.text());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  project = await mkdtemp(join(tmpdir(), "cadf-consumer-"));
+  await mkdir(join(project, "node_modules/@fairmint"), { recursive: true });
+  await symlink(REPO, join(project, "node_modules/@fairmint/cadf"), "dir");
+  await copyFile(SCRIPT, join(project, "cadf-consumer.mjs"));
+  dir = join(project, "cadf-data");
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await rm(project, { recursive: true, force: true });
+});
+
+function runScript(): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--import", PRELOAD, "cadf-consumer.mjs"], {
+      cwd: project,
+      env: {
+        ...process.env,
+        CADF_BASE_URL: BASE,
+        CADF_FEED_ID: "example-equity",
+        CADF_DATA_DIR: dir,
+        CADF_TEST_ORIGIN: origin,
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => {
+      stdout += d;
+    });
+    child.stderr.on("data", (d) => {
+      stderr += d;
+    });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+describe("examples/cadf-consumer.mjs", () => {
+  it("pulls, verifies and stores the feed, then polls from the stored cursor", async () => {
+    const first = await runScript();
+    expect(first.stderr).toBe("");
+    expect(first.code).toBe(0);
+    expect(first.stdout).toContain(
+      "example-equity: 6 received, 6 new, 0 replays skipped, 5 effective (1 corrections)",
+    );
+    const lines = (await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n");
+    const rows = lines.map((l) => JSON.parse(l) as { item_id: string; replaces: string | null });
+    expect(rows).toHaveLength(6);
+    expect(rows.filter((r) => r.replaces !== null)).toHaveLength(1);
+
+    const state = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
+    expect(Object.keys(state)).toEqual([`${BASE} example-equity`]);
+    expect(state[`${BASE} example-equity`].poll).toEqual({ cursor: "i6", etag: null });
+
+    pub.log.length = 0;
+    const second = await runScript();
+    expect(second.code).toBe(0);
+    expect(second.stdout).toContain("example-equity: 0 received, 0 new");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i6");
+    const third = await runScript();
+    expect(third.stdout).toContain("not modified");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i6 (If-None-Match)");
+    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
+  });
+
+  it("exits 1 and writes nothing for an item that fails verification", async () => {
+    const tampered = pub.items[0];
+    if (!tampered) throw new Error("no items");
+    pub.items.push({ ...tampered, item_id: `${String(tampered.item_id)}:r3`, value: "1" });
+    const run = await runScript();
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain("NOT VERIFIED");
+    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
+  });
+});
