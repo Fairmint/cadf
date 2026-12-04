@@ -44,7 +44,7 @@ const current = store.effective(); // verified, unconflicted, corrections applie
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
 | Poll | `pollFeed(feed, state)` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304` |
 | Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry, the release block and the profile |
-| Check a date | `verifyArchive(feed, date, { bind })` | VERIFY "Check a snapshot": each revision's root rebuilt from its items and padding, the `supersedes` chain, each archived item's signature and inclusion, and each item in `bind` matched to the archived item under the declaration its anchor names |
+| Check a date | `verifyArchive(feed, date, { bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
 | Keep items | `ItemStore` | Deduplicates on `item_id`; applies corrections |
 | All of it | `syncFeed` | Poll, check, bind, store |
 
@@ -64,9 +64,11 @@ Consumers dedupe on `item_id`, and a publisher never serves two different items 
 | A held id with other bytes | `conflict`: the copy is kept beside the others, nothing is replaced, and the id is flagged for good |
 | An item with no canonical form (a JSON number, an unpaired surrogate) | `conflict`: it can never be compared, so its id is flagged, and any later copy under it stays conflicted |
 
-A flagged id is never effective: which copy is the publisher's is unknown. A correction
-(`replaces`, or a page's `supersessions`) retires the item it replaces once the correction is held
-([SPEC 8](../spec/SPEC.md#8-corrections)).
+A flagged id is never effective: which copy is the publisher's is unknown. A correction retires the
+item its signed `replaces` names once a verified copy of it is held
+([SPEC 8](../spec/SPEC.md#8-corrections)). A page's `supersessions` are not signed and retire nothing
+on their own: one no verified correction confirms is listed by `store.unconfirmedSupersessions()`
+(and, for the pages a sync read, `SyncResult.unconfirmedSupersessions`), worth a warning.
 
 ## What verification proves
 
