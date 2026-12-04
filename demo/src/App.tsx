@@ -1,11 +1,29 @@
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ChecklistPanel } from "./components/ChecklistPanel";
-import { FeedList, FeedPicker } from "./components/FeedPicker";
-import { IntegratePanel } from "./components/IntegratePanel";
-import { ReportsPanel } from "./components/ReportsPanel";
-import { RunPanel } from "./components/RunPanel";
-import { Callout } from "./components/ui";
-import { ConsumerSession, type RunMode, type Step } from "./lib/session";
+import {
+  Alert,
+  Anchor,
+  Button,
+  Card,
+  Container,
+  Group,
+  Loader,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Skeleton,
+  Stack,
+  Tabs,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { type FormEvent, useEffect, useState } from "react";
+import { CodePanel } from "./components/CodePanel";
+import { MetricCard } from "./components/MetricCard";
+import { MetricDetail } from "./components/MetricDetail";
+import { VerifyDrawer } from "./components/VerifyDrawer";
+import { formatDate, plural } from "./lib/format";
+import { buildSeries } from "./lib/series";
 import {
   baseUrlProblem,
   DEVNET_BASE_URL,
@@ -15,265 +33,239 @@ import {
   searchFor,
   sourceFromParam,
 } from "./lib/source";
-import { TABS, type TabId, tabFromHash } from "./lib/tabs";
+import { type TabId, tabFromHash } from "./lib/tabs";
+import { useConsumer } from "./lib/useConsumer";
 
-function initial() {
+const REPO = "https://github.com/Fairmint/cadf";
+
+interface Selection {
+  readonly source: Source;
+  /** What the reader typed for a custom URL, kept in `?feed=` even while it is invalid. */
+  readonly draft: string;
+  readonly feedId: string | null;
+}
+
+function initialSelection(): Selection {
   const params = new URLSearchParams(window.location.search);
   const { draft, ...source } = sourceFromParam(params.get("feed"));
-  return { source: source as Source, draft, feedId: params.get("feed_id") };
+  return { source, draft, feedId: params.get("feed_id") };
 }
 
 export function App() {
-  const [{ source, draft: loadedDraft, feedId }, setSelection] = useState(initial);
-  const [draft, setDraft] = useState(loadedDraft);
-  const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash) ?? "run");
-  const [session, setSession] = useState<ConsumerSession | null>(null);
-  const [steps, setSteps] = useState<readonly Step[]>([]);
-  const [activeMode, setActiveMode] = useState<RunMode | null>(null);
-  const [, setVersion] = useState(0);
-  const sessionRef = useRef<ConsumerSession | null>(null);
-  const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
+  const [selection, setSelection] = useState(initialSelection);
+  const { source, feedId } = selection;
+  const [draft, setDraft] = useState(selection.draft);
+  const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash) ?? "metrics");
+  const [drawerOpened, drawer] = useDisclosure(false);
+  const [openSeries, setOpenSeries] = useState<string | null>(null);
+  const { session, steps, busy, run, restart } = useConsumer(source.baseUrl, feedId);
 
-  const run = useCallback(async (target: ConsumerSession, mode: RunMode) => {
-    setActiveMode(mode);
-    await target.run(mode, (next) => {
-      if (sessionRef.current === target) setSteps(next);
-    });
-    if (sessionRef.current === target) {
-      setActiveMode(null);
-      setVersion((v) => v + 1);
-    }
-  }, []);
-
-  const start = useCallback(
-    (baseUrl: string, feed: string | null) => {
-      if (baseUrl === "" || baseUrlProblem(baseUrl) !== null) {
-        sessionRef.current = null;
-        setSession(null);
-        setSteps([]);
-        setActiveMode(null);
-        return;
-      }
-      const next = new ConsumerSession(baseUrl, feed);
-      sessionRef.current = next;
-      setSession(next);
-      setSteps([]);
-      void run(next, "first");
-    },
-    [run],
-  );
-
-  // A new publisher or feed: write it to the URL and start a new consumer.
+  // Keep the publisher and feed in the URL, so a link opens the same view.
   useEffect(() => {
-    const search = searchFor(window.location.search, source, loadedDraft, feedId);
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${search}${window.location.hash}`,
-    );
-    start(source.baseUrl, feedId);
-  }, [source, loadedDraft, feedId, start]);
+    const { pathname, search, hash } = window.location;
+    const next = searchFor(search, selection.source, selection.draft, selection.feedId);
+    window.history.replaceState(null, "", `${pathname}${next}${hash}`);
+  }, [selection]);
 
-  useEffect(() => {
-    // Only a hash that names a tab switches tabs: a snapshot anchor (#snapshot-…) keeps the
-    // current tab, so following it scrolls to the snapshot instead of unmounting it.
-    const onHash = () => {
-      const named = tabFromHash(window.location.hash);
-      if (named !== null) setTab(named);
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-
-  const selectTab = (id: TabId, focus = false) => {
+  const selectTab = (value: string | null) => {
+    const id = tabFromHash(value ?? "");
+    if (!id) return;
     setTab(id);
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${window.location.search}#${id}`,
-    );
-    if (focus) tabRefs.current[id]?.focus();
-  };
-
-  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const i = TABS.findIndex((t) => t.id === tab);
-    const keys: Record<string, number> = {
-      ArrowRight: (i + 1) % TABS.length,
-      ArrowLeft: (i - 1 + TABS.length) % TABS.length,
-      Home: 0,
-      End: TABS.length - 1,
-    };
-    const next = keys[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    const t = TABS[next];
-    if (t) selectTab(t.id, true);
+    window.history.replaceState(null, "", `#${id}`);
   };
 
   const pick = (kind: SourceKind) => {
-    if (kind === "devnet")
-      setSelection({ source: { kind, baseUrl: DEVNET_BASE_URL }, draft, feedId: null });
-    else if (kind === "mainnet")
-      setSelection({ source: { kind, baseUrl: "" }, draft, feedId: null });
-    else {
-      const url = normalizeBaseUrl(draft);
-      setSelection({
-        source: { kind, baseUrl: baseUrlProblem(url) === null ? url : "" },
-        draft,
-        feedId: null,
-      });
-    }
+    const url = normalizeBaseUrl(draft);
+    const baseUrl =
+      kind === "devnet" ? DEVNET_BASE_URL : kind === "custom" && !baseUrlProblem(url) ? url : "";
+    setSelection({ source: { kind, baseUrl }, draft, feedId: null });
   };
 
-  const load = () => {
+  const load = (event: FormEvent) => {
+    event.preventDefault();
     const url = normalizeBaseUrl(draft);
     if (baseUrlProblem(url) !== null) return;
-    if (url === source.baseUrl && session) {
-      start(url, feedId);
-      return;
-    }
-    setSelection({
-      source: { kind: url === DEVNET_BASE_URL ? "devnet" : "custom", baseUrl: url },
-      draft,
-      feedId: null,
-    });
+    if (url === source.baseUrl) restart();
+    else setSelection({ source: { kind: "custom", baseUrl: url }, draft, feedId: null });
   };
 
-  const selectFeed = (id: string) => setSelection({ source, draft, feedId: id });
-
-  const discovery = session?.discovery ?? null;
-  const feeds = discovery?.document.feeds ?? [];
+  const discovery = session?.discovery?.document ?? null;
   const feed = session?.feed ?? null;
   const lastRun = session?.runs.at(-1);
-  const effectiveIds = session?.effectiveIds() ?? new Set<string>();
-  const replacedBy = new Map<string, string>();
-  for (const r of session?.records ?? []) {
-    const id = r.raw.item_id;
-    if (typeof id !== "string") continue;
-    const by = session?.store.replacementsOf(id)[0];
-    if (by) replacedBy.set(id, by);
-  }
-  const baseUrl = source.baseUrl || (source.kind === "devnet" ? DEVNET_BASE_URL : "");
-  const codeBase = baseUrl || "https://feed.example.com";
+  const series = session ? buildSeries(session.effectiveRecords(), session.methodologyDocs) : [];
+  const latest = series.flatMap((s) => s.points.map((p) => p.item.as_of)).sort().at(-1);
+  const failedStep = lastRun?.steps.find((s) => s.status === "fail");
+  const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
+
+  const status = busy
+    ? { color: "gray", label: "Verifying…" }
+    : lastRun?.outcome === "ok"
+      ? { color: "teal", label: `${plural(session?.records.length ?? 0, "item")} verified` }
+      : lastRun?.outcome === "warn"
+        ? { color: "yellow", label: "Verified with warnings" }
+        : lastRun?.outcome === "fail"
+          ? { color: "red", label: "Verification failed" }
+          : { color: "gray", label: "Verification" };
 
   return (
-    <>
-      <a className="skip-link" href="#main">
-        Skip to content
-      </a>
-      <header className="site-header">
-        <div className="wrap">
-          <p className="eyebrow">Canton Asset Data Feed</p>
-          <h1>What a CADF consumer does</h1>
-          <p className="lead">
-            A CADF feed publishes signed aggregate metrics about assets on Canton, each committed in
-            a Merkle root that is anchored on the ledger. This page pulls a public feed, verifies
-            every item and stores it, live in your browser, with the{" "}
-            <code>@fairmint/cadf/consumer</code> library. Then it shows the code to do the same.
-          </p>
-          <nav aria-label="Specification" className="header-links">
-            <a href="https://github.com/Fairmint/cadf/blob/main/spec/SPEC.md">Specification</a>
-            <a href="https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md">Verifying</a>
-            <a href="https://github.com/Fairmint/cadf/blob/main/docs/consuming.md">
-              Consuming guide
-            </a>
-            <a href="https://github.com/Fairmint/cadf">Source</a>
-          </nav>
-        </div>
-      </header>
-      <main id="main" className="wrap stack">
-        <FeedPicker
-          source={source}
-          draft={draft}
-          busy={activeMode !== null}
-          onPick={pick}
-          onDraft={setDraft}
-          onLoad={load}
+    <Container size="lg" py="xl">
+      <Group justify="space-between" mb={40}>
+        <Text fw={700}>
+          CADF{" "}
+          <Text span c="dimmed" fw={400}>
+            Canton Asset Data Feed
+          </Text>
+        </Text>
+        <SegmentedControl
+          size="xs"
+          value={source.kind}
+          onChange={(value) => pick(value as SourceKind)}
+          data={[
+            { value: "devnet", label: "DevNet" },
+            { value: "mainnet", label: "MainNet" },
+            { value: "custom", label: "Custom URL" },
+          ]}
         />
-        {source.kind === "mainnet" ? (
-          <Callout tone="info" title="MainNet is not live yet">
-            No MainNet feed has been published. Pick DevNet to see a live feed, or enter any
-            publisher's base URL.
-          </Callout>
-        ) : null}
-        {feeds.length > 0 ? (
-          <FeedList feeds={feeds} selected={feed?.feed_id ?? feedId} onSelect={selectFeed} />
-        ) : null}
-        {lastRun?.outcome === "fail" && activeMode === null ? (
-          <Callout tone="fail" title="The consumer stopped">
-            {lastRun.steps.find((s) => s.status === "fail")?.summary}
-          </Callout>
-        ) : null}
-        <div className="tabs" role="tablist" aria-label="Sections" onKeyDown={onTabKey}>
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              ref={(el) => {
-                tabRefs.current[t.id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls={`panel-${t.id}`}
-              tabIndex={tab === t.id ? 0 : -1}
-              className="tab"
-              onClick={() => selectTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        {TABS.map((t) => (
-          <section
-            key={t.id}
-            id={`panel-${t.id}`}
-            role="tabpanel"
-            aria-labelledby={`tab-${t.id}`}
-            hidden={tab !== t.id}
-            className="panel"
+      </Group>
+
+      {source.kind === "custom" ? (
+        <form onSubmit={load} noValidate>
+          <Group align="flex-start" mb="xl">
+            <TextInput
+              aria-label="Publisher base URL"
+              placeholder="https://feed.example.com/cadf"
+              value={draft}
+              onChange={(e) => setDraft(e.currentTarget.value)}
+              error={draftProblem}
+              style={{ flex: 1 }}
+            />
+            <Button type="submit" disabled={busy || draft.trim() === "" || draftProblem !== null}>
+              Load
+            </Button>
+          </Group>
+        </form>
+      ) : null}
+
+      {source.kind === "mainnet" ? (
+        <Alert title="MainNet is not live yet" mb="xl">
+          Pick DevNet to see a live feed, or enter any publisher's URL.
+        </Alert>
+      ) : null}
+
+      {discovery ? (
+        <Group justify="space-between" align="flex-end" mb="lg">
+          <div>
+            <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
+            <Text c="dimmed" size="sm" mt={4}>
+              {discovery.publisher.display_name} · {discovery.network}
+              {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
+            </Text>
+          </div>
+          <Button
+            variant="light"
+            color={status.color}
+            onClick={drawer.open}
+            leftSection={busy ? <Loader size={14} color="gray" /> : null}
           >
-            {tab !== t.id ? null : t.id === "run" ? (
-              <RunPanel
-                steps={steps}
-                runs={session?.runs ?? []}
-                activeMode={activeMode}
-                canPollAgain={(session?.state ?? null) !== null}
-                onRun={(mode) => {
-                  if (session) void run(session, mode);
-                }}
-                onReset={() => start(source.baseUrl, feedId)}
-              />
-            ) : t.id === "reports" ? (
-              <ReportsPanel
-                discovery={discovery}
-                feed={feed}
-                records={session?.records ?? []}
-                archives={session?.archives ?? new Map()}
-                methodologies={session?.methodologyDocs ?? new Map()}
-                effectiveIds={effectiveIds}
-                replacedBy={replacedBy}
-              />
-            ) : t.id === "integrate" ? (
-              <IntegratePanel baseUrl={codeBase} feedId={feed?.feed_id ?? feedId} />
-            ) : (
-              <ChecklistPanel baseUrl={codeBase} />
-            )}
-          </section>
-        ))}
-      </main>
-      <footer className="site-footer">
-        <div className="wrap">
-          <p>
-            Everything on this page is read by your browser from the publisher's public routes.
-            Nothing is sent anywhere else, and nothing is stored once you close the tab.
-          </p>
-          <p>
-            CADF is an open standard (Apache-2.0) by Fairmint. Source:{" "}
-            <a href="https://github.com/Fairmint/cadf/tree/main/demo">Fairmint/cadf/demo</a>.
-          </p>
-        </div>
-      </footer>
-    </>
+            {status.label}
+          </Button>
+        </Group>
+      ) : null}
+
+      {discovery && discovery.feeds.length > 1 ? (
+        <Select
+          label="Feed"
+          placeholder="Pick a feed"
+          data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
+          value={feed?.feed_id ?? feedId}
+          onChange={(id) => setSelection({ ...selection, feedId: id })}
+          allowDeselect={false}
+          maw={360}
+          mb="lg"
+        />
+      ) : null}
+
+      {failedStep && !busy ? (
+        <Alert color="red" title="The consumer stopped" mb="lg">
+          {failedStep.summary}{" "}
+          <Anchor component="button" size="sm" onClick={drawer.open}>
+            See the steps
+          </Anchor>
+        </Alert>
+      ) : null}
+
+      <Tabs value={tab} onChange={selectTab}>
+        <Tabs.List>
+          <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
+          <Tabs.Tab value="code">Code</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="metrics" pt="lg">
+          {series.length > 0 ? (
+            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+              {series.map((s) => (
+                <MetricCard key={s.key} series={s} onOpen={() => setOpenSeries(s.key)} />
+              ))}
+            </SimpleGrid>
+          ) : busy ? (
+            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+              {[1, 2, 3].map((n) => (
+                <Skeleton key={n} h={170} radius="md" />
+              ))}
+            </SimpleGrid>
+          ) : (
+            <Card withBorder padding="xl">
+              <Text c="dimmed" ta="center">
+                {!session
+                  ? "Pick a publisher to read its feed."
+                  : lastRun?.outcome === "pick-feed"
+                    ? "This publisher lists several feeds. Pick one above."
+                    : lastRun?.outcome === "fail"
+                      ? "Nothing to show: the feed could not be read and verified."
+                      : "No verified values yet."}
+              </Text>
+            </Card>
+          )}
+        </Tabs.Panel>
+
+        <Tabs.Panel value="code" pt="lg">
+          <CodePanel
+            baseUrl={source.baseUrl || "https://feed.example.com"}
+            feedId={feed?.feed_id ?? feedId}
+          />
+        </Tabs.Panel>
+      </Tabs>
+
+      <Stack gap={4} mt={64}>
+        <Text size="xs" c="dimmed" ta="center">
+          Read and verified by your browser from the publisher's public routes.
+        </Text>
+        <Group gap="md" justify="center">
+          <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
+            Specification
+          </Anchor>
+          <Anchor size="xs" href={`${REPO}/blob/main/docs/consuming.md`}>
+            Consuming guide
+          </Anchor>
+          <Anchor size="xs" href={`${REPO}/tree/main/demo`}>
+            Source
+          </Anchor>
+        </Group>
+      </Stack>
+
+      <MetricDetail
+        series={series.find((s) => s.key === openSeries) ?? null}
+        onClose={() => setOpenSeries(null)}
+      />
+      <VerifyDrawer
+        opened={drawerOpened}
+        onClose={drawer.close}
+        steps={steps}
+        busy={busy}
+        canPollAgain={(session?.state ?? null) !== null}
+        onRun={run}
+        onRestart={restart}
+      />
+    </Container>
   );
 }
