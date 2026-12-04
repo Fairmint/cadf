@@ -31,9 +31,13 @@ import { validateDocument } from "../validate/schemas.js";
 import { archiveUrl, type Discovery } from "./discovery.js";
 import { type FetchOptions, fetchOf, getJson, isJsonObject } from "./http.js";
 
-/** One check's outcome: `pass` with no problems, or `fail` with at least one. */
+/**
+ * One check's outcome: `pass` with no problems, `fail` with at least one, or
+ * `skipped` when the check could not run (an unknown profile) and does not
+ * fail the item.
+ */
 export interface Check {
-  readonly status: "pass" | "fail";
+  readonly status: "pass" | "fail" | "skipped";
   readonly problems: readonly string[];
 }
 
@@ -117,7 +121,7 @@ export interface ItemVerification {
     readonly methodology: Check;
     /** The release block against the snapshot date and record time (SPEC 4.1). */
     readonly release: Check;
-    /** The profile's vocabulary and disclosure rules (SPEC 11), when the profile is known. */
+    /** The profile's vocabulary and disclosure rules (SPEC 11); `skipped` when the profile is not known. */
     readonly profile: Check;
   };
   /** Findings that do not fail the item (an unknown profile, an odd `next_release_not_before`). */
@@ -132,6 +136,8 @@ function profilesFor(extra: readonly ProfileDefinition[] = []): Map<string, Prof
   for (const p of extra) profiles.set(profileRef(p), p);
   return profiles;
 }
+
+const SKIPPED: Check = { status: "skipped", problems: [] };
 
 const NOT_CHECKED: Check = check(["not checked: the item failed its schema"]);
 
@@ -205,13 +211,13 @@ export async function verifyItem(
     inclusion: check(anchor.ok ? [] : [`wrong root: ${anchor.reason}`]),
     methodology: check(methodology),
     release: check(release.errors),
-    profile: check(profile.known ? profile.errors : []),
+    profile: profile.known ? check(profile.errors) : SKIPPED,
   };
   return {
     item_id: itemId,
     item,
     canonical,
-    ok: Object.values(checks).every((c) => c.status === "pass"),
+    ok: Object.values(checks).every((c) => c.status !== "fail"),
     checks,
     warnings,
   };

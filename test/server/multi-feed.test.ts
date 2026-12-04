@@ -122,6 +122,28 @@ describe("two feeds under one base URL", () => {
   });
 });
 
+describe("methodology names across feeds", () => {
+  it("refuses two feeds that bundle one name with different text, and accepts identical text", async () => {
+    const clash: FeedHost = {
+      feeds: [
+        a.context,
+        { ...b.context, bundled: { ...b.context.bundled, name: a.context.bundled.name } },
+      ],
+    };
+    const res = await status(`/methodology/${a.methodology.name}`, clash);
+    expect(res.status).toBe(503);
+    expect(res.body).toContain("host_misconfigured");
+    expect(() => hostFeeds(clash)).toThrow(/different text/);
+    const same: FeedHost = {
+      feeds: [
+        a.context,
+        { ...b.context, bundled: { ...b.context.bundled, ...a.context.bundled, feedId: SECOND } },
+      ],
+    };
+    expect(hostFeeds(same)).toHaveLength(2);
+  });
+});
+
 describe("a host's feeds must agree", () => {
   const variant = (change: Partial<FeedServerContext["config"]>): FeedHost => ({
     feeds: [a.context, { ...b.context, config: { ...b.context.config, ...change } }],

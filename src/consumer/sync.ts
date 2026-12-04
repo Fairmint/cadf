@@ -29,6 +29,14 @@ export interface SyncOptions extends FetchOptions {
   checkArchive?: boolean;
   profiles?: VerifyContext["profiles"];
   maxPages?: number;
+  /**
+   * Check again the held copies that are not verified, so an item that failed
+   * only because its archive or methodology could not be fetched is verified
+   * on a later sync and becomes effective. Default true. Each sync then
+   * fetches the archive of every date that still has an unverified copy (an
+   * item that really fails is checked again every time); pass false to skip.
+   */
+  reverify?: boolean;
 }
 
 export interface SyncedItem {
@@ -49,6 +57,8 @@ export interface SyncResult {
   readonly archives: readonly ArchiveVerification[];
   /** Ids this sync flagged as conflicts for the first time. */
   readonly newlyConflicted: readonly string[];
+  /** Ids of held copies that were unverified and passed this sync's re-check. */
+  readonly upgraded: readonly string[];
 }
 
 /**
@@ -70,9 +80,12 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     methodologies,
     ...(options.profiles ? { profiles: options.profiles } : {}),
   };
-  const verifications = await Promise.all(poll.items.map((raw) => verifyItem(raw, context)));
+  const recheck: JsonObject[] =
+    options.reverify === false ? [] : options.store.unverified().map((c) => c.raw);
+  const raws = [...poll.items, ...recheck];
+  const verifications = await Promise.all(raws.map((raw) => verifyItem(raw, context)));
 
-  const archiveProblems: string[][] = poll.items.map(() => []);
+  const archiveProblems: string[][] = raws.map(() => []);
   const archives: ArchiveVerification[] = [];
   if (options.checkArchive ?? true) {
     const byDate = new Map<string, number[]>();
@@ -87,7 +100,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       const archive = await verifyArchive(options.feed, date, {
         ...fetchOptions,
         discovery: options.discovery,
-        bind: indexes.map((i) => poll.items[i] as JsonObject),
+        bind: indexes.map((i) => raws[i] as JsonObject),
       });
       archives.push(archive);
       for (const [k, i] of indexes.entries())
@@ -104,6 +117,13 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     if (added.newlyConflicted && added.item_id !== null) newlyConflicted.push(added.item_id);
     return { raw, verification, archiveProblems: problems, added };
   });
+  const upgraded: string[] = [];
+  for (const [k, raw] of recheck.entries()) {
+    const i = poll.items.length + k;
+    if (!(verifications[i]?.ok && archiveProblems[i]?.length === 0)) continue;
+    const added = options.store.add(raw, { verified: true });
+    if (added.upgraded && added.item_id !== null) upgraded.push(added.item_id);
+  }
   return {
     state: poll.state,
     notModified: poll.notModified,
@@ -111,5 +131,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     items,
     archives,
     newlyConflicted,
+    upgraded,
   };
 }

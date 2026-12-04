@@ -12,7 +12,10 @@
  *   later copy under that id stays conflicted.
  * - Corrections: an item that `replaces` another (or a page's
  *   `supersessions` entry) retires the replaced id from `effective()` once
- *   the correction is held (SPEC.md 8).
+ *   a verified copy of the correction is held (SPEC.md 8). An unverified
+ *   correction retires nothing.
+ * - The same bytes added again as verified upgrade a held unverified copy,
+ *   so a later check can fix a first one that failed for a network reason.
  *
  * The state round-trips through `toJSON` / `ItemStore.fromJSON`, so a
  * consumer keeps it between polls next to its `PollState`.
@@ -46,6 +49,8 @@ export interface AddResult {
   readonly item_id: string | null;
   /** True when this add flagged an id that was not flagged before. */
   readonly newlyConflicted: boolean;
+  /** True when a replay with `verified: true` upgraded a held copy that was unverified. */
+  readonly upgraded: boolean;
 }
 
 /** The serialized state of an `ItemStore`. */
@@ -80,7 +85,7 @@ export class ItemStore {
    */
   add(raw: JsonValue, options: { verified: boolean }): AddResult {
     if (!isJsonObject(raw) || typeof raw.item_id !== "string")
-      return { outcome: "invalid", item_id: null, newlyConflicted: false };
+      return { outcome: "invalid", item_id: null, newlyConflicted: false, upgraded: false };
     const id = raw.item_id;
     let canonical: string | null;
     try {
@@ -90,8 +95,19 @@ export class ItemStore {
     }
     const print = fingerprint(raw, canonical);
     const prints = this.prints.get(id);
-    if (print !== null && prints?.has(print))
-      return { outcome: "replay", item_id: id, newlyConflicted: false };
+    if (print !== null && prints?.has(print)) {
+      // The same bytes again: it cannot add a copy, but a passing check
+      // upgrades the held copy (a first check that failed on a network error).
+      let upgraded = false;
+      const list = this.copies.get(id) ?? [];
+      for (const [i, c] of list.entries()) {
+        if (options.verified && !c.verified && fingerprint(c.raw, c.canonical) === print) {
+          list[i] = { ...c, verified: true };
+          upgraded = true;
+        }
+      }
+      return { outcome: "replay", item_id: id, newlyConflicted: false, upgraded };
+    }
     const copy: StoredItem = { item_id: id, raw, canonical, verified: options.verified };
     const held = this.copies.get(id);
     if (held) held.push(copy);
@@ -102,10 +118,11 @@ export class ItemStore {
     }
     if (typeof raw.replaces === "string") this.link(raw.replaces, id);
     const conflict = held !== undefined || canonical === null;
-    if (!conflict) return { outcome: "added", item_id: id, newlyConflicted: false };
+    if (!conflict)
+      return { outcome: "added", item_id: id, newlyConflicted: false, upgraded: false };
     const newlyConflicted = !this.flagged.has(id);
     this.flagged.add(id);
-    return { outcome: "conflict", item_id: id, newlyConflicted };
+    return { outcome: "conflict", item_id: id, newlyConflicted, upgraded: false };
   }
 
   /** Records a page's supersessions (SPEC.md 9.2). */
@@ -129,9 +146,22 @@ export class ItemStore {
     return this.flagged;
   }
 
-  /** The held ids that replace `itemId`. */
+  /** Every held copy whose check did not pass, in the order received. */
+  unverified(): StoredItem[] {
+    return [...this.copies.values()].flat().filter((c) => !c.verified);
+  }
+
+  /**
+   * The held ids that replace `itemId`. A replacement counts only when some
+   * held copy of it is verified: an unverified correction (or a supersession
+   * naming one) is unauthenticated and never retires a verified item. A
+   * conflicted correction with a verified copy still counts: its value is
+   * unknown, so the replaced item is not effective either.
+   */
   replacementsOf(itemId: string): string[] {
-    return [...(this.replacedBy.get(itemId) ?? [])].filter((id) => this.copies.has(id));
+    return [...(this.replacedBy.get(itemId) ?? [])].filter((id) =>
+      this.copies.get(id)?.some((c) => c.verified),
+    );
   }
 
   /** Number of ids held. */

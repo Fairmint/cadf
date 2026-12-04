@@ -5,6 +5,18 @@ separately: see [`daml/README.md`](daml/README.md).
 
 ## 0.5.0
 
+Consumer and server fixes (same release):
+
+- `ItemStore`: the same bytes added again as verified upgrade a held unverified copy
+  (`AddResult.upgraded`), `unverified()` lists the copies to re-check, and an unverified correction or
+  supersession target no longer retires a verified item. `syncFeed` re-checks unverified held copies
+  each sync (`reverify`, default true; `SyncResult.upgraded`), so a failed archive or methodology fetch
+  does not leave a valid item out for good.
+- `verifyItem`: an unknown profile reports `checks.profile.status` `skipped` (not `pass`) and does not
+  fail the item.
+- `hostFeeds`: two feeds that bundle one methodology name with different text are `503
+  host_misconfigured`.
+
 Changed (breaking):
 
 - Feed-scoped routes (SPEC 9, owner decision: one publisher base URL can serve several feeds).

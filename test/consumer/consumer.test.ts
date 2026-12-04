@@ -173,6 +173,18 @@ describe("verifyItem", () => {
     }
   });
 
+  it("reports an unknown profile as skipped, not passed, and does not fail the item for it", async () => {
+    const { context } = await setup();
+    const raw = copy(item(exampleItems(), 0));
+    raw.profile = "acme/9.9";
+    const v = await verifyItem(raw, context);
+    expect(v.checks.profile).toEqual({ status: "skipped", problems: [] });
+    expect(v.warnings.join()).toMatch(/acme\/9\.9/);
+    expect(v.checks.schema.status).toBe("pass");
+    const known = await verifyItem(item(exampleItems(), 0), context);
+    expect(known.checks.profile.status).toBe("pass");
+  });
+
   it("a tampered value fails both inclusion and the signature", async () => {
     const { context } = await setup();
     const v = await verifyItem({ ...item(exampleItems(), 0), value: "1" }, context);
@@ -406,5 +418,99 @@ describe("syncFeed", () => {
       fetch: publisher.fetch,
     });
     expect(idle.notModified).toBe(true);
+  });
+});
+
+describe("syncFeed after a network failure", () => {
+  const archivePath = "/example-equity/archive/2026-12-31";
+
+  it("verifies an item on a later sync when its first archive fetch failed", async () => {
+    const { publisher, discovery, feed } = await setup();
+    let down = true;
+    const flaky: typeof publisher.fetch = async (url, init) =>
+      down && new URL(url).pathname === archivePath
+        ? { status: 503, headers: { get: () => null }, text: async () => "" }
+        : publisher.fetch(url, init);
+    const store = new ItemStore();
+    const first = await syncFeed({ discovery, feed, store, state: null, fetch: flaky });
+    expect(first.items.every((i) => i.archiveProblems.length > 0)).toBe(true);
+    expect(store.effective()).toEqual([]);
+    expect(store.unverified()).toHaveLength(6);
+
+    // Still down: nothing changes, and nothing is lost.
+    const stillDown = await syncFeed({ discovery, feed, store, state: first.state, fetch: flaky });
+    expect(stillDown.upgraded).toEqual([]);
+
+    down = false;
+    const later = await syncFeed({ discovery, feed, store, state: stillDown.state, fetch: flaky });
+    expect(later.items).toEqual([]);
+    expect(later.upgraded).toHaveLength(6);
+    expect(store.unverified()).toEqual([]);
+    expect(store.effective()).toHaveLength(5);
+  });
+
+  it("reverify: false leaves unverified copies alone", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const store = new ItemStore();
+    for (const raw of exampleItems()) store.add(raw, { verified: false });
+    const run = await syncFeed({
+      discovery,
+      feed,
+      store,
+      state: null,
+      fetch: publisher.fetch,
+      reverify: false,
+    });
+    // The polled items are replays that now verify, so they upgrade through add.
+    expect(run.items.every((i) => i.added.outcome === "replay" && i.added.upgraded)).toBe(true);
+    const idle = await syncFeed({
+      discovery,
+      feed,
+      store: (() => {
+        const s = new ItemStore();
+        for (const raw of exampleItems()) s.add(raw, { verified: false });
+        return s;
+      })(),
+      state: run.state,
+      fetch: publisher.fetch,
+      reverify: false,
+    });
+    expect(idle.upgraded).toEqual([]);
+  });
+});
+
+describe("ItemStore unverified corrections", () => {
+  const original = () => item(exampleItems(), 0);
+  const correction = (): JsonObject => ({
+    ...copy(original()),
+    item_id: `${original().item_id as string}:r2`,
+    replaces: original().item_id as string,
+  });
+
+  it("an unverified correction does not retire a verified item", () => {
+    const store = new ItemStore();
+    store.add(original(), { verified: true });
+    store.add(correction(), { verified: false });
+    expect(store.replacementsOf(original().item_id as string)).toEqual([]);
+    expect(store.effective().map((i) => i.item_id)).toEqual([original().item_id]);
+  });
+
+  it("a supersession naming an unverified held item retires nothing, until it verifies", () => {
+    const store = new ItemStore();
+    const id = original().item_id as string;
+    store.add(original(), { verified: true });
+    store.add(correction(), { verified: false });
+    store.addSupersessions([{ item_id: id, replaced_by: `${id}:r2` }]);
+    expect(store.effective().map((i) => i.item_id)).toEqual([id]);
+    expect(store.add(correction(), { verified: true }).upgraded).toBe(true);
+    expect(store.effective().map((i) => i.item_id)).toEqual([`${id}:r2`]);
+  });
+
+  it("a replay upgrades an unverified copy but never downgrades a verified one", () => {
+    const store = new ItemStore();
+    store.add(original(), { verified: false });
+    expect(store.add(original(), { verified: true }).upgraded).toBe(true);
+    expect(store.add(original(), { verified: false }).upgraded).toBe(false);
+    expect(store.copiesOf(original().item_id as string)[0]?.verified).toBe(true);
   });
 });

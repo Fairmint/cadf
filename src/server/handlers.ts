@@ -66,7 +66,9 @@ function sharedPart(ctx: FeedServerContext): string {
 /**
  * The feeds of a host, checked: at least one, distinct feed ids that the
  * route layout can serve, and the same base URL, network, publisher,
- * observers and declaration package id. Throws `FeedHttpError` 503
+ * observers and declaration package id, and a methodology name that two
+ * feeds bundle must have the same text (`/methodology/<name>` is host-wide).
+ * Throws `FeedHttpError` 503
  * `host_misconfigured` otherwise.
  */
 export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServerContext[] {
@@ -75,6 +77,7 @@ export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServ
   if (!first) throw misconfigured("the host serves no feed");
   const shared = sharedPart(first);
   const ids = new Set<string>();
+  const methodologies = new Map<string, { feedId: string; text: string }>();
   for (const f of feeds) {
     const id = f.bundled.feedId;
     if (ids.has(id)) throw misconfigured(`feed ${id} is configured twice`);
@@ -83,6 +86,13 @@ export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServ
       throw misconfigured(
         `feed ${id} differs from feed ${first.bundled.feedId} in base URL, network, publisher, observers or declaration package id`,
       );
+    const { name, text } = f.bundled;
+    const other = methodologies.get(name);
+    if (other && other.text !== text)
+      throw misconfigured(
+        `feeds ${other.feedId} and ${id} bundle a methodology named ${name} with different text`,
+      );
+    if (!other) methodologies.set(name, { feedId: id, text });
     ids.add(id);
   }
   return feeds;

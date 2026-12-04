@@ -56,6 +56,7 @@ describe("the item store", () => {
       outcome: "conflict",
       item_id: first().item_id,
       newlyConflicted: true,
+      upgraded: false,
     });
     expect(store.copiesOf(first().item_id as string).map((c) => c.raw.value)).toEqual([
       first().value,
@@ -68,6 +69,7 @@ describe("the item store", () => {
       outcome: "conflict",
       item_id: first().item_id,
       newlyConflicted: false,
+      upgraded: false,
     });
     // Each copy served again is a replay of a held copy.
     expect(store.add(copy(forged), { verified: true }).outcome).toBe("replay");
@@ -82,6 +84,7 @@ describe("the item store", () => {
       outcome: "conflict",
       item_id: first().item_id,
       newlyConflicted: true,
+      upgraded: false,
     });
     expect(store.add(copy(unhashable), { verified: false }).outcome).toBe("replay");
     const later = store.add(first(), { verified: true });
@@ -89,6 +92,7 @@ describe("the item store", () => {
       outcome: "conflict",
       item_id: first().item_id,
       newlyConflicted: false,
+      upgraded: false,
     });
     expect(store.effective()).toEqual([]);
   });
