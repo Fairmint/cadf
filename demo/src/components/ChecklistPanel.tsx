@@ -71,6 +71,15 @@ export function ChecklistPanel({ baseUrl }: { readonly baseUrl: string }) {
           Canton. The checks above prove an item is committed in the root the feed names; reading
           the declaration on the ledger proves the publisher declared that root.
         </p>
+        <p>
+          <strong>This page does not do this step.</strong> It verifies only what the feed serves,
+          so the declarations it shows are not checked on Canton. A consumer that needs that
+          assurance runs the check below (
+          <a href={`${VERIFY}#check-a-declaration-on-canton`}>
+            VERIFY, "Check a declaration on Canton"
+          </a>
+          ).
+        </p>
         <ol className="checklist">
           <li>
             <strong>

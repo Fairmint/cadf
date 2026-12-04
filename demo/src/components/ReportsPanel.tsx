@@ -228,6 +228,9 @@ function SnapshotCard({
           </p>
         </div>
         <div className="badges">
+          <Badge tone="muted" title="This page does not read the Canton ledger">
+            – declaration not checked on Canton
+          </Badge>
           {snapshot.archiveOk === null ? (
             <Badge tone="muted">archive not checked</Badge>
           ) : snapshot.archiveOk ? (
@@ -241,6 +244,10 @@ function SnapshotCard({
       </div>
       <details className="anchor-details">
         <summary>Anchor on Canton</summary>
+        <p className="small muted">
+          As the feed serves it. This page does not read the ledger, so none of these values is
+          checked on Canton.
+        </p>
         <dl className="facts">
           <Fact label="Declaration contract">
             {snapshot.contractId ? <Hash value={snapshot.contractId} /> : "none"}
