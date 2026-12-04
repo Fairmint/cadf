@@ -29,7 +29,8 @@ and its reference tooling. Apache-2.0.
 `@fairmint/cadf` runs on Node 22 or later. Its only runtime dependencies are
 [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) and
 [`@noble/curves`](https://github.com/paulmillr/noble-curves) (SHA-256 and Ed25519, pinned exactly), so
-`core` and `consumer` also run in a browser; the other modules use Node's standard library. It is ESM only, except the generated Daml JS bindings (`@fairmint/cadf/daml-js`). For now it is published as a restricted package: installing it needs
+`core` and `consumer` also run in a browser. On Node, `core` uses the native `node:crypto` instead
+(reached through `process.getBuiltinModule`, not an import), with byte-identical results; the other modules use Node's standard library. It is ESM only, except the generated Daml JS bindings (`@fairmint/cadf/daml-js`). For now it is published as a restricted package: installing it needs
 read access to the `@fairmint` npm organization (see "Releasing").
 
 ```sh

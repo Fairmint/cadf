@@ -1,9 +1,12 @@
 /**
- * Byte helpers. Portable: SHA-256 is `@noble/hashes`, randomness is the Web
- * Crypto `getRandomValues` of the platform (Node.js 22+, browsers, workers),
- * and nothing here touches a Node.js built-in, so `core` runs in a browser.
+ * Byte helpers. Portable: SHA-256 is the platform's native crypto where it
+ * has one (Node.js, see `native.ts`) and `@noble/hashes` otherwise,
+ * randomness is the Web Crypto `getRandomValues` of the platform (Node.js
+ * 22+, browsers, workers), and nothing here imports a Node.js built-in, so
+ * `core` runs in a browser.
  */
 import { sha256 as nobleSha256 } from "@noble/hashes/sha2.js";
+import { nativeCrypto } from "./native.js";
 
 const HEX_RE = /^(?:[0-9a-f]{2})*$/;
 /** 32 bytes as 64 lowercase hex characters: every CADF hash and salt. */
@@ -72,6 +75,13 @@ export function concatBytes(...parts: Uint8Array[]): Uint8Array {
 }
 
 export function sha256(...parts: Uint8Array[]): Uint8Array {
+  const native = nativeCrypto();
+  if (native) {
+    const h = native.createHash("sha256");
+    for (const p of parts) h.update(p);
+    // A plain Uint8Array copy, not the platform's Buffer subclass.
+    return new Uint8Array(h.digest());
+  }
   const h = nobleSha256.create();
   for (const p of parts) h.update(p);
   return h.digest();
