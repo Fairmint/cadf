@@ -56,8 +56,10 @@ localStorage.setItem(key, JSON.stringify({ poll: result.state, store: store.toJS
 
 for (const id of result.newlyConflicted) console.warn(\`conflict: \${id}\`);
 // Page supersessions are not signed and retire nothing on their own; only a
-// verified correction's signed \`replaces\` does. Warn about any it does not back.
-for (const s of result.unconfirmedSupersessions)
+// verified correction's signed \`replaces\` does. Warn about every one held that it
+// does not back, from this poll or an earlier one (result.unconfirmedSupersessions
+// covers only the pages this poll read).
+for (const s of store.unconfirmedSupersessions())
   console.warn(\`unconfirmed supersession: \${s.item_id} -> \${s.replaced_by}\`);
 const pending = store.unverified().length;
 if (pending > 0) console.warn(\`\${pending} held copies not verified yet (checked again next run)\`);

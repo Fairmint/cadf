@@ -10,6 +10,7 @@ import {
   discoveryUrl,
   type FetchLike,
   ItemStore,
+  type ItemStoreState,
   initialPollState,
   type JsonObject,
   MethodologyCache,
@@ -20,6 +21,7 @@ import {
   verifyArchive,
   verifyItem,
 } from "../../src/consumer/index.js";
+import type { JsonValue } from "../../src/core/canonical-json.js";
 import { itemLeafHash } from "../../src/core/item.js";
 import type { CadfItem } from "../../src/core/types.js";
 import {
@@ -614,6 +616,79 @@ describe("ItemStore holds its own frozen snapshot", () => {
     const raw: JsonObject = { item_id: "x" };
     raw.self = raw;
     expect(new ItemStore().add(raw, { verified: true }).outcome).toBe("invalid");
+  });
+
+  it("a value JSON text cannot carry is not held", () => {
+    class Box {
+      readonly v = "1";
+    }
+    const sparse: JsonValue[] = ["a"];
+    sparse[2] = "c";
+    const getter = { item_id: "x" } as JsonObject;
+    Object.defineProperty(getter, "value", { get: () => "1", enumerable: true });
+    const arrayGetter: JsonValue[] = [];
+    Object.defineProperty(arrayGetter, 0, { get: () => "1", enumerable: true });
+    const bad: [string, unknown][] = [
+      ["NaN", { item_id: "x", n: Number.NaN }],
+      ["Infinity", { item_id: "x", n: Number.POSITIVE_INFINITY }],
+      ["-Infinity", { item_id: "x", n: Number.NEGATIVE_INFINITY }],
+      ["an array hole", { item_id: "x", list: sparse }],
+      ["undefined in an array", { item_id: "x", list: ["a", undefined] }],
+      ["undefined in an object", { item_id: "x", v: undefined }],
+      ["a Date", { item_id: "x", at: new Date(0) }],
+      ["a Map", { item_id: "x", m: new Map() }],
+      ["a Set", { item_id: "x", s: new Set() }],
+      ["a class instance", { item_id: "x", b: new Box() }],
+      ["another prototype", { item_id: "x", o: Object.create({ inherited: "1" }) as object }],
+      ["an array subclass", { item_id: "x", list: new (class extends Array<string> {})() }],
+      ["a symbol", { item_id: "x", s: Symbol("s") }],
+      ["a bigint", { item_id: "x", n: 1n }],
+      ["a function", { item_id: "x", f: () => "1" }],
+      ["an accessor property", getter],
+      ["an accessor array element", { item_id: "x", list: arrayGetter }],
+      ["a Date at the top", new Date(0)],
+    ];
+    for (const [name, input] of bad) {
+      const store = new ItemStore();
+      expect(store.add(input as JsonValue, { verified: true }).outcome, name).toBe("invalid");
+      expect(store.size, name).toBe(0);
+    }
+  });
+
+  it("a null-prototype object is held as a plain object", () => {
+    const raw = Object.assign(Object.create(null) as JsonObject, { item_id: "x", v: "1" });
+    const store = new ItemStore();
+    expect(store.add(raw, { verified: true }).outcome).toBe("added");
+    expect(Object.getPrototypeOf(store.copiesOf("x")[0]?.raw)).toBe(Object.prototype);
+  });
+
+  it("every held copy round-trips through toJSON and JSON text with the same bytes", () => {
+    const store = new ItemStore();
+    // An item with a canonical form, and two with none (JSON numbers): one
+    // conflicted beside a canonical copy, one alone.
+    for (const raw of exampleItems()) store.add(raw, { verified: true });
+    const id = first().item_id as string;
+    store.add({ ...first(), n: 1.5, zero: -0, list: [1, "a", null, true] }, { verified: false });
+    store.add({ item_id: "numbers", n: 1e21, list: [[], {}] }, { verified: false });
+    store.addSupersessions([{ item_id: id, replaced_by: "numbers" }]);
+    const text = JSON.stringify(store.toJSON());
+    const restored = ItemStore.fromJSON(JSON.parse(text) as ItemStoreState);
+    expect(JSON.stringify(restored.toJSON())).toBe(text);
+    for (const ident of [id, "numbers"]) {
+      const before = store.copiesOf(ident);
+      const after = restored.copiesOf(ident);
+      expect(after.map((c) => JSON.stringify(c.raw))).toEqual(
+        before.map((c) => JSON.stringify(c.raw)),
+      );
+      expect(after.map((c) => c.canonical)).toEqual(before.map((c) => c.canonical));
+      expect(after.map((c) => c.verified)).toEqual(before.map((c) => c.verified));
+    }
+    expect([...restored.conflicts()].sort()).toEqual([...store.conflicts()].sort());
+    // Every restored copy is a replay of the bytes it was restored from.
+    for (const { item } of store.toJSON().items)
+      expect(
+        restored.add(JSON.parse(JSON.stringify(item)) as JsonValue, { verified: false }).outcome,
+      ).toBe("replay");
   });
 
   it("syncFeed re-checks the stored bytes, not an object the caller changed", async () => {

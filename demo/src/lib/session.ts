@@ -400,11 +400,12 @@ export class ConsumerSession {
       .map((c) => c.raw);
     // Held unverified copies this poll received again ("Read from start
     // again"): checked as polled items, and counted as re-checked too.
-    const polledHeld = new Set(
+    const polledHeldCanonical = new Set(
       heldUnverified
         .map((c) => c.canonical)
         .filter((c): c is string => c !== null && polledCanonical.has(c)),
-    ).size;
+    );
+    const polledHeld = polledHeldCanonical.size;
     const rechecked = recheck.length + polledHeld;
     const verifications = [
       ...polledVerifications,
@@ -523,10 +524,15 @@ export class ConsumerSession {
       const result = this.store.add(raw, { verified });
       if (result.outcome === "replay") {
         replays++;
-        if (result.upgraded) {
-          upgraded++;
+        if (result.upgraded) upgraded++;
+        // A held unverified copy received again was checked again as a polled
+        // item: its record shows that latest check, passed or not, exactly as
+        // the re-check below does.
+        if (
+          result.upgraded ||
+          (verification.canonical !== null && polledHeldCanonical.has(verification.canonical))
+        )
           this.updateRecord(result.item_id, verification, problems, archiveChecked[i] ?? false);
-        }
         continue;
       }
       if (result.outcome === "invalid") {
