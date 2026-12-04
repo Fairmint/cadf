@@ -58,6 +58,7 @@ adds the nonconsuming choice `CadfDeclaration_Check` (controller: any `checker` 
 declaration; creates and archives nothing). Fields and `ensure` are unchanged, and it is a smart
 contract upgrade of 0.1.0 (`dpm upgrade-check --both` passes; CI now checks it). A publisher that wants
 its declarations checked this way vets 0.2.0 on its participant; so does each checker.
+
 ## 0.6.0
 
 Changed (breaking):
