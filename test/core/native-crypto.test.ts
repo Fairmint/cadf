@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { bytesToNumberLE, numberToBytesLE } from "@noble/curves/utils.js";
 import { sha512 } from "@noble/hashes/sha2.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type CadfItem,
   commitItems,
@@ -27,7 +27,14 @@ import {
   verifyItemAnchor,
   verifyItemSignature,
 } from "../../src/core/index.js";
-import { forceNobleCryptoForTests, nativeCrypto } from "../../src/core/native.js";
+import {
+  forceNobleCryptoForTests,
+  nativeCrypto,
+  resetNativeCryptoForTests,
+} from "../../src/core/native.js";
+
+/** `process.getBuiltinModule` arrived in Node.js 22.3; before it, `core` uses @noble only. */
+const hasBuiltinModule = typeof process.getBuiltinModule === "function";
 
 const read = (p: string) =>
   JSON.parse(readFileSync(new URL(`../../${p}`, import.meta.url), "utf8"));
@@ -53,13 +60,66 @@ const messages = [
   Uint8Array.from({ length: 300 }, (_, i) => i & 255),
 ];
 
-afterEach(() => forceNobleCryptoForTests(false));
+afterEach(() => {
+  forceNobleCryptoForTests(false);
+  vi.restoreAllMocks();
+  resetNativeCryptoForTests();
+});
 
-describe("native crypto selection", () => {
+// Without process.getBuiltinModule both paths are @noble, and comparing them proves nothing.
+describe.skipIf(!hasBuiltinModule)("native crypto selection", () => {
   it("uses node:crypto on Node.js, through process.getBuiltinModule", () => {
     expect(nativeCrypto()).toBeDefined();
     forceNobleCryptoForTests(true);
     expect(nativeCrypto()).toBeUndefined();
+  });
+
+  it("falls back to @noble where node:crypto is present but its Ed25519 throws", async () => {
+    const real = (await import("node:crypto")) as unknown as Record<string, unknown>;
+    const fips = () => {
+      throw new Error("ERR_OSSL unsupported (FIPS)");
+    };
+    // A partial node:crypto: hashing works, Ed25519 keys and signing throw.
+    const partial = { ...real, createPrivateKey: fips, sign: fips };
+    vi.spyOn(process, "getBuiltinModule").mockImplementation(((id: string) =>
+      id === "node:crypto" ? partial : undefined) as typeof process.getBuiltinModule);
+    resetNativeCryptoForTests();
+    expect(nativeCrypto()).toBeUndefined();
+    for (const seed of seeds) {
+      const pub = ed25519PublicKeyFromSeed(seed);
+      expect(pub).toEqual(ed25519.getPublicKey(seed));
+      const m = utf8("fips");
+      const sig = await ed25519SeedSigner("k", seed).sign(m);
+      expect(sig).toEqual(ed25519.sign(m, seed));
+      expect(ed25519Verify(pub, m, sig)).toBe(true);
+    }
+  });
+
+  it("falls back to @noble where node:crypto gives a wrong Ed25519 answer", async () => {
+    const real = (await import("node:crypto")) as unknown as Record<string, unknown>;
+    const wrong = { ...real, sign: () => new Uint8Array(64) };
+    vi.spyOn(process, "getBuiltinModule").mockImplementation(((id: string) =>
+      id === "node:crypto" ? wrong : undefined) as typeof process.getBuiltinModule);
+    resetNativeCryptoForTests();
+    expect(nativeCrypto()).toBeUndefined();
+    const seed = seeds[2] as Uint8Array;
+    expect(await ed25519SeedSigner("k", seed).sign(utf8("x"))).toEqual(
+      ed25519.sign(utf8("x"), seed),
+    );
+  });
+
+  it("uses @noble where process.getBuiltinModule is missing (Node.js before 22.3)", () => {
+    const proc = process as { getBuiltinModule?: unknown };
+    const saved = proc.getBuiltinModule;
+    proc.getBuiltinModule = undefined;
+    try {
+      resetNativeCryptoForTests();
+      expect(nativeCrypto()).toBeUndefined();
+      const seed = seeds[3] as Uint8Array;
+      expect(ed25519PublicKeyFromSeed(seed)).toEqual(ed25519.getPublicKey(seed));
+    } finally {
+      proc.getBuiltinModule = saved;
+    }
   });
 
   it("hashes byte-identically on both paths, as plain Uint8Arrays", async () => {

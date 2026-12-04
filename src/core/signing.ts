@@ -6,12 +6,7 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { concatBytes } from "./bytes.js";
 import { SPKI_ED25519_PREFIX } from "./keys.js";
-import { type NativeCrypto, type NativeKey, nativeCrypto } from "./native.js";
-
-/** DER prefix of an Ed25519 PKCS #8 private key (RFC 8410): 16 bytes, then the 32-byte seed. */
-const PKCS8_ED25519_PREFIX = Uint8Array.from([
-  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-]);
+import { type NativeCrypto, type NativeKey, nativeCrypto, PKCS8_ED25519_PREFIX } from "./native.js";
 
 function nativePrivateKey(native: NativeCrypto, seed: Uint8Array): NativeKey {
   return native.createPrivateKey({

@@ -48,8 +48,9 @@ Changed (breaking):
 - The package has two runtime dependencies, `@noble/hashes` 2.4.0 and `@noble/curves` 2.4.0 (exact
   pins), for SHA-256 and Ed25519 in `core`, which no longer imports `node:crypto` or uses `Buffer`:
   randomness is `crypto.getRandomValues`. Where the platform offers native crypto (Node.js 22.3+,
-  through `process.getBuiltinModule("node:crypto")`, resolved once), `core` hashes, signs and
-  verifies with it and keeps publishers at native speed; elsewhere (browsers, workers) it uses
+  through `process.getBuiltinModule("node:crypto")`, resolved once and used only if it passes an
+  RFC 8032 and SHA-256 known-answer test, so a FIPS-mode or partial `node:crypto` falls back to
+  `@noble`), `core` hashes, signs and verifies with it and keeps publishers at native speed; elsewhere (browsers, workers) it uses
   `@noble`. Signatures and hashes are byte-identical on both paths (the test vectors are unchanged).
   Ed25519 verification is strict RFC 8032 (no ZIP-215 relaxations) on both: a native rejection is
   confirmed with `@noble`, and a native acceptance also requires a canonical, not small-order key.
