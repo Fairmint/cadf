@@ -1,0 +1,180 @@
+/**
+ * The items a consumer holds, deduplicated on `item_id` (SPEC.md 3.1:
+ * consumers dedupe on it, and a publisher never serves two different items
+ * under one id).
+ *
+ * - The same id with the same canonical JSON is a **replay**: skipped.
+ * - The same id with different canonical JSON is a **conflict**. Every copy
+ *   is kept, none replaces another, and the id is flagged for good: which
+ *   copy is the publisher's is unknown, so no copy of it is effective again.
+ * - An item with no canonical form (a JSON number, an unpaired surrogate)
+ *   can never be compared, so it flags its id as a conflict too, and any
+ *   later copy under that id stays conflicted.
+ * - Corrections: an item that `replaces` another (or a page's
+ *   `supersessions` entry) retires the replaced id from `effective()` once
+ *   the correction is held (SPEC.md 8).
+ *
+ * The state round-trips through `toJSON` / `ItemStore.fromJSON`, so a
+ * consumer keeps it between polls next to its `PollState`.
+ */
+import { canonicalize, type JsonValue } from "../core/canonical-json.js";
+import type { Supersession } from "../core/types.js";
+import { isJsonObject, type JsonObject } from "./http.js";
+
+/** One copy of an item as held. */
+export interface StoredItem {
+  readonly item_id: string;
+  readonly raw: JsonObject;
+  /** Canonical JSON, or null when the item has none. */
+  readonly canonical: string | null;
+  /** What the caller's verification said when it added this copy. */
+  readonly verified: boolean;
+}
+
+export type AddOutcome =
+  /** A new id, held. */
+  | "added"
+  /** The same id and the same bytes as a copy already held: skipped. */
+  | "replay"
+  /** The same id with other bytes, or an item with no canonical form: held beside the others, id flagged. */
+  | "conflict"
+  /** Not an object with a string `item_id`: not held. */
+  | "invalid";
+
+export interface AddResult {
+  readonly outcome: AddOutcome;
+  readonly item_id: string | null;
+  /** True when this add flagged an id that was not flagged before. */
+  readonly newlyConflicted: boolean;
+}
+
+/** The serialized state of an `ItemStore`. */
+export interface ItemStoreState {
+  readonly version: 1;
+  readonly items: readonly { item: JsonObject; verified: boolean }[];
+  readonly conflicted: readonly string[];
+  readonly supersessions: readonly Supersession[];
+}
+
+/** Text that compares two copies: canonical JSON, else a plain serialization, else nothing. */
+function fingerprint(raw: JsonObject, canonical: string | null): string | null {
+  if (canonical !== null) return `c:${canonical}`;
+  try {
+    return `j:${JSON.stringify(raw)}`;
+  } catch {
+    return null;
+  }
+}
+
+export class ItemStore {
+  private readonly copies = new Map<string, StoredItem[]>();
+  private readonly prints = new Map<string, Set<string>>();
+  private readonly flagged = new Set<string>();
+  /** Replaced id to the ids that replace it. */
+  private readonly replacedBy = new Map<string, Set<string>>();
+
+  /**
+   * Adds one received item. `verified` is the caller's verification result
+   * for this copy (`verifyItem(...).ok`, and its archive binding); only
+   * verified, unconflicted, unreplaced items are `effective()`.
+   */
+  add(raw: JsonValue, options: { verified: boolean }): AddResult {
+    if (!isJsonObject(raw) || typeof raw.item_id !== "string")
+      return { outcome: "invalid", item_id: null, newlyConflicted: false };
+    const id = raw.item_id;
+    let canonical: string | null;
+    try {
+      canonical = canonicalize(raw);
+    } catch {
+      canonical = null;
+    }
+    const print = fingerprint(raw, canonical);
+    const prints = this.prints.get(id);
+    if (print !== null && prints?.has(print))
+      return { outcome: "replay", item_id: id, newlyConflicted: false };
+    const copy: StoredItem = { item_id: id, raw, canonical, verified: options.verified };
+    const held = this.copies.get(id);
+    if (held) held.push(copy);
+    else this.copies.set(id, [copy]);
+    if (print !== null) {
+      if (prints) prints.add(print);
+      else this.prints.set(id, new Set([print]));
+    }
+    if (typeof raw.replaces === "string") this.link(raw.replaces, id);
+    const conflict = held !== undefined || canonical === null;
+    if (!conflict) return { outcome: "added", item_id: id, newlyConflicted: false };
+    const newlyConflicted = !this.flagged.has(id);
+    this.flagged.add(id);
+    return { outcome: "conflict", item_id: id, newlyConflicted };
+  }
+
+  /** Records a page's supersessions (SPEC.md 9.2). */
+  addSupersessions(supersessions: readonly Supersession[]): void {
+    for (const s of supersessions) this.link(s.item_id, s.replaced_by);
+  }
+
+  private link(replaced: string, by: string): void {
+    const set = this.replacedBy.get(replaced);
+    if (set) set.add(by);
+    else this.replacedBy.set(replaced, new Set([by]));
+  }
+
+  /** Every copy held under `itemId`, in the order received. */
+  copiesOf(itemId: string): readonly StoredItem[] {
+    return this.copies.get(itemId) ?? [];
+  }
+
+  /** The ids flagged as conflicts. */
+  conflicts(): ReadonlySet<string> {
+    return this.flagged;
+  }
+
+  /** The held ids that replace `itemId`. */
+  replacementsOf(itemId: string): string[] {
+    return [...(this.replacedBy.get(itemId) ?? [])].filter((id) => this.copies.has(id));
+  }
+
+  /** Number of ids held. */
+  get size(): number {
+    return this.copies.size;
+  }
+
+  /**
+   * The items a reader can use: one per id, not conflicted, verified, and
+   * not replaced by a correction held in the store (SPEC.md 8: each item
+   * replaced by its latest correction). An id replaced by a conflicted
+   * correction is not effective either: its current value is unknown.
+   */
+  effective(): StoredItem[] {
+    const out: StoredItem[] = [];
+    for (const [id, copies] of this.copies) {
+      const [only] = copies;
+      if (!only || copies.length !== 1 || this.flagged.has(id) || !only.verified) continue;
+      if (this.replacementsOf(id).length > 0) continue;
+      out.push(only);
+    }
+    return out;
+  }
+
+  toJSON(): ItemStoreState {
+    const supersessions: Supersession[] = [];
+    for (const [item_id, by] of this.replacedBy)
+      for (const replaced_by of by) supersessions.push({ item_id, replaced_by });
+    return {
+      version: 1,
+      items: [...this.copies.values()].flat().map((c) => ({ item: c.raw, verified: c.verified })),
+      conflicted: [...this.flagged],
+      supersessions,
+    };
+  }
+
+  /** A store from `toJSON` output: the same copies, flags and supersessions. */
+  static fromJSON(state: ItemStoreState): ItemStore {
+    if (state.version !== 1) throw new Error(`unknown item store state version ${state.version}`);
+    const store = new ItemStore();
+    for (const { item, verified } of state.items) store.add(item, { verified });
+    for (const id of state.conflicted) store.flagged.add(id);
+    store.addSupersessions(state.supersessions);
+    return store;
+  }
+}

@@ -4,10 +4,11 @@
  * exact versions. Every other module imports only Node built-ins and its own
  * files. A publisher's database, cloud or SDK code never moves in here (the
  * canton anchor takes a structural ledger API, and the runtime takes stores
- * and sinks as interfaces).
+ * and sinks as interfaces). The consumer and everything it imports use no
+ * Node built-in at all.
  */
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { sourceFiles, specifiers, specifiersIn } from "./helpers/imports.js";
@@ -79,7 +80,16 @@ describe("imports", () => {
 
   it("finds the package's modules", () => {
     const dirs = new Set(files.map((f) => relative(SRC, f).split("/")[0]));
-    for (const d of ["canton", "core", "publisher", "rules", "runtime", "server", "validate"]) {
+    for (const d of [
+      "canton",
+      "consumer",
+      "core",
+      "publisher",
+      "rules",
+      "runtime",
+      "server",
+      "validate",
+    ]) {
       expect(dirs).toContain(d);
     }
   });
@@ -98,6 +108,24 @@ describe("imports", () => {
         .map((s) => `${relative(SRC, f)}: ${s}`),
     );
     expect(outside).toEqual([]);
+  });
+
+  it("the consumer and core reach no node built-in, through any relative import", () => {
+    const seen = new Set<string>();
+    const builtins: string[] = [];
+    const visit = (file: string): void => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const s of specifiers(file)) {
+        if (s.startsWith("node:")) builtins.push(`${relative(SRC, file)}: ${s}`);
+        else if (s.startsWith("./") || s.startsWith("../"))
+          visit(resolve(dirname(file), s.replace(/\.js$/, ".ts")));
+      }
+    };
+    visit(resolve(SRC, "consumer/index.ts"));
+    visit(resolve(SRC, "core/index.ts"));
+    expect(seen.size).toBeGreaterThan(10);
+    expect(builtins).toEqual([]);
   });
 
   it("declare only @noble/hashes and @noble/curves, pinned, and only the optional peers of the Daml JS bindings", () => {

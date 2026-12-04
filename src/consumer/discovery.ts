@@ -1,0 +1,81 @@
+/**
+ * Discovery (SPEC.md 9.1): the one document a consumer locates itself. Every
+ * other URL (each feed's pages, Atom feed and archive, the methodology) comes
+ * from it or from the items, never from the consumer's own layout.
+ */
+import type { DiscoveryDocument, DiscoveryFeed, SigningKey } from "../core/types.js";
+import { validateDocument } from "../validate/schemas.js";
+import { isJsonDocumentUrl, trimTrailingSlashes } from "../validate/text-scan.js";
+import { ConsumerError, type FetchOptions, fetchOf, getJson } from "./http.js";
+
+export const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
+
+/** A fetched, schema-valid discovery document and its signing keys by id. */
+export interface Discovery {
+  /** The URL it was read from. */
+  readonly url: string;
+  readonly document: DiscoveryDocument;
+  /** `signing_keys` by `key_id`, retired keys included. */
+  readonly keys: ReadonlyMap<string, SigningKey>;
+}
+
+/** The discovery URL of a publisher base URL; a URL that already names a `.json` document is kept. */
+export function discoveryUrl(baseUrl: string): string {
+  const base = baseUrl.trim();
+  return isJsonDocumentUrl(base) ? base : `${trimTrailingSlashes(base)}${DISCOVERY_PATH}`;
+}
+
+/**
+ * Fetches the discovery document of a publisher base URL (or the discovery
+ * URL itself) and checks it: strict parse, the discovery schema, feed ids
+ * and key ids listed once. Throws `ConsumerError` otherwise.
+ */
+export async function discover(baseUrl: string, options?: FetchOptions): Promise<Discovery> {
+  const url = discoveryUrl(baseUrl);
+  const got = await getJson(fetchOf(options), url);
+  if (!got) throw new ConsumerError(`${url} answered 304 to an unconditional request`, url, 304);
+  const errors = validateDocument("discovery", got.value);
+  if (errors.length > 0)
+    throw new ConsumerError(
+      `${url} is not a valid discovery document: ${errors.map((e) => `${e.path || "/"} ${e.message}`).join("; ")}`,
+      url,
+      200,
+    );
+  const document = got.value as unknown as DiscoveryDocument;
+  const feedIds = new Set<string>();
+  for (const f of document.feeds) {
+    if (feedIds.has(f.feed_id)) throw new ConsumerError(`feed ${f.feed_id} is listed twice`, url);
+    feedIds.add(f.feed_id);
+  }
+  const keys = new Map<string, SigningKey>();
+  for (const k of document.signing_keys) {
+    if (keys.has(k.key_id)) throw new ConsumerError(`key ${k.key_id} is listed twice`, url);
+    keys.set(k.key_id, k);
+  }
+  return { url, document, keys };
+}
+
+/**
+ * The feed `feedId` of a discovery document. Without `feedId`, the only feed;
+ * throws when there are several, so a consumer never picks one by accident.
+ */
+export function selectFeed(discovery: Discovery, feedId?: string): DiscoveryFeed {
+  const feeds = discovery.document.feeds;
+  if (feedId === undefined) {
+    const [only, ...rest] = feeds;
+    if (!only || rest.length > 0)
+      throw new ConsumerError(
+        `${discovery.url} lists ${feeds.length} feeds (${feeds.map((f) => f.feed_id).join(", ")}); name one`,
+        discovery.url,
+      );
+    return only;
+  }
+  const feed = feeds.find((f) => f.feed_id === feedId);
+  if (!feed) throw new ConsumerError(`${discovery.url} lists no feed ${feedId}`, discovery.url);
+  return feed;
+}
+
+/** A feed's archive URL for one date, from its `archive_url_template`. */
+export function archiveUrl(feed: DiscoveryFeed, date: string): string {
+  return feed.archive_url_template.replace("{date}", date);
+}
