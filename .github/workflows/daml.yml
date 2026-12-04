@@ -8,6 +8,10 @@
 #   DAR does not match the specification fails before anything is published.
 # - The Daml JS bindings in daml-js/ (`@fairmint/cadf/daml-js`) regenerate
 #   byte-identical from the built DAR.
+# - The DAR upgrades the previous release (smart contract upgrade): that
+#   release is rebuilt from its source commit, must match its row in
+#   daml/README.md, and `dpm upgrade-check --both` must pass. Bump
+#   PREVIOUS_DAML_VERSION and PREVIOUS_DAML_COMMIT when a version is released.
 #
 # The DAR is reproducible: the same source and SDK version give the same bytes,
 # so anyone can rebuild it and compare the SHA-256.
@@ -31,6 +35,9 @@ permissions:
 env:
   # Keep in step with sdk-version in daml/daml.yaml and daml/test/daml.yaml.
   DAML_SDK_VERSION: 3.4.11
+  # The release this version must upgrade, and a commit whose daml/ builds it.
+  PREVIOUS_DAML_VERSION: 0.1.0
+  PREVIOUS_DAML_COMMIT: 87f00b270623d6c0d44961bb17bdde5fd7206a12
 
 jobs:
   build-test:
@@ -97,6 +104,22 @@ jobs:
 
       - name: Validate the DAR
         run: dpm validate-dar "$DAR"
+
+      # A declaration created under the previous version must stay usable through this one (the check
+      # choice included), so this version must be a valid smart contract upgrade of it.
+      - name: Upgrades the previous release
+        run: |
+          git fetch --no-tags --depth 1 origin "$PREVIOUS_DAML_COMMIT"
+          prev="$RUNNER_TEMP/previous"
+          mkdir -p "$prev"
+          git archive "$PREVIOUS_DAML_COMMIT" daml | tar -x -C "$prev"
+          (cd "$prev/daml" && dpm build)
+          prev_dar="$prev/daml/.daml/dist/cadf-declaration-$PREVIOUS_DAML_VERSION.dar"
+          prev_sha="$(sha256sum "$prev_dar" | cut -d' ' -f1)"
+          grep -qF "| $PREVIOUS_DAML_VERSION | \`cadf-declaration-$PREVIOUS_DAML_VERSION.dar\` | \`$prev_sha\` |" daml/README.md || {
+            echo "::error::the rebuilt $PREVIOUS_DAML_VERSION DAR ($prev_sha) is not the release recorded in daml/README.md"; exit 1;
+          }
+          dpm upgrade-check --both "$prev_dar" "$DAR"
 
       - name: The DAR has no daml-script dependency
         run: |

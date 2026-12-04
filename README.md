@@ -212,7 +212,7 @@ const result = await runJob(
 ### Validate a feed
 
 ```sh
-npx @fairmint/cadf validate <base-url> [--ledger] [--since <cursor>] [--date <YYYY-MM-DD>]...
+npx @fairmint/cadf validate <base-url> [--ledger [--disclosure]] [--since <cursor>] [--date <YYYY-MM-DD>]...
     [--feed <feed_id>] [--profile <profile.json>]... [--max-pages <n>] [--json] [--verbose]
 ```
 
@@ -229,7 +229,8 @@ check passes, 1 when any fails, 2 on a usage error.
 | `--feed <feed_id>` | Only this feed of the discovery document |
 | `--profile <file>` | An extra `profile.json` (repeatable) |
 | `--max-pages <n>` | Page limit per walk (default 1000) |
-| `--ledger` | Also check each declaration on Canton through the Ledger JSON API v2 (SPEC 6, VERIFY "Check a declaration on Canton") |
+| `--ledger` | Also check each declaration on Canton through the Ledger JSON API v2 (SPEC 6, VERIFY "Check a declaration on Canton"), reading it as the publisher or an observer |
+| `--disclosure` | With `--ledger`: check each declaration as any party instead, by exercising `CadfDeclaration_Check` with the served blob as a disclosed contract (VERIFY route B). One transaction per declaration |
 | `--json` | Print the report as JSON |
 | `--verbose` | List passed checks too |
 
@@ -243,9 +244,19 @@ check passes, 1 when any fails, 2 on a usage error.
 | `CADF_LEDGER_OAUTH_CLIENT_ID`, `CADF_LEDGER_OAUTH_CLIENT_SECRET` | Required with the token URL |
 | `CADF_LEDGER_OAUTH_AUDIENCE`, `CADF_LEDGER_OAUTH_SCOPE` | Optional token request parameters |
 | `CADF_LEDGER_READ_AS` | Parties to read as, comma-separated, or `*` for any party; default the publisher party from discovery |
+| `CADF_LEDGER_ACT_AS` | With `--disclosure` (required): the checking party, any party the token can act as |
+| `CADF_LEDGER_USER_ID` | With `--disclosure`: the participant user to submit as, when the token names none |
 
-Only the publisher and the declaration's observers can read a declaration, so the token must act as
-one of them.
+Without `--disclosure`, only the publisher and the declaration's observers can read a declaration, so
+the token must read as one of them. With it, any party on a participant connected to the
+declarations' synchronizer can check them, provided that participant and the publisher's vet
+cadf-declaration 0.2.0; each check exercises the choice of that released package, pinned by package id
+(`CADF_CHECK_PACKAGES`, sent as the command's package preference), is a transaction, and the
+publisher's participant sees which party checked. A publisher whose participant has not vetted 0.2.0
+cannot be checked this way: Canton's routing refuses the check, and each declaration is reported as not
+checked when the refusal gives that reason (a text match; VERIFY route B, outcome 3), and the package is confirmed only when the archive
+serves `template_id`, which a publisher turns on with `serve_disclosure_reference` /
+`serveDisclosureReference` once its readers run a release newer than 0.5.0 (SPEC 9.4).
 
 A publisher can run the validator against its own feed on a schedule and keep the report, for example
 in GitHub Actions:

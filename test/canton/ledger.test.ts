@@ -12,7 +12,8 @@ import {
 import type { DeclarationArgs } from "../../src/publisher/index.js";
 
 const PUBLISHER = "example-publisher::1220test";
-const PACKAGE_TEMPLATE = "0484abcd:Cadf.Declaration:CadfDeclaration";
+const PACKAGE_TEMPLATE = `${"c".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
+const SYNCHRONIZER = "example-synchronizer::1220test";
 
 const ARGS: DeclarationArgs = {
   feed_id: "example-equity",
@@ -63,6 +64,10 @@ class FakeLedger implements DeclarationLedgerApi {
   /** Simulates the deduplication period having expired (no duplicate rejection). */
   dedupExpired = false;
   recordTime = "2026-12-01T00:31:10.123456Z";
+  /** The template id the ledger reports for a create. */
+  templateId = PACKAGE_TEMPLATE;
+  /** The synchronizer the ledger reports for a transaction, or none. */
+  synchronizerId: string | null = SYNCHRONIZER;
 
   async submitAndWaitForTransaction(
     params: Parameters<DeclarationLedgerApi["submitAndWaitForTransaction"]>[0],
@@ -97,7 +102,7 @@ class FakeLedger implements DeclarationLedgerApi {
     return {
       CreatedEvent: {
         contractId: c.contractId,
-        templateId: PACKAGE_TEMPLATE,
+        templateId: this.templateId,
         createArgument: c.args,
         ...(blob ? { createdEventBlob: `blob-${c.contractId}` } : {}),
         offset: c.offset,
@@ -112,6 +117,7 @@ class FakeLedger implements DeclarationLedgerApi {
       recordTime: c.recordTime,
       effectiveAt: c.recordTime,
       offset: c.offset,
+      ...(this.synchronizerId ? { synchronizerId: this.synchronizerId } : {}),
       events: [this.event(c, blob)],
     };
   }
@@ -189,7 +195,7 @@ describe("CantonDeclarationLedger", () => {
     });
   });
 
-  it("creates once and returns the blob, update id and record time", async () => {
+  it("creates once and returns the blob, update id, record time, template id and synchronizer", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const ref = await ledger.createDeclaration(ARGS, "cadf-example-equity-2026-11-30-r1");
@@ -198,11 +204,27 @@ describe("CantonDeclarationLedger", () => {
       update_id: "1220upd1",
       record_time: "2026-12-01T00:31:10.123456Z",
       created_event_blob: "blob-00cid1",
+      template_id: PACKAGE_TEMPLATE,
+      synchronizer_id: SYNCHRONIZER,
     });
     // A retry finds the existing declaration before submitting.
     expect(await ledger.createDeclaration(ARGS, "cadf-example-equity-2026-11-30-r1")).toEqual(ref);
     expect(fake.submits).toBe(1);
     expect(fake.created.length).toBe(1);
+  });
+
+  it("records no template id by package name and no missing synchronizer", async () => {
+    const fake = new FakeLedger();
+    fake.templateId = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
+    fake.synchronizerId = null;
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const ref = await ledger.createDeclaration(ARGS, "cadf-example-equity-2026-11-30-r1");
+    expect(ref).toEqual({
+      contract_id: "00cid1",
+      update_id: "1220upd1",
+      record_time: "2026-12-01T00:31:10.123456Z",
+      created_event_blob: "blob-00cid1",
+    });
   });
 
   it("recovers a reply lost after the contract was created, even past deduplication", async () => {

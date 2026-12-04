@@ -10,7 +10,8 @@ check names the section of the specification it relies on.
 | Who | Has | Can check |
 | --- | --- | --- |
 | Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; the methodology hash; that each published number obeys its stated release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the release rules](#check-the-release-rules)) |
-| An observer, or the publisher | Ledger API read access as a party that sees the declarations | That each declaration exists, is still active and commits the same root, methodology hash and key ([Check a declaration on Canton](#check-a-declaration-on-canton)) |
+| An observer, or the publisher | Ledger API read access as a party that sees the declarations | That each declaration exists, is still active and commits the same root, methodology hash and key ([Check a declaration on Canton](#check-a-declaration-on-canton), route A) |
+| Any party on Canton | A party that can submit on a participant connected to the declarations' synchronizer | The same, by exercising the declaration's check choice through explicit disclosure ([Check a declaration on Canton](#check-a-declaration-on-canton), route B) |
 | A reviewer | Read access to the publisher's restricted record and source data | That each published value follows from the true values under the rule, and that the true values follow from the source data ([Recompute a value](#recompute-a-value)) |
 
 The reference tool runs every public check and, with `--ledger`, the
@@ -21,11 +22,13 @@ cadf validate <base URL>                          # discovery, each feed's lates
 cadf validate <base URL> --since <cursor>         # also walk each feed from a cursor
 cadf validate <base URL> --date 2026-12-31        # also check one archive date (repeatable)
 cadf validate <base URL> --feed <feed_id>         # only one feed of the discovery document
-cadf validate <base URL> --ledger                 # also check each declaration on Canton
+cadf validate <base URL> --ledger                 # also check each declaration on Canton, as a reader of it
+cadf validate <base URL> --ledger --disclosure    # the same as any party, through explicit disclosure
 ```
 
 `--ledger` reads the Ledger JSON API URL and credentials from
-`CADF_LEDGER_*` environment variables (`cadf validate --help` lists them).
+`CADF_LEDGER_*` environment variables (`cadf validate --help` lists them);
+`--disclosure` also needs `CADF_LEDGER_ACT_AS`, the checking party.
 The exit code is 0 when every check passes and 1 when any fails; every
 problem is reported, not only the first.
 
@@ -160,15 +163,29 @@ right; that is [Recompute a value](#recompute-a-value).
 ## Check a declaration on Canton
 
 The declaration is a `CadfDeclaration` contract (section 6 and
-[section 15, Reference contract](SPEC.md#15-reference-contract)). Only parties that see the
-contract can read it: the publisher and the observer parties listed in
-discovery. With Ledger API read access as one of them, for each snapshot:
+[section 15, Reference contract](SPEC.md#15-reference-contract)). There are two
+routes. An observer is notified of each declaration on its own ledger stream
+and can read it directly (route A). Any other party with a party on Canton
+checks it through explicit disclosure (route B), using the feed as its
+notification channel: it polls the feed with `If-None-Match` and checks each
+new snapshot's declaration.
+
+A reader with no party on Canton can still decode the served
+`created_event_blob`, but cannot confirm from it that the contract is on the
+ledger or still active; the public checks above do not cover that.
+
+### Route A: as the publisher or an observer
+
+Only parties that see the contract can read it: the publisher and the
+observer parties listed in discovery. With Ledger API read access as one of
+them, for each snapshot:
 
 1. Fetch the contract by `declaration.contract_id`
    (`/v2/events/events-by-contract-id` on the Ledger JSON API v2).
 2. Its template is `Cadf.Declaration:CadfDeclaration` from a package id the
    specification lists, and its signatory is the publisher party from
-   discovery.
+   discovery. When the archive serves `template_id`, it equals the
+   contract's template id.
 3. Its `feedId`, `asOf`, `methodologyHash`, `mode`, `merkleRoot`,
    `signingKeyId` and `supersedes` equal the archive's values.
 4. It is still active. A publisher never archives a declaration; an archived
@@ -176,9 +193,177 @@ discovery. With Ledger API read access as one of them, for each snapshot:
 5. The create's update id and record time equal the anchor's `update_id`
    and `record_time`.
 
-A reader without ledger access can still decode the served
-`created_event_blob` of a declaration, but cannot confirm from it that the
-contract is on the ledger or still active.
+### Route B: without being an observer, through explicit disclosure
+
+Any party that can submit commands on a participant connected to the
+declaration's synchronizer can check it, with no help from the publisher
+beyond what the archive serves. It needs cadf-declaration 0.2.0, which adds
+the nonconsuming choice `CadfDeclaration_Check` (section 15):
+
+- The check pins the package id of a released version with the choice,
+  today 0.2.0
+  (`f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85`).
+  By package name alone, the participants would run whichever vetted
+  package called `cadf-declaration` they prefer, and the check choice of a
+  later or custom upgrade could return other fields than the declaration's.
+  The command names the template by package name and sends the package id
+  as `packageIdSelectionPreference`: Canton 3.x deprecates the package-id
+  form of a command's template id. The response check in step 1 enforces
+  the pin. Under smart contract upgrades a declaration created under 0.1.0
+  or 0.2.0 is exercised through the pinned package.
+- The checker's participant must upload and vet that package, and so must
+  the publisher's participant, which confirms every check. A publisher
+  whose participant does not vet it cannot be checked this way.
+- The archive must serve the declaration's `created_event_blob` (a
+  full-mode declaration with restricted items has none). `template_id` and
+  `synchronizer_id`, when served, are sent too. The check's package says
+  nothing of the package that created the declaration: only a sent
+  `templateId`, which the ledger authenticates against the blob, confirms
+  that. Without `template_id` the check cannot pass step 2 of route A; read
+  the declaration by route A instead.
+
+For each snapshot of the archive, submit one command through the Ledger JSON
+API v2 of the checker's participant, as the checking party `<checker>`:
+
+```http
+POST /v2/commands/submit-and-wait-for-transaction
+Authorization: Bearer <token of a user that can act as <checker>>
+Content-Type: application/json
+
+{
+  "commands": {
+    "commands": [
+      {
+        "ExerciseCommand": {
+          "templateId": "#cadf-declaration:Cadf.Declaration:CadfDeclaration",
+          "contractId": "<declaration.contract_id>",
+          "choice": "CadfDeclaration_Check",
+          "choiceArgument": { "checker": "<checker>" }
+        }
+      }
+    ],
+    "commandId": "<a new unique id>",
+    "actAs": ["<checker>"],
+    "packageIdSelectionPreference": ["f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85"],
+    "disclosedContracts": [
+      {
+        "contractId": "<declaration.contract_id>",
+        "createdEventBlob": "<declaration.created_event_blob>",
+        "templateId": "<declaration.template_id, when served>",
+        "synchronizerId": "<declaration.synchronizer_id, when served>"
+      }
+    ]
+  },
+  "transactionFormat": {
+    "eventFormat": {
+      "filtersByParty": {
+        "<checker>": {
+          "cumulative": [
+            { "identifierFilter": { "WildcardFilter": { "value": { "includeCreatedEventBlob": false } } } }
+          ]
+        }
+      },
+      "verbose": true
+    },
+    "transactionShape": "TRANSACTION_SHAPE_LEDGER_EFFECTS"
+  }
+}
+```
+
+The exercise names the template by package name and pins the check package
+(0.2.0, above) in `packageIdSelectionPreference`, whatever the archive
+serves. The disclosed contract's `templateId` is the archive's
+`template_id`, the package that created the declaration. Leave out the
+disclosed contract's `templateId` and `synchronizerId` members the archive
+does not serve. Do not set the command's own `synchronizerId`: the served
+`synchronizer_id` is where the declaration was created, and routing must be
+free to find it if it was reassigned since. Add `userId` to `commands` when the token names no participant user
+(an unauthenticated local ledger). The ledger-effects shape is required: a
+nonconsuming exercise does not appear in the default (ACS delta) shape.
+
+Then:
+
+1. **Success** (HTTP 200): the transaction holds one `ExercisedEvent` of
+   `CadfDeclaration_Check` on the contract, nonconsuming, whose
+   `templateId` (the template whose choice ran) is
+   `<check package id>:Cadf.Declaration:CadfDeclaration`, and whose
+   `exerciseResult` is the declaration. An event naming any other package
+   (a participant that ignored the preference) is not a check result:
+   report the lookup as failed. The ledger has shown that the
+   contract exists, that the blob is its own (the submitting participant
+   authenticates the blob against the contract id, and against `templateId`
+   when sent) and that it was active when the publisher's participant
+   confirmed the check. Compare the result as in route A, step 3: its
+   `feedId`, `asOf`, `methodologyHash`, `mode`, `merkleRoot`,
+   `signingKeyId` and `supersedes` equal the archive's values, and its
+   `publisher` is the publisher party from discovery. When the disclosed
+   contract's `templateId` was sent, its package id is the one discovery pins (or one the specification
+   lists, when discovery pins none). Without it the ledger has not said
+   which package created the contract: report the package as not confirmed,
+   a failure.
+2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`
+   or `CONTRACT_NOT_ACTIVE` (archived), `CONTRACT_NOT_FOUND` (unknown),
+   `DISCLOSED_CONTRACT_AUTHENTICATION_FAILED`,
+   `CONTRACT_AUTHENTICATION_FAILED` or `INVALID_DISCLOSED_CONTRACT` (the
+   blob or template id is not the contract's), or
+   `DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH` (the contract is not on
+   the served synchronizer). When `synchronizerId` was sent, first check
+   once more without it: the declaration may have been reassigned since its
+   create. If that passes, it is a success (step 1) with a warning that the
+   served synchronizer is stale. Otherwise each is a failure to report: the
+   declaration is archived, unknown, or served wrongly. The check cannot
+   tell which.
+3. **The check package is not vetted**: a participant of the check,
+   normally the publisher's, does not vet it. Canton 3.x routing checks
+   vetting before submission and refuses with a routing code, not a
+   package code: `INVALID_PRESCRIBED_SYNCHRONIZER_ID` when the disclosed
+   contract names its synchronizer (cause: ``Cannot submit transaction to
+   prescribed synchronizer `<id>` because: Some packages are not known to
+   all informees ...``), or `NO_SYNCHRONIZER_FOR_SUBMISSION` when it does
+   not (cause: `No valid synchronizer for submission found. ...` giving
+   the same reason). These codes also cover other routing failures, so
+   only that reason counts, and recognizing it is a match on Canton's
+   message text, at the start of the `cause`. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`
+   comes only when vetting changes while the check is in flight, and
+   counts too. The declaration is not checkable by disclosure, and only the
+   publisher can change that (by vetting 0.2.0); nothing in the feed says
+   in advance whether it has. The refusal does not say whose participant
+   lacks the package: a checker whose own participant does not vet it gets
+   the same refusal, so vet it before checking. Report the declaration as
+   not checked, not as a failure, and use route A if you can.
+4. **Any other refusal** says nothing about the declaration and is the
+   checker's to fix: authentication, the check package not uploaded on the
+   checker's participant, `INVALID_PRESCRIBED_SYNCHRONIZER_ID` or
+   `NO_SYNCHRONIZER_FOR_SUBMISSION` for another reason (no shared
+   synchronizer), a bad request. Report the lookup as failed, fix the
+   setup and check again.
+
+Classify a refusal by its error code: the `code` member of the JSON API
+error body, or, when the body has none, a Canton error id
+(`CODE(<category>,<correlation id>)`) at the very start of its `cause`.
+Never search the rest of the body for a code: its message and context can
+echo request data, such as a synchronizer id that happens to contain one.
+The one text match, the unknown-package reason of outcome 3, is read only
+from the start of the `cause` of those two routing codes; it has spaces, so
+no identifier the request sends can echo it.
+
+Route B does not check the create's update id or record time: the check is
+a new transaction, and the create stays invisible to the checker.
+
+What a check costs and shows:
+
+- Each check is a ledger transaction. The checker's participant pays its
+  traffic; a reader checks new snapshots, not every snapshot on every poll.
+- The publisher is an informee of every check: its participant learns which
+  party checked which declaration, and when. Observers learn nothing.
+- Nothing changes on the ledger: the choice is nonconsuming and creates
+  nothing.
+
+`cadf validate <base URL> --ledger --disclosure` runs route B for every
+declaration it sees, as the party named by `CADF_LEDGER_ACT_AS`. It reports
+outcome 3 as a skipped ("not checked") ledger check, which does not fail
+the run, and outcome 4 as a failed lookup (`ledger lookup failed`) naming the
+error code.
 
 ## Check the release rules
 

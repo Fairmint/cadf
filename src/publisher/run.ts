@@ -386,6 +386,14 @@ export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): Ar
       tree_size: String(commit.tree_size),
       // Full mode: the blob carries the items; every item here is public.
       created_event_blob: anchor.created_event_blob,
+      // With the blob, what a party that is not an observer needs to disclose the declaration.
+      // Opt-in: readers on 0.5.0 or earlier refuse an archive that carries them.
+      ...(ctx.config.serve_disclosure_reference === true
+        ? {
+            ...(anchor.template_id ? { template_id: anchor.template_id } : {}),
+            ...(anchor.synchronizer_id ? { synchronizer_id: anchor.synchronizer_id } : {}),
+          }
+        : {}),
       supersedes: state.supersedes,
     },
     padding_leaves: commit.padding.map((p) => p.leaf_hash),

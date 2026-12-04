@@ -320,6 +320,10 @@ function examples(b: Built): void {
     supersessions: [{ item_id: b.cServed.replaces, replaced_by: b.cServed.item_id }],
     items: [...b.served, b.cServed],
   });
+  // The released cadf-declaration 0.2.0 template, and an illustrative synchronizer id.
+  const EXAMPLE_TEMPLATE_ID =
+    "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration";
+  const EXAMPLE_SYNCHRONIZER_ID = `example-synchronizer::1220${label("snapshot/synchronizer-id")}`;
   writeExample("archive.json", {
     spec_version: "0.1",
     feed_id: FEED,
@@ -336,6 +340,8 @@ function examples(b: Built): void {
           merkle_root: b.commitment.root,
           tree_size: String(b.commitment.tree_size),
           created_event_blob: toBase64(utf8("illustrative created-event blob r1")),
+          template_id: EXAMPLE_TEMPLATE_ID,
+          synchronizer_id: EXAMPLE_SYNCHRONIZER_ID,
           supersedes: null,
         },
         padding_leaves: b.commitment.padding.map((p) => p.leaf_hash),
@@ -352,6 +358,8 @@ function examples(b: Built): void {
           merkle_root: b.cCommit.root,
           tree_size: String(b.cCommit.tree_size),
           created_event_blob: toBase64(utf8("illustrative created-event blob r2")),
+          template_id: EXAMPLE_TEMPLATE_ID,
+          synchronizer_id: EXAMPLE_SYNCHRONIZER_ID,
           supersedes: b.declaration.contract_id,
         },
         padding_leaves: [],
