@@ -17,9 +17,6 @@ import {
 } from "./lib/source";
 import { TABS, type TabId, tabFromHash } from "./lib/tabs";
 
-const LEDGER_CHECK =
-  "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton";
-
 function initial() {
   const params = new URLSearchParams(window.location.search);
   const { draft, ...source } = sourceFromParam(params.get("feed"));
@@ -185,20 +182,6 @@ export function App() {
         </div>
       </header>
       <main id="main" className="wrap stack">
-        <Callout tone="warn" title="This page does no Canton-side verification">
-          <p>
-            Every check here runs on what the feed serves: signatures, Merkle inclusion, methodology
-            hashes and the archive. The page never reads the Canton ledger, so it does not confirm
-            that a snapshot's declaration exists on Canton, is still active, or names the root the
-            feed shows. The "Anchor on Canton" details under Reports are the feed's own claims.
-          </p>
-          <p>
-            More can be done to validate them: a party on Canton can read each declaration on the
-            ledger with <code>cadf validate --ledger</code> (
-            <a href={LEDGER_CHECK}>VERIFY, "Check a declaration on Canton"</a>; see also "What a
-            consumer does").
-          </p>
-        </Callout>
         <FeedPicker
           source={source}
           draft={draft}

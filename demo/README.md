@@ -16,12 +16,6 @@ The publisher is picked with `?feed=`: `devnet` (the default, `https://apiv2.dev
 `mainnet` (not live yet) or any base URL (`http` or `https`). `?feed_id=` picks one feed when the
 publisher's discovery document lists several. Every other URL comes from the discovery document.
 
-The site does no Canton-side verification, and says so at the top of the page, on each snapshot and
-in the checklist: it verifies what the feed serves (signatures, Merkle inclusion, methodology hashes,
-the archive) but never reads the ledger, so the declaration details it shows are the feed's claims.
-Checking them on Canton takes a party on the ledger and `cadf validate --ledger`
-([VERIFY, "Check a declaration on Canton"](../spec/VERIFY.md#check-a-declaration-on-canton)).
-
 ## Run it locally
 
 The site builds from this repository's source: Vite aliases `@fairmint/cadf/consumer` to
