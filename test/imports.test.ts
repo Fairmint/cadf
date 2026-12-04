@@ -1,8 +1,10 @@
 /**
- * The package has no runtime dependencies: every module imports only Node
- * built-ins and its own files. A publisher's database, cloud or SDK code
- * never moves in here (the canton anchor takes a structural ledger API, and
- * the runtime takes stores and sinks as interfaces).
+ * The package's only runtime dependencies are the two audited `@noble`
+ * packages core uses for SHA-256 and Ed25519 (so core runs in a browser), at
+ * exact versions. Every other module imports only Node built-ins and its own
+ * files. A publisher's database, cloud or SDK code never moves in here (the
+ * canton anchor takes a structural ledger API, and the runtime takes stores
+ * and sinks as interfaces).
  */
 import { readFileSync } from "node:fs";
 import { relative } from "node:path";
@@ -77,28 +79,34 @@ describe("imports", () => {
 
   it("finds the package's modules", () => {
     const dirs = new Set(files.map((f) => relative(SRC, f).split("/")[0]));
-    for (const d of ["canton", "core", "publisher", "rules", "runtime", "validate"]) {
+    for (const d of ["canton", "core", "publisher", "rules", "runtime", "server", "validate"]) {
       expect(dirs).toContain(d);
     }
   });
 
-  it("import only node built-ins and relative files", () => {
+  it("import only node built-ins and relative files, and core also @noble", () => {
     const outside = files.flatMap((f) =>
       specifiers(f)
         .filter((s) => !s.startsWith("node:") && !s.startsWith("./") && !s.startsWith("../"))
+        .filter(
+          (s) =>
+            !(
+              relative(SRC, f).startsWith("core/") &&
+              /^@noble\/(hashes|curves)\/[a-z0-9-]+\.js$/.test(s)
+            ),
+        )
         .map((s) => `${relative(SRC, f)}: ${s}`),
     );
     expect(outside).toEqual([]);
   });
 
-  it("declare no runtime dependencies, and only the optional peers of the Daml JS bindings", () => {
+  it("declare only @noble/hashes and @noble/curves, pinned, and only the optional peers of the Daml JS bindings", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    for (const field of [
-      "dependencies",
-      "optionalDependencies",
-      "bundleDependencies",
-      "bundledDependencies",
-    ]) {
+    expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual(["@noble/curves", "@noble/hashes"]);
+    for (const version of Object.values<string>(pkg.dependencies)) {
+      expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    }
+    for (const field of ["optionalDependencies", "bundleDependencies", "bundledDependencies"]) {
       expect(Object.keys(pkg[field] ?? {}), field).toEqual([]);
     }
     // `@fairmint/cadf/daml-js` (generated, outside src/) uses the consumer's copies; npm installs

@@ -92,6 +92,10 @@
   "engines": {
     "node": ">=22"
   },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  },
   "peerDependencies": {
     "@daml/types": ">=3.4.0",
     "@mojotech/json-type-validation": "^3.1.0"
