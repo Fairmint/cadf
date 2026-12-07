@@ -209,8 +209,10 @@ Checking by disclosure (`--disclosure`):
 - If the publisher's participant has not vetted 0.2.0, Canton refuses the check and each
   declaration is reported as not checked.
 - The declaration's package is confirmed only when the archive serves `template_id`. A publisher
-  turns that on (`serveDisclosureReference`) once its readers run `@fairmint/cadf` 0.7.0 or later
-  (SPEC 9.4).
+  turns that on once its readers run `@fairmint/cadf` 0.7.0 or later (SPEC 9.4), with two
+  settings: `PublisherConfig.serveDisclosureReference` writes the members into the archived
+  object, and `ServingConfig.serveDisclosureReference` serves them at `/archive/<date>`. Set both:
+  readers get only what the serving setting serves.
 
 A publisher can validate its own feed on a schedule and keep the report, for example in GitHub
 Actions:

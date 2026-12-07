@@ -11,9 +11,9 @@ import {
   type FollowEvent,
   followFeed,
   ItemStore,
+  itemSeriesKey,
   latestBySeries,
   selectFeed,
-  seriesKey,
   seriesOf,
   syncFeed,
 } from "../../src/consumer/index.js";
@@ -106,6 +106,26 @@ describe("followFeed", () => {
   });
 });
 
+describe("a progress callback that throws", () => {
+  it("fails the sync and leaves the store and cursor as they were", async () => {
+    const publisher = fakePublisher();
+    let stored = 0;
+    const feed = followFeed(BASE, {
+      fetch: publisher.fetch,
+      onEvent: (e) => {
+        if (e.type === "stored" && ++stored === 3) throw new Error("display crashed");
+      },
+    });
+    await expect(feed.sync()).rejects.toThrow("display crashed");
+    expect(feed.items()).toEqual([]);
+    expect(feed.toJSON().poll).toBeNull();
+    expect(feed.toJSON().store.items).toEqual([]);
+    const retry = await feed.sync();
+    expect(retry.newlyEffective).toHaveLength(5);
+    expect(feed.items()).toHaveLength(5);
+  });
+});
+
 describe("syncFeed results", () => {
   async function setup(items = exampleItems()) {
     const publisher = fakePublisher(items);
@@ -186,10 +206,12 @@ describe("series", () => {
 
   it("a series is asset, metric, dimensions and unit", () => {
     const a = item({});
-    expect(seriesKey(a)).toBe(seriesKey(item({ value: "9", as_of: "2027-01-01T23:59:59Z" })));
-    expect(seriesKey(a)).not.toBe(seriesKey(item({ unit: "usd" })));
-    expect(seriesKey(a)).not.toBe(seriesKey(item({ dimensions: { class: "a" } })));
-    expect(seriesKey(a)).not.toBe(seriesKey(item({ asset: { ...a.asset, id: "other" } })));
+    expect(itemSeriesKey(a)).toBe(
+      itemSeriesKey(item({ value: "9", as_of: "2027-01-01T23:59:59Z" })),
+    );
+    expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ unit: "usd" })));
+    expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ dimensions: { class: "a" } })));
+    expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ asset: { ...a.asset, id: "other" } })));
   });
 
   it("latestBySeries keeps the newest as_of of each series", () => {
@@ -197,11 +219,11 @@ describe("series", () => {
     const now = item({ item_id: "x:2026-12-31", as_of: "2026-12-31T23:59:59Z", value: "2" });
     const other = item({ unit: "usd", value: "3" });
     expect(latestBySeries([now, other, old]).map((i) => i.value)).toEqual(
-      seriesKey(now) < seriesKey(other) ? ["2", "3"] : ["3", "2"],
+      itemSeriesKey(now) < itemSeriesKey(other) ? ["2", "3"] : ["3", "2"],
     );
     expect(
       seriesOf([now, old])
-        .get(seriesKey(now))
+        .get(itemSeriesKey(now))
         ?.map((i) => i.value),
     ).toEqual(["1", "2"]);
   });

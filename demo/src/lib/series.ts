@@ -4,7 +4,7 @@
  * (verified, not in conflict, not replaced by a correction), so a chart shows
  * exactly what a consumer would use.
  */
-import { type CadfItem, type MethodologyFetch, seriesKey } from "@fairmint/cadf/consumer";
+import { type CadfItem, itemSeriesKey, type MethodologyFetch } from "@fairmint/cadf/consumer";
 import { dateOf, describeMetric, dimensionsLabel, humanizeKey } from "./format";
 import type { ItemRecord } from "./session";
 
@@ -12,7 +12,7 @@ import type { ItemRecord } from "./session";
 export type Point = ItemRecord & { readonly item: CadfItem };
 
 export interface Series {
-  /** `seriesKey`: the asset, metric, dimensions and unit, so one chart never mixes units. */
+  /** `itemSeriesKey`: the asset, metric, dimensions and unit, so one chart never mixes units. */
   readonly key: string;
   readonly name: string;
   readonly description: string | null;
@@ -27,7 +27,7 @@ export function buildSeries(
 ): Series[] {
   const groups = new Map<string, Map<string, Point>>();
   for (const point of points) {
-    const key = seriesKey(point.item);
+    const key = itemSeriesKey(point.item);
     const byDate = groups.get(key) ?? new Map<string, Point>();
     groups.set(key, byDate);
     // One value per date: a correction (it carries `replaces`) wins.

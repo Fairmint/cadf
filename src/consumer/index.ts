@@ -70,8 +70,9 @@ export {
   type PollState,
   pollFeed,
 } from "./poll.js";
-export { latestBySeries, seriesKey, seriesOf } from "./series.js";
+export { itemSeriesKey, latestBySeries, seriesOf } from "./series.js";
 export {
+  type AddOptions,
   type AddOutcome,
   type AddResult,
   type CopyStatus,
@@ -79,6 +80,7 @@ export {
   type ItemStoreState,
   type ItemStoreStateV1,
   type StoredItem,
+  UNKNOWN_KEY_GRACE_MS,
   type UnverifiedCopy,
   type VerifiedCopy,
 } from "./store.js";

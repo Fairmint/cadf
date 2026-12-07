@@ -575,8 +575,9 @@ access to the publisher's records recomputes a value.
 
 [`../vectors/`](../vectors/) holds canonical JSON cases, Merkle trees of 0
 to 9 leaves with every inclusion path, a padded root-mode snapshot with
-signed items under a published test key, and a correction. A conforming
-implementation reproduces all of them.
+signed items under a published test key (and non-canonical base64
+encodings of its signature and key, to reject), and a correction. A
+conforming implementation reproduces all of them.
 
 ## 15. Reference contract
 

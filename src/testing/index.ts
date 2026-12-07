@@ -83,8 +83,8 @@ export interface TestFeed {
   readonly lastDate: string | null;
   /**
    * A `fetch` that answers from the feed in process, with no port. Pass it as
-   * the consumer's `fetch` option. A URL outside `baseUrl` fails as an
-   * unreachable host does.
+   * the consumer's `fetch` option. A URL on another origin fails as an
+   * unreachable host does; a path outside `baseUrl` is answered 404.
    */
   readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   /** The feed's request handler, for a server of your own (`Bun.serve`, a worker). */
@@ -100,8 +100,10 @@ export interface TestFeed {
    */
   correct(date: string, metric: string, value: string): Promise<CadfItem[]>;
   /**
-   * Serves `itemId` changed from now on, with its signature untouched, as a
-   * compromised server or cache would. `edit` defaults to changing the value.
+   * Serves `itemId` changed from now on, in its feed page and its archive,
+   * with its signature untouched, as a compromised server or cache would.
+   * `edit` defaults to changing the value. A follower that already read the
+   * item does not poll it again, so tamper one the next sync reads first.
    */
   tamper(itemId: string, edit?: (item: CadfItem) => CadfItem): void;
   /** Stops the local server, if `listen` started one. */

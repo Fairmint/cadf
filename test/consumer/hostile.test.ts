@@ -3,7 +3,7 @@
  * broken or hostile: malformed discovery and pages, URLs it must not fetch,
  * re-encoded signatures, and servers that never answer.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ConsumerError,
   discover,
@@ -18,6 +18,8 @@ import {
   verifyItem,
 } from "../../src/consumer/index.js";
 import { canonicalize, type JsonValue } from "../../src/core/canonical-json.js";
+import { itemLeafHash } from "../../src/core/item.js";
+import type { CadfItem } from "../../src/core/types.js";
 import { BASE, copy, example, exampleItems, fakePublisher } from "./publisher.js";
 
 const FEED_PATH = "/example-equity/feed.json";
@@ -210,6 +212,56 @@ describe("items that do not verify", () => {
       fetch: publisher.fetch,
     });
     expect(later.newlyEffective).toHaveLength(5);
+  });
+});
+
+describe("forged copies under a key id nobody published", () => {
+  /** An item under a made-up key id with a one-leaf tree: no signature, but nothing else fails. */
+  function forge(base: JsonObject, year: number): JsonObject {
+    const date = `${year}-01-01`;
+    const x = copy(base);
+    x.as_of = `${date}T00:00:00Z`;
+    const release = x.release as JsonObject;
+    release.value_as_of = date;
+    x.item_id = (x.item_id as string).replace(/\d{4}-\d{2}-\d{2}$/, date);
+    (x.signature as JsonObject).key_id = `nope-${year}`;
+    const anchor = (x.evidence as JsonObject).anchor as JsonObject;
+    Object.assign(anchor, { tree_size: "1", leaf_index: "0", inclusion_path: [] });
+    anchor.merkle_root = itemLeafHash(x as unknown as CadfItem, anchor.leaf_salt as string);
+    return x;
+  }
+
+  it("cost no archive fetch once held, and are rejected a week after they were first held", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const [head] = exampleItems();
+    if (!head) throw new Error("no items");
+    publisher.model.items = [...exampleItems(), forge(head, 2010), forge(head, 2011)];
+    const store = new ItemStore();
+    const first = await syncFeed({ discovery, feed, store, state: null, fetch: publisher.fetch });
+    expect(first.items.slice(-2).map((i) => i.status)).toEqual(["pending", "pending"]);
+
+    publisher.log.length = 0;
+    const next = await syncFeed({
+      discovery,
+      feed,
+      store,
+      state: first.state,
+      fetch: publisher.fetch,
+    });
+    expect(publisher.log.filter((l) => l.includes("/archive/"))).toEqual([]);
+    expect(next.items).toEqual([]);
+    expect(store.pending()).toHaveLength(2);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
+      await syncFeed({ discovery, feed, store, state: next.state, fetch: publisher.fetch });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(store.pending()).toEqual([]);
+    expect(store.rejected()).toHaveLength(2);
+    expect(store.effective()).toHaveLength(5);
   });
 });
 

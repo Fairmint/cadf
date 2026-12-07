@@ -717,6 +717,31 @@ describe("ItemStore holds its own frozen snapshot", () => {
   });
 });
 
+describe("ItemStore limits on unverified copies", () => {
+  const variant = (id: string, n: number): JsonObject => ({ item_id: id, value: String(n) });
+
+  it("drops an unsigned pending copy before a signed one under the same id", () => {
+    const store = new ItemStore();
+    store.add(variant("x", 0), { status: "pending", signed: true });
+    for (let n = 1; n <= 20; n++) store.add(variant("x", n), { status: "pending" });
+    const held = store.copiesOf("x");
+    expect(held).toHaveLength(8);
+    expect(held.filter((c) => c.status === "pending" && c.signed).map((c) => c.raw.value)).toEqual([
+      "0",
+    ]);
+  });
+
+  it("holds at most 1000 unverified copies across ids, rejected ones dropped first", () => {
+    const store = new ItemStore();
+    store.add(variant("signed", 0), { status: "pending", signed: true });
+    for (let n = 0; n < 1100; n++)
+      store.add(variant(`forged-${n}`, n), { status: n % 2 === 0 ? "rejected" : "pending" });
+    expect(store.pending().length + store.rejected().length).toBe(1000);
+    expect(store.copiesOf("signed")).toHaveLength(1);
+    expect(store.size).toBe(1000);
+  });
+});
+
 describe("ItemStore page supersessions", () => {
   const a = () => item(exampleItems(), 0);
   const b = () => item(exampleItems(), 1);

@@ -8,7 +8,7 @@ import { compareItemIds } from "../core/item.js";
 import type { CadfItem } from "../core/types.js";
 
 /** The series an item belongs to: asset id, metric, dimensions and unit, as one string. */
-export function seriesKey(item: CadfItem): string {
+export function itemSeriesKey(item: CadfItem): string {
   return canonicalize([item.asset.id, item.metric, item.dimensions, item.unit]);
 }
 
@@ -16,11 +16,11 @@ function byAsOf(a: CadfItem, b: CadfItem): number {
   return Date.parse(a.as_of) - Date.parse(b.as_of) || compareItemIds(a.item_id, b.item_id);
 }
 
-/** Items grouped by `seriesKey`, each series oldest `as_of` first. */
+/** Items grouped by `itemSeriesKey`, each series oldest `as_of` first. */
 export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
   const out = new Map<string, CadfItem[]>();
   for (const item of items) {
-    const key = seriesKey(item);
+    const key = itemSeriesKey(item);
     const list = out.get(key);
     if (list) list.push(item);
     else out.set(key, [item]);
@@ -30,7 +30,7 @@ export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
 }
 
 /**
- * The newest item of each series, in `seriesKey` order. Pass effective items
+ * The newest item of each series, in `itemSeriesKey` order. Pass effective items
  * (`store.items()`), so corrections are already applied.
  */
 export function latestBySeries(items: readonly CadfItem[]): CadfItem[] {

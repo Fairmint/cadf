@@ -133,7 +133,9 @@
             "sig": "vSIQeltpj3s6AQwOGMdrBBmidf523XVFGHiLwqj4R9l5lz17mSV8NNWu0N7huOytPKPEPnnVpfmqVzR3d539BA=="
           }
         },
-        "status": "pending"
+        "status": "pending",
+        "since": "2027-01-01T00:40:00.000Z",
+        "signed": true
       },
       {
         "item": {
@@ -259,7 +261,9 @@
             "sig": "fYlAONidseKQQP1G+DAOoLQWoYJQtWHOzNzmvI6Gs2uNByjQ5l8aP/I+iGW7Rfc5Ba6U3B8rt6PvwlgTza7+Ag=="
           }
         },
-        "status": "rejected"
+        "status": "rejected",
+        "since": "2027-01-01T00:40:00.000Z",
+        "signed": false
       },
       {
         "item": {
@@ -322,7 +326,9 @@
             "sig": "KQCqonzFpugvwjQOl1QXv03+c2BuLn5tjJyTmsVY8eXkWnjLGoa7+P2DRpQwJ92bNr7hGbVgZOxLw9kNUOxRAA=="
           }
         },
-        "status": "pending"
+        "status": "pending",
+        "since": "2027-01-01T00:40:00.000Z",
+        "signed": true
       },
       {
         "item": {

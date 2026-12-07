@@ -56,11 +56,17 @@ const testFeed = await createTestFeed({ days: 3 });
 const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
 await feed.sync();
 
-await testFeed.publishDay(); // the next day's items
+const [fresh] = await testFeed.publishDay(); // the next day's items
+if (fresh) testFeed.tamper(fresh.item_id); // served altered from now on
 await testFeed.correct("2026-12-31", "example.com/companies_onboarded_count", "45");
-testFeed.tamper(testFeed.items()[0].item_id); // served altered from now on
-const { newlyEffective, noLongerEffective } = await feed.sync();
+const { items, newlyEffective, noLongerEffective } = await feed.sync();
+const failed = items.filter((i) => !i.ok);
 ```
+
+The altered item fails its signature and is stored as rejected (`feed.store.rejected()`). The
+archive serves it altered too, so the other items of its day stay pending. `tamper` changes only
+what is served from then on: tamper an item the next sync reads for the first time, since a
+follower never polls an item it has already read again.
 
 For code that fetches by URL and takes no `fetch`, `createTestFeed({ listen: true })` serves the
 feed on a local port in Node.js (call `close()` when done). The values are synthetic and the signing
@@ -83,7 +89,7 @@ and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.m
 | `release.next_release_not_before` | The earliest date the value can change, or null when it is frozen |
 | `replaces` | Set on a correction: the item it replaces, which is no longer effective |
 
-A **series** is one asset's metric with one set of dimensions in one unit: `seriesKey(item)` returns
+A **series** is one asset's metric with one set of dimensions in one unit: `itemSeriesKey(item)` returns
 that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
 the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
 ([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
@@ -113,7 +119,8 @@ refuses private address ranges closes off the rest.
 
 `onEvent` reports each step as it happens, for a progress display: every HTTP `request` and its
 `response`, `discovered`, `polled`, each item `verified`, each `archive` checked, and each item
-`stored`.
+`stored`. A throw from it fails the sync and changes nothing: the `stored` events come once every
+item is stored, and a throw from one undoes the sync.
 
 ## The parts
 
@@ -152,6 +159,12 @@ Consumers dedupe on `item_id`, and a publisher never serves two different items 
 | `verified` | Every check passed and the item is bound to its archived snapshot | No |
 | `pending` | A check failed that can pass later: the archive or methodology could not be fetched, the signing key is not in discovery yet, or the archive does not hold the item yet | On every sync (`store.pending()`) |
 | `rejected` | The copy's own bytes fail: schema, id, signature, inclusion, release block or profile. An item with no canonical form (a JSON number) is always rejected | Never (`store.rejected()`) |
+
+Anyone on the network path can serve an item under a key id nobody published, so such a copy stays
+pending for a week after it was first held (`UNKNOWN_KEY_GRACE_MS`) and is rejected after that. A
+pending copy that still fails its own checks causes no archive request. The store keeps at most 8
+unverified copies per id and 1000 in all, and drops rejected copies first, then pending copies whose
+signature did not verify (`UnverifiedCopy.signed`), oldest first.
 
 | Received | Outcome |
 | --- | --- |

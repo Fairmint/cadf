@@ -15,7 +15,14 @@ import {
   throwIfAborted,
 } from "./http.js";
 import { type FeedPoll, type PollState, pollFeed } from "./poll.js";
-import type { AddResult, CopyStatus, ItemStore } from "./store.js";
+import {
+  type AddResult,
+  type CopyStatus,
+  type ItemStore,
+  restoreStore,
+  type StoredItem,
+  UNKNOWN_KEY_GRACE_MS,
+} from "./store.js";
 import {
   type ArchiveVerification,
   type ItemVerification,
@@ -78,12 +85,18 @@ export interface SyncOptions extends FetchOptions {
    * Check again the held `pending` copies (`store.pending()`): a copy that
    * failed only because its archive or methodology could not be fetched, or
    * its key was not in discovery yet, is verified on a later sync and becomes
-   * effective. Each sync then fetches the archive of every date that still
-   * has a pending copy. Copies whose own bytes failed are `rejected` and never
-   * checked again. Default true.
+   * effective. Each sync fetches the archive of every date that has a pending
+   * copy whose item checks now pass. Copies whose own bytes failed are
+   * `rejected` and never checked again, and so is a copy whose key is still
+   * not in discovery a week after it was first held (`UNKNOWN_KEY_GRACE_MS`).
+   * Default true.
    */
   reverify?: boolean;
-  /** Called at each step, for progress display. A throw from it fails the sync. */
+  /**
+   * Called at each step, for progress display. A throw from it fails the
+   * sync and leaves the store as it was: `stored` events come once every
+   * item is stored, and a throw from one undoes the sync's writes.
+   */
   onEvent?: (event: SyncEvent) => void;
 }
 
@@ -131,9 +144,30 @@ export interface SyncResult {
   readonly unconfirmedSupersessions: readonly Supersession[];
 }
 
-function statusOf(verification: ItemVerification, archiveProblems: readonly string[]): CopyStatus {
+function statusOf(
+  verification: ItemVerification,
+  archiveProblems: readonly string[],
+  held: StoredItem | undefined,
+  now: number,
+): CopyStatus {
   if (verification.ok) return archiveProblems.length === 0 ? "verified" : "pending";
-  return verification.retryable ? "pending" : "rejected";
+  if (!verification.retryable) return "rejected";
+  // Retryable with a failed signature means its key is not in discovery.
+  const keyMissing = verification.checks.signature.status === "fail";
+  if (
+    keyMissing &&
+    held !== undefined &&
+    held.status !== "verified" &&
+    now - Date.parse(held.since) > UNKNOWN_KEY_GRACE_MS
+  )
+    return "rejected";
+  return "pending";
+}
+
+/** The held copy with these canonical bytes, if any. */
+function heldCopy(store: ItemStore, verification: ItemVerification): StoredItem | undefined {
+  if (verification.itemId === null || verification.canonical === null) return undefined;
+  return store.copiesOf(verification.itemId).find((c) => c.canonical === verification.canonical);
 }
 
 /** `fetch` that reports each request and its response to `onEvent`. */
@@ -209,6 +243,9 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   if (options.checkArchive ?? true) {
     const byDate = new Map<string, number[]>();
     for (const [i, v] of verifications.entries()) {
+      // A held copy that still fails its item checks stays pending whatever
+      // the archive says: fetching it again would only cost a request per sync.
+      if (i >= poll.items.length && !v.ok) continue;
       const date = v.item?.as_of.slice(0, 10);
       if (date === undefined) continue;
       const list = byDate.get(date);
@@ -234,14 +271,19 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   if (options.signal?.aborted) throw new ConsumerError("sync aborted", feed.feed_url);
 
   const before = new Set(store.effective().map((c) => c.itemId));
+  const undo = options.onEvent ? store.toJSON() : null;
   store.addSupersessions(poll.supersessions);
   const newlyConflicted: string[] = [];
   const upgraded: string[] = [];
+  const now = Date.now();
   const synced = raws.map((raw, i): SyncedItem => {
     const verification = verifications[i] as ItemVerification;
     const problems = archiveProblems[i] ?? [];
-    const status = statusOf(verification, problems);
-    const added = store.add(raw, { status });
+    const status = statusOf(verification, problems, heldCopy(store, verification), now);
+    const added = store.add(raw, {
+      status,
+      signed: verification.checks.signature.status === "pass",
+    });
     if (added.newlyConflicted && added.itemId !== null) newlyConflicted.push(added.itemId);
     if (added.upgraded && added.itemId !== null) upgraded.push(added.itemId);
     const item: SyncedItem = {
@@ -253,9 +295,17 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       status,
       added,
     };
-    emit({ type: "stored", item, recheck: i >= poll.items.length });
     return item;
   });
+  if (undo) {
+    try {
+      for (const [i, item] of synced.entries())
+        emit({ type: "stored", item, recheck: i >= poll.items.length });
+    } catch (e) {
+      store[restoreStore](undo);
+      throw e;
+    }
+  }
 
   const after = store.effective();
   const afterIds = new Set(after.map((c) => c.itemId));

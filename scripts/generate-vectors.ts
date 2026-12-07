@@ -34,6 +34,16 @@ const label = (s: string) => sha256Hex(utf8(`cadf-vectors/${s}`));
 export const TEST_KEY_ID = "cadf-test-vector-key-0";
 export const TEST_KEY_SEED = label("ed25519-test-key-0");
 
+/** The same bytes in base64 with the lowest unused padding bit set: not canonical (RFC 4648 3.5). */
+function withPaddingBit(canonical: string): string {
+  const at = canonical.replace(/=+$/, "").length - 1;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const index = alphabet.indexOf(canonical[at] ?? "");
+  if (index < 0 || !canonical.endsWith("=") || index % 2 === 1)
+    throw new Error("expected canonical padded base64");
+  return `${canonical.slice(0, at)}${alphabet[index + 1]}${canonical.slice(at + 1)}`;
+}
+
 function write(name: string, value: unknown): void {
   writeFileSync(`${root}vectors/${name}`, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -235,7 +245,7 @@ async function snapshotVectors() {
   };
   const snapshot = {
     description:
-      "One root-mode snapshot of five illustrative items (two equity profile metrics and three example.com extension metrics), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature).",
+      "One root-mode snapshot of five illustrative items (two equity profile metrics and three example.com extension metrics), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
     signing_domain: ITEM_SIGNATURE_DOMAIN,
     key: keyBlock,
     methodology: { file: "spec/examples/methodology.json", sha256: mSha },
@@ -263,6 +273,14 @@ async function snapshotVectors() {
       item: s,
       signing_input_sha256: sha256Hex(signingInput(s)),
     })),
+    non_canonical_base64: [
+      { name: "signature with a padding bit set", field: "served_items[0].item.signature.sig" },
+      { name: "public key with a padding bit set", field: "key.public_key" },
+    ].map(({ name, field }) => {
+      const canonical =
+        field === "key.public_key" ? keyBlock.public_key : (served[0]?.signature?.sig ?? "");
+      return { name, field, canonical, value: withPaddingBit(canonical) };
+    }),
   };
   const correction = {
     description:

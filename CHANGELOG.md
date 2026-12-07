@@ -26,9 +26,13 @@ migration. `spec_version` stays `0.1`.
 
 - Signatures and public keys must be canonical base64 (RFC 4648 section 3.5). Before, setting the
   unused padding bits produced a second, fully verifying copy of any signed item. SPEC 1 now says
-  so, and the canonical-JSON vectors gained four rejects.
+  so, and `vectors/snapshot.json` gains `non_canonical_base64`, a signature and a key to reject.
 - A copy that fails its checks (a forged value, an unknown key id) can no longer remove a genuine
   item from an `ItemStore`. Only two verified copies with different bytes are a conflict.
+- A forged copy under a key id discovery does not list can no longer stay pending for good. It is
+  rejected a week after it was first held (`UNKNOWN_KEY_GRACE_MS`), a held copy that still fails
+  its item checks causes no archive fetch, and the store holds at most 1000 unverified copies,
+  dropping unsigned ones before one the publisher signed (`UnverifiedCopy.since`, `.signed`).
 - `verifyItem` no longer fetches the methodology URL of an item whose signature failed, so an
   unsigned item cannot make the consumer request an arbitrary URL. `MethodologyCache` is bounded.
 - A correction must replace the latest earlier revision of its date. The consumer and the
@@ -40,8 +44,9 @@ migration. `spec_version` stays `0.1`.
 - Consumer: `followFeed` (`FollowState`, version 1), `SyncResult.newlyEffective` and
   `noLongerEffective`, `SyncedItem.ok`, `problems` and `status`, `onEvent` progress events,
   `signal` and `timeoutMs` on every call (`DEFAULT_TIMEOUT_MS`, 30 s, body included),
-  `seriesKey`, `seriesOf`, `latestBySeries`, `problemsOf`, `START_CURSOR`, and the `Methodology`
-  types.
+  `itemSeriesKey`, `seriesOf`, `latestBySeries`, `problemsOf`, `START_CURSOR`, and the
+  `Methodology` types. A throw from `onEvent` fails the sync and leaves the store and the saved
+  state as they were.
 - `@fairmint/cadf/testing`: `createTestFeed` (`publishDay`, `correct`, `tamper`, an in-process
   `fetch`, or `listen` for a local port) and `exampleMethodology`.
 - Server: `createFeedHandler` (`basePath`, opt-in `cors`), `routeFeedRequest`,
@@ -61,8 +66,9 @@ migration. `spec_version` stays `0.1`.
   Canton" gains route B. A check package the publisher's participant does not vet is reported as
   not checked.
 - The archive's declaration reference gains optional `template_id` and `synchronizer_id`
-  (SPEC 9.4), recorded by `CantonDeclarationLedger` and served only when
-  `serveDisclosureReference` is set (see Breaking).
+  (SPEC 9.4), recorded by `CantonDeclarationLedger`. `PublisherConfig.serveDisclosureReference`
+  writes them into the archived object and `ServingConfig.serveDisclosureReference` serves them at
+  `/archive/<date>`; readers see them only with both set (see Breaking).
 - `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0.
 - `examples/publish-and-serve.ts`: a runnable publisher quickstart. Every TypeScript sample in the
   README and guides is type-checked by the tests.
@@ -73,6 +79,7 @@ migration. `spec_version` stays `0.1`.
 | Area | Before | After (migration) |
 | --- | --- | --- |
 | Package root | `@fairmint/cadf` re-exported core, publisher, rules and validate | It is the consumer. Import the rest from `/core`, `/publisher`, `/rules`, `/validate` |
+| Package root | `seriesKey(metric)` from the root was the rules function (`key:k=v,...`) | Import it from `/rules`. The consumer's series of an item is `itemSeriesKey(item)`, a different key |
 | Consumer | `START` | `START_CURSOR` |
 | Consumer | `ItemStore.add(raw, { verified })` | `add(raw, { status: "verified" \| "pending" \| "rejected" })` |
 | Consumer | `StoredItem.verified`, `.item_id` | `.status`, `.itemId`; verified copies carry `item: CadfItem` |
@@ -107,7 +114,7 @@ migration. `spec_version` stays `0.1`.
 | Validate | `DeclarationLookup`: `active`, `archived`, `not_found` | Also `rejected` and `uncheckable`; `active.template_id` may be `null` and has optional `warnings` |
 | Validate | Schema problems read `<path>: <message>` | `schema: <path> <message>` (`/` for the root) |
 | Validate | Item and key times compared to the millisecond | Full precision: a `released_at` 1 µs after `record_time` fails |
-| Archive readers | The declaration reference had no other members | An archive may carry `template_id` and `synchronizer_id` (SPEC 9.4). 0.6.0 and earlier refuse such archives, so upgrade readers before a publisher turns on `serveDisclosureReference` |
+| Archive readers | The declaration reference had no other members | An archive may carry `template_id` and `synchronizer_id` (SPEC 9.4). 0.6.0 and earlier refuse such archives, so upgrade readers before a publisher turns on `serveDisclosureReference` (`PublisherConfig` and `ServingConfig`) |
 
 ### Fixed
 
