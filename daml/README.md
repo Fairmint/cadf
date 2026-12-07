@@ -59,8 +59,8 @@ validator's job, against the archived snapshots. The choice checks each step it 
 declaration links back to the one it archives and its log is one entry longer. It does not make a
 feed's chain the only one: the publisher, as sole signatory, can still create a declaration with a
 history directly, so a second chain for the same feed is possible on the ledger. One active
-declaration per feed is a publisher rule, like never archiving a declaration without a history, and
-a validator checks it off the ledger.
+declaration per feed is a publisher rule, like never archiving a declaration without a history;
+the specification change under review is to have validators check it off the ledger.
 
 ## Check choice
 
