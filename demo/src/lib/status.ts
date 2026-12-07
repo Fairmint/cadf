@@ -6,7 +6,7 @@
 import { type ConsumerSession, checkCoverage, type Step } from "./session";
 
 export type StoreStatus =
-  /** Some items cannot be used: they failed a check, failed their archive, or conflict. */
+  /** Some items cannot be used: they failed a check, failed their archive, conflict, or have no item_id. */
   | { readonly tone: "fail"; readonly count: number }
   /** Every item passed, but a check did not run on some, or a supersession is unsigned. */
   | { readonly tone: "warn" }
@@ -25,7 +25,10 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
       )
       .map((r) => String(r.raw.item_id)),
   );
-  if (bad.size > 0) return { tone: "fail", count: bad.size };
+  // An item the store could not take (no item_id) is never a record: count the
+  // latest run's, so the page cannot say "verified" while one was served.
+  const unreadable = session.runs.at(-1)?.counts.invalid ?? 0;
+  if (bad.size + unreadable > 0) return { tone: "fail", count: bad.size + unreadable };
   const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
   if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0) return { tone: "warn" };
   return { tone: "ok", count: session.effectiveIds().size };

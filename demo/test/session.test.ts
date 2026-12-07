@@ -1,3 +1,4 @@
+import type { JsonObject } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
 import { buildSeries, pointProblems } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
@@ -220,6 +221,16 @@ describe("ConsumerSession", () => {
     for (const s of series)
       expect(s.points.map((p) => p.item.release.value_as_of)).toEqual(["2026-12-31"]);
     expect(storeStatus(session)).toEqual({ tone: "ok", count: 5 });
+  });
+
+  it("does not say verified while the feed serves an item the store cannot take", async () => {
+    const pub = fakePublisher();
+    const { item_id: _dropped, ...noId } = pub.items[0] as JsonObject;
+    pub.items.push(noId);
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    expect(session.runs.at(-1)?.counts.invalid).toBe(1);
+    expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 
   it("updates the record when a replay re-verifies a copy that failed on a network error", async () => {
