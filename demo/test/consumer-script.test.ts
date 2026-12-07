@@ -89,7 +89,8 @@ describe("examples/cadf-consumer.mjs", () => {
     );
     const lines = (await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n");
     const rows = lines.map((l) => JSON.parse(l) as { item_id: string; replaces: string | null });
-    expect(rows).toHaveLength(6);
+    // The effective items: the corrected original is replaced by its correction.
+    expect(rows).toHaveLength(5);
     expect(rows.filter((r) => r.replaces !== null)).toHaveLength(1);
 
     const state = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
@@ -104,7 +105,7 @@ describe("examples/cadf-consumer.mjs", () => {
     const third = await runScript();
     expect(third.stdout).toContain("not modified");
     expect(pub.log).toContain("/example-equity/feed.json?since=i6 (If-None-Match)");
-    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
+    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(5);
   });
 
   it("exits 1 and writes nothing for an item that fails verification", async () => {
@@ -114,14 +115,13 @@ describe("examples/cadf-consumer.mjs", () => {
     const run = await runScript();
     expect(run.code).toBe(1);
     expect(run.stderr).toContain("NOT VERIFIED");
-    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
-    // Invalid for good: the store keeps the copy, so every later run exits 1 and names it.
+    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(5);
+    // Its own bytes fail, which never changes: it is rejected and not checked again.
     const again = await runScript();
     expect(again.stdout).toContain("0 received");
-    expect(again.code).toBe(1);
-    expect(again.stderr).not.toContain("NOT VERIFIED");
-    expect(again.stderr).toContain(`not verified yet: ${String(tampered.item_id)}:r3`);
-    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(6);
+    expect(again.code).toBe(0);
+    expect(again.stderr).toBe("");
+    expect((await readFile(join(dir, "items.jsonl"), "utf8")).trim().split("\n")).toHaveLength(5);
   });
 
   it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
@@ -177,11 +177,11 @@ describe("examples/cadf-consumer.mjs with held copies that are not verified yet"
     const third = await runScript();
     expect(third.code).toBe(0);
     const ids = await itemIds();
-    expect(ids).toHaveLength(6);
-    expect(new Set(ids).size).toBe(6);
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
     const fourth = await runScript();
     expect(fourth.code).toBe(0);
-    expect(await itemIds()).toHaveLength(6);
+    expect(await itemIds()).toHaveLength(5);
   });
 
   it("writes a copy upgraded by a polled replay, once", async () => {
@@ -203,14 +203,14 @@ describe("examples/cadf-consumer.mjs with held copies that are not verified yet"
       expect(second.stdout).toContain("1 received, 0 new, 1 replays skipped");
       expect(second.code).toBe(0);
       const ids = await itemIds();
-      expect(ids).toHaveLength(6);
-      expect(new Set(ids).size).toBe(6);
+      expect(ids).toHaveLength(5);
+      expect(new Set(ids).size).toBe(5);
     } finally {
       pub.items = six;
     }
   });
 
-  it("never writes a conflicted id, even when a polled replay upgrades its held copy", async () => {
+  it("a tampered copy of an id does not stop its genuine copy from being written", async () => {
     const six = pub.items.slice(0, 6);
     pub.items = six;
     dir = join(project, "cadf-data-conflict-replay");
@@ -222,16 +222,17 @@ describe("examples/cadf-consumer.mjs with held copies that are not verified yet"
     } finally {
       pub.failPaths.clear();
     }
-    // A different copy of the first item under the same id, then its original bytes again.
+    // A tampered copy of the first item under the same id, then its original bytes again.
     const original = six[0] as (typeof six)[number];
     const id = String(original.item_id);
     pub.items = [...six, { ...structuredClone(original), value: "1" }, structuredClone(original)];
     try {
       const second = await runScript();
-      expect(second.stderr).toContain(`CONFLICT ${id}: served with two different contents`);
+      expect(second.stderr).toContain(`NOT VERIFIED ${id}`);
+      expect(second.stderr).not.toContain("CONFLICT");
       expect(second.code).toBe(1);
       const ids = await itemIds();
-      expect(ids).not.toContain(id);
+      expect(ids).toContain(id);
       expect(ids).toHaveLength(5);
       expect(new Set(ids).size).toBe(5);
     } finally {

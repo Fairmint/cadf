@@ -116,7 +116,7 @@ describe("ConsumerSession", () => {
     expect(session.records).toHaveLength(6);
   });
 
-  it("flags a conflict when an id comes back with other bytes, and never uses it", async () => {
+  it("keeps a tampered copy of an id beside the verified one, and keeps using the verified one", async () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
@@ -124,17 +124,16 @@ describe("ConsumerSession", () => {
     if (!first) throw new Error("no items");
     pub.items[0] = { ...first, value: "999" };
     const replay = await session.run("replay");
-    expect(replay.counts.conflicts).toBe(1);
-    expect(replay.outcome).toBe("warn");
+    // Its own signature fails, so it proves nothing about the publisher: not a conflict.
+    expect(replay.counts.conflicts).toBe(0);
+    expect(replay.counts.failed).toBe(1);
     const id = String(first.item_id);
-    expect(session.store.conflicts().has(id)).toBe(true);
-    expect(session.effectiveIds().has(id)).toBe(false);
+    expect(session.store.conflicts().has(id)).toBe(false);
+    expect(session.effectiveIds().has(id)).toBe(true);
     expect(session.records.filter((r) => r.raw.item_id === id).map((r) => r.key)).toEqual([
       id,
       `${id}#2`,
     ]);
-    const store = replay.steps.find((s) => s.id === "store");
-    expect(store?.details.join("\n")).toContain(`CONFLICT: ${id}`);
   });
 
   it("fails the verify step for a tampered item and does not count it effective", async () => {
@@ -217,7 +216,7 @@ describe("ConsumerSession", () => {
       upgraded: 6,
     });
     expect(again.outcome).toBe("ok");
-    expect(session.store.unverified()).toHaveLength(0);
+    expect(session.store.pending()).toHaveLength(0);
     const store = again.steps.find((s) => s.id === "store");
     expect(store?.summary).toContain("re-checked 6 held copies, 6 now verified");
     expect(store?.details.join("\n")).toContain("re-checked 6 held copies, 6 now verified");
@@ -242,7 +241,7 @@ describe("ConsumerSession", () => {
     pub.failPaths.add("/example-equity/archive/2026-12-31");
     const again = await session.run("replay");
     expect(again.counts).toMatchObject({ replays: 6, rechecked: 6, upgraded: 0 });
-    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.store.pending()).toHaveLength(6);
     expect(session.records).toHaveLength(6);
     for (const r of session.records) {
       // The latest check: the methodology passes now, the archive does not.
@@ -276,7 +275,7 @@ describe("ConsumerSession", () => {
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const first = await session.run("first");
     expect(first.counts.failed).toBe(6);
-    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.store.pending()).toHaveLength(6);
     expect(session.records.every((r) => !r.verification.ok)).toBe(true);
     // The cursor moved past every item: the next poll receives nothing new.
     expect(session.state?.cursor).toBe("i6");
@@ -284,7 +283,7 @@ describe("ConsumerSession", () => {
     const again = await session.run("again");
     expect(again.counts).toMatchObject({ received: 0, added: 0, rechecked: 6, upgraded: 6 });
     expect(again.outcome).toBe("ok");
-    expect(session.store.unverified()).toHaveLength(0);
+    expect(session.store.pending()).toHaveLength(0);
     expect(session.effectiveIds().size).toBe(5);
     expect(session.records).toHaveLength(6);
     for (const r of session.records) {
@@ -341,7 +340,7 @@ describe("ConsumerSession", () => {
     const store = again.steps.find((s) => s.id === "store");
     expect(store?.status).toBe("warn");
     expect(store?.details.join(" ")).toContain("6 still unverified");
-    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.store.pending()).toHaveLength(6);
     expect(session.records).toHaveLength(6);
   });
 

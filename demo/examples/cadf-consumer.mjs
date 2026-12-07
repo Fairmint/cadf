@@ -105,45 +105,15 @@ async function main() {
   const result = await syncFeed({ discovery, feed, store, state: saved.poll });
 
   let failed = 0;
+  for (const synced of result.items) {
+    if (synced.ok) continue;
+    failed++;
+    console.error(`NOT VERIFIED ${String(synced.raw.item_id)}: ${synced.problems.join("; ")}`);
+  }
+  // Every item that became usable in this run: new and verified, held earlier
+  // and verified now, never an id in conflict.
   let lines = "";
-  /** @type {Set<string>} */
-  const written = new Set();
-  for (const { raw, verification, archiveProblems, added } of result.items) {
-    const ok = verification.ok && archiveProblems.length === 0;
-    if (!ok) {
-      failed++;
-      const problems = [
-        ...Object.entries(verification.checks).flatMap(([name, c]) =>
-          c.status === "fail" ? c.problems.map((p) => `${name}: ${p}`) : [],
-        ),
-        ...archiveProblems.map((p) => `archive: ${p}`),
-      ];
-      console.error(`NOT VERIFIED ${String(raw.item_id)}: ${problems.join("; ")}`);
-    }
-    // New and verified, or a held copy that failed earlier and this replay of it passed.
-    // Never an id in conflict: no copy of it is used, whichever one verified.
-    const verifiedNow = added.outcome === "added" || (added.outcome === "replay" && added.upgraded);
-    const id = verification.item?.item_id;
-    if (
-      verifiedNow &&
-      ok &&
-      verification.item &&
-      id !== undefined &&
-      !written.has(id) &&
-      !store.conflicts().has(id)
-    ) {
-      written.add(id);
-      lines += outputLine(verification.item);
-    }
-  }
-  // Held copies that failed earlier (say on a network error) and passed this run's re-check.
-  for (const id of result.upgraded) {
-    if (written.has(id) || store.conflicts().has(id)) continue;
-    const copy = store.copiesOf(id).find((c) => c.verified);
-    if (!copy) continue;
-    written.add(id);
-    lines += outputLine(/** @type {CadfItem} */ (/** @type {unknown} */ (copy.raw)));
-  }
+  for (const item of result.newlyEffective) lines += outputLine(item);
   for (const id of result.newlyConflicted)
     console.error(`CONFLICT ${id}: served with two different contents; no copy is used`);
   // A page's supersessions are not signed: they retire nothing on their own.
@@ -162,18 +132,18 @@ async function main() {
   await writeState(all);
 
   const effective = store.effective();
-  const corrections = effective.filter((s) => typeof s.raw.replaces === "string").length;
+  const corrections = effective.filter((s) => s.item.replaces !== undefined).length;
   console.log(
     `${feed.feed_id}: ${result.notModified ? "not modified" : `${result.items.length} received`}, ` +
       `${result.items.filter((i) => i.added.outcome === "added").length} new, ` +
       `${result.items.filter((i) => i.added.outcome === "replay").length} replays skipped, ` +
       `${effective.length} effective (${corrections} corrections)`,
   );
-  const unverified = store.unverified();
+  const unverified = store.pending();
   if (unverified.length > 0)
     console.error(
       `${unverified.length} held ${unverified.length === 1 ? "copy is" : "copies are"} not verified yet: ` +
-        `${[...new Set(unverified.map((c) => c.item_id))].join(", ")} (checked again on the next run)`,
+        `${[...new Set(unverified.map((c) => c.itemId))].join(", ")} (checked again on the next run)`,
     );
   return failed > 0 || unverified.length > 0 || store.conflicts().size > 0 ? 1 : 0;
 }

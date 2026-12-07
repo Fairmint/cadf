@@ -7,7 +7,7 @@
  * 2. feed and keys: `selectFeed(discovery, feedId)`; the keys come with discovery
  * 3. poll: `pollFeed(feed, state)`, from `start` the first time
  * 4. verify items: `verifyItem(raw, context)`, for the new items and, as
- *    `syncFeed` does by default, every held copy in `ItemStore.unverified()`
+ *    `syncFeed` does by default, every held copy in `ItemStore.pending()`
  *    (a copy that failed only because a fetch failed passes on a later run)
  * 5. verify archive dates: `verifyArchive(feed, date, { bind, methodologies })`
  *    (every archived item checked in full, those items bound to it)
@@ -239,7 +239,7 @@ export class ConsumerSession {
 
   /** Copies of items held, by `item_id`, that `effective()` returns. */
   effectiveIds(): ReadonlySet<string> {
-    return new Set(this.store.effective().map((s) => s.item_id));
+    return new Set(this.store.effective().map((s) => s.itemId));
   }
 
   /** The records of the effective items: what a consumer uses. */
@@ -404,7 +404,7 @@ export class ConsumerSession {
       poll.items.map((raw) => verifyItem(raw, context)),
     );
     const polledCanonical = new Set(polledVerifications.map((v) => v.canonical));
-    const heldUnverified = this.store.unverified();
+    const heldUnverified = this.store.pending();
     const recheck: JsonObject[] = heldUnverified
       .filter((c) => c.canonical === null || !polledCanonical.has(c.canonical))
       .map((c) => c.raw);
@@ -439,7 +439,7 @@ export class ConsumerSession {
     });
     const firstProblems = failedItems.slice(0, 5).map((v) => {
       const failed = CHECK_NAMES.find((n) => v.checks[n].status === "fail");
-      return `${v.item_id ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
+      return `${v.itemId ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
     });
     const passed = passSummary(verifications);
     const recheckNote =
@@ -460,7 +460,7 @@ export class ConsumerSession {
             ...tally,
             ...(recheck.length > 0
               ? [
-                  `Re-checked ${plural(recheck.length, "held copy", "held copies")} that did not pass before, as syncFeed does by default (ItemStore.unverified()): one that failed only because a fetch failed passes now.`,
+                  `Re-checked ${plural(recheck.length, "held copy", "held copies")} that did not pass before, as syncFeed does by default (ItemStore.pending()): one that failed only because a fetch failed passes now.`,
                 ]
               : []),
             "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
@@ -531,7 +531,13 @@ export class ConsumerSession {
       const problems = archiveProblems[i] ?? [];
       const verified = verification.ok && problems.length === 0;
       if (!verified) failed++;
-      const result = this.store.add(raw, { verified });
+      const result = this.store.add(raw, {
+        status: verified
+          ? "verified"
+          : verification.ok || verification.retryable
+            ? "pending"
+            : "rejected",
+      });
       if (result.outcome === "replay") {
         replays++;
         if (result.upgraded) upgraded++;
@@ -542,7 +548,7 @@ export class ConsumerSession {
           result.upgraded ||
           (verification.canonical !== null && polledHeldCanonical.has(verification.canonical))
         )
-          this.updateRecord(result.item_id, verification, problems, archiveChecked[i] ?? false);
+          this.updateRecord(result.itemId, verification, problems, archiveChecked[i] ?? false);
         continue;
       }
       if (result.outcome === "invalid") {
@@ -552,9 +558,9 @@ export class ConsumerSession {
       if (result.outcome === "added") added++;
       else {
         conflicts++;
-        if (result.newlyConflicted && result.item_id) conflictIds.push(result.item_id);
+        if (result.newlyConflicted && result.itemId) conflictIds.push(result.itemId);
       }
-      const id = result.item_id ?? "(no item_id)";
+      const id = result.itemId ?? "(no item_id)";
       const copies = this.records.filter((r) => r.raw.item_id === id).length;
       this.records.push({
         key: copies === 0 ? id : `${id}#${copies + 1}`,
@@ -575,7 +581,7 @@ export class ConsumerSession {
       const problems = archiveProblems[i] ?? [];
       const checked = archiveChecked[i] ?? false;
       if (verification.ok && problems.length === 0) {
-        const result = this.store.add(raw, { verified: true });
+        const result = this.store.add(raw, { status: "verified" });
         if (result.upgraded) upgraded++;
       }
       if (typeof raw.item_id === "string")

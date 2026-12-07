@@ -100,6 +100,6 @@ describe("the browser snippet", () => {
     const state = JSON.parse([...saved.values()][0] ?? "null") as {
       store: cadf.ItemStoreState;
     };
-    expect(state.store.items.every((i) => i.verified)).toBe(true);
+    expect(state.store.items.every((i) => i.status === "verified")).toBe(true);
   });
 });

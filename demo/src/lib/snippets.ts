@@ -61,10 +61,10 @@ for (const id of result.newlyConflicted) console.warn(\`conflict: \${id}\`);
 // covers only the pages this poll read).
 for (const s of store.unconfirmedSupersessions())
   console.warn(\`unconfirmed supersession: \${s.item_id} -> \${s.replaced_by}\`);
-const pending = store.unverified().length;
+const pending = store.pending().length;
 if (pending > 0) console.warn(\`\${pending} held copies not verified yet (checked again next run)\`);
 
-console.table(store.effective().map((s) => ({ id: s.item_id, value: s.raw.value, unit: s.raw.unit })));
+console.table(store.items().map((i) => ({ id: i.item_id, value: i.value, unit: i.unit })));
 `;
 }
 

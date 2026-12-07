@@ -17,7 +17,7 @@ export function feedStatus(session: ConsumerSession | null, busy: boolean): Feed
   const lastRun = session?.runs.at(-1);
   if (!session || !lastRun || lastRun.outcome === "pick-feed")
     return { color: "gray", label: "Verification" };
-  const unverified = session.store.unverified().length;
+  const unverified = session.store.pending().length + session.store.rejected().length;
   if (unverified > 0) return { color: "red", label: `${plural(unverified, "item")} not verified` };
   if (session.runs.some((r) => r.counts.invalid > 0))
     return { color: "red", label: "Unreadable items received" };

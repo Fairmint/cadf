@@ -52,8 +52,8 @@ describe("feedStatus", () => {
     await session.run("replay");
     const quiet = await session.run("again");
     expect(quiet.counts.conflicts).toBe(0);
-    expect(session.store.conflicts().size).toBe(1);
-    // The other bytes fail their signature: the copy is held, unverified and in conflict.
+    expect(session.store.conflicts().size).toBe(0);
+    // The other bytes fail their signature: the copy is held as rejected, beside the verified one.
     expect(feedStatus(session, false)).toEqual({ color: "red", label: "1 item not verified" });
   });
 });
