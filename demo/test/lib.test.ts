@@ -224,6 +224,18 @@ describe("buildSeries", () => {
     expect(series[2]?.points.map((p) => p.item.value)).toEqual(["1", "2"]);
   });
 
+  it("never mixes units in one series", () => {
+    const series = buildSeries(
+      [
+        point("x/a_count", "2026-12-01", "1"),
+        point("x/a_count", "2026-12-02", "2", { unit: "shares" }),
+      ],
+      methodologies,
+    );
+    expect(series.map((s) => s.name).sort()).toEqual(["Ants (count)", "Ants (shares)"]);
+    expect(series.every((s) => s.points.every((p) => p.item.unit === s.unit))).toBe(true);
+  });
+
   it("keeps the correction for its date", () => {
     for (const order of [1, -1]) {
       const points = [

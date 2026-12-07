@@ -1,6 +1,7 @@
 import {
   Alert,
   Anchor,
+  Box,
   Button,
   Card,
   Container,
@@ -114,7 +115,7 @@ export function App() {
 
   return (
     <Container size="lg" py="xl">
-      <Group justify="space-between" mb={40}>
+      <Group component="header" justify="space-between" mb={40}>
         <Text fw={700}>
           CADF{" "}
           <Text span c="dimmed" fw={400}>
@@ -133,129 +134,131 @@ export function App() {
         />
       </Group>
 
-      {source.kind === "custom" ? (
-        <form onSubmit={load} noValidate>
-          <Group align="flex-start" mb="xl">
-            <TextInput
-              aria-label="Publisher base URL"
-              placeholder="https://feed.example.com/cadf"
-              value={draft}
-              onChange={(e) => setDraft(e.currentTarget.value)}
-              error={draftProblem}
-              style={{ flex: 1 }}
-            />
-            <Button type="submit" disabled={busy || draft.trim() === "" || draftProblem !== null}>
-              Load
+      <Box component="main">
+        {source.kind === "custom" ? (
+          <form onSubmit={load} noValidate>
+            <Group align="flex-start" mb="xl">
+              <TextInput
+                aria-label="Publisher base URL"
+                placeholder="https://feed.example.com/cadf"
+                value={draft}
+                onChange={(e) => setDraft(e.currentTarget.value)}
+                error={draftProblem}
+                style={{ flex: 1 }}
+              />
+              <Button type="submit" disabled={busy || draft.trim() === "" || draftProblem !== null}>
+                Load
+              </Button>
+            </Group>
+          </form>
+        ) : null}
+
+        {source.kind === "mainnet" ? (
+          <Alert title="MainNet is not live yet" mb="xl">
+            Pick DevNet to see a live feed, or enter any publisher's URL.
+          </Alert>
+        ) : null}
+
+        {session ? (
+          <Group justify="space-between" align="flex-end" mb="lg">
+            {discovery ? (
+              <div>
+                <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
+                <Text c="dimmed" size="sm" mt={4}>
+                  {discovery.publisher.display_name} · {discovery.network}
+                  {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
+                </Text>
+              </div>
+            ) : (
+              <div />
+            )}
+            <Button
+              variant="light"
+              color={status.color}
+              onClick={drawer.open}
+              leftSection={busy ? <Loader size={14} color="gray" /> : null}
+            >
+              {status.label}
             </Button>
           </Group>
-        </form>
-      ) : null}
+        ) : null}
 
-      {source.kind === "mainnet" ? (
-        <Alert title="MainNet is not live yet" mb="xl">
-          Pick DevNet to see a live feed, or enter any publisher's URL.
-        </Alert>
-      ) : null}
-
-      {session ? (
-        <Group justify="space-between" align="flex-end" mb="lg">
-          {discovery ? (
-            <div>
-              <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
-              <Text c="dimmed" size="sm" mt={4}>
-                {discovery.publisher.display_name} · {discovery.network}
-                {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
-              </Text>
-            </div>
-          ) : (
-            <div />
-          )}
-          <Button
-            variant="light"
-            color={status.color}
-            onClick={drawer.open}
-            leftSection={busy ? <Loader size={14} color="gray" /> : null}
-          >
-            {status.label}
-          </Button>
-        </Group>
-      ) : null}
-
-      {/* Several feeds to choose from, or a ?feed_id= that discovery does not list. */}
-      {discovery && (discovery.feeds.length > 1 || (feedId !== null && !feed && !busy)) ? (
-        <Select
-          label="Feed"
-          placeholder="Pick a feed"
-          data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
-          value={feed?.feed_id ?? feedId}
-          onChange={(id) => setSelection({ ...selection, feedId: id })}
-          allowDeselect={false}
-          maw={360}
-          mb="lg"
-        />
-      ) : null}
-
-      {failedStep && !busy ? (
-        <Alert
-          color="red"
-          title={lastRun?.outcome === "fail" ? "The consumer stopped" : "Some items failed"}
-          mb="lg"
-        >
-          <Text size="sm">{failedStep.summary}</Text>
-          <Anchor component="button" size="sm" mt={4} onClick={drawer.open}>
-            See the steps
-          </Anchor>
-        </Alert>
-      ) : null}
-
-      <Tabs value={tab} onChange={selectTab}>
-        <Tabs.List>
-          <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
-          <Tabs.Tab value="code">Code</Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel value="metrics" pt="lg">
-          {series.length > 0 ? (
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-              {series.map((s) => (
-                <MetricCard
-                  key={s.key}
-                  series={s}
-                  latestDate={latest && dateOf(latest)}
-                  onOpen={() => setOpenSeries(s.key)}
-                />
-              ))}
-            </SimpleGrid>
-          ) : busy ? (
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-              {[1, 2, 3].map((n) => (
-                <Skeleton key={n} h={170} radius="md" />
-              ))}
-            </SimpleGrid>
-          ) : source.kind === "mainnet" ? null : (
-            <Card withBorder padding="xl">
-              <Text c="dimmed" ta="center">
-                {!session
-                  ? "Enter a publisher's base URL above."
-                  : lastRun?.outcome === "pick-feed"
-                    ? "This publisher lists several feeds. Pick one above."
-                    : lastRun?.outcome === "fail"
-                      ? "Nothing to show: the feed could not be read and verified."
-                      : "No verified values yet."}
-              </Text>
-            </Card>
-          )}
-        </Tabs.Panel>
-
-        <Tabs.Panel value="code" pt="lg">
-          <CodePanel
-            baseUrl={source.baseUrl || "https://feed.example.com"}
-            feedId={feed?.feed_id ?? feedId}
+        {/* Several feeds to choose from, or a ?feed_id= that discovery does not list. */}
+        {discovery && (discovery.feeds.length > 1 || (feedId !== null && !feed && !busy)) ? (
+          <Select
+            label="Feed"
+            placeholder="Pick a feed"
+            data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
+            value={feed?.feed_id ?? feedId}
+            onChange={(id) => setSelection({ ...selection, feedId: id })}
+            allowDeselect={false}
+            maw={360}
+            mb="lg"
           />
-        </Tabs.Panel>
-      </Tabs>
+        ) : null}
 
-      <Stack gap={4} mt={64}>
+        {failedStep && !busy ? (
+          <Alert
+            color="red"
+            title={lastRun?.outcome === "fail" ? "The consumer stopped" : "Some items failed"}
+            mb="lg"
+          >
+            <Text size="sm">{failedStep.summary}</Text>
+            <Anchor component="button" size="sm" mt={4} onClick={drawer.open}>
+              See the steps
+            </Anchor>
+          </Alert>
+        ) : null}
+
+        <Tabs value={tab} onChange={selectTab}>
+          <Tabs.List>
+            <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
+            <Tabs.Tab value="code">Code</Tabs.Tab>
+          </Tabs.List>
+
+          <Tabs.Panel value="metrics" pt="lg">
+            {series.length > 0 ? (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {series.map((s) => (
+                  <MetricCard
+                    key={s.key}
+                    series={s}
+                    latestDate={latest && dateOf(latest)}
+                    onOpen={() => setOpenSeries(s.key)}
+                  />
+                ))}
+              </SimpleGrid>
+            ) : busy ? (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {[1, 2, 3].map((n) => (
+                  <Skeleton key={n} h={170} radius="md" />
+                ))}
+              </SimpleGrid>
+            ) : source.kind === "mainnet" ? null : (
+              <Card withBorder padding="xl">
+                <Text c="dimmed" ta="center">
+                  {!session
+                    ? "Enter a publisher's base URL above."
+                    : lastRun?.outcome === "pick-feed"
+                      ? "This publisher lists several feeds. Pick one above."
+                      : lastRun?.outcome === "fail"
+                        ? "Nothing to show: the feed could not be read and verified."
+                        : "No verified values yet."}
+                </Text>
+              </Card>
+            )}
+          </Tabs.Panel>
+
+          <Tabs.Panel value="code" pt="lg">
+            <CodePanel
+              baseUrl={source.baseUrl || "https://feed.example.com"}
+              feedId={feed?.feed_id ?? feedId}
+            />
+          </Tabs.Panel>
+        </Tabs>
+      </Box>
+
+      <Stack component="footer" gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
           Verified by your browser from what the publisher serves; not checked on Canton.
         </Text>
