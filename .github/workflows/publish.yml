@@ -2,17 +2,15 @@
 #
 # A release is a reviewed pull request that bumps "version" in package.json. When it merges, this
 # workflow runs node.yml's checks (typecheck, biome, generated files, tests, build), publishes through
-# npm trusted publishing (OIDC: no token secret), then tags the commit ts-v<version>. The package is
-# restricted (private) for now, and npm adds provenance only for a public package from a public
-# repository, so there is none until both are public. Tags for the Daml package are daml-v<version>
-# (daml.yml), so the two never collide. Any other push to main finds its ts-v<version> tag and
+# npm trusted publishing (OIDC: no token secret), which also attaches npm provenance, then tags the
+# commit ts-v<version>. Tags for the Daml package are daml-v<version> (daml.yml), so the two never
+# collide. Any other push to main finds its ts-v<version> tag and
 # publishes nothing.
 #
 # Actions are pinned by commit SHA: this job can publish the package (id-token: write).
 #
-# One-time setup is a human step: npm can only attach a trusted publisher to a package that exists, so
-# an owner publishes a 0.0.0 placeholder and configures the trusted publisher (README, "Releasing").
-# Until then the publish step fails with an authentication error.
+# The trusted publisher (this repository's publish.yml) is configured on npmjs.com; without it the
+# publish step fails with an authentication error. See CONTRIBUTING.md, "Releases".
 #
 name: publish
 
@@ -49,11 +47,10 @@ jobs:
 
       - name: Is this version released?
         id: version
-        # The package is restricted (private) on npm, so an unauthenticated `npm view` answers 404 whether
-        # or not it exists, and this job holds no read token. The ts-v<version> tag is the record instead:
-        # this job pushes it right after it publishes. If a publish succeeded but its tag push failed, the
-        # next run's publish fails with npm's "cannot publish over the previously published versions";
-        # push the missing tag on the commit that published it.
+        # The ts-v<version> tag is the record of a release: this job pushes it right after it publishes.
+        # If a publish succeeded but its tag push failed, the next run's publish fails with npm's "cannot
+        # publish over the previously published versions"; push the missing tag on the commit that
+        # published it.
         run: |
           version="$(node -p "require('./package.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
