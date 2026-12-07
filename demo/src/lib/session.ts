@@ -262,6 +262,13 @@ export class ConsumerSession {
     }
   };
 
+  /** The canonical JSON of each copy `effective()` returns: what `buildSeries` charts as usable. */
+  effectiveCopies(): ReadonlySet<string> {
+    const out = new Set<string>();
+    for (const s of this.store.effective()) if (s.canonical !== null) out.add(s.canonical);
+    return out;
+  }
+
   /** Copies of items held, by `item_id`, that `effective()` returns. */
   effectiveIds(): ReadonlySet<string> {
     return new Set(this.store.effective().map((s) => s.itemId));

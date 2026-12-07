@@ -123,7 +123,7 @@ export function App() {
   const unknownFeed = failedStep?.id === "keys" && feedId !== null;
   const feed = unknownFeed ? null : (session?.feed ?? null);
   const series = session
-    ? buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
+    ? buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs)
     : [];
   const latest = series
     .flatMap((s) => s.points.filter((p) => p.effective).map((p) => p.item.as_of))

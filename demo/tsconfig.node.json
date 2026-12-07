@@ -21,6 +21,7 @@
     "paths": {
       "@fairmint/cadf": ["../src/index.ts"],
       "@fairmint/cadf/consumer": ["../src/consumer/index.ts"],
+      "@fairmint/cadf/core": ["../src/core/index.ts"],
       "@fairmint/cadf/validate": ["../src/validate/index.ts"]
     },
     "allowImportingTsExtensions": true

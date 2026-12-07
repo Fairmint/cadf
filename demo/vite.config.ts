@@ -5,7 +5,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 /**
  * The demo builds from this repository's source, not from npm: the aliases
- * point `@fairmint/cadf` and `@fairmint/cadf/consumer` at `../src`, so no npm
+ * point `@fairmint/cadf`, `@fairmint/cadf/consumer` and `@fairmint/cadf/core` at `../src`, so no npm
  * login is needed and the site always shows the code on its branch.
  *
  * `DEMO_BASE_PATH` sets the public path (GitHub Pages project sites serve
@@ -22,6 +22,10 @@ export default defineConfig({
       {
         find: /^@fairmint\/cadf\/consumer$/,
         replacement: fileURLToPath(new URL("../src/consumer/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@fairmint\/cadf\/core$/,
+        replacement: fileURLToPath(new URL("../src/core/index.ts", import.meta.url)),
       },
     ],
   },

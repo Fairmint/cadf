@@ -1,4 +1,5 @@
 import type { ArchiveVerification, CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import { canonicalize } from "@fairmint/cadf/core";
 import { describe, expect, it } from "vitest";
 import { example } from "../../test/consumer/publisher";
 import {
@@ -178,7 +179,7 @@ describe("format", () => {
   });
 });
 
-/** A stored record of `item` for buildSeries, which reads only the item and the outcome. */
+/** A stored record of `item` for buildSeries, which reads the item and its raw copy. */
 function record(
   over: {
     metric?: string;
@@ -207,7 +208,7 @@ function record(
   };
   return {
     key: it.item_id,
-    raw: {},
+    raw: it,
     verification: { item: it, ok: outcome === "added" },
     archiveProblems: [],
     outcome,
@@ -230,8 +231,8 @@ describe("buildSeries", () => {
       } as unknown as MethodologyFetch,
     ],
   ]);
-  const ids = (records: ItemRecord[]) =>
-    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+  // The copies the store holds as effective, as `ConsumerSession.effectiveCopies` gives them.
+  const ids = (records: ItemRecord[]) => new Set(records.map((r) => canonicalize(r.raw)));
 
   it("groups by metric and dimensions, in the methodology's order", () => {
     const records = [
@@ -268,8 +269,23 @@ describe("buildSeries", () => {
     const conflict = record({ as_of: "2026-12-03T23:59:59Z" }, "conflict");
     const records = [ok, failed, conflict];
     // Only `ok` is effective: `failed` failed a check, `conflict` was served with other bytes.
-    const [series] = buildSeries(records, ids([ok, conflict]), methodologies);
+    const [series] = buildSeries(records, ids([ok]), methodologies);
     expect(series?.points.map((p) => p.effective)).toEqual([true, false, false]);
+  });
+
+  it("charts a copy as usable only when that copy is the effective one, not just its id", () => {
+    const genuine = record({ as_of: "2026-12-01T23:59:59Z" });
+    const item = genuine.verification.item as CadfItem;
+    const forged = {
+      ...genuine,
+      key: `${item.item_id}#2`,
+      raw: { ...item, asset: { ...item.asset, id: "someone-else" } },
+      verification: { item: { ...item, asset: { ...item.asset, id: "someone-else" } }, ok: false },
+    } as unknown as ItemRecord;
+    const series = buildSeries([genuine, forged], ids([genuine]), methodologies);
+    const points = series.flatMap((s) => s.points);
+    expect(points).toHaveLength(2);
+    expect(points.filter((p) => p.effective).map((p) => p.item.asset.id)).toEqual([item.asset.id]);
   });
 
   it("lets a usable value stand for its date over one that is not", () => {
@@ -368,8 +384,8 @@ describe("buildSeries", () => {
 });
 
 describe("buildSeries corrections", () => {
-  const ids = (records: ItemRecord[]) =>
-    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+  // The copies the store holds as effective, as `ConsumerSession.effectiveCopies` gives them.
+  const ids = (records: ItemRecord[]) => new Set(records.map((r) => canonicalize(r.raw)));
   const methodologies = new Map<string, MethodologyFetch>();
 
   it("leaves out a value a usable correction replaced, even when the correction moved its date", () => {

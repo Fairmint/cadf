@@ -138,7 +138,7 @@ describe("ConsumerSession", () => {
       `${id}#2`,
     ]);
     // The chart keeps the verified copy; the status still reports the tampered one.
-    const point = buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
+    const point = buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs)
       .flatMap((s) => s.points)
       .find((p) => p.item.item_id === id);
     if (!point) throw new Error("the value is not charted");
@@ -164,7 +164,7 @@ describe("ConsumerSession", () => {
     // The failed value stays on the chart as not usable instead of vanishing.
     const points = buildSeries(
       session.records,
-      session.effectiveIds(),
+      session.effectiveCopies(),
       session.methodologyDocs,
     ).flatMap((s) => s.points);
     expect(points.find((p) => p.item.item_id === first.item_id)?.effective).toBe(false);
@@ -210,7 +210,7 @@ describe("ConsumerSession", () => {
     expect(session.records.every((r) => r.archiveChecked && r.archiveProblems.length === 0)).toBe(
       true,
     );
-    const series = buildSeries(session.records, session.effectiveIds(), session.methodologyDocs);
+    const series = buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs);
     const points = series.flatMap((s) => s.points);
     // The corrected item and its correction share a date: the correction stands for it.
     expect(points).toHaveLength(session.effectiveIds().size);
@@ -432,7 +432,7 @@ describe("ConsumerSession", () => {
     for (const r of session.records)
       expect(r.archiveProblems.some((p) => p.includes("feed_id example-other"))).toBe(true);
     // Every value is still charted, marked as not usable, and the status says how many.
-    const series = buildSeries(session.records, session.effectiveIds(), session.methodologyDocs);
+    const series = buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs);
     expect(series.flatMap((s) => s.points).some((p) => p.effective)).toBe(false);
     expect(storeStatus(session)).toEqual({ tone: "fail", count: 6 });
   });
@@ -451,7 +451,7 @@ describe("ConsumerSession", () => {
     // The value's details say the same.
     const points = buildSeries(
       session.records,
-      session.effectiveIds(),
+      session.effectiveCopies(),
       session.methodologyDocs,
     ).flatMap((s) => s.points);
     expect(points.length).toBeGreaterThan(0);

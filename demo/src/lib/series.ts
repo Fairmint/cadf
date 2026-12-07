@@ -8,12 +8,14 @@
  * whose unit changed (a new methodology version may retune one) is one series
  * per unit, so a chart never plots two units on one axis.
  */
+
 import {
   type CadfItem,
   itemSeriesKey,
   type JsonObject,
   type MethodologyFetch,
 } from "@fairmint/cadf/consumer";
+import { canonicalize } from "@fairmint/cadf/core";
 import { describeMetric, dimensionsLabel, humanizeKey } from "./format";
 import { CHECK_NAMES, type ItemRecord } from "./session";
 
@@ -67,9 +69,18 @@ function wins(a: Point, b: Point, replacesOf: ReadonlyMap<string, string>): bool
 
 export function buildSeries(
   records: readonly ItemRecord[],
-  effectiveIds: ReadonlySet<string>,
+  effectiveCopies: ReadonlySet<string>,
   methodologies: ReadonlyMap<string, MethodologyFetch>,
 ): Series[] {
+  // Effective per copy, not per id: a tampered copy held beside the verified
+  // one shares its id but may name another asset, and must never chart as usable.
+  const isEffective = (raw: JsonObject): boolean => {
+    try {
+      return effectiveCopies.has(canonicalize(raw));
+    } catch {
+      return false;
+    }
+  };
   const copies = new Map<unknown, JsonObject[]>();
   for (const { raw } of records) {
     const held = copies.get(raw.item_id);
@@ -90,9 +101,9 @@ export function buildSeries(
   // Values a usable correction replaced, along its chain of signed links: not
   // failures, and their correction stands for them.
   const corrected = new Set<string>();
-  for (const { verification, outcome } of records) {
+  for (const { verification, raw } of records) {
     const item = verification.item;
-    if (!item || outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    if (!item || !isEffective(raw)) continue;
     for (
       let id = item.replaces;
       id !== undefined && !corrected.has(id);
@@ -104,12 +115,12 @@ export function buildSeries(
   // and the first unit seen, for a metric with no usable value.
   const usableUnits = new Map<string, { unit: string; date: string }[]>();
   const firstUnit = new Map<string, string>();
-  for (const { verification, outcome } of records) {
+  for (const { verification, raw } of records) {
     const item = verification.item;
     if (!item) continue;
     const base = metricKey(item);
     if (!firstUnit.has(base)) firstUnit.set(base, item.unit);
-    if (outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    if (!isEffective(raw)) continue;
     const units = usableUnits.get(base) ?? [];
     units.push({ unit: item.unit, date: item.release.value_as_of });
     usableUnits.set(base, units);
@@ -133,7 +144,7 @@ export function buildSeries(
     const point: Point = {
       ...record,
       item,
-      effective: record.outcome === "added" && effectiveIds.has(item.item_id),
+      effective: isEffective(record.raw),
       copies: copies.get(item.item_id) ?? [record.raw],
     };
     if (!point.effective && point.copies.length === 1 && corrected.has(item.item_id)) continue;
