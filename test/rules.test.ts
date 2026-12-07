@@ -215,9 +215,7 @@ describe("total value algorithm", () => {
   it("grows the threshold with the threshold_by metric", () => {
     const cs = set(ten(), "c01", usd(220));
     expect(decideMetric(input(cs)).decision.held_out).toHaveLength(1);
-    expect(
-      decideMetric(input(cs, { thresholdByValue: "600" })).decision.held_out,
-    ).toBeUndefined();
+    expect(decideMetric(input(cs, { thresholdByValue: "600" })).decision.held_out).toBeUndefined();
   });
 
   it("holds a decrease under never_decrease", () => {

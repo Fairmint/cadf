@@ -510,12 +510,12 @@ describe("corrections", () => {
     expect(prev?.published_value).toBe("999");
   });
 
-  it("refuses to correct a series the rule leaves absent", async () => {
+  it("refuses to correct a series the rule leaves absent (frozen before its first release)", async () => {
     const env = makeEnv();
     await runSnapshot(env.ctx, "2026-12-31");
     await expect(
       runCorrection(env.ctx, "2026-12-31", ["example.com/ledger_transactions_count"]),
-    ).rejects.toThrow(/no earlier item to replace/);
+    ).rejects.toThrow(/frozen/);
     // The refusal leaves no unfinished revision behind, so a later valid
     // correction of that date is not blocked.
     expect(
@@ -764,5 +764,121 @@ describe("corrections at an assigned revision", () => {
       /2 or more/,
     );
     expect(env.ledger.declarations).toHaveLength(1);
+  });
+});
+
+describe("corrections the rule holds", () => {
+  const ONBOARDED = "example.com/companies_onboarded_count";
+  const HOLDERS = "equity/holders_count";
+  const VALUATION = "equity/valuation_usd";
+  const revision2 = { feed_id: "example-equity", date: "2027-01-01", revision: 2 };
+
+  it("refuses to correct a frozen series and opens no revision", async () => {
+    const env = makeEnv();
+    await runSnapshot(env.ctx, "2026-12-31");
+    await runSnapshot(env.ctx, "2027-01-01");
+    const frozen = { ...env.ctx, methodology: { ...env.ctx.methodology, name: "frozen" } };
+    frozen.methodology.metrics = frozen.methodology.metrics.map((m) =>
+      m.key === ONBOARDED ? { ...m, rule: { ...m.rule, freeze: true } } : m,
+    );
+    await expect(runCorrection(frozen, "2027-01-01", [ONBOARDED])).rejects.toThrow(/is frozen/);
+    expect(await env.store.loadSnapshot(revision2)).toBeNull();
+    expect(env.ledger.declarations).toHaveLength(2);
+  });
+
+  it("refuses to correct a quarter_start series on a day that is not a release day", async () => {
+    const env = makeEnv();
+    await runSnapshot(env.ctx, "2026-12-31");
+    await runSnapshot(env.ctx, "2027-01-01");
+    await expect(runCorrection(env.ctx, "2027-01-01", [HOLDERS])).rejects.toThrow(
+      /not a quarter_start release day/,
+    );
+    expect(await env.store.loadSnapshot(revision2)).toBeNull();
+  });
+
+  it("refuses at decide a correction the rule holds for its computed inputs", async () => {
+    const env = makeEnv();
+    const r1 = await runSnapshot(env.ctx, "2026-12-31");
+    // The source now returns no contributors: the rule holds the previous value.
+    env.ctx.adapters.sources = {
+      ...env.ctx.adapters.sources,
+      "example.valuations": fixtureSource(() => "1"),
+    };
+    await expect(runCorrection(env.ctx, "2026-12-31", [VALUATION])).rejects.toThrow(
+      /the rule holds it/,
+    );
+    const key = { ...r1.key, revision: 2 };
+    expect(must(await env.store.loadSnapshot(key)).decide).toBeUndefined();
+    expect(env.ledger.declarations).toHaveLength(1);
+  });
+});
+
+describe("overlapping runs", () => {
+  it("refuses to finish a snapshot decided under another methodology than its compute", async () => {
+    const env = makeEnv();
+    const m1 = { ...env.ctx.methodology, name: "example-equity-0.2" };
+    // While this run decides, another run (a new deploy) recomputes the
+    // snapshot under m1; then this run dies.
+    env.ctx.adapters.store = {
+      openSnapshot: (k, s) => env.store.openSnapshot(k, s),
+      loadSnapshot: (k) => env.store.loadSnapshot(k),
+      loadPreviousRelease: (f, m, d) => env.store.loadPreviousRelease(f, m, d),
+      loadMetricValue: (f, m, d) => env.store.loadMetricValue(f, m, d),
+      discardCompute: (k) => env.store.discardCompute(k),
+      async saveStep(k, s, o) {
+        if (s === "decide") {
+          const compute = must(must(await env.store.loadSnapshot(k)).compute);
+          await env.store.discardCompute(k);
+          await env.store.saveStep(k, "compute", {
+            ...compute,
+            methodology_sha256: methodologyHash(m1),
+          });
+        }
+        await env.store.saveStep(k, s, o);
+        if (s === "decide") throw new Error("injected crash after decide");
+      },
+    };
+    await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/injected crash/);
+    env.ctx.adapters.store = env.store;
+    await expect(runSnapshot({ ...env.ctx, methodology: m1 }, "2026-12-31")).rejects.toThrow(
+      /runs of one feed overlapped/,
+    );
+    expect(env.ledger.declarations).toHaveLength(0);
+  });
+});
+
+describe("runThrough over a store without incompleteDates", () => {
+  it("publishes the same snapshots, reading every day", async () => {
+    const fast = makeEnv();
+    let reads = 0;
+    const slow = makeEnv({
+      store: (inner) => ({
+        openSnapshot: (k, s) => inner.openSnapshot(k, s),
+        loadSnapshot: (k) => {
+          reads++;
+          return inner.loadSnapshot(k);
+        },
+        loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
+        loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
+        discardCompute: (k) => inner.discardCompute(k),
+        saveStep: (k, s, o) => inner.saveStep(k, s, o),
+      }),
+    });
+    const a = await runThrough(fast.ctx, "2026-06-10");
+    const b = await runThrough(slow.ctx, "2026-06-10");
+    expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
+    reads = 0;
+    expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
+    expect(reads).toBe(12);
+    // With incompleteDates, only the two new days are read.
+    const fastStore = fast.store;
+    let fastReads = 0;
+    const load = fastStore.loadSnapshot.bind(fastStore);
+    fastStore.loadSnapshot = (k) => {
+      fastReads++;
+      return load(k);
+    };
+    expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
+    expect(fastReads).toBe(2);
   });
 });

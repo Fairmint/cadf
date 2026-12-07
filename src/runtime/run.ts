@@ -13,6 +13,11 @@
  * 2. resumes or starts at most one correction a person requested, as the
  *    revision recorded for it before anything is published (so a run that
  *    stopped before `complete` never publishes a second revision for it).
+ *    Only a `PublisherError` (a refusal that a retry cannot change) fails the
+ *    request; any other error leaves it running for the next sweep.
+ *
+ * Runs of one feed must not overlap: schedule them one at a time or hold a
+ * lock around `runJob` (see `Store`).
  *
  * Which metrics exist and how they release is the methodology's business:
  * nothing here names a metric. Operator freezes are applied on top of the
@@ -22,15 +27,15 @@
  * decided finishes only under the methodology it was decided with.
  */
 import {
+  isSnapshotComplete,
   type Methodology,
   nextCorrectionRevision,
   type PublisherContext,
+  PublisherError,
   previewNextReleases,
   runCorrection,
   runSnapshot,
   type SnapshotResult,
-  type SnapshotState,
-  type Store,
   snapshotReport,
 } from "../publisher/index.js";
 import { SourceNotReadyError } from "../publisher/source-helpers.js";
@@ -62,6 +67,7 @@ export interface CorrectionQueue {
    */
   assign(id: string, revision: number): Promise<void>;
   complete(id: string, revision: number): Promise<void>;
+  /** Called only for a `PublisherError`: a refusal that running again cannot change. */
   fail(id: string, error: string): Promise<void>;
 }
 
@@ -70,11 +76,11 @@ export interface JobDeps {
   methodology: Methodology;
   /** The methodology with the operator freezes in force at `asOf` applied. */
   effectiveMethodology(asOf: Date): Promise<Methodology>;
-  /** The publisher context for a methodology (adapters and config are fixed for the run). */
+  /**
+   * The publisher context for a methodology. Adapters and config are fixed
+   * for the run: the job reads the store and `config.feedStart` from it.
+   */
   context(methodology: Methodology): PublisherContext;
-  store: Store;
-  /** First snapshot date of the feed. */
-  feedStart: string;
   alerts: AlertSink;
   corrections?: CorrectionQueue;
   /**
@@ -93,13 +99,15 @@ export interface JobDeps {
   previews?: PreviewLog;
 }
 
-export type JobKind = "daily" | "sweep";
-
 export interface JobResult {
   through: string;
   snapshots: { date: string; status: SnapshotResult["status"] }[];
   waiting: { date: string; reason: string } | null;
-  correction: { id: string; status: "done" | "failed"; revision?: number } | null;
+  /**
+   * The correction this run worked on: `done`, `failed` (refused, the queue
+   * was told) or `retrying` (an infrastructure error; the next run resumes it).
+   */
+  correction: { id: string; status: "done" | "failed" | "retrying"; revision?: number } | null;
   preview: string | null;
 }
 
@@ -113,10 +121,6 @@ export function nextQuarterEnd(date: string): string {
   let d = date;
   while (!isQuarterEnd(d)) d = addDays(d, 1);
   return d;
-}
-
-function isDone(state: SnapshotState | null): boolean {
-  return !!state && (!!state.publish || (!!state.decide && state.decide.items.length === 0));
 }
 
 function schedules(methodology: Methodology): Map<string, string> {
@@ -136,6 +140,41 @@ interface PreviewFailure {
   error?: { cause: unknown };
 }
 
+/**
+ * Preview days from `feedStart` through `through` whose preview may still be
+ * due: the day `previewDays` before each quarter end on or after `through`.
+ */
+function previewDaysIn(deps: JobDeps, feedStart: string, through: string): string[] {
+  const out: string[] = [];
+  const lead = deps.previewDays ?? 7;
+  for (let q = nextQuarterEnd(through); ; q = nextQuarterEnd(addDays(q, 1))) {
+    const day = addDays(q, -lead);
+    if (day > through) return out;
+    if (day >= feedStart && previewDue(deps, day, through)) out.push(day);
+  }
+}
+
+/**
+ * The dates the run must look at, oldest first: with `Store.incompleteDates`,
+ * only the incomplete days and the preview days; otherwise every day.
+ */
+async function datesToVisit(
+  deps: JobDeps,
+  ctx: PublisherContext,
+  feedStart: string,
+  through: string,
+): Promise<string[]> {
+  const { store } = ctx.adapters;
+  if (!store.incompleteDates) {
+    return Array.from({ length: daysBetween(feedStart, through) + 1 }, (_, i) =>
+      addDays(feedStart, i),
+    );
+  }
+  const incomplete = await store.incompleteDates(ctx.methodology.feed_id, feedStart, through);
+  const previews = deps.previews ? previewDaysIn(deps, feedStart, through) : [];
+  return [...new Set([...incomplete, ...previews])].sort();
+}
+
 async function runDays(
   deps: JobDeps,
   through: string,
@@ -143,11 +182,13 @@ async function runDays(
   failure: PreviewFailure,
 ): Promise<void> {
   const feedId = deps.methodology.feed_id;
-  if (through < deps.feedStart) return;
-  for (let i = 0; i <= daysBetween(deps.feedStart, through); i++) {
-    const date = addDays(deps.feedStart, i);
+  const base = deps.context(deps.methodology);
+  const feedStart = base.config.feedStart;
+  if (!feedStart) throw new PublisherError("config.feedStart is required to run the feed job");
+  if (through < feedStart) return;
+  for (const date of await datesToVisit(deps, base, feedStart, through)) {
     const key = { feed_id: feedId, date, revision: 1 };
-    if (isDone(await deps.store.loadSnapshot(key))) {
+    if (isSnapshotComplete(await base.adapters.store.loadSnapshot(key))) {
       // A preview its day's run did not get to send (failed, or the process died).
       if (deps.previews && previewDue(deps, date, through)) {
         await sendPreview(deps, date, through, result, failure);
@@ -196,10 +237,17 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
       deps.alerts.waiting(task.date, errorMessage(error));
       return;
     }
-    // A failed request stays failed: a person files a new one after fixing the cause.
+    deps.alerts.failed(`correction ${task.id} of ${task.date}`, error);
+    if (!(error instanceof PublisherError)) {
+      // An infrastructure error (ledger, archive, store). Once decided, the
+      // revision already counts for later days' rules, so it must be finished,
+      // not abandoned: the task stays running and the next run resumes it.
+      result.correction = { id: task.id, status: "retrying" };
+      return;
+    }
+    // A refusal stays failed: a person files a new request after fixing the cause.
     await queue.fail(task.id, errorMessage(error));
     result.correction = { id: task.id, status: "failed" };
-    deps.alerts.failed(`correction ${task.id} of ${task.date}`, error);
   }
 }
 
@@ -257,7 +305,11 @@ async function sendPreview(
   }
 }
 
-export async function runJob(deps: JobDeps, _kind: JobKind, now: Date): Promise<JobResult> {
+/**
+ * One run of the feed job through the last full UTC day before `now`. The
+ * daily run and the hourly sweep are the same call.
+ */
+export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<JobResult> {
   const through = lastFullDay(now);
   const result: JobResult = {
     through,

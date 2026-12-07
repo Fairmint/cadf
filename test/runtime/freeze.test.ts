@@ -20,7 +20,7 @@ import {
   runJob,
   unknownFreezeTargets,
 } from "../../src/runtime/index.js";
-import { exampleMethodology, FEED_START, feedEnv } from "../helpers/feed.js";
+import { exampleMethodology, feedEnv } from "../helpers/feed.js";
 
 const FEED = "example-equity";
 const ONBOARDED = "example.com/companies_onboarded_count";
@@ -221,8 +221,6 @@ describe("job replay under a freeze", () => {
         methodology: base,
         effectiveMethodology: effectiveMethodologyAt(freezes, base),
         context: (methodology) => ({ ...env.ctx, methodology }),
-        store,
-        feedStart: FEED_START,
         alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
         corrections: {
           running: async () => [],
@@ -236,7 +234,6 @@ describe("job replay under a freeze", () => {
         isNotReady: () => false,
         previewDays: 7,
       },
-      "sweep",
       new Date("2026-07-02T00:30:00Z"),
     );
     expect(result.correction).toEqual({ id: "req-1", status: "done", revision: 2 });

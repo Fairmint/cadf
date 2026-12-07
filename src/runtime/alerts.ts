@@ -10,7 +10,7 @@
  * For an ordinary channel it selects the restricted-safe lines instead:
  * `report.summary` and `previewLines(previews)` (one line per metric, naming
  * no contributor and no true value: published values, outcomes and
- * held-out counts).
+ * held-out counts). `logAlertSink` does exactly that over a structured logger.
  */
 import type { DecisionReport, ReleasePreview } from "../rules/index.js";
 
@@ -49,4 +49,40 @@ export function previewLines(previews: readonly ReleasePreview[]): string[] {
     const held = d.held_out?.length ? `, ${d.held_out.length} held out` : "";
     return `${p.metricKey} on ${p.releaseDate}: ${d.action} ${d.published_value ?? "(absent)"} [${(d.outcomes ?? []).join(", ")}${held}]`;
   });
+}
+
+/** Outcomes worth a warning rather than an info line. */
+const WARN_OUTCOMES = new Set(["held_out", "decrease_held", "rule_input_missing"]);
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * An `AlertSink` that writes restricted-safe lines to a structured logger
+ * (`console` works). It logs `report.summary` and `previewLines`, never the
+ * report, the previews or their decisions.
+ */
+export function logAlertSink(log: AlertLog): AlertSink {
+  return {
+    snapshot(report, status) {
+      const warn = report.metrics.some((m) => m.outcomes?.some((o) => WARN_OUTCOMES.has(o)));
+      (warn ? log.warn : log.info).call(log, "cadf snapshot", {
+        feedId: report.feedId,
+        date: report.date,
+        revision: report.revision,
+        status,
+        summary: [...report.summary],
+      });
+    },
+    preview(date, previews) {
+      log.warn("cadf release preview", { date, preview: previewLines(previews) });
+    },
+    failed(what, error) {
+      log.error(`cadf ${what} failed`, { what, error: errorText(error) });
+    },
+    waiting(date, reason) {
+      log.info("cadf inputs not ready", { date, reason });
+    },
+  };
 }

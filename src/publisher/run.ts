@@ -31,7 +31,14 @@ import {
   type HashedItem,
   TIMESTAMP_RE,
 } from "../core/types.js";
-import { addDays, dayCutoff, daysBetween, nextReleaseDate, snapshotAsOf } from "../rules/dates.js";
+import {
+  addDays,
+  dayCutoff,
+  daysBetween,
+  isReleaseDay,
+  nextReleaseDate,
+  snapshotAsOf,
+} from "../rules/dates.js";
 import { isDecimal, normalizeDecimal } from "../rules/decimal.js";
 import {
   type DecisionReport,
@@ -212,6 +219,13 @@ async function stepDecide(
       releasedAt,
     });
     decisions.push(result.decision);
+    if (key.revision > 1 && result.decision.action !== "release") {
+      // A held value is the previous release: publishing it as this date's
+      // correction would revert the date to older data.
+      throw new PublisherError(
+        `correction of ${series}: the rule holds it (${result.decision.reason}); nothing to correct`,
+      );
+    }
     if (!result.release || result.decision.published_value === null) {
       if (key.revision > 1) {
         throw new PublisherError(`correction of ${series}: the rule leaves it absent`);
@@ -454,6 +468,16 @@ async function runKey(
   if (!state.decide) await save("decide", await stepDecide(ctx, key, compute, only));
   const decide = state.decide;
   if (!decide) throw new PublisherError("decide step missing after save");
+  const stale = decide.items.find(
+    (i) => i.evidence.methodology_sha256 !== compute.methodology_sha256,
+  );
+  if (stale) {
+    // Only overlapping runs of one feed produce this (see `Store`); fail
+    // closed before anything is anchored.
+    throw new PublisherError(
+      `snapshot ${key.date} r${key.revision}: decided under methodology ${stale.evidence.methodology_sha256} but computed under ${compute.methodology_sha256}; runs of one feed overlapped`,
+    );
+  }
   if (decide.items.length === 0) return { key, status: "empty", state };
   if (!state.commit) await save("commit", stepCommit(ctx, decide));
   if (!state.anchor) await save("anchor", await stepAnchor(ctx, state));
@@ -474,14 +498,16 @@ export async function runSnapshot(ctx: PublisherContext, date: string): Promise<
   return runKey(ctx, { feed_id: ctx.methodology.feed_id, date, revision: 1 }, null);
 }
 
-function isDone(state: SnapshotState | null): boolean {
+/** A snapshot that is published, or decided with nothing to publish. */
+export function isSnapshotComplete(state: SnapshotState | null): boolean {
   return !!state && (!!state.publish || (!!state.decide && state.decide.items.length === 0));
 }
 
 /**
  * Runs every snapshot from `config.feedStart` through `throughDate` that is
  * not complete, oldest first (the daily job and the hourly sweep). Each date's
- * release rules read the releases before it, so dates run in order.
+ * release rules read the releases before it, so dates run in order. Uses
+ * `Store.incompleteDates` when the store offers it.
  */
 export async function runThrough(
   ctx: PublisherContext,
@@ -489,11 +515,15 @@ export async function runThrough(
 ): Promise<SnapshotResult[]> {
   const start = ctx.config.feedStart;
   if (!start) throw new PublisherError("config.feedStart is required to run through a date");
+  if (throughDate < start) return [];
+  const { store } = ctx.adapters;
+  const dates = store.incompleteDates
+    ? await store.incompleteDates(ctx.methodology.feed_id, start, throughDate)
+    : Array.from({ length: daysBetween(start, throughDate) + 1 }, (_, i) => addDays(start, i));
   const results: SnapshotResult[] = [];
-  for (let i = 0; i <= daysBetween(start, throughDate); i++) {
-    const date = addDays(start, i);
+  for (const date of dates) {
     const key = { feed_id: ctx.methodology.feed_id, date, revision: 1 };
-    if (isDone(await ctx.adapters.store.loadSnapshot(key))) continue;
+    if (isSnapshotComplete(await store.loadSnapshot(key))) continue;
     results.push(await runKey(ctx, key, null));
   }
   return results;
@@ -549,8 +579,20 @@ export async function runCorrection(
   options: CorrectionOptions = {},
 ): Promise<SnapshotResult> {
   if (series.length === 0) throw new PublisherError("a correction names at least one series");
-  const known = new Set(ctx.methodology.metrics.map(seriesKey));
-  for (const s of series) if (!known.has(s)) throw new PublisherError(`unknown series ${s}`);
+  const known = new Map(ctx.methodology.metrics.map((m) => [seriesKey(m), m]));
+  for (const s of series) {
+    const metric = known.get(s);
+    if (!metric) throw new PublisherError(`unknown series ${s}`);
+    // Checked again at decide; refusing here opens no revision for nothing.
+    if (isFrozen(ctx.methodology, metric)) {
+      throw new PublisherError(`correction of ${s}: the metric is frozen; nothing to correct`);
+    }
+    if (!isReleaseDay(metric.rule.schedule, date)) {
+      throw new PublisherError(
+        `correction of ${s}: ${date} is not a ${metric.rule.schedule} release day; nothing to correct`,
+      );
+    }
+  }
   const feedId = ctx.methodology.feed_id;
   const { store } = ctx.adapters;
   const latest = await latestRevision(ctx, date);
@@ -571,7 +613,7 @@ export async function runCorrection(
   if (target !== undefined) {
     if (target < 2) throw new PublisherError(`a correction's revision is 2 or more, not ${target}`);
     const latestRev = latest.key.revision;
-    if (latestRev === target && isDone(latest)) {
+    if (latestRev === target && isSnapshotComplete(latest)) {
       // Already finished (a retry after the revision was published).
       checkDecided(latest);
       return { key: latest.key, status: latest.publish ? "published" : "empty", state: latest };

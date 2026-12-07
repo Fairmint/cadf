@@ -8,6 +8,7 @@ import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { addDays } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
+import { isSnapshotComplete } from "./run.js";
 import {
   type ArchiveWriter,
   type Clock,
@@ -91,6 +92,15 @@ export class MemoryStore implements Store {
       throw new Error(`snapshot ${snapshotId(key)} is decided; its compute step is kept`);
     }
     delete state.compute;
+  }
+
+  async incompleteDates(feedId: string, from: string, through: string): Promise<string[]> {
+    const out: string[] = [];
+    for (let date = from; date <= through; date = addDays(date, 1)) {
+      const state = this.snapshots.get(snapshotId({ feed_id: feedId, date, revision: 1 }));
+      if (!isSnapshotComplete(state ?? null)) out.push(date);
+    }
+    return out;
   }
 
   /** Every snapshot of a feed, oldest date and revision first. */
