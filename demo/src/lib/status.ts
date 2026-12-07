@@ -38,5 +38,9 @@ export function failureAdvice(step: Step, customUrl: boolean): string {
     return "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS).";
   if (step.requests.some((r) => r.status === null || r.status >= 500))
     return "The publisher did not answer. Try again in a minute.";
+  if (step.requests.some((r) => r.status !== null && r.status >= 400))
+    return step.id === "discovery" && customUrl
+      ? "Check the URL."
+      : "The publisher refused a request.";
   return "The publisher served a document that does not pass the checks.";
 }

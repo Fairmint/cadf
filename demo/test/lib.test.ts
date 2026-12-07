@@ -182,7 +182,7 @@ function record(
     dimensions?: Record<string, string>;
     as_of: string;
     value_as_of?: string;
-    /** A correction's revision: 2 or higher appends `:r<n>` to the id. */
+    /** A correction's revision: 2 or higher appends `:r<n>` to the id and replaces the previous one. */
     revision?: number;
   },
   outcome: ItemRecord["outcome"] = "added",
@@ -193,11 +193,14 @@ function record(
   });
   const metric = over.metric ?? "example.com/a_count";
   const dims = over.dimensions ?? {};
+  const id = (revision: number) =>
+    `${metric} ${JSON.stringify(dims)} ${over.as_of}${revision > 1 ? `:r${revision}` : ""}`;
   const it = {
     ...base,
     metric,
     dimensions: dims,
-    item_id: `${metric} ${JSON.stringify(dims)} ${over.as_of}${over.revision ? `:r${over.revision}` : ""}`,
+    item_id: id(over.revision ?? 1),
+    ...(over.revision ? { replaces: id(over.revision - 1) } : {}),
   };
   return { key: it.item_id, raw: {}, verification: { item: it }, outcome } as unknown as ItemRecord;
 }
@@ -308,6 +311,8 @@ describe("failureAdvice", () => {
     expect(failureAdvice(step("discovery", null), false)).toContain("did not answer");
     expect(failureAdvice(step("discovery", 500), true)).toContain("did not answer");
     expect(failureAdvice(step("discovery", 200), true)).toContain("does not pass the checks");
+    expect(failureAdvice(step("discovery", 404), true)).toBe("Check the URL.");
+    expect(failureAdvice(step("poll", 403), true)).toBe("The publisher refused a request.");
     expect(failureAdvice(step("poll", 200, null), true)).toContain("did not answer");
   });
 });

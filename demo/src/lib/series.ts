@@ -32,19 +32,23 @@ function seriesKey(item: CadfItem): string {
   return dims === "all" ? item.metric : `${item.metric} ${dims}`;
 }
 
-/** A correction's revision, from its id's `:r<n>` suffix (SPEC 3.1); 1 otherwise. */
-function revision(item: CadfItem): number {
-  return Number(/:r([0-9]+)$/.exec(item.item_id)?.[1] ?? 1);
+/**
+ * True when `a` corrects `b`: its signed `replaces` names `b`, or only `a` is a
+ * correction. Item ids stay opaque (SPEC 3.1), so the order comes from `replaces`.
+ */
+function corrects(a: CadfItem, b: CadfItem): boolean {
+  if (a.replaces === undefined) return false;
+  return a.replaces === b.item_id || b.replaces === undefined;
 }
 
 /**
  * True when `a` should stand for its date instead of `b`: a usable value
- * first, then the newer snapshot, then the later correction of that snapshot.
+ * first, then the newer snapshot, then a correction over what it corrects.
  */
 function wins(a: Point, b: Point): boolean {
   if (a.effective !== b.effective) return a.effective;
   if (a.item.as_of !== b.item.as_of) return a.item.as_of > b.item.as_of;
-  return revision(a.item) > revision(b.item);
+  return corrects(a.item, b.item);
 }
 
 export function buildSeries(
