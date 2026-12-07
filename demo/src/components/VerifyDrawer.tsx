@@ -39,7 +39,7 @@ function StepDetails({ step }: { step: Step }) {
   if (step.details.length === 0 && step.requests.length === 0) return null;
   return (
     <>
-      <Anchor component="button" size="xs" onClick={toggle}>
+      <Anchor component="button" size="xs" onClick={toggle} aria-expanded={opened}>
         {opened ? "Hide details" : "Details"}
       </Anchor>
       <Collapse expanded={opened}>

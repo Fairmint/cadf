@@ -23,7 +23,7 @@ import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
 import { VerifyDrawer } from "./components/VerifyDrawer";
 import { LEDGER_CHECK_URL, runFinishedLine } from "./lib/canton";
-import { dateOf, formatDate, plural } from "./lib/format";
+import { dateOf, formatDate } from "./lib/format";
 import { buildSeries } from "./lib/series";
 import {
   baseUrlProblem,
@@ -34,6 +34,7 @@ import {
   searchFor,
   sourceFromParam,
 } from "./lib/source";
+import { feedStatus } from "./lib/status";
 import { type TabId, tabFromHash } from "./lib/tabs";
 import { useConsumer } from "./lib/useConsumer";
 
@@ -101,15 +102,7 @@ export function App() {
   const failedStep = lastRun?.steps.find((s) => s.status === "fail");
   const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
 
-  const status = busy
-    ? { color: "gray", label: "Verifying…" }
-    : lastRun?.outcome === "fail" || failedStep
-      ? { color: "red", label: "Verification failed" }
-      : lastRun?.outcome === "ok"
-        ? { color: "teal", label: `${plural(session?.records.length ?? 0, "item")} verified` }
-        : lastRun?.outcome === "warn"
-          ? { color: "yellow", label: "Verified with warnings" }
-          : { color: "gray", label: "Verification" };
+  const status = feedStatus(session, busy);
 
   return (
     <Container size="lg" py="xl">

@@ -3,6 +3,7 @@ import {
   Accordion,
   Code,
   Modal,
+  Paper,
   ScrollArea,
   Spoiler,
   Stack,
@@ -131,16 +132,32 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
         ) : null}
         <AreaChart
           h={220}
+          // `value` is plotted (a float); the tooltip shows `exact`, the served decimal string.
           data={points.map((p) => ({
             date: formatDate(p.item.as_of),
             value: Number(p.item.value),
+            exact: p.item.value,
           }))}
           dataKey="date"
           series={[{ name: "value", label: series?.name ?? "", color: "indigo.6" }]}
           curveType="monotone"
           gridAxis="y"
           xAxisProps={{ minTickGap: 24 }}
-          valueFormatter={(n) => formatValue(String(n), unit)}
+          tooltipProps={{
+            content: ({ label, payload }) => {
+              const exact = (payload?.[0]?.payload as { exact?: string } | undefined)?.exact;
+              return exact === undefined ? null : (
+                <Paper withBorder shadow="sm" px="sm" py={6}>
+                  <Text size="xs" c="dimmed">
+                    {label}
+                  </Text>
+                  <Text size="sm" fw={500}>
+                    {formatValue(exact, unit)}
+                  </Text>
+                </Paper>
+              );
+            },
+          }}
           yAxisProps={{ tickFormatter: (n: number) => compactValue(n, unit), width: 56 }}
         />
         <ScrollArea.Autosize mah={220}>
