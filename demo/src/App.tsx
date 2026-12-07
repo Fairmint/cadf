@@ -93,10 +93,9 @@ export function App() {
 
   const discovery = session?.discovery?.document ?? null;
   const lastRun = session?.runs.at(-1);
+  // Kept while a retry runs, so "Try again" keeps keyboard focus.
   const failedStep =
-    lastRun?.outcome === "fail" && !busy
-      ? lastRun.steps.find((s) => s.status === "fail")
-      : undefined;
+    lastRun?.outcome === "fail" ? lastRun.steps.find((s) => s.status === "fail") : undefined;
   // An unknown ?feed_id= is a choice to make again, not an outage. A feed that
   // is no longer listed counts as unknown too, so the picker comes back.
   const unknownFeed = failedStep?.id === "keys" && feedId !== null;
@@ -114,7 +113,7 @@ export function App() {
       .map((r) => ({ key: r.key, name: r.key, verification: r.verification })),
     ...[...(session?.rejected ?? [])].map(([json, verification]) => ({
       key: json,
-      name: "an item without item_id",
+      name: "an item without a usable item_id",
       verification,
     })),
   ];
@@ -220,8 +219,15 @@ export function App() {
         <Alert color="red" title="Could not read this feed" mb="lg">
           {failureAdvice(failedStep, source.kind === "custom")}
           <Group gap="xs" mt="sm">
-            <Button size="xs" variant="default" onClick={() => run("again")}>
-              Try again
+            <Button
+              size="xs"
+              variant="default"
+              aria-disabled={busy}
+              onClick={() => {
+                if (!busy) run("again");
+              }}
+            >
+              {busy ? "Trying…" : "Try again"}
             </Button>
             <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
               See the steps

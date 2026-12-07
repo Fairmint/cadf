@@ -39,7 +39,12 @@ export function failureAdvice(step: Step, customUrl: boolean): string {
   // No answer at all: from a custom publisher, most often a cross-origin refusal.
   if (step.id === "discovery" && customUrl && step.requests.some((r) => r.status === null))
     return "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS).";
-  if (step.requests.some((r) => r.status === null || r.status >= 500))
+  // No answer, a server error, a timeout (408) or rate limiting (429): waiting helps.
+  if (
+    step.requests.some(
+      (r) => r.status === null || r.status >= 500 || r.status === 408 || r.status === 429,
+    )
+  )
     return "The publisher did not answer. Try again in a minute.";
   if (step.requests.some((r) => r.status !== null && r.status >= 400))
     return step.id === "discovery" && customUrl

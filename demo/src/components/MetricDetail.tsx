@@ -171,6 +171,7 @@ export function MetricDetail({
             h={220}
             data={points.map((p) => ({
               date: formatDay(p.item.release.value_as_of),
+              fullDate: formatDate(p.item.release.value_as_of),
               value: p.effective ? Number(p.item.value) : null,
               // The exact decimal for the tooltip: Number() rounds large values.
               exact: p.item.value,
@@ -182,13 +183,13 @@ export function MetricDetail({
             tooltipProps={{
               content: ({ payload }) => {
                 const row = payload?.[0]?.payload as
-                  | { date: string; value: number | null; exact: string }
+                  | { fullDate: string; value: number | null; exact: string }
                   | undefined;
                 if (!row || row.value === null) return null;
                 return (
                   <Paper withBorder shadow="md" p="xs">
                     <Text size="xs" c="dimmed">
-                      {row.date}
+                      {row.fullDate}
                     </Text>
                     <Text size="sm">{formatValue(row.exact, unit)}</Text>
                   </Paper>

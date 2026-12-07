@@ -324,6 +324,8 @@ describe("failureAdvice", () => {
     expect(failureAdvice(step("discovery", 404), true)).toBe("Check the URL.");
     expect(failureAdvice(step("poll", 403), true)).toBe("The publisher refused a request.");
     expect(failureAdvice(step("poll", 200, null), true)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 429), true)).toContain("did not answer");
+    expect(failureAdvice(step("poll", 408), false)).toContain("did not answer");
   });
 });
 
