@@ -300,6 +300,41 @@ describe("buildSeries", () => {
   });
 });
 
+describe("buildSeries corrections", () => {
+  const ids = (records: ItemRecord[]) =>
+    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+  const methodologies = new Map<string, MethodologyFetch>();
+
+  it("leaves out a value a usable correction replaced, even when the correction moved its date", () => {
+    const original = record({ as_of: "2026-12-31T23:59:59Z" });
+    // A held correction: same snapshot, released for the previous day.
+    const correction = record({
+      as_of: "2026-12-31T23:59:59Z",
+      value_as_of: "2026-12-30",
+      revision: 2,
+    });
+    const [series] = buildSeries([original, correction], ids([correction]), methodologies);
+    expect(
+      series?.points.map((p) => [p.item.release.value_as_of, p.item.item_id, p.effective]),
+    ).toEqual([["2026-12-30", correction.key, true]]);
+  });
+
+  it("lets the newest correction stand when a link between two usable ones is unusable, in any order", () => {
+    const at = "2026-12-01T23:59:59Z";
+    const [r1, r2, r3, r4] = [1, 2, 3, 4].map((n) =>
+      record({ as_of: at, ...(n > 1 ? { revision: n } : {}) }),
+    );
+    // r3 failed a check, so the store keeps r2 usable alongside r4.
+    for (const records of [
+      [r1, r2, r3, r4],
+      [r4, r3, r2, r1],
+    ] as ItemRecord[][]) {
+      const [series] = buildSeries(records, ids([r2, r4] as ItemRecord[]), methodologies);
+      expect(series?.points.map((p) => p.item.item_id)).toEqual([r4?.key]);
+    }
+  });
+});
+
 describe("failureAdvice", () => {
   const step = (id: Step["id"], ...statuses: (number | null)[]): Step => ({
     id,

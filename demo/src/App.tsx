@@ -70,6 +70,13 @@ export function App() {
     window.history.replaceState(null, "", `${pathname}${next}${hash}`);
   }, [selection]);
 
+  // Follow a link or Back/Forward that changes only the #tab.
+  useEffect(() => {
+    const follow = () => setTab(tabFromHash(window.location.hash) ?? "metrics");
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+
   const selectTab = (value: string | null) => {
     if (value !== "metrics" && value !== "code") return;
     setTab(value);

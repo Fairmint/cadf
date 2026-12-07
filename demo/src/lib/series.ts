@@ -2,8 +2,9 @@
  * The feed as time series: one series per metric (and set of dimensions), one
  * point per released value (`release.value_as_of`). Every stored record with a
  * readable item becomes a point, flagged `effective` when the store holds it as
- * usable (verified, not in conflict, not replaced by a correction), so a chart
- * shows a value that failed as a gap instead of leaving it out.
+ * usable (verified, not in conflict), so a chart shows a value that failed as a
+ * gap instead of leaving it out. A value a usable correction replaced is left
+ * out: the correction stands for it, at the correction's own date.
  */
 import type { CadfItem, JsonObject, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describeMetric, dimensionsLabel } from "./format";
@@ -33,22 +34,28 @@ function seriesKey(item: CadfItem): string {
 }
 
 /**
- * True when `a` corrects `b`: its signed `replaces` names `b`, or only `a` is a
- * correction. Item ids stay opaque (SPEC 3.1), so the order comes from `replaces`.
+ * True when `a` corrects `b`: following `replaces` from `a` reaches `b`, or only
+ * `a` is a correction. Item ids stay opaque (SPEC 3.1), so the order comes from
+ * `replaces`; following the chain keeps it when a link in between is unusable.
  */
-function corrects(a: CadfItem, b: CadfItem): boolean {
+function corrects(a: CadfItem, b: CadfItem, replacesOf: ReadonlyMap<string, string>): boolean {
   if (a.replaces === undefined) return false;
-  return a.replaces === b.item_id || b.replaces === undefined;
+  const seen = new Set<string>();
+  for (let id: string | undefined = a.replaces; id && !seen.has(id); id = replacesOf.get(id)) {
+    if (id === b.item_id) return true;
+    seen.add(id);
+  }
+  return b.replaces === undefined;
 }
 
 /**
  * True when `a` should stand for its date instead of `b`: a usable value
  * first, then the newer snapshot, then a correction over what it corrects.
  */
-function wins(a: Point, b: Point): boolean {
+function wins(a: Point, b: Point, replacesOf: ReadonlyMap<string, string>): boolean {
   if (a.effective !== b.effective) return a.effective;
   if (a.item.as_of !== b.item.as_of) return a.item.as_of > b.item.as_of;
-  return corrects(a.item, b.item);
+  return corrects(a.item, b.item, replacesOf);
 }
 
 export function buildSeries(
@@ -58,6 +65,15 @@ export function buildSeries(
 ): Series[] {
   const copies = new Map<unknown, JsonObject[]>();
   for (const { raw } of records) copies.set(raw.item_id, [...(copies.get(raw.item_id) ?? []), raw]);
+  const replacesOf = new Map<string, string>();
+  // Values a usable correction replaced: not failures, and their correction stands for them.
+  const corrected = new Set<string>();
+  for (const { verification, outcome } of records) {
+    const item = verification.item;
+    if (item?.replaces === undefined) continue;
+    replacesOf.set(item.item_id, item.replaces);
+    if (outcome === "added" && effectiveIds.has(item.item_id)) corrected.add(item.replaces);
+  }
   const groups = new Map<string, Map<string, Point>>();
   for (const record of records) {
     const item = record.verification.item;
@@ -68,12 +84,13 @@ export function buildSeries(
       effective: record.outcome === "added" && effectiveIds.has(item.item_id),
       copies: copies.get(item.item_id) ?? [record.raw],
     };
+    if (!point.effective && point.copies.length === 1 && corrected.has(item.item_id)) continue;
     const key = seriesKey(item);
     const byDate = groups.get(key) ?? new Map<string, Point>();
     groups.set(key, byDate);
     const date = item.release.value_as_of;
     const held = byDate.get(date);
-    if (!held || wins(point, held)) byDate.set(date, point);
+    if (!held || wins(point, held, replacesOf)) byDate.set(date, point);
   }
   // The methodology's metric order, then by key.
   const order = new Map<string, number>();

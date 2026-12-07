@@ -296,7 +296,8 @@ export class ConsumerSession {
     const finish = (outcome: RunOutcome): RunSummary => {
       for (const id of STEP_ORDER) {
         const s = steps.get(id) as Step;
-        if (s.status === "pending") steps.set(id, { ...s, status: "skipped" });
+        if (s.status === "pending")
+          steps.set(id, { ...s, status: "skipped", summary: "Not run: an earlier step stopped." });
       }
       const summary: RunSummary = { run: runNumber, mode, outcome, steps: list(), counts };
       this.runs.push(summary);
