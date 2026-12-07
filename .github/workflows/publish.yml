@@ -102,7 +102,8 @@ jobs:
           # build config. Docs (README, CHANGELOG, docs/), the demo site, tests, scripts and CI alone
           # publish nothing; they ship with the next release. A version bump always publishes.
           if [[ "$bumped" != "true" ]]; then
-            changed="$(git diff --name-only "$newest_commit" HEAD)"
+            # --no-renames: a file moved out of a shipped path counts as a deletion there.
+            changed="$(git diff --name-only --no-renames "$newest_commit" HEAD)"
             shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
             if [[ -z "$shipped" ]]; then
               echo "Nothing that ships changed since $newest_commit (docs, demo, tests or CI only); nothing to publish."
