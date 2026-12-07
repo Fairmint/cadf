@@ -1,6 +1,7 @@
 # The public demo site (demo/): what a CADF consumer does, run live in the browser against a public
-# feed. Built from this repository's source (vite aliases @fairmint/cadf/consumer to src/consumer), so
-# it needs no npm login, and deployed to GitHub Pages on every push to main.
+# feed. Built from this repository's source (vite aliases @fairmint/cadf to src), so it needs no npm
+# login, and deployed to GitHub Pages on every push to main once its typecheck and tests pass: the
+# tests run the copy-paste code the site shows.
 #
 # One-time setup is a human step: an admin enables Pages in the repository settings with Source
 # "GitHub Actions". configure-pages gives the base path: /<repo>/ on github.io, / once a custom domain
@@ -42,6 +43,14 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun install --frozen-lockfile --cwd demo
+
+      - name: Typecheck the demo
+        working-directory: demo
+        run: bun run typecheck
+
+      - name: Test the demo
+        working-directory: demo
+        run: npm test
 
       - name: Configure Pages
         id: pages
