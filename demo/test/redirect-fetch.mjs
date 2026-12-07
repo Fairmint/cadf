@@ -1,4 +1,4 @@
-// Preloaded by consumer-script.test.ts (node --import): sends the example
+// Preloaded by examples.ts (node --import): sends the example
 // publisher's requests (https://feed.example.com) to the test's local server.
 const origin = process.env.CADF_TEST_ORIGIN;
 const platform = globalThis.fetch;

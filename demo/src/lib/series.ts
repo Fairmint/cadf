@@ -4,7 +4,7 @@
  * (verified, not in conflict, not replaced by a correction), so a chart shows
  * exactly what a consumer would use.
  */
-import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import { type CadfItem, type MethodologyFetch, seriesKey } from "@fairmint/cadf/consumer";
 import { dateOf, describeMetric, dimensionsLabel } from "./format";
 import type { ItemRecord } from "./session";
 
@@ -12,19 +12,13 @@ import type { ItemRecord } from "./session";
 export type Point = ItemRecord & { readonly item: CadfItem };
 
 export interface Series {
-  /** The metric, then its dimensions when it has any. */
+  /** `seriesKey`: the asset, metric, dimensions and unit, so one chart never mixes units. */
   readonly key: string;
   readonly name: string;
   readonly description: string | null;
   readonly unit: string;
   /** One point per date, oldest first. */
   readonly points: readonly Point[];
-}
-
-/** The metric, its dimensions and its unit: one chart never mixes units. */
-export function seriesKey(item: CadfItem): string {
-  const dims = dimensionsLabel(item.dimensions);
-  return `${dims === "all" ? item.metric : `${item.metric} ${dims}`} [${item.unit}]`;
 }
 
 export function buildSeries(
@@ -61,8 +55,8 @@ export function buildSeries(
   const names = series.map((s) => s.name);
   for (const s of series)
     if (names.filter((n) => n === s.name).length > 1) s.name = `${s.name} (${s.unit})`;
-  // The methodology's order, then by key.
+  // The methodology's order, then by name.
   return series
-    .sort((a, b) => a.order - b.order || (a.key < b.key ? -1 : 1))
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1))
     .map(({ order: _, ...s }) => s);
 }

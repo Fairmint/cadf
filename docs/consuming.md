@@ -12,19 +12,31 @@ specification wins.
 last sync stopped, verifies every new item and adds it to a store; `latest()` is the newest verified
 value of each series, and `toJSON()` is the one state to save.
 
-```ts
+```js
+// npm install @fairmint/cadf, then: node quickstart.mjs
 import { followFeed } from "@fairmint/cadf";
 
-const feed = followFeed("https://feed.example.com", { state: load() }); // load(): the saved JSON, or null
-const { newlyEffective } = await feed.sync();
-console.table(feed.latest().map((i) => ({ metric: i.metric, value: i.value, as_of: i.as_of })));
-save(feed.toJSON());
+const BASE_URL = "https://feed.example.com";
+const FEED_ID = "example-equity";
+
+// Reads discovery, then every item since the feed's start, and verifies each one.
+const feed = followFeed(BASE_URL, { feedId: FEED_ID });
+await feed.sync();
+// The newest verified value of each metric; an item that failed a check is never here.
+console.table(
+  feed.latest().map((i) => ({ metric: i.metric, value: i.value, unit: i.unit, as_of: i.as_of })),
+);
 ```
 
-Pass `feedId` when the publisher serves several feeds (with one, it is picked for you).
-`newlyEffective` holds the items that became usable in this sync: forward those to a database or a
-queue. A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so
-retrying is safe. Overlapping `sync()` calls run one after another.
+`feedId` may be left out when the publisher serves one feed. To poll again later from where the
+last sync stopped, save `feed.toJSON()` and pass it back as `followFeed(url, { state })`. `sync()`
+returns `newlyEffective`, the items that became usable in this sync: forward those to a database or
+a queue. [`demo/examples/cadf-consumer.mjs`](../demo/examples/cadf-consumer.mjs) does both from a
+daily cron job, and [`demo/examples/browser.mjs`](../demo/examples/browser.mjs) keeps the state in
+`localStorage`; the [demo site](../demo/README.md)'s Code tab shows them filled in for any feed.
+
+A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so retrying
+is safe. Overlapping `sync()` calls run one after another.
 
 Discovery is read again on every sync, which costs one request: a publisher adds a key when it
 rotates, and items signed with the new key fail against a discovery document read before. If you

@@ -22,8 +22,6 @@ export function formatValue(value: string, unit: string): string {
       return `${sign}$${number}`;
     case "count":
       return `${sign}${number}`;
-    case "cc":
-      return `${sign}${number} CC`;
     default:
       return `${sign}${number} ${unit}`;
   }
@@ -122,13 +120,15 @@ export interface MetricInfo {
   readonly description: string | null;
 }
 
-/** `fairmint.com/canton_traffic_cc_spent` as `Canton traffic CC spent`; a `_count` suffix is dropped. */
+/**
+ * A metric key in words when its methodology has no description:
+ * `example.com/companies_onboarded_count` as `Companies onboarded`.
+ */
 function humanizeKey(metric: string): string {
   const name = metric
     .slice(metric.indexOf("/") + 1)
     .replace(/_count$/, "")
-    .replace(/_/g, " ")
-    .replace(/\bcc\b/g, "CC");
+    .replace(/_/g, " ");
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 

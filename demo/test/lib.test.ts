@@ -1,5 +1,6 @@
 import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
+import { example } from "../../test/consumer/publisher";
 import {
   ANCHOR_AS_SERVED,
   LEDGER_CHECK_URL,
@@ -21,13 +22,12 @@ import {
 import { buildSeries, type Point } from "../src/lib/series";
 import {
   baseUrlProblem,
-  DEVNET_BASE_URL,
+  EXAMPLE_FEED,
   searchFor,
   sourceFromParam,
   sourceToParam,
 } from "../src/lib/source";
 import { tabFromHash } from "../src/lib/tabs";
-import { example } from "./fake-publisher";
 
 function item(overrides: {
   as_of?: string;
@@ -50,11 +50,13 @@ function item(overrides: {
 }
 
 describe("source", () => {
-  it("defaults to DevNet and reads ?feed=", () => {
-    expect(sourceFromParam(null)).toMatchObject({ kind: "devnet", baseUrl: DEVNET_BASE_URL });
-    expect(sourceFromParam("devnet")).toMatchObject({ kind: "devnet" });
-    expect(sourceFromParam(`${DEVNET_BASE_URL}/`)).toMatchObject({ kind: "devnet" });
-    expect(sourceFromParam("mainnet")).toMatchObject({ kind: "mainnet", baseUrl: "" });
+  it("defaults to the example feed and reads ?feed=", () => {
+    const example = { kind: "example", baseUrl: EXAMPLE_FEED.baseUrl };
+    expect(sourceFromParam(null)).toMatchObject(example);
+    expect(sourceFromParam("example")).toMatchObject(example);
+    // Links made before the example feed was named keep working.
+    expect(sourceFromParam("devnet")).toMatchObject(example);
+    expect(sourceFromParam(`${EXAMPLE_FEED.baseUrl}/`)).toMatchObject(example);
     expect(sourceFromParam("https://feed.example.com/cadf/")).toMatchObject({
       kind: "custom",
       baseUrl: "https://feed.example.com/cadf",
@@ -80,14 +82,11 @@ describe("source", () => {
 
   it("round-trips a source through the query string", () => {
     const custom = { kind: "custom", baseUrl: "https://feed.example.com" } as const;
-    expect(sourceToParam({ kind: "devnet", baseUrl: DEVNET_BASE_URL }, "")).toBeNull();
-    expect(sourceToParam({ kind: "mainnet", baseUrl: "" }, "")).toBe("mainnet");
+    expect(sourceToParam({ kind: "example", baseUrl: EXAMPLE_FEED.baseUrl }, "")).toBeNull();
     expect(searchFor("?x=1", custom, "", "example-equity")).toBe(
       "?x=1&feed=https%3A%2F%2Ffeed.example.com&feed_id=example-equity",
     );
-    expect(searchFor("?feed=mainnet&feed_id=a", { kind: "devnet", baseUrl: "" }, "", null)).toBe(
-      "",
-    );
+    expect(searchFor("?feed=x&feed_id=a", { kind: "example", baseUrl: "" }, "", null)).toBe("");
     const search = searchFor("", custom, "", null);
     expect(sourceFromParam(new URLSearchParams(search).get("feed"))).toMatchObject(custom);
   });
@@ -98,7 +97,9 @@ describe("format", () => {
     expect(formatValue("1234567.891", "usd")).toBe("$1,234,567.891");
     expect(formatValue("-1500", "usd")).toBe("-$1,500");
     expect(formatValue("12", "count")).toBe("12");
-    expect(formatValue("100000000000000000001", "cc")).toBe("100,000,000,000,000,000,001 CC");
+    expect(formatValue("100000000000000000001", "shares")).toBe(
+      "100,000,000,000,000,000,001 shares",
+    );
     expect(formatValue("7", "shares")).toBe("7 shares");
   });
 
@@ -150,8 +151,8 @@ describe("format", () => {
       description: "Cap tables: registers held.",
     });
     expect(describeMetric("equity/holders_count", null).name).toBe("Holders");
-    expect(describeMetric("x.com/canton_traffic_cc_spent", null).name).toBe(
-      "Canton traffic CC spent",
+    expect(describeMetric("example.com/companies_onboarded_count", null).name).toBe(
+      "Companies onboarded",
     );
     expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
     expect(dimensionsLabel({})).toBe("all");

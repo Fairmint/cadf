@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { BASE, fakePublisher } from "../../test/consumer/publisher";
 import { ConsumerSession } from "../src/lib/session";
 import { feedStatus } from "../src/lib/status";
-import { BASE, fakePublisher } from "./fake-publisher";
 
 describe("feedStatus", () => {
   it("says verified only when the store holds nothing unverified or in conflict", async () => {
@@ -15,22 +15,22 @@ describe("feedStatus", () => {
 
   it("keeps reporting items that never verified on a later poll", async () => {
     const pub = fakePublisher();
-    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     await session.run("again");
     expect(feedStatus(session, false)).toEqual({ color: "red", label: "6 items not verified" });
-    pub.failPaths.clear();
+    pub.model.failPaths.clear();
     await session.run("again");
     expect(feedStatus(session, false).color).toBe("teal");
   });
 
   it("keeps reporting an unreadable item after a poll that brings nothing new", async () => {
     const pub = fakePublisher();
-    const first = pub.items[0];
+    const first = pub.model.items[0];
     if (!first) throw new Error("no items");
     const { item_id: _, ...noId } = first;
-    pub.items[0] = noId as typeof first;
+    pub.model.items[0] = noId as typeof first;
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const run = await session.run("first");
     expect(run.counts.invalid).toBe(1);
@@ -46,9 +46,9 @@ describe("feedStatus", () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
-    const first = pub.items[0];
+    const first = pub.model.items[0];
     if (!first) throw new Error("no items");
-    pub.items[0] = { ...first, value: "999" };
+    pub.model.items[0] = { ...first, value: "999" };
     await session.run("replay");
     const quiet = await session.run("again");
     expect(quiet.counts.conflicts).toBe(0);
