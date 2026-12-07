@@ -26,6 +26,19 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(lookupTemplate(`${bindings.packageId}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
   });
 
+  it("registers the template under every released package id", () => {
+    const readme = readFileSync(new URL("../daml/README.md", import.meta.url), "utf8");
+    const released = [
+      ...readme.matchAll(/^\| [\d.]+ \| `[^`]+` \| `[0-9a-f]{64}` \| `([0-9a-f]{64})` \|$/gm),
+    ].map(([, id]) => id);
+    // 0.1.0 and 0.2.0 are still on the ledger: declarations created under them must resolve too.
+    expect(released).toContain("16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d");
+    expect(released).toContain("f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85");
+    for (const id of released) {
+      expect(lookupTemplate(`${id}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
+    }
+  });
+
   it("has Archive, the check and the advance as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
