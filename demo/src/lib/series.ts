@@ -4,7 +4,9 @@
  * readable item becomes a point, flagged `effective` when the store holds it as
  * usable (verified, not in conflict), so a chart shows a value that failed as a
  * gap instead of leaving it out. A value a usable correction replaced is left
- * out: the correction stands for it, at the correction's own date.
+ * out: the correction stands for it, at the correction's own date. A metric
+ * whose unit changed (a new methodology version may retune one) is one series
+ * per unit, so a chart never plots two units on one axis.
  */
 import type { CadfItem, JsonObject, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describeMetric, dimensionsLabel } from "./format";
@@ -19,7 +21,7 @@ export type Point = ItemRecord & {
 };
 
 export interface Series {
-  /** The metric, then its dimensions when it has any. */
+  /** The metric, its dimensions when it has any, and its unit. */
   readonly key: string;
   readonly name: string;
   readonly description: string | null;
@@ -79,7 +81,26 @@ export function buildSeries(
     for (let id = item.replaces; id !== undefined && !corrected.has(id); id = replacesOf.get(id))
       corrected.add(id);
   }
-  const groups = new Map<string, Map<string, Point>>();
+  // The units each metric's usable values use, with their dates.
+  const usableUnits = new Map<string, { unit: string; date: string }[]>();
+  for (const { verification, outcome } of records) {
+    const item = verification.item;
+    if (!item || outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    const units = usableUnits.get(seriesKey(item)) ?? [];
+    usableUnits.set(seriesKey(item), [
+      ...units,
+      { unit: item.unit, date: item.release.value_as_of },
+    ]);
+  }
+  // A usable value keeps its unit. A failed copy's unit may have been tampered
+  // with, so it joins a usable series: its own unit's, else the latest one.
+  const unitOf = (item: CadfItem, effective: boolean): string => {
+    const units = usableUnits.get(seriesKey(item)) ?? [];
+    if (effective || units.length === 0 || units.some((u) => u.unit === item.unit))
+      return item.unit;
+    return units.reduce((a, b) => (b.date > a.date ? b : a)).unit;
+  };
+  const groups = new Map<string, { unit: string; byDate: Map<string, Point> }>();
   for (const record of records) {
     const item = record.verification.item;
     if (!item) continue;
@@ -90,18 +111,20 @@ export function buildSeries(
       copies: copies.get(item.item_id) ?? [record.raw],
     };
     if (!point.effective && point.copies.length === 1 && corrected.has(item.item_id)) continue;
-    const key = seriesKey(item);
-    const byDate = groups.get(key) ?? new Map<string, Point>();
-    groups.set(key, byDate);
+    const unit = unitOf(item, point.effective);
+    const key = `${seriesKey(item)} [${unit}]`;
+    const group = groups.get(key) ?? { unit, byDate: new Map<string, Point>() };
+    groups.set(key, group);
+    const { byDate } = group;
     const date = item.release.value_as_of;
     const held = byDate.get(date);
     if (!held || wins(point, held, replacesOf)) byDate.set(date, point);
   }
   // The methodology's metric order, then by key.
   const order = new Map<string, number>();
-  const series = [...groups].map(([key, byDate]): Series => {
+  const series = [...groups].map(([key, { unit, byDate }]) => {
     const points = [...byDate.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p);
-    // Name and unit come from a usable copy: a failed one may have been tampered with.
+    // The name comes from a usable copy: a failed one may have been tampered with.
     const first = (points.find((p) => p.effective) ?? points[0]).item;
     const fetched = methodologies.get(first.evidence.methodology);
     const methodology = fetched?.ok ? fetched.methodology : null;
@@ -113,12 +136,17 @@ export function buildSeries(
       key,
       name: dims === "all" ? info.name : `${info.name} (${dims})`,
       description: info.description,
-      unit: first.unit,
+      unit,
       points,
     };
   });
+  // A metric served in more than one unit: its names say which.
+  const named = series.map((s) => {
+    const shared = series.filter((o) => o.name === s.name).length > 1;
+    return shared ? { ...s, name: `${s.name} (${s.unit})` } : s;
+  });
   const rank = (s: Series) => order.get(s.key) ?? Number.MAX_SAFE_INTEGER;
-  return series.sort((a, b) => rank(a) - rank(b) || (a.key < b.key ? -1 : 1));
+  return named.sort((a, b) => rank(a) - rank(b) || (a.key < b.key ? -1 : 1));
 }
 
 /**

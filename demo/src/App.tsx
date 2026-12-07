@@ -1,6 +1,7 @@
 import {
   Alert,
   Anchor,
+  Box,
   Button,
   Container,
   Group,
@@ -153,7 +154,7 @@ export function App() {
 
   return (
     <Container size="lg" py="xl">
-      <Group justify="space-between" mb={40}>
+      <Group component="header" justify="space-between" mb={40}>
         <Text fw={600}>
           CADF{" "}
           <Text span c="dimmed" fw={400}>
@@ -172,126 +173,129 @@ export function App() {
         />
       </Group>
 
-      {source.kind === "custom" ? (
-        <form onSubmit={load} noValidate>
-          <Group align="flex-start" mb="xl">
-            <TextInput
-              aria-label="Publisher base URL"
-              placeholder="https://feed.example.com/cadf"
-              value={draft}
-              onChange={(e) => setDraft(e.currentTarget.value)}
-              error={draftProblem}
-              style={{ flex: 1 }}
-            />
-            <Button type="submit" disabled={busy || draft.trim() === "" || draftProblem !== null}>
-              Load
-            </Button>
-          </Group>
-        </form>
-      ) : null}
+      <Box component="main">
+        {source.kind === "custom" ? (
+          <form onSubmit={load} noValidate>
+            <Group align="flex-start" mb="xl">
+              <TextInput
+                aria-label="Publisher base URL"
+                placeholder="https://feed.example.com/cadf"
+                value={draft}
+                onChange={(e) => setDraft(e.currentTarget.value)}
+                error={draftProblem}
+                style={{ flex: 1 }}
+              />
+              <Button type="submit" disabled={busy || draft.trim() === "" || draftProblem !== null}>
+                Load
+              </Button>
+            </Group>
+          </form>
+        ) : null}
 
-      {discovery || showStatus ? (
-        <Group justify="space-between" align="flex-end" mb="lg">
-          <div>
-            {feed ? (
-              <Group gap={4} wrap="nowrap">
-                <Title order={2} fz={{ base: "h3", sm: "h2" }}>
-                  {feed.title}
-                </Title>
-                <InfoTip>
-                  Signed daily metrics, anchored on Canton. Your browser checks every value against
-                  what the publisher serves before showing it. It does not read the ledger.
-                </InfoTip>
-              </Group>
-            ) : null}
-            {byline ? (
-              <Text c="dimmed" size="sm" mt={4}>
-                {byline}
+        {discovery || showStatus ? (
+          <Group justify="space-between" align="flex-end" mb="lg">
+            <div>
+              {feed ? (
+                <Group gap={4} wrap="nowrap">
+                  <Title order={2} fz={{ base: "h3", sm: "h2" }}>
+                    {feed.title}
+                  </Title>
+                  <InfoTip>
+                    Signed daily metrics, anchored on Canton. Your browser checks every value
+                    against what the publisher serves before showing it. It does not read the
+                    ledger.
+                  </InfoTip>
+                </Group>
+              ) : null}
+              {byline ? (
+                <Text c="dimmed" size="sm" mt={4}>
+                  {byline}
+                </Text>
+              ) : null}
+            </div>
+            {showStatus ? <StatusButton status={status} onClick={drawer.open} /> : null}
+          </Group>
+        ) : null}
+
+        {discovery && (discovery.feeds.length > 1 || (feedId !== null && feed === null)) ? (
+          <Select
+            label="Feed"
+            placeholder="Pick a feed"
+            data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
+            value={feed?.feed_id ?? null}
+            onChange={(id) => setSelection({ ...selection, feedId: id })}
+            allowDeselect={false}
+            maw={360}
+            mb="lg"
+          />
+        ) : null}
+
+        {failedStep && !unknownFeed ? (
+          <Alert color="red" title="Could not read this feed" mb="lg">
+            {failureAdvice(failedStep, source.kind === "custom")}
+            <Group gap="xs" mt="sm">
+              <Button
+                size="xs"
+                variant="default"
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) run("again");
+                }}
+              >
+                {busy ? "Trying…" : "Try again"}
+              </Button>
+              <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
+                See the steps
+              </Button>
+            </Group>
+          </Alert>
+        ) : null}
+
+        <Tabs value={tab} onChange={selectTab}>
+          <Tabs.List>
+            <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
+            <Tabs.Tab value="code">Code</Tabs.Tab>
+          </Tabs.List>
+
+          <Tabs.Panel value="metrics" pt="lg">
+            {series.length > 0 ? (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {series.map((s) => (
+                  <MetricCard key={s.key} series={s} onOpen={() => setOpenSeries(s.key)} />
+                ))}
+              </SimpleGrid>
+            ) : busy ? (
+              <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+                {[1, 2, 3].map((n) => (
+                  <Skeleton key={n} h={150} radius="md" />
+                ))}
+              </SimpleGrid>
+            ) : empty ? (
+              <Text c="dimmed" ta="center" py="xl">
+                {empty}
               </Text>
             ) : null}
-          </div>
-          {showStatus ? <StatusButton status={status} onClick={drawer.open} /> : null}
-        </Group>
-      ) : null}
+            {unreadable.length > 0 ? (
+              <Stack gap={4} mt="md">
+                {unreadable.map((r) => (
+                  <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+                    Could not read {r.name}: {r.verification.checks.schema.problems[0] ?? "invalid"}
+                  </Text>
+                ))}
+              </Stack>
+            ) : null}
+          </Tabs.Panel>
 
-      {discovery && (discovery.feeds.length > 1 || (feedId !== null && feed === null)) ? (
-        <Select
-          label="Feed"
-          placeholder="Pick a feed"
-          data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
-          value={feed?.feed_id ?? null}
-          onChange={(id) => setSelection({ ...selection, feedId: id })}
-          allowDeselect={false}
-          maw={360}
-          mb="lg"
-        />
-      ) : null}
+          <Tabs.Panel value="code" pt="lg">
+            <CodePanel
+              baseUrl={source.baseUrl || "https://feed.example.com"}
+              feedId={feed?.feed_id ?? feedId}
+            />
+          </Tabs.Panel>
+        </Tabs>
+      </Box>
 
-      {failedStep && !unknownFeed ? (
-        <Alert color="red" title="Could not read this feed" mb="lg">
-          {failureAdvice(failedStep, source.kind === "custom")}
-          <Group gap="xs" mt="sm">
-            <Button
-              size="xs"
-              variant="default"
-              aria-disabled={busy}
-              onClick={() => {
-                if (!busy) run("again");
-              }}
-            >
-              {busy ? "Trying…" : "Try again"}
-            </Button>
-            <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
-              See the steps
-            </Button>
-          </Group>
-        </Alert>
-      ) : null}
-
-      <Tabs value={tab} onChange={selectTab}>
-        <Tabs.List>
-          <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
-          <Tabs.Tab value="code">Code</Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel value="metrics" pt="lg">
-          {series.length > 0 ? (
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-              {series.map((s) => (
-                <MetricCard key={s.key} series={s} onOpen={() => setOpenSeries(s.key)} />
-              ))}
-            </SimpleGrid>
-          ) : busy ? (
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-              {[1, 2, 3].map((n) => (
-                <Skeleton key={n} h={150} radius="md" />
-              ))}
-            </SimpleGrid>
-          ) : empty ? (
-            <Text c="dimmed" ta="center" py="xl">
-              {empty}
-            </Text>
-          ) : null}
-          {unreadable.length > 0 ? (
-            <Stack gap={4} mt="md">
-              {unreadable.map((r) => (
-                <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
-                  Could not read {r.name}: {r.verification.checks.schema.problems[0] ?? "invalid"}
-                </Text>
-              ))}
-            </Stack>
-          ) : null}
-        </Tabs.Panel>
-
-        <Tabs.Panel value="code" pt="lg">
-          <CodePanel
-            baseUrl={source.baseUrl || "https://feed.example.com"}
-            feedId={feed?.feed_id ?? feedId}
-          />
-        </Tabs.Panel>
-      </Tabs>
-
-      <Stack gap={4} mt={64}>
+      <Stack component="footer" gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
           Runs a CADF consumer in your browser.
         </Text>
@@ -308,8 +312,13 @@ export function App() {
         </Group>
       </Stack>
 
-      <VisuallyHidden aria-live="polite">
-        {lastRun && !busy ? runFinishedLine(lastRun.run, lastRun.outcome) : ""}
+      {/* Announces each step as it runs, then how the run ended. */}
+      <VisuallyHidden role="status" aria-live="polite">
+        {busy
+          ? (steps.find((s) => s.status === "running")?.title ?? "Verifying")
+          : lastRun
+            ? runFinishedLine(lastRun.run, lastRun.outcome)
+            : ""}
       </VisuallyHidden>
       <MetricDetail
         series={series.find((s) => s.key === openSeries) ?? null}

@@ -29,7 +29,8 @@ export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string
           )}
         </CopyButton>
       </Group>
-      <Code block mah={560}>
+      {/* Focusable, so a keyboard can scroll it. */}
+      <Code block mah={560} tabIndex={0} aria-label={`${OPTIONS[option].label} code`}>
         {source}
       </Code>
       <Text size="sm" c="dimmed">

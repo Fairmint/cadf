@@ -282,6 +282,25 @@ describe("buildSeries", () => {
     expect(series?.unit).toBe(usable.verification.item?.unit);
   });
 
+  it("starts a new, named series when a metric's unit changes", () => {
+    const before = record({ as_of: "2026-12-01T23:59:59Z" });
+    const after = record({ as_of: "2026-12-02T23:59:59Z" });
+    (after.verification.item as { unit: string }).unit = "shares";
+    const failed = record({ as_of: "2026-12-03T23:59:59Z" });
+    (failed.verification.item as { unit: string }).unit = "usd";
+    const series = buildSeries([before, after, failed], ids([before, after]), methodologies);
+    expect(series.map((s) => [s.unit, s.points.length])).toEqual(
+      expect.arrayContaining([
+        [before.verification.item?.unit, 1],
+        // A failed copy's unit may be tampered with: it joins the latest usable series.
+        ["shares", 2],
+      ]),
+    );
+    expect(series).toHaveLength(2);
+    expect(new Set(series.map((s) => s.name)).size).toBe(2);
+    expect(new Set(series.map((s) => s.key)).size).toBe(2);
+  });
+
   it("lets a correction stand for its snapshot when neither copy can be used, a usable one first", () => {
     const original = record({ as_of: "2026-12-01T23:59:59Z" });
     const correction = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 }, "conflict");

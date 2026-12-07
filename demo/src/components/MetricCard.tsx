@@ -7,15 +7,21 @@ import type { Series } from "../lib/series";
 export function MetricCard({ series, onOpen }: { series: Series; onOpen: () => void }) {
   const latest = series.points.filter((p) => p.effective).at(-1)?.item;
   const failed = series.points.filter((p) => !p.effective);
-  // A date line only when it says something: the value is held, or a value failed.
-  const held = latest && heldState(latest).held === true ? latest.release.value_as_of : null;
+  // A date line only when it says something: the value is held (or may be), or a value failed.
+  const held = latest ? heldState(latest).held : false;
+  const heldLine =
+    held === null
+      ? "Held state unknown"
+      : held && latest
+        ? `Held since ${formatDate(latest.release.value_as_of)}`
+        : null;
   const notVerified =
     failed.length === 1
       ? `${formatDate(failed[0].item.release.value_as_of)} not verified`
       : failed.length > 1
         ? `${failed.length} dates not verified`
         : null;
-  const line = [held && `Held since ${formatDate(held)}`, notVerified].filter(Boolean);
+  const line = [heldLine, notVerified].filter(Boolean);
   return (
     <Card
       withBorder
