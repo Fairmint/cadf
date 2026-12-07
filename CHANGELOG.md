@@ -13,7 +13,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 Nothing yet.
 
-## 0.8.0
+## 0.9.0
 
 Not backward compatible (0.x): see **Breaking** for every change and its migration. `spec_version`
 stays `0.1`.
@@ -121,6 +121,8 @@ stays `0.1`.
 
 ### Fixed
 
+- The ledger check accepts a declaration created under `cadf-declaration` 0.3.0, whose bindings
+  0.8.0 ships. A disclosure check still runs through 0.2.0 by default until publishers vet 0.3.0.
 - Timestamps compare at full fractional precision whatever their offset: `latestBySeries` orders
   `as_of` values below a millisecond apart, `declarationMatchErrors` and `CantonDeclarationLedger`
   no longer accept a ledger `asOf` a microsecond off when it carries an offset, and a record time
@@ -153,6 +155,21 @@ stays `0.1`.
   ask), and the Code tab's Canton ledger option shows the code that does: `jsonApiDeclarationFetcher`
   and `declarationMatchErrors` on each synced archive, tested against a fake Ledger JSON API.
 - The site serves the JSON Schemas at their `$id`s.
+
+## 0.8.0
+
+Not backward compatible: a minor version (0.x), not a patch. `spec_version` stays `0.1`.
+
+Changed:
+
+- `@fairmint/cadf/daml-js` is generated from `cadf-declaration` 0.3.0: `CadfDeclaration` gains the
+  optional `history` field, the `History` type and the `CadfDeclaration_Advance` choice. Nothing
+  in the library uses them yet; the specification change that does is under review. TypeScript
+  that builds a `CadfDeclaration` must now give `history` (`null` for none). Decoding a declaration
+  created under 0.1.0 or 0.2.0, which has no `history`, gives `history: null`.
+- The template is registered under the package id of every released `cadf-declaration`, not only
+  the one it was generated from, so a declaration the ledger reports under 0.1.0 or 0.2.0 still
+  resolves with `lookupTemplate`.
 
 ## 0.7.1
 

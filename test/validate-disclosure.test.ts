@@ -131,8 +131,9 @@ describe("disclosure declaration fetcher", () => {
       "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
     );
     expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
-    // The newest release is check-capable: a check runs the latest released code by default.
-    expect(KNOWN_DECLARATION_PACKAGES.at(-1)?.package_id).toBe(CADF_CHECK_PACKAGE_ID);
+    // A check runs the newest check package by default; 0.3.0 is known but not yet offered.
+    expect(KNOWN_DECLARATION_PACKAGES.map((p) => p.version)).toContain("0.3.0");
+    expect(CADF_CHECK_PACKAGES.at(-1)?.package_id).toBe(CADF_CHECK_PACKAGE_ID);
     // 0.1.0 has no check choice, so it is never a check package.
     expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.1.0");
     expect(() =>

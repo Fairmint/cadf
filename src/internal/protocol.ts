@@ -43,4 +43,11 @@ export const DECLARATION_RELEASES: ReadonlyArray<{
     packageId: "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
     checkChoice: true,
   },
+  {
+    version: "0.3.0",
+    packageId: "61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7",
+    // Its check also returns `pure this`, but the newest check package is the
+    // default a disclosure check pins, and publishers have not vetted 0.3.0 yet.
+    checkChoice: false,
+  },
 ];

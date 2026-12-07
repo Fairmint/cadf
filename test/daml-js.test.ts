@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { lookupTemplate } from "@daml/types";
 import { describe, expect, it } from "vitest";
 import { CADF_DECLARATION_TEMPLATE_ID } from "../src/canton/ledger.js";
+import { DECLARATION_RELEASES } from "../src/internal/protocol.js";
 
 const require = createRequire(import.meta.url);
 const bindings = require("@fairmint/cadf/daml-js");
@@ -26,11 +27,27 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(lookupTemplate(`${bindings.packageId}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
   });
 
-  it("has Archive and the nonconsuming check as its only choices", () => {
+  it("registers the template under every released package id", () => {
+    const readme = readFileSync(new URL("../daml/README.md", import.meta.url), "utf8");
+    const released = [
+      ...readme.matchAll(/^\| [\d.]+ \| `[^`]+` \| `[0-9a-f]{64}` \| `([0-9a-f]{64})` \|$/gm),
+    ].map(([, id]) => id);
+    // 0.1.0 and 0.2.0 are still on the ledger: declarations created under them must resolve too.
+    expect(released).toContain("16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d");
+    expect(released).toContain("f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85");
+    for (const id of released) {
+      expect(lookupTemplate(`${id}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
+    }
+    // The validator accepts a declaration from every release, these bindings' own included.
+    expect(DECLARATION_RELEASES.map((r) => r.packageId)).toEqual(released);
+    expect(released).toContain(bindings.packageId);
+  });
+
+  it("has Archive, the check and the advance as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
     );
-    expect(choices.sort()).toEqual(["Archive", "CadfDeclaration_Check"]);
+    expect(choices.sort()).toEqual(["Archive", "CadfDeclaration_Advance", "CadfDeclaration_Check"]);
   });
 
   it("decodes a declaration's create arguments", () => {
@@ -47,7 +64,16 @@ describe("@fairmint/cadf/daml-js", () => {
       items: [],
       signingKeyId: "key",
       supersedes: null,
+      history: null,
     };
     expect(template.decoder.runWithException(args)).toEqual(args);
+    const withHistory = {
+      ...args,
+      history: { size: "2", root: "2".repeat(64), previous: "00ab" },
+    };
+    expect(template.decoder.runWithException(withHistory)).toEqual(withHistory);
+    // A declaration created before 0.3.0 has no history member at all.
+    const { history: _, ...before030 } = args;
+    expect(template.decoder.runWithException(before030)).toEqual(args);
   });
 });
