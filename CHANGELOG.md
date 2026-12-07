@@ -3,84 +3,128 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
-## Unreleased
+## 0.7.0
 
-Not backward compatible: the next release is a minor version (0.x), not a patch. `spec_version`
-stays `0.1`.
+The first public release. Not backward compatible (0.x): see **Breaking** for every change and its
+migration. `spec_version` stays `0.1`.
 
-Breaking (archive readers): the archive's declaration reference gains two optional members,
-`template_id` and `synchronizer_id` (SPEC 9.4). The 0.1 archive schema allows no other declaration
-member, so `@fairmint/cadf` 0.5.0 and earlier (the validator and the consumer's `verifyArchive`)
-refuse an archive that carries them. Upgrade readers first. A publisher MUST NOT serve the members
-until its readers have upgraded: the reference publisher and server serve them only when configured
-to (`PublisherConfig.serve_disclosure_reference`, `ServingConfig.serveDisclosureReference`, both off
-by default). An archive without them stays valid to every reader.
+### Highlights
 
-Breaking (library API, `@fairmint/cadf/validate`):
+- **One-call consumer.** `followFeed(baseUrl)` reads discovery, polls, verifies and stores, and
+  keeps one saved state. `sync()` returns `newlyEffective`; `latest()` gives the newest verified
+  value of each metric. The package root, `@fairmint/cadf`, is now the consumer.
+- **Testing entry.** `@fairmint/cadf/testing` serves the spec's example feed in memory, with real
+  signatures, so a consumer can test its integration offline, including corrections and tampered
+  items.
+- **One-line server.** `createFeedHandler(host, { basePath, cors })` serves every route of the
+  spec on any Fetch API runtime.
+- **Security fixes** in signature decoding and the item store (below).
+- **Open source.** The package is public on npm, with provenance. `SECURITY.md`,
+  `CONTRIBUTING.md` and a code of conduct are new.
 
-- `DeclarationLookup` gains two statuses: `rejected` (the ledger refused a disclosure check because
-  of the declaration) and `uncheckable` (the declaration cannot be checked by disclosure). Code that
-  switches exhaustively on `status` must handle them.
-- `DeclarationLookup` `active`: `template_id` is now `string | null` (null when a disclosure check
-  could not confirm the package), and it gains optional `warnings`.
-- `DeclarationContext` gains an optional `declaration` (the served declaration reference). The
-  validator always passes it; existing callers and fetchers still compile.
+### Security
 
-Added:
+- Signatures and public keys must be canonical base64 (RFC 4648 section 3.5). Before, setting the
+  unused padding bits produced a second, fully verifying copy of any signed item. SPEC 1 now says
+  so, and the canonical-JSON vectors gained four rejects.
+- A copy that fails its checks (a forged value, an unknown key id) can no longer remove a genuine
+  item from an `ItemStore`. Only two verified copies with different bytes are a conflict.
+- `verifyItem` no longer fetches the methodology URL of an item whose signature failed, so an
+  unsigned item cannot make the consumer request an arbitrary URL. `MethodologyCache` is bounded.
+- A correction must replace the latest earlier revision of its date. The consumer and the
+  validator reject one that skips a revision, and `effective()` never holds two revisions of one
+  metric and date.
 
-- Check a declaration on Canton without being an observer, through explicit disclosure.
-  `cadf validate <base-url> --ledger --disclosure` checks each declaration as any party
-  (`CADF_LEDGER_ACT_AS`, optionally `CADF_LEDGER_USER_ID`) on a participant connected to the same
-  synchronizer: it submits one `CadfDeclaration_Check` per declaration with the archive's
-  `created_event_blob` as a disclosed contract and compares the returned fields with the archive.
-  `--ledger` alone still reads as the publisher or an observer. Library: `disclosureDeclarationFetcher`
-  and `disclosureFetcherFromEnv` in `@fairmint/cadf/validate`. VERIFY "Check a declaration on Canton"
-  gains route B with the exact request, and `docs/consuming.md` compares the two routes.
-  - The served `synchronizer_id` (the creation synchronizer) goes on the disclosed contract only,
-    never as the command's synchronizer. A check refused with it is retried once without it; a pass
-    then carries a warning that the served synchronizer is stale.
-  - The check exercises the choice through a released package pinned by package id
-    (`CADF_CHECK_PACKAGES`, today cadf-declaration 0.2.0; `CADF_CHECK_PACKAGE_ID`,
-    `cadfCheckTemplateId`; option `checkPackageId`), so a later or custom vetted upgrade cannot
-    supply the result; a declaration created under 0.1.0 is exercised through it as a smart contract
-    upgrade. The command names the template by package name (`CADF_DECLARATION_BY_NAME`) and pins
-    the package with `packageIdSelectionPreference`, since Canton 3.x deprecates package-id template
-    ids in commands. The exercised event must report the pinned package, or the lookup fails, which
-    also catches a participant that ignores the preference.
-  - Refusals are classified by the JSON API error's structured `code` (or, without one, a Canton
-    error id at the start of its `cause`; `ledgerErrorCode`), never by text elsewhere in the body,
-    which can echo request data.
-  - Without a served `template_id` the ledger does not confirm the creation package, so the validator fails
-    the declaration's package check (the discovery pin, or a released package) instead of passing
-    it. Snapshots anchored before this release have no `template_id`: check them by route A.
-  - A check package a participant of the check does not vet (normally the publisher's) is reported
-    as a skipped, not-checked ledger check, since only the publisher can change it. Canton 3.x
-    routing refuses it before submission with `INVALID_PRESCRIBED_SYNCHRONIZER_ID` (the served
-    synchronizer) or `NO_SYNCHRONIZER_FOR_SUBMISSION` (none); those codes count only when the
-    `cause` starts with Canton's message and gives the reason "Some packages are not known to all
-    informees", a text match. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`, raised only when vetting changes
-    while a check is in flight, counts too. Any other form is a failed lookup.
-- `CantonDeclarationLedger` records the create's `template_id` (package-id form) and
-  `synchronizer_id` (`DeclarationRef.template_id`, `.synchronizer_id`); `PublishedSnapshot.templateId`
-  and `.synchronizerId` carry them to the server; `MemoryLedger` reports them when configured
-  (`MemoryLedgerOptions`).
-- The validator knows cadf-declaration 0.2.0 (package id
-  `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85`), and in the observer check also
-  compares a served `template_id` with the ledger's.
-- `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0 and includes the check choice.
-- `@fairmint/cadf/testing`: `createTestFeed` publishes the spec's example feed in memory and serves
-  it, so a consumer can test an integration offline: pass its `fetch` to the consumer (no port, works
-  in a browser) or set `listen` for a local HTTP server in Node.js. `publishDay`, `correct` and
-  `tamper` add a day, publish a correction and serve an altered item.
-- [`examples/publish-and-serve.ts`](examples/publish-and-serve.ts): a runnable publisher quickstart
-  (one metric, its `MetricSource`, a week of snapshots, served on `node:http` and read back by the
-  consumer). CI runs it.
+### Added
+
+- Consumer: `followFeed` (`FollowState`, version 1), `SyncResult.newlyEffective` and
+  `noLongerEffective`, `SyncedItem.ok`, `problems` and `status`, `onEvent` progress events,
+  `signal` and `timeoutMs` on every call (`DEFAULT_TIMEOUT_MS`, 30 s, body included),
+  `seriesKey`, `seriesOf`, `latestBySeries`, `problemsOf`, `START_CURSOR`, and the `Methodology`
+  types.
+- `@fairmint/cadf/testing`: `createTestFeed` (`publishDay`, `correct`, `tamper`, an in-process
+  `fetch`, or `listen` for a local port) and `exampleMethodology`.
+- Server: `createFeedHandler` (`basePath`, opt-in `cors`), `routeFeedRequest`,
+  `feedErrorResponse`, `parseFeedQuery`, `isMethodologyName`. New errors: 400 `invalid_date` and
+  `invalid_path`, 404 `not_found`, 405 `method_not_allowed`, and 503 `host_misconfigured` for an
+  invalid `pageSize` or `settleSeconds`. The handlers accept a `null` `If-None-Match`, as
+  `Headers.get` returns it. The server no longer uses `Buffer`.
+- Runtime: `logAlertSink`, a ready-made `AlertSink` over any structured logger.
+- Publisher: `Store.incompleteDates` (optional; a run then reads only unfinished days) and
+  `isSnapshotComplete`.
+- Validate: `declarationMatchErrors` (compare a ledger declaration with its archived snapshot),
+  `methodologyDocumentErrors`, `methodologyHashErrors`, `parseDocument`, `snapshotCorrectionErrors`.
+- Checking a declaration on Canton without being an observer, by explicit disclosure:
+  `cadf validate --ledger --disclosure` and `disclosureDeclarationFetcher` exercise
+  `CadfDeclaration_Check` (cadf-declaration 0.2.0, pinned by package id: `CADF_CHECK_PACKAGES`)
+  with the archive's `created_event_blob` as a disclosed contract. VERIFY "Check a declaration on
+  Canton" gains route B. A check package the publisher's participant does not vet is reported as
+  not checked.
+- The archive's declaration reference gains optional `template_id` and `synchronizer_id`
+  (SPEC 9.4), recorded by `CantonDeclarationLedger` and served only when
+  `serveDisclosureReference` is set (see Breaking).
+- `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0.
+- `examples/publish-and-serve.ts`: a runnable publisher quickstart. Every TypeScript sample in the
+  README and guides is type-checked by the tests.
+- `cadf validate --help` lists every `CADF_LEDGER_*` variable.
+
+### Breaking
+
+| Area | Before | After (migration) |
+| --- | --- | --- |
+| Package root | `@fairmint/cadf` re-exported core, publisher, rules and validate | It is the consumer. Import the rest from `/core`, `/publisher`, `/rules`, `/validate` |
+| Consumer | `START` | `START_CURSOR` |
+| Consumer | `ItemStore.add(raw, { verified })` | `add(raw, { status: "verified" \| "pending" \| "rejected" })` |
+| Consumer | `StoredItem.verified`, `.item_id` | `.status`, `.itemId`; verified copies carry `item: CadfItem` |
+| Consumer | `store.unverified()` | `store.pending()` (to check again); `store.rejected()` (failed for good) |
+| Consumer | `effective()` returned stored copies | Returns `VerifiedCopy[]`: use `.item`, or `store.items()` |
+| Consumer | `AddResult.item_id`, `ItemVerification.item_id`, `ItemBinding.item_id`, `SnapshotVerification.contract_id` | `itemId`, `contractId`. `ItemVerification` gains `retryable` |
+| Consumer | `ItemStoreState` version 1 | Version 2. `fromJSON` still reads version 1 |
+| Consumer | No deadline | 30 s per request: raise `timeoutMs`, or pass `Infinity`. A value that is not positive throws |
+| Consumer | `MethodologyCache(...)` cached failures | Failures are retried; the constructor takes `MethodologyCacheOptions` (`maxEntries`, default 100) |
+| Consumer | A failed signature still checked the methodology | Reported "not checked: the signature failed"; read the signature check |
+| Consumer | A methodology listing one metric and dimensions twice passed | `verifyItem` fails it |
+| Core | `fromBase64` accepted any padding bits | Throws on non-canonical base64 |
+| Core | `verifyInclusion` without `index`/`treeSize`; any side | Both required. For a bare fold use `rootFromPath`, which throws on a bad side |
+| Core | `toHex`, `fromHex`, `concatBytes`, `sha256`, `randomBytes`, `randomSaltHex` | Use `sha256Hex`, `toBase64`/`fromBase64`, or the platform |
+| Core | `hashedBytes`, `nodeHash`, `LEAF_PREFIX`, `NODE_PREFIX`, `splitPoint`, `expectedSides`, `compareUtf16`, `findUnpairedSurrogate` | Use `leafHash`, `merkleRoot`, `rootFromPath`, `verifyInclusion` |
+| Rules | `decAdd`, `decAbs` | `decSum([a, b])`; `decCmp` with `decSub` |
+| Rules | `isDecimal("-0")` was true | False: a metric source returns `"0"` |
+| Publisher | `PublisherConfig.pad_to_tree_size`, `methodology_url`, `feed_start`, `serve_disclosure_reference` | `padToTreeSize`, `methodologyUrl`, `feedStart`, `serveDisclosureReference` |
+| Publisher | `ArchiveWriter.put` returned `{ version_id }`; `MemoryArchive.objects` | `{ versionId }`; entries use `contentType`, `versionId` |
+| Publisher | `RuleInput.threshold_by_value`, `released_at`; `ReleasePreview.metric_key`, `release_date`; `DecisionReport.feed_id`; `MemoryDeclaration.command_id` | `thresholdByValue`, `releasedAt`; `metricKey`, `releaseDate`; `feedId`; `commandId` |
+| Publisher | `compareDecimal` | `decCmp` from `/rules` |
+| Publisher | `declarationArgs`, `archiveSnapshot`, `archiveMethodologyKey`, `declarationCommandId` exported | Internal |
+| Publisher | A correction the rule holds published the previous release | Throws `PublisherError` (frozen, not a release day, or held) |
+| Runtime | `runJob(deps, kind, now)`; `JobKind` | `runJob(deps, now)`: drop the kind |
+| Runtime | `JobDeps.store`, `JobDeps.feedStart` | Read from `deps.context()`: set `config.feedStart` there. Missing, it throws |
+| Runtime | `JobResult.correction.status`: `done` or `failed` | Also `retrying` |
+| Runtime | Any correction error failed the request | Only a `PublisherError` calls `CorrectionQueue.fail`; others are retried next run |
+| Canton | `createArguments`, `isReplayError`, `normalizeRecordTime` | Removed |
+| Validate | `LEDGER_ENV`, `declarationFetcherFromEnv`, `disclosureFetcherFromEnv` | Build `jsonApiDeclarationFetcher` or `disclosureDeclarationFetcher` with options; `clientCredentialsToken` for OAuth |
+| Validate | `CADF_DECLARATION_BY_NAME`; `DISCOVERY_PATH` | `CADF_DECLARATION_TEMPLATE_ID` from `/canton`; `DISCOVERY_PATH` from the root or `/consumer` |
+| Validate | `Reporter`, `ledgerErrorCode`, `parseRevision`, `signingKeyBytes`, `SCHEMA_BASE`, `SCHEMA_FILES`, `schemaRegistry`, `SchemaRegistry`, `cadfCheckTemplateId` | Internal |
+| Validate | `DeclarationLookup`: `active`, `archived`, `not_found` | Also `rejected` and `uncheckable`; `active.template_id` may be `null` and has optional `warnings` |
+| Validate | Schema problems read `<path>: <message>` | `schema: <path> <message>` (`/` for the root) |
+| Validate | Item and key times compared to the millisecond | Full precision: a `released_at` 1 µs after `record_time` fails |
+| Archive readers | The declaration reference had no other members | An archive may carry `template_id` and `synchronizer_id` (SPEC 9.4). 0.6.0 and earlier refuse such archives, so upgrade readers before a publisher turns on `serveDisclosureReference` |
+
+### Fixed
+
+- Corrections of dates older than the participant's pruning horizon can be anchored.
+- `CantonDeclarationLedger` reads only the declarations it needs, without created-event blobs, and
+  reports "declaration not found" only for a real not-found error.
+- An invalid `pageSize` no longer makes the feed loop forever or look empty.
+- The server checks request syntax itself (dates, cursors, limits, percent-encoding).
+- A job run no longer re-reads every snapshot since the feed's start, and overlapping runs cannot
+  mix two methodologies in one snapshot.
+- The validator reports a correction that does not replace the latest earlier revision.
+- The default User-Agent no longer names a stale version.
 
 Daml package (versioned separately, [`daml/README.md`](daml/README.md)): **cadf-declaration 0.2.0**
 adds the nonconsuming choice `CadfDeclaration_Check` (controller: any `checker` party; returns the
 declaration; creates and archives nothing). Fields and `ensure` are unchanged, and it is a smart
-contract upgrade of 0.1.0 (`dpm upgrade-check --both` passes; CI now checks it). A publisher that wants
-its declarations checked this way vets 0.2.0 on its participant; so does each checker.
+contract upgrade of 0.1.0.
 
 ## 0.6.0
 
@@ -138,14 +182,14 @@ Consumer and server fixes (same release):
 
 Changed (breaking):
 
-- Feed-scoped routes (SPEC 9, owner decision: one publisher base URL can serve several feeds).
+- Feed-scoped routes (SPEC 9: one publisher base URL can serve several feeds).
   Discovery, `/methodology/<name>` and `/keys/<key_id>` stay at the base URL, and discovery lists every
   feed; each feed's pages, Atom feed and archive move under its id: `/<feed_id>/feed.json`,
   `/<feed_id>/feed.atom`, `/<feed_id>/archive/<date>`. Consumers MUST take `feed_url`, `atom_url` and
   `archive_url_template` from discovery and not construct them; the table is the reference layout.
   `spec_version` stays `0.1`: the specification is a pre-1.0 draft, no document shape changes (only
-  the URLs discovery lists), and there are no external consumers yet. A publisher on 0.4 moves its feed
-  routes under `/<feed_id>/` when it upgrades (apiv2: `/cadf/<feed_id>/...`).
+  the URLs discovery lists). A publisher on 0.4 moves its feed routes under `/<feed_id>/` when it
+  upgrades (for example `/cadf/<feed_id>/...`).
 - `@fairmint/cadf/server`: the handlers take a `FeedHost` (`{ feeds: FeedServerContext[] }`; a single
   `FeedServerContext` is a host of one feed). `feedJsonResponse`, `feedAtomResponse` and
   `archiveResponse` take the feed id after the host and answer 404 `feed_not_found` for a feed the host
@@ -188,7 +232,7 @@ Added:
 - `@fairmint/cadf/daml-js`: the Daml JS bindings of the `cadf-declaration` 0.1.0 DAR (package id
   `16750394…f0789d`), generated by `dpm codegen-js` (`bun run daml-js`). Importing it registers
   `Cadf.Declaration:CadfDeclaration` with `@daml/types`, so tools that look templates up there
-  (Canton Ops' choice panel) recognize declarations. `@daml/types` and
+  (ledger explorers, for example) recognize declarations. `@daml/types` and
   `@mojotech/json-type-validation` are optional peer dependencies; nothing else changes for a consumer
   that does not import it.
 
