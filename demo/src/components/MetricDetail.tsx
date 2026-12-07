@@ -202,8 +202,13 @@ export function MetricDetail({
               tickFormatter: (day: string) => formatDay(day),
             }}
             yAxisProps={{
-              // From zero, so a small change in a large value looks small.
-              domain: [(min: number) => Math.min(0, min), "auto"],
+              // Zero always on the axis, so a small change in a large value looks small;
+              // "auto" on the open side keeps round ticks.
+              domain: points.every((p) => !p.effective || Number(p.item.value) <= 0)
+                ? ["auto", 0]
+                : points.some((p) => p.effective && Number(p.item.value) < 0)
+                  ? ["auto", "auto"]
+                  : [0, "auto"],
               tickFormatter: (n: number) => compactValue(n, unit),
               width: 56,
               allowDecimals: unit !== "count",
