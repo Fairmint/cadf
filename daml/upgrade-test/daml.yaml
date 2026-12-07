@@ -1,0 +1,22 @@
+# Upgrade test: a declaration created under the previous release, exercised
+# through this one. Never released. It names both DARs by version, so bump
+# these with PREVIOUS_DAML_VERSION in ../../.github/workflows/daml.yml and the
+# version in ../daml.yaml. dpm does not build it in place (it is not in
+# ../multi-package.yaml, which must not need the previous DAR): CI copies it to
+# a directory of its own with both DARs under dars/. See ../README.md.
+sdk-version: 3.4.11
+name: cadf-declaration-upgrade-test
+source: daml
+version: 0.1.0
+dependencies:
+  - daml-prim
+  - daml-stdlib
+  - daml-script
+data-dependencies:
+  - dars/cadf-declaration-0.2.0.dar
+  - dars/cadf-declaration-0.3.0.dar
+module-prefixes:
+  cadf-declaration-0.2.0: Previous
+  cadf-declaration-0.3.0: Current
+build-options:
+  - --target=2.1

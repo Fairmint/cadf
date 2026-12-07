@@ -1,0 +1,50 @@
+-- Copyright 2026 Fairmint and the CADF contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | A declaration created under the previous release (`Previous`, no
+-- history) is read and advanced through this one (`Current`): the ledger
+-- upgrades it, the advance archives it, and the next declaration starts its
+-- log. This is how a publisher moves its existing feed onto a history log.
+module Cadf.UpgradeTest where
+
+import Daml.Script
+import DA.Assert ((===))
+import DA.Date (Month (..), date)
+import DA.Time (time)
+
+import qualified Previous.Cadf.Declaration as Previous
+import qualified Current.Cadf.Declaration as Current
+
+testAdvanceFromPrevious : Script ()
+testAdvanceFromPrevious = do
+  publisher <- allocateParty "Publisher"
+  observer <- allocateParty "Observer"
+  let created = Previous.CadfDeclaration with
+        publisher
+        observers = [observer]
+        feedId = "example-feed"
+        asOf = time (date 2026 Nov 26) 0 0 0
+        specVersion = "0.1"
+        profiles = ["equity/0.1"]
+        methodologyHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        mode = Previous.Root
+        merkleRoot = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+        items = []
+        signingKeyId = "test-key-1"
+        supersedes = None
+  old <- submit publisher do createCmd created
+  let current = coerceContractId old : ContractId Current.CadfDeclaration
+  Some upgraded <- queryContractId publisher current
+  upgraded.history === None
+  -- The feed already has 14 snapshots; the log takes them all and this one.
+  let next = upgraded with
+        asOf = time (date 2026 Nov 27) 0 0 0
+        history = Some Current.History with
+          size = 15
+          root = "2222222222222222222222222222222222222222222222222222222222222222"
+          previous = Some current
+  newCid <- submit publisher do exerciseCmd current Current.CadfDeclaration_Advance with next
+  gone <- queryContractId publisher old
+  gone === None
+  stored <- queryContractId observer newCid
+  stored === Some next

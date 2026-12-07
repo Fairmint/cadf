@@ -12,7 +12,8 @@ choice (`CadfDeclaration_Advance`, since 0.3.0) and no dependency beyond `daml-p
 | --- | --- |
 | `daml.yaml`, `daml/Cadf/Declaration.daml` | The contract package `cadf-declaration`. This is the DAR publishers upload |
 | `test/` | `cadf-declaration-test`: Daml Script tests. It depends on `daml-script` and on the contract DAR, so the contract DAR does not |
-| `multi-package.yaml` | Builds both with `dpm build --all` |
+| `upgrade-test/` | `cadf-declaration-upgrade-test`: a declaration created under the previous release, advanced through this one. Not in `multi-package.yaml`; see below |
+| `multi-package.yaml` | Builds the contract and `test/` with `dpm build --all` |
 
 ## Fields
 
@@ -109,7 +110,17 @@ the same version.
 Every version must upgrade the one before it, so a declaration created under an older version
 can be exercised through the newer one. CI rebuilds the previous release from its source commit,
 checks it against the table below and runs `dpm upgrade-check --both <previous DAR> <new DAR>`
-([`../.github/workflows/daml.yml`](../.github/workflows/daml.yml)).
+([`../.github/workflows/daml.yml`](../.github/workflows/daml.yml)). It then runs `upgrade-test/`,
+which creates a declaration under the previous release and advances it through the new one. dpm
+builds a package inside this directory's `multi-package.yaml` tree only if that file lists it, so
+run it from a copy, with both DARs under `dars/` (the previous one from `git archive` of its
+source commit, built with `dpm build`):
+
+```bash
+cp -r upgrade-test /tmp/upgrade-test && mkdir -p /tmp/upgrade-test/dars
+cp <previous DAR> .daml/dist/cadf-declaration-0.3.0.dar /tmp/upgrade-test/dars/
+(cd /tmp/upgrade-test && dpm build && dpm test)
+```
 
 ## Released DAR
 
