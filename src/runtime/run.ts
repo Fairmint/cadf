@@ -239,10 +239,10 @@ async function sendPreview(
     if (deps.previews && (await deps.previews.sent(feedId, quarterEnd))) return;
     const methodology = await deps.effectiveMethodology(dayCutoff(date));
     const previews = (await previewNextReleases(deps.context(methodology), date)).filter(
-      (p) => p.release_date === quarterEnd,
+      (p) => p.releaseDate === quarterEnd,
     );
     const quarterly = schedules(methodology);
-    const relevant = previews.filter((p) => (quarterly.get(p.metric_key) ?? "daily") !== "daily");
+    const relevant = previews.filter((p) => (quarterly.get(p.metricKey) ?? "daily") !== "daily");
     if (relevant.length > 0) {
       deps.alerts.preview(date, relevant);
       result.preview = quarterEnd;

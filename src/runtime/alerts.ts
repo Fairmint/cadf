@@ -47,6 +47,6 @@ export function previewLines(previews: readonly ReleasePreview[]): string[] {
   return previews.map((p) => {
     const d = p.decision;
     const held = d.held_out?.length ? `, ${d.held_out.length} held out` : "";
-    return `${p.metric_key} on ${p.release_date}: ${d.action} ${d.published_value ?? "(absent)"} [${(d.outcomes ?? []).join(", ")}${held}]`;
+    return `${p.metricKey} on ${p.releaseDate}: ${d.action} ${d.published_value ?? "(absent)"} [${(d.outcomes ?? []).join(", ")}${held}]`;
   });
 }

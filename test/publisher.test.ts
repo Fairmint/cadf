@@ -101,10 +101,10 @@ function makeEnv(
     config: {
       network: "devnet",
       mode: "root",
-      pad_to_tree_size: 8,
-      methodology_url: (name) => `https://feed.example.test/methodology/${name}`,
+      padToTreeSize: 8,
+      methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: [],
-      feed_start: FEED_START,
+      feedStart: FEED_START,
       ...opts.config,
     },
     adapters: {
@@ -214,7 +214,7 @@ describe("end-to-end snapshot (in memory)", () => {
   });
 
   it("full mode puts one entry per leaf in the declaration", async () => {
-    const env = makeEnv({ config: { mode: "full", pad_to_tree_size: 0 } });
+    const env = makeEnv({ config: { mode: "full", padToTreeSize: 0 } });
     const r = await runSnapshot(env.ctx, "2026-12-31");
     const entries = must(env.ledger.declarations[0]).args.items;
     expect(entries).toHaveLength(must(r.state.commit).tree_size);
@@ -605,8 +605,8 @@ describe("pre-quarter preview", () => {
     env.clock.set("2027-03-25T00:31:00Z");
     await runThrough(env.ctx, "2027-03-24");
     const previews = await previewNextReleases(env.ctx, "2027-03-24");
-    const v = must(previews.find((p) => p.metric_key === "equity/valuation_usd"));
-    expect(v.release_date).toBe("2027-03-31");
+    const v = must(previews.find((p) => p.metricKey === "equity/valuation_usd"));
+    expect(v.releaseDate).toBe("2027-03-31");
     expect(v.decision.action).toBe("release");
     expect(v.decision.held_out).toEqual([
       { contributor_id: "co-big", rule: "large_change_holdout" },
@@ -617,7 +617,7 @@ describe("pre-quarter preview", () => {
     await runThrough(env2.ctx, "2027-03-24");
     const v2 = must(
       (await previewNextReleases(env2.ctx, "2027-03-24")).find(
-        (p) => p.metric_key === "equity/valuation_usd",
+        (p) => p.metricKey === "equity/valuation_usd",
       ),
     );
     expect(v2.decision.held_out).toBeUndefined();
@@ -666,9 +666,9 @@ describe("frozen metrics", () => {
       frozen: true,
       date,
       value: null,
-      threshold_by_value: null,
+      thresholdByValue: null,
       previous: await env.store.loadPreviousRelease("example-equity", series, date),
-      released_at: "2027-01-01T00:31:00Z",
+      releasedAt: "2027-01-01T00:31:00Z",
     });
   }
 

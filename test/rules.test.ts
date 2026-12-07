@@ -94,9 +94,9 @@ const input = (
     ...(contributions ? { contributions } : {}),
     input_hashes: [],
   },
-  threshold_by_value: "100",
+  thresholdByValue: "100",
   previous: previous(ten(), usd(1000)),
-  released_at: "2027-01-01T00:31:00Z",
+  releasedAt: "2027-01-01T00:31:00Z",
   ...over,
 });
 
@@ -216,7 +216,7 @@ describe("total value algorithm", () => {
     const cs = set(ten(), "c01", usd(220));
     expect(decideMetric(input(cs)).decision.held_out).toHaveLength(1);
     expect(
-      decideMetric(input(cs, { threshold_by_value: "600" })).decision.held_out,
+      decideMetric(input(cs, { thresholdByValue: "600" })).decision.held_out,
     ).toBeUndefined();
   });
 
@@ -310,7 +310,7 @@ describe("preview and report", () => {
         date: "2027-03-20",
       }),
     );
-    expect(p.release_date).toBe("2027-03-31");
+    expect(p.releaseDate).toBe("2027-03-31");
     expect(p.decision.action).toBe("release");
     expect(p.decision.held_out?.[0]?.contributor_id).toBe("new");
   });

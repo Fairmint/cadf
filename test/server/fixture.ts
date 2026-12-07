@@ -87,10 +87,10 @@ export async function publishedFeed(feedId?: string): Promise<FeedFixture> {
     config: {
       network: "devnet",
       mode: "root",
-      pad_to_tree_size: 16,
-      methodology_url: urls.methodology,
+      padToTreeSize: 16,
+      methodologyUrl: urls.methodology,
       observers: [],
-      feed_start: FEED_START,
+      feedStart: FEED_START,
     },
     adapters: {
       sources: {

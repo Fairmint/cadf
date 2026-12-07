@@ -404,7 +404,7 @@ export interface LedgerClient {
 /** Immutable archive (for example a versioned, object-locked bucket). */
 export interface ArchiveWriter {
   /** Writes an object; must not overwrite an existing version. Returns its version id. */
-  put(key: string, body: Uint8Array, contentType: string): Promise<{ version_id: string }>;
+  put(key: string, body: Uint8Array, contentType: string): Promise<{ versionId: string }>;
 }
 
 export interface Clock {
@@ -416,19 +416,20 @@ export interface PublisherConfig {
   network: Network;
   mode: PublicationMode;
   /** Pad every tree to at least this many leaves with padding leaves; 0 for none. */
-  pad_to_tree_size: number;
-  methodology_url: (name: string) => string;
+  padToTreeSize: number;
+  /** The URL a methodology version is served at (`feedUrls(base, feedId).methodology`). */
+  methodologyUrl: (name: string) => string;
   /** Observer parties of each declaration, resolved from configuration. Default none. */
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
-  feed_start?: string;
+  feedStart?: string;
   /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
    * when the ledger client recorded them (SPEC 9.4). Default false: a reader on
    * `@fairmint/cadf` 0.5.0 or earlier refuses an archive that carries them, so
    * turn it on only once the feed's readers have upgraded.
    */
-  serve_disclosure_reference?: boolean;
+  serveDisclosureReference?: boolean;
 }
 
 export interface PublisherAdapters {

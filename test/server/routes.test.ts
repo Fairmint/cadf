@@ -109,8 +109,8 @@ describe("documents", () => {
     const derived = { ...fx.methodology, name: "example-equity-0.1.freeze-000000000000" };
     fx.archive.objects.set(`${derived.feed_id}/methodology/${derived.name}.json`, {
       body: new TextEncoder().encode(canonicalize(derived)),
-      content_type: "application/json",
-      version_id: "v",
+      contentType: "application/json",
+      versionId: "v",
     });
     expect((await get(`${BASE_PATH}/methodology/${derived.name}`)).status).toBe(404);
     expect((await get(`${BASE_PATH}/methodology/unknown-v9`)).status).toBe(404);

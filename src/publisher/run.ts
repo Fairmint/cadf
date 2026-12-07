@@ -207,9 +207,9 @@ async function stepDecide(
       frozen: isFrozen(m, metric),
       date: key.date,
       value: byKey.get(series) ?? null,
-      threshold_by_value: thresholdBy === null ? null : (byKey.get(thresholdBy)?.value ?? null),
+      thresholdByValue: thresholdBy === null ? null : (byKey.get(thresholdBy)?.value ?? null),
       previous: await adapters.store.loadPreviousRelease(key.feed_id, series, key.date),
-      released_at: releasedAt,
+      releasedAt,
     });
     decisions.push(result.decision);
     if (!result.release || result.decision.published_value === null) {
@@ -241,7 +241,7 @@ async function stepDecide(
         aggregation: metric.aggregation,
         suppression: result.suppression,
       },
-      evidence: { methodology: config.methodology_url(m.name), methodology_sha256: hash },
+      evidence: { methodology: config.methodologyUrl(m.name), methodology_sha256: hash },
     };
     if (key.revision > 1) {
       const replaced = replaces.get(series);
@@ -260,7 +260,7 @@ async function stepDecide(
 function stepCommit(ctx: PublisherContext, decide: DecideOutput): CommitOutput {
   const salt = ctx.adapters.salt ?? randomSaltHex;
   const entries = decide.items.map((item) => ({ item, salt: salt() }));
-  const padCount = Math.max(0, ctx.config.pad_to_tree_size - entries.length);
+  const padCount = Math.max(0, ctx.config.padToTreeSize - entries.length);
   const commitment = commitItems(
     entries,
     Array.from({ length: padCount }, () => salt()),
@@ -374,7 +374,7 @@ export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): Ar
   return {
     revision: String(state.key.revision),
     as_of: snapshotAsOf(state.key.date),
-    methodology_url: ctx.config.methodology_url(ctx.methodology.name),
+    methodology_url: ctx.config.methodologyUrl(ctx.methodology.name),
     methodology_sha256: compute.methodology_sha256,
     signing_key_id: anchor.signing_key_id,
     declaration: {
@@ -388,7 +388,7 @@ export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): Ar
       created_event_blob: anchor.created_event_blob,
       // With the blob, what a party that is not an observer needs to disclose the declaration.
       // Opt-in: readers on 0.5.0 or earlier refuse an archive that carries them.
-      ...(ctx.config.serve_disclosure_reference === true
+      ...(ctx.config.serveDisclosureReference === true
         ? {
             ...(anchor.template_id ? { template_id: anchor.template_id } : {}),
             ...(anchor.synchronizer_id ? { synchronizer_id: anchor.synchronizer_id } : {}),
@@ -409,8 +409,8 @@ async function stepArchive(ctx: PublisherContext, state: SnapshotState): Promise
   const objects: ArchiveOutput["objects"] = [];
   for (const [key, text] of docs) {
     const body = utf8(text);
-    const { version_id } = await ctx.adapters.archive.put(key, body, "application/json");
-    objects.push({ key, version_id, sha256: sha256Hex(body) });
+    const { versionId } = await ctx.adapters.archive.put(key, body, "application/json");
+    objects.push({ key, version_id: versionId, sha256: sha256Hex(body) });
   }
   return { objects };
 }
@@ -479,7 +479,7 @@ function isDone(state: SnapshotState | null): boolean {
 }
 
 /**
- * Runs every snapshot from `config.feed_start` through `throughDate` that is
+ * Runs every snapshot from `config.feedStart` through `throughDate` that is
  * not complete, oldest first (the daily job and the hourly sweep). Each date's
  * release rules read the releases before it, so dates run in order.
  */
@@ -487,8 +487,8 @@ export async function runThrough(
   ctx: PublisherContext,
   throughDate: string,
 ): Promise<SnapshotResult[]> {
-  const start = ctx.config.feed_start;
-  if (!start) throw new PublisherError("config.feed_start is required to run through a date");
+  const start = ctx.config.feedStart;
+  if (!start) throw new PublisherError("config.feedStart is required to run through a date");
   const results: SnapshotResult[] = [];
   for (let i = 0; i <= daysBetween(start, throughDate); i++) {
     const date = addDays(start, i);
@@ -651,9 +651,9 @@ export async function previewNextReleases(
         frozen: isFrozen(m, metric),
         date,
         value: byKey.get(series) ?? null,
-        threshold_by_value: thresholdBy === null ? null : (byKey.get(thresholdBy)?.value ?? null),
+        thresholdByValue: thresholdBy === null ? null : (byKey.get(thresholdBy)?.value ?? null),
         previous: await adapters.store.loadPreviousRelease(m.feed_id, series, releaseDate),
-        released_at: now,
+        releasedAt: now,
       }),
     );
   }

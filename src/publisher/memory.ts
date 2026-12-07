@@ -218,20 +218,20 @@ export class MemoryLedger implements LedgerClient {
 export class MemoryArchive implements ArchiveWriter {
   readonly objects = new Map<
     string,
-    { body: Uint8Array; content_type: string; version_id: string }
+    { body: Uint8Array; contentType: string; versionId: string }
   >();
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<{ version_id: string }> {
+  async put(key: string, body: Uint8Array, contentType: string): Promise<{ versionId: string }> {
     const existing = this.objects.get(key);
     const digest = sha256Hex(body);
     if (existing) {
       if (sha256Hex(existing.body) !== digest)
         throw new Error(`archive object ${key} already exists`);
-      return { version_id: existing.version_id };
+      return { versionId: existing.versionId };
     }
-    const version_id = digest.slice(0, 32);
-    this.objects.set(key, { body: new Uint8Array(body), content_type: contentType, version_id });
-    return { version_id };
+    const versionId = digest.slice(0, 32);
+    this.objects.set(key, { body: new Uint8Array(body), contentType, versionId });
+    return { versionId };
   }
 
   text(key: string): string | undefined {

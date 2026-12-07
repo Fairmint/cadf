@@ -103,11 +103,11 @@ export interface RuleInput {
   /** True value for `valueDate(rule, date)`, or null when none was computed. */
   value: MetricValue | null;
   /** True value of the holdout's `threshold_by` metric in this snapshot, or null. */
-  threshold_by_value: string | null;
+  thresholdByValue: string | null;
   /** The series' latest release before `date`, or null. */
   previous: PreviousRelease | null;
   /** The release decision time, `released_at` of a new release. */
-  released_at: string;
+  releasedAt: string;
 }
 
 export interface RuleResult {
@@ -289,7 +289,7 @@ export function decideMetric(input: RuleInput): RuleResult {
       rule,
       value.contributions,
       previous?.counted,
-      input.threshold_by_value,
+      input.thresholdByValue,
     );
     if (
       rule.min_contributors !== null &&
@@ -317,7 +317,7 @@ export function decideMetric(input: RuleInput): RuleResult {
         release: {
           schedule: rule.schedule,
           value_as_of: valueDate(rule, date),
-          released_at: input.released_at,
+          released_at: input.releasedAt,
           next_release_not_before: nextNotBefore,
         },
         suppression,
@@ -357,7 +357,7 @@ export function decideMetric(input: RuleInput): RuleResult {
     release: {
       schedule: rule.schedule,
       value_as_of: valueDate(rule, date),
-      released_at: input.released_at,
+      released_at: input.releasedAt,
       next_release_not_before: nextNotBefore,
     },
     suppression,
@@ -365,9 +365,9 @@ export function decideMetric(input: RuleInput): RuleResult {
 }
 
 export interface ReleasePreview {
-  metric_key: string;
+  metricKey: string;
   /** Snapshot date of the next release the schedule allows. */
-  release_date: string;
+  releaseDate: string;
   /** What that release would publish if the true values stayed as they are now. Restricted. */
   decision: MetricDecision;
 }
@@ -381,8 +381,8 @@ export function previewNextRelease(input: RuleInput): ReleasePreview {
   const releaseDate = nextReleaseDate(input.metric.rule.schedule, input.date);
   const result = decideMetric({ ...input, date: releaseDate });
   return {
-    metric_key: result.decision.metric_key,
-    release_date: releaseDate,
+    metricKey: result.decision.metric_key,
+    releaseDate,
     decision: result.decision,
   };
 }
@@ -390,7 +390,7 @@ export function previewNextRelease(input: RuleInput): ReleasePreview {
 /** A restricted decision report, for the operator and the release alert. Never published. */
 export interface DecisionReport {
   restricted: true;
-  feed_id: string;
+  feedId: string;
   date: string;
   revision: number;
   metrics: MetricDecision[];
@@ -404,7 +404,7 @@ export function decisionReport(
 ): DecisionReport {
   return {
     restricted: true,
-    feed_id: key.feed_id,
+    feedId: key.feed_id,
     date: key.date,
     revision: key.revision,
     metrics: decisions.map((d) => ({ ...d })),
