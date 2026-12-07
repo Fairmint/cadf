@@ -22,6 +22,7 @@
 import {
   type AddOutcome,
   type ArchiveVerification,
+  type CadfItem,
   ConsumerError,
   type Discovery,
   type DiscoveryFeed,
@@ -239,6 +240,15 @@ export class ConsumerSession {
   /** Copies of items held, by `item_id`, that `effective()` returns. */
   effectiveIds(): ReadonlySet<string> {
     return new Set(this.store.effective().map((s) => s.item_id));
+  }
+
+  /** The records of the effective items: what a consumer uses. */
+  effectiveRecords(): (ItemRecord & { readonly item: CadfItem })[] {
+    const ids = this.effectiveIds();
+    return this.records.flatMap((r) => {
+      const item = r.verification.item;
+      return item && r.outcome === "added" && ids.has(item.item_id) ? [{ ...r, item }] : [];
+    });
   }
 
   /**

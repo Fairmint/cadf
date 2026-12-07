@@ -1,21 +1,24 @@
-import type { CadfItem } from "@fairmint/cadf/consumer";
+import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
 import {
   ANCHOR_AS_SERVED,
   LEDGER_CHECK_URL,
   NO_CANTON_TEXT,
   NO_CANTON_TITLE,
-  reportsPassTitle,
   runFinishedLine,
 } from "../src/lib/canton";
 import {
+  compactValue,
   describeMetric,
   dimensionsLabel,
+  formatDate,
   formatValue,
+  heldLabel,
   heldState,
   lagDaysOf,
   shorten,
 } from "../src/lib/format";
+import { buildSeries, type Point } from "../src/lib/series";
 import {
   baseUrlProblem,
   DEVNET_BASE_URL,
@@ -128,6 +131,14 @@ describe("format", () => {
     expect(frozen.nextRelease).toContain("frozen");
   });
 
+  it("formats dates and chart axis values", () => {
+    expect(formatDate("2026-12-03")).toBe("Dec 3, 2026");
+    expect(formatDate("2026-12-31T23:59:59Z")).toBe("Dec 31, 2026");
+    expect(formatDate("not a date")).toBe("not a date");
+    expect(compactValue(1234, "count")).toBe("1.2K");
+    expect(compactValue(3_400_000, "usd")).toBe("$3.4M");
+  });
+
   it("names metrics from the methodology", () => {
     const methodology = {
       metrics: [
@@ -138,7 +149,10 @@ describe("format", () => {
       name: "Cap tables",
       description: "Cap tables: registers held.",
     });
-    expect(describeMetric("equity/holders_count", null).name).toBe("Holders count");
+    expect(describeMetric("equity/holders_count", null).name).toBe("Holders");
+    expect(describeMetric("x.com/canton_traffic_cc_spent", null).name).toBe(
+      "Canton traffic CC spent",
+    );
     expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
     expect(dimensionsLabel({})).toBe("all");
     expect(shorten("abcdefghijklmnopqrstuvwxyz", 3)).toBe("abc…xyz");
@@ -147,8 +161,11 @@ describe("format", () => {
 
 describe("heldState with values it cannot compute", () => {
   it("renders an unknown held state for an extreme lag instead of throwing", () => {
-    const state = heldState(item({ suppression: "daily; lag_days-1000000000" }));
+    const extreme = item({ suppression: "daily; lag_days-1000000000" });
+    const state = heldState(extreme);
     expect(state.held).toBeNull();
+    expect(heldLabel(extreme)).toBe("Held state unknown");
+    expect(heldLabel(item({}))).toBeNull();
     expect(state.reason).toContain("cannot");
   });
 
@@ -158,12 +175,85 @@ describe("heldState with values it cannot compute", () => {
   });
 });
 
+describe("buildSeries", () => {
+  const METHODOLOGY = "https://feed.example.com/methodology/m";
+  const methodologies = new Map<string, MethodologyFetch>([
+    [
+      METHODOLOGY,
+      {
+        ok: true,
+        methodology: {
+          metrics: [
+            { key: "x/b_count", description: "Bees: how many." },
+            { key: "x/a_count", description: "Ants: how many." },
+          ],
+        },
+      } as unknown as MethodologyFetch,
+    ],
+  ]);
+
+  function point(
+    metric: string,
+    date: string,
+    value: string,
+    extra: Partial<CadfItem> = {},
+  ): Point {
+    const base = item({ as_of: `${date}T23:59:59Z` });
+    const it: CadfItem = {
+      ...base,
+      metric,
+      value,
+      evidence: { ...base.evidence, methodology: METHODOLOGY },
+      item_id: `f:${metric}:${date}${extra.replaces ? ":r2" : ""}`,
+      ...extra,
+    };
+    return { key: it.item_id, item: it } as unknown as Point;
+  }
+
+  it("groups by metric and dimensions, one point per date, oldest first, in methodology order", () => {
+    const series = buildSeries(
+      [
+        point("x/a_count", "2026-12-02", "2"),
+        point("x/a_count", "2026-12-01", "1"),
+        point("x/b_count", "2026-12-01", "5"),
+        point("x/b_count", "2026-12-01", "6", { dimensions: { class: "common" } }),
+      ],
+      methodologies,
+    );
+    expect(series.map((s) => s.name)).toEqual(["Bees", "Bees (class=common)", "Ants"]);
+    expect(series[2]?.points.map((p) => p.item.value)).toEqual(["1", "2"]);
+  });
+
+  it("never mixes units in one series", () => {
+    const series = buildSeries(
+      [
+        point("x/a_count", "2026-12-01", "1"),
+        point("x/a_count", "2026-12-02", "2", { unit: "shares" }),
+      ],
+      methodologies,
+    );
+    expect(series.map((s) => s.name).sort()).toEqual(["Ants (count)", "Ants (shares)"]);
+    expect(series.every((s) => s.points.every((p) => p.item.unit === s.unit))).toBe(true);
+  });
+
+  it("keeps the correction for its date", () => {
+    for (const order of [1, -1]) {
+      const points = [
+        point("x/a_count", "2026-12-01", "1"),
+        point("x/a_count", "2026-12-01", "9", { replaces: "f:x/a_count:2026-12-01" }),
+      ];
+      if (order === -1) points.reverse();
+      const [series] = buildSeries(points, methodologies);
+      expect(series?.points.map((p) => p.item.value)).toEqual(["9"]);
+    }
+  });
+});
+
 describe("tabs", () => {
   it("names a tab only for a known tab hash", () => {
-    expect(tabFromHash("#reports")).toBe("reports");
-    expect(tabFromHash("#integrate")).toBe("integrate");
-    // A snapshot anchor (a Reports "Supersedes" link) is not a tab: the tab stays.
-    expect(tabFromHash("#snapshot-abc")).toBeNull();
+    expect(tabFromHash("#metrics")).toBe("metrics");
+    expect(tabFromHash("#code")).toBe("code");
+    expect(tabFromHash("#reports")).toBeNull();
     expect(tabFromHash("")).toBeNull();
   });
 });
@@ -181,15 +271,6 @@ describe("canton wording", () => {
       "Run 3 finished: fail (the run stopped; see the failed step).",
     );
     expect(runFinishedLine(1, "pick-feed")).not.toContain("verified");
-  });
-
-  it("qualifies the Reports summary", () => {
-    expect(reportsPassTitle(6, 1, true)).toBe(
-      "6 items in 1 date: all verified from the served data; not checked on Canton",
-    );
-    expect(reportsPassTitle(1, 2, false)).toBe(
-      "1 item in 2 dates: no check failed; not checked on Canton",
-    );
   });
 
   it("says the page does not check Canton and the anchor is as served", () => {

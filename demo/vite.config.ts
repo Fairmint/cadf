@@ -22,5 +22,17 @@ export default defineConfig({
     ],
   },
   server: { fs: { allow: [root] } },
-  build: { outDir: "dist", emptyOutDir: true, target: "es2022" },
+  build: {
+    outDir: "dist",
+    emptyOutDir: true,
+    target: "es2022",
+    // Mantine and its charts make one ~300 kB (gzip) bundle, all of it needed on first paint.
+    chunkSizeWarningLimit: 1200,
+    rolldownOptions: {
+      // Mantine marks its modules "use client" for React Server Components; a bundle ignores it.
+      onwarn(warning, warn) {
+        if (warning.code !== "MODULE_LEVEL_DIRECTIVE") warn(warning);
+      },
+    },
+  },
 });

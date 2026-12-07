@@ -35,6 +35,21 @@ export function formatTimestamp(timestamp: string): string {
   return m ? `${m[1]} ${m[2]} UTC` : timestamp;
 }
 
+const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** A `YYYY-MM-DD` date (or a timestamp's date) as `Dec 3, 2026`; anything else unchanged. */
+export function formatDate(date: string): string {
+  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? date : DATE.format(d);
+}
+
+/** A number for a chart axis: `1.2K`, `$3.4M`. */
+export function compactValue(n: number, unit: string): string {
+  const number = COMPACT.format(n);
+  return unit === "usd" ? `$${number}` : number;
+}
+
 /** The UTC date of an RFC 3339 timestamp. */
 export function dateOf(timestamp: string): string {
   return timestamp.slice(0, 10);
@@ -95,13 +110,25 @@ export function heldState(item: CadfItem): HeldState {
   return { held: true, reason, nextRelease };
 }
 
+/** A held value's short label, "Held state unknown" when it cannot be computed, null when released. */
+export function heldLabel(item: CadfItem): string | null {
+  const { held } = heldState(item);
+  if (held === null) return "Held state unknown";
+  return held ? `Held since ${formatDate(item.release.value_as_of)}` : null;
+}
+
 export interface MetricInfo {
   readonly name: string;
   readonly description: string | null;
 }
 
+/** `fairmint.com/canton_traffic_cc_spent` as `Canton traffic CC spent`; a `_count` suffix is dropped. */
 function humanizeKey(metric: string): string {
-  const name = metric.slice(metric.indexOf("/") + 1).replace(/_/g, " ");
+  const name = metric
+    .slice(metric.indexOf("/") + 1)
+    .replace(/_count$/, "")
+    .replace(/_/g, " ")
+    .replace(/\bcc\b/g, "CC");
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
