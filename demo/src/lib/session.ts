@@ -204,6 +204,8 @@ export class ConsumerSession {
   /** Methodologies the items cited, by URL. */
   readonly methodologyDocs = new Map<string, MethodologyFetch>();
   readonly runs: RunSummary[] = [];
+  /** Items the store could not take (no string item_id), by their JSON: never records, kept across polls. */
+  readonly rejected = new Map<string, ItemVerification>();
   private readonly methodologies: MethodologyCache;
   private readonly fetchImpl: FetchLike;
   private requests: RequestLog[] = [];
@@ -544,6 +546,7 @@ export class ConsumerSession {
       }
       if (result.outcome === "invalid") {
         invalid++;
+        this.rejected.set(JSON.stringify(raw), verification);
         continue;
       }
       if (result.outcome === "added") added++;

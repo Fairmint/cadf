@@ -25,9 +25,9 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
       )
       .map((r) => String(r.raw.item_id)),
   );
-  // An item the store could not take (no item_id) is never a record: count the
-  // latest run's, so the page cannot say "verified" while one was served.
-  const unreadable = session.runs.at(-1)?.counts.invalid ?? 0;
+  // An item the store could not take (no item_id) is never a record: count
+  // those too, so the page cannot say "verified" while one was served.
+  const unreadable = session.rejected.size;
   if (bad.size + unreadable > 0) return { tone: "fail", count: bad.size + unreadable };
   const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
   if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0) return { tone: "warn" };

@@ -167,6 +167,8 @@ describe("format", () => {
     expect(formatDate("2026-12-03")).toBe("Dec 3, 2026");
     expect(formatDate("2026-12-03T23:59:59Z")).toBe("Dec 3, 2026");
     expect(formatDate("not scheduled (frozen)")).toBe("not scheduled (frozen)");
+    // A day that does not exist is shown as served, not rolled over to March.
+    expect(formatDate("2026-02-31")).toBe("2026-02-31");
     expect(formatDay("2026-12-03")).toBe("Dec 3");
     expect(formatTimestamp("2026-12-04T00:30:12Z")).toBe("Dec 4, 2026, 00:30 UTC");
     expect(formatTimestamp("soon")).toBe("soon");
@@ -270,6 +272,14 @@ describe("buildSeries", () => {
     expect(series?.points.map((p) => [p.item.as_of, p.effective])).toEqual([
       ["2026-12-01T23:59:59Z", true],
     ]);
+  });
+
+  it("takes a series' unit from a usable copy, not from an older failed one", () => {
+    const failed = record({ as_of: "2026-12-01T23:59:59Z" });
+    const usable = record({ as_of: "2026-12-02T23:59:59Z" });
+    (failed.verification.item as { unit: string }).unit = "usd";
+    const [series] = buildSeries([failed, usable], ids([usable]), methodologies);
+    expect(series?.unit).toBe(usable.verification.item?.unit);
   });
 
   it("lets a correction stand for its snapshot when neither copy can be used, a usable one first", () => {

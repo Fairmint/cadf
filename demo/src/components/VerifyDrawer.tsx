@@ -38,7 +38,7 @@ function Folded({ children }: { children: ReactNode }) {
   const [opened, { toggle }] = useDisclosure(false);
   return (
     <>
-      <Anchor component="button" size="xs" onClick={toggle}>
+      <Anchor component="button" size="xs" onClick={toggle} aria-expanded={opened}>
         {opened ? "Hide details" : "Details"}
       </Anchor>
       <Collapse expanded={opened}>

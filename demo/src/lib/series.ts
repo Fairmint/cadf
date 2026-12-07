@@ -79,7 +79,8 @@ export function buildSeries(
   const order = new Map<string, number>();
   const series = [...groups].map(([key, byDate]): Series => {
     const points = [...byDate.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, p]) => p);
-    const first = points[0].item;
+    // Name and unit come from a usable copy: a failed one may have been tampered with.
+    const first = (points.find((p) => p.effective) ?? points[0]).item;
     const fetched = methodologies.get(first.evidence.methodology);
     const methodology = fetched?.ok ? fetched.methodology : null;
     const info = describeMetric(first.metric, methodology);

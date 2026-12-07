@@ -33,10 +33,12 @@ const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "
 const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
-/** The UTC day of a `YYYY-MM-DD` date or a timestamp, or null when it is not one. */
+/** The UTC day of a `YYYY-MM-DD` date or a timestamp, or null when it is not a real day. */
 function utcDay(date: string): Date | null {
-  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  const day = date.slice(0, 10);
+  const d = new Date(`${day}T00:00:00Z`);
+  // Date rolls 2026-02-31 over to March 3: keep only days that round-trip.
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? d : null;
 }
 
 /** A `YYYY-MM-DD` date (or a timestamp's date) as `Dec 3, 2026`; anything else unchanged. */

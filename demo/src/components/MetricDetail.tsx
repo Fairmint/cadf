@@ -5,6 +5,7 @@ import {
   Anchor,
   Code,
   Modal,
+  Paper,
   ScrollArea,
   Stack,
   Table,
@@ -171,12 +172,29 @@ export function MetricDetail({
             data={points.map((p) => ({
               date: formatDay(p.item.release.value_as_of),
               value: p.effective ? Number(p.item.value) : null,
+              // The exact decimal for the tooltip: Number() rounds large values.
+              exact: p.item.value,
             }))}
             dataKey="date"
             series={[{ name: "value", label: "Value", color: "blue.6" }]}
             curveType="linear"
             connectNulls={false}
-            valueFormatter={(n) => formatValue(String(n), unit)}
+            tooltipProps={{
+              content: ({ payload }) => {
+                const row = payload?.[0]?.payload as
+                  | { date: string; value: number | null; exact: string }
+                  | undefined;
+                if (!row || row.value === null) return null;
+                return (
+                  <Paper withBorder shadow="md" p="xs">
+                    <Text size="xs" c="dimmed">
+                      {row.date}
+                    </Text>
+                    <Text size="sm">{formatValue(row.exact, unit)}</Text>
+                  </Paper>
+                );
+              },
+            }}
             xAxisProps={{ padding: { left: 16, right: 16 } }}
             yAxisProps={{
               tickFormatter: (n: number) => compactValue(n, unit),

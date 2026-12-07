@@ -231,6 +231,10 @@ describe("ConsumerSession", () => {
     await session.run("first");
     expect(session.runs.at(-1)?.counts.invalid).toBe(1);
     expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
+    // A later poll does not fetch it again; the status stays red.
+    await session.run("again");
+    expect(session.runs.at(-1)?.counts.invalid).toBe(0);
+    expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 
   it("updates the record when a replay re-verifies a copy that failed on a network error", async () => {

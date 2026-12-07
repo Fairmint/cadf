@@ -108,7 +108,16 @@ export function App() {
     .flatMap((s) => s.points.filter((p) => p.effective).map((p) => p.item.as_of))
     .sort()
     .at(-1);
-  const unreadable = session?.records.filter((r) => r.verification.item === null) ?? [];
+  const unreadable = [
+    ...(session?.records ?? [])
+      .filter((r) => r.verification.item === null)
+      .map((r) => ({ key: r.key, name: r.key, verification: r.verification })),
+    ...[...(session?.rejected ?? [])].map(([json, verification]) => ({
+      key: json,
+      name: "an item without item_id",
+      verification,
+    })),
+  ];
   const publisher = discovery?.publisher.display_name ?? "";
   const byline = [
     feed?.title.startsWith(publisher) ? null : publisher,
@@ -249,7 +258,7 @@ export function App() {
             <Stack gap={4} mt="md">
               {unreadable.map((r) => (
                 <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
-                  Could not read {r.key}: {r.verification.checks.schema.problems[0] ?? "invalid"}
+                  Could not read {r.name}: {r.verification.checks.schema.problems[0] ?? "invalid"}
                 </Text>
               ))}
             </Stack>
