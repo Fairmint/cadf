@@ -21,6 +21,5 @@
       "@fairmint/cadf/consumer": ["../src/consumer/index.ts"]
     }
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src"]
 }

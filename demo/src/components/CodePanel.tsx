@@ -1,9 +1,9 @@
 import {
   Anchor,
-  Box,
   Button,
   Code,
   CopyButton,
+  Group,
   SegmentedControl,
   Stack,
   Text,
@@ -55,45 +55,39 @@ type OptionKey = keyof typeof OPTIONS;
 
 const isOptionKey = (value: string): value is OptionKey => Object.hasOwn(OPTIONS, value);
 
+/** The code to consume this feed yourself, one snippet at a time. */
 export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string | null }) {
   const [option, setOption] = useState<OptionKey>("quickstart");
-  const { note, code }: Option = OPTIONS[option];
+  const { label, note, code }: Option = OPTIONS[option];
   const source = code(baseUrl, feedId);
   return (
     <Stack gap="md">
-      <SegmentedControl
-        value={option}
-        onChange={(value) => {
-          if (isOptionKey(value)) setOption(value);
-        }}
-        data={Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }))}
-        style={{ alignSelf: "flex-start" }}
-      />
-      <Text size="sm" c="dimmed">
-        {note}
-      </Text>
-      <Box pos="relative">
+      <Group justify="space-between">
+        <SegmentedControl
+          value={option}
+          onChange={(value) => {
+            if (isOptionKey(value)) setOption(value);
+          }}
+          data={Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }))}
+        />
         <CopyButton value={source}>
           {({ copied, copy }) => (
-            <Button
-              size="compact-xs"
-              variant="default"
-              onClick={copy}
-              pos="absolute"
-              top={8}
-              right={8}
-            >
+            <Button size="xs" variant="default" onClick={copy}>
               {copied ? "Copied" : "Copy"}
             </Button>
           )}
         </CopyButton>
-        {/* Focusable, so a keyboard can scroll it. */}
-        <Code block mah={560} style={{ overflow: "auto" }} tabIndex={0}>
-          {source}
-        </Code>
-      </Box>
+      </Group>
       <Text size="sm" c="dimmed">
-        Install with <Code>npm install @fairmint/cadf</Code>. The{" "}
+        {note}
+      </Text>
+      {/* Focusable, so a keyboard can scroll it; a region, so its label is read. */}
+      <Code block mah={560} tabIndex={0} role="region" aria-label={`${label} code`}>
+        {source}
+      </Code>
+      <Text size="sm" c="dimmed">
+        Install with <Code>npm install @fairmint/cadf</Code> (restricted to the @fairmint npm
+        organization for now). The{" "}
         <Anchor href={`${REPO}/docs/consuming.md`}>consuming guide</Anchor> explains each step.
       </Text>
     </Stack>

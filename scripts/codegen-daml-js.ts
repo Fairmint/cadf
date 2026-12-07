@@ -25,7 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -36,7 +36,8 @@ const version = /^version:\s*(\S+)\s*$/m.exec(
 )?.[1];
 if (!version) throw new Error("daml/daml.yaml has no version");
 const main = `cadf-declaration-${version}`;
-const dar = process.argv[2] ?? join(root, `daml/.daml/dist/${main}.dar`);
+// Absolute: dpm runs from daml/, not from where this was started.
+const dar = resolve(process.argv[2] ?? join(root, `daml/.daml/dist/${main}.dar`));
 if (!existsSync(dar)) throw new Error(`${dar} not found: run dpm build --all in daml/ first`);
 
 const generated = mkdtempSync(join(tmpdir(), "cadf-daml-js-"));
@@ -80,7 +81,10 @@ try {
       const text = readFileSync(path, "utf8").replace(
         requirePattern,
         (_, quote: string, dep: string) => {
-          let target = relative(dirname(path), join(out, "deps", dep));
+          // A module specifier, so forward slashes whatever the platform.
+          let target = relative(dirname(path), join(out, "deps", dep))
+            .split("\\")
+            .join("/");
           if (!target.startsWith(".")) target = `./${target}`;
           return `${quote}${target}${quote}`;
         },

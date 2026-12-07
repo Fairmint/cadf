@@ -17,7 +17,6 @@
 import {
   type AddOutcome,
   type ArchiveVerification,
-  type CadfItem,
   ConsumerError,
   type Discovery,
   type DiscoveryFeed,
@@ -167,6 +166,13 @@ export function passSummary(verifications: readonly ItemVerification[]): {
     : { status: "ok", summary: `All ${items} pass: ${CHECK_NAMES.join(", ")}` };
 }
 
+const NETWORK_NAMES: Readonly<Record<string, string>> = {
+  mainnet: "MainNet",
+  devnet: "DevNet",
+  testnet: "TestNet",
+  localnet: "LocalNet",
+};
+
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -217,6 +223,8 @@ export class ConsumerSession {
   /** The latest archive verification of each date. */
   readonly archives = new Map<string, ArchiveVerification>();
   readonly runs: RunSummary[] = [];
+  /** Items the store could not take (no string item_id), by their JSON: never records, kept across polls. */
+  readonly rejected = new Map<string, ItemVerification>();
   private readonly methodologies: ShownMethodologies;
   private readonly fetchImpl: FetchLike;
   private requests: RequestLog[] = [];
@@ -259,15 +267,6 @@ export class ConsumerSession {
     return new Set(this.store.effective().map((s) => s.itemId));
   }
 
-  /** The records of the effective items: what a consumer uses. */
-  effectiveRecords(): (ItemRecord & { readonly item: CadfItem })[] {
-    const ids = this.effectiveIds();
-    return this.records.flatMap((r) => {
-      const item = r.verification.item;
-      return item && r.outcome === "added" && ids.has(item.item_id) ? [{ ...r, item }] : [];
-    });
-  }
-
   /**
    * One consumer run. `onUpdate` gets the step list after every change, so
    * a page can show it live. Never throws: a failure ends the run with a
@@ -298,7 +297,8 @@ export class ConsumerSession {
     const finish = (outcome: RunOutcome, counts: RunCounts = NO_COUNTS): RunSummary => {
       for (const id of STEP_ORDER) {
         const s = steps.get(id) as Step;
-        if (s.status === "pending") steps.set(id, { ...s, status: "skipped" });
+        if (s.status === "pending")
+          steps.set(id, { ...s, status: "skipped", summary: "Not run: an earlier step stopped." });
       }
       const summary: RunSummary = { run: runNumber, mode, outcome, steps: list(), counts };
       this.runs.push(summary);
@@ -450,6 +450,7 @@ export class ConsumerSession {
       }
       if (result.outcome === "invalid") {
         invalid++;
+        this.rejected.set(JSON.stringify(raw), verification);
         continue;
       }
       if (result.outcome === "added") added++;
@@ -520,7 +521,7 @@ function discoveryStep(discovery: Discovery): StepResult {
   const doc = discovery.document;
   return {
     status: "ok",
-    summary: `${doc.publisher.display_name} on ${doc.network}: ${plural(doc.feeds.length, "feed")}, ${plural(doc.signing_keys.length, "signing key")}, CADF ${doc.spec_version}`,
+    summary: `${doc.publisher.display_name} on ${NETWORK_NAMES[doc.network] ?? doc.network}: ${plural(doc.feeds.length, "feed")}, ${plural(doc.signing_keys.length, "signing key")}, CADF ${doc.spec_version}`,
     details: [
       "Parsed strictly (a duplicate member or a JSON number rejects it) and checked against discovery.schema.json; feed ids and key ids are each listed once.",
       ...doc.feeds.map(
@@ -584,7 +585,7 @@ function verifyStep(log: SyncLog): StepResult {
     const skipped = verifications.length - pass - fail;
     return `${name}: ${pass} pass${fail ? `, ${fail} FAIL` : ""}${skipped ? `, ${skipped} not checked` : ""}`;
   });
-  const firstProblems = failedItems.slice(0, 5).map((v) => {
+  const failures = failedItems.map((v) => {
     const failed = CHECK_NAMES.find((n) => v.checks[n].status === "fail");
     return `${v.itemId ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
   });
@@ -607,7 +608,7 @@ function verifyStep(log: SyncLog): StepResult {
           ]
         : []),
       "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
-      ...firstProblems,
+      ...failures,
     ],
   };
 }

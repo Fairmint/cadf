@@ -1,34 +1,60 @@
 /**
- * The page's one-line verdict. It reads what the store holds now, not only
- * the last run: a later poll that brings nothing new still reports items that
- * never verified, unreadable items an earlier run received (the store keeps
- * none of them), ids in conflict and checks that did not run.
+ * What the store holds, in one word: the page's status reads the stored
+ * records, not the last run, so a later clean poll does not hide an item that
+ * failed or a conflict that is still held.
  */
-import { plural } from "./format";
-import { type ConsumerSession, checkCoverage } from "./session";
+import { type ConsumerSession, checkCoverage, type Step } from "./session";
 
-export interface FeedStatus {
-  readonly color: "gray" | "teal" | "yellow" | "red";
-  readonly label: string;
+export type StoreStatus =
+  /** Some items cannot be used: they failed a check, failed their archive, conflict, or have no item_id. */
+  | { readonly tone: "fail"; readonly count: number }
+  /**
+   * Every item passed, but a check did not run on some, a supersession is
+   * unsigned, or an archive failed on a snapshot no stored item binds to.
+   */
+  | { readonly tone: "warn" }
+  /** Every item passed every check; `count` values can be used. */
+  | { readonly tone: "ok"; readonly count: number };
+
+export function storeStatus(session: ConsumerSession): StoreStatus {
+  const { records, store } = session;
+  const bad = new Set(
+    records
+      .filter(
+        (r) =>
+          !r.verification.ok ||
+          r.archiveProblems.length > 0 ||
+          store.conflicts().has(String(r.raw.item_id)),
+      )
+      .map((r) => String(r.raw.item_id)),
+  );
+  // An item the store could not take (no item_id) is never a record: count
+  // those too, so the page cannot say "verified" while one was served.
+  const unreadable = session.rejected.size;
+  if (bad.size + unreadable > 0) return { tone: "fail", count: bad.size + unreadable };
+  const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
+  // Kept per date across polls, so a quiet poll does not hide it.
+  const archiveFailed = [...session.archives.values()].some((a) => !a.ok);
+  if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0 || archiveFailed)
+    return { tone: "warn" };
+  return { tone: "ok", count: session.effectiveIds().size };
 }
 
-export function feedStatus(session: ConsumerSession | null, busy: boolean): FeedStatus {
-  if (busy) return { color: "gray", label: "Verifying…" };
-  const lastRun = session?.runs.at(-1);
-  if (!session || !lastRun || lastRun.outcome === "pick-feed")
-    return { color: "gray", label: "Verification" };
-  const unverified = session.store.pending().length + session.store.rejected().length;
-  if (unverified > 0) return { color: "red", label: `${plural(unverified, "item")} not verified` };
-  if (session.runs.some((r) => r.counts.invalid > 0))
-    return { color: "red", label: "Unreadable items received" };
-  if (lastRun.outcome === "fail" || lastRun.steps.some((s) => s.status === "fail"))
-    return { color: "red", label: "Verification failed" };
-  const warned =
-    lastRun.outcome === "warn" ||
-    lastRun.steps.some((s) => s.status === "warn") ||
-    session.store.conflicts().size > 0 ||
-    session.store.unconfirmedSupersessions().length > 0 ||
-    checkCoverage(session.records.map((r) => r.verification)).notRun.length > 0;
-  if (warned) return { color: "yellow", label: "Verified with warnings" };
-  return { color: "teal", label: `${plural(session.records.length, "item")} verified` };
+/** What to do about the step that stopped a run, in one sentence. */
+export function failureAdvice(step: Step, customUrl: boolean): string {
+  // No answer at all: from a custom publisher, most often a cross-origin refusal.
+  if (step.id === "discovery" && customUrl && step.requests.some((r) => r.status === null))
+    return "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS).";
+  // No answer, a server error, a timeout (408) or rate limiting (429): waiting helps.
+  if (
+    step.requests.some(
+      (r) => r.status === null || r.status >= 500 || r.status === 408 || r.status === 429,
+    )
+  )
+    return "The publisher did not answer. Try again in a minute.";
+  if (step.requests.some((r) => r.status !== null && r.status >= 400))
+    return step.id === "discovery" && customUrl
+      ? "Check the URL."
+      : "The publisher refused a request.";
+  return "The publisher served a document that does not pass the checks.";
 }

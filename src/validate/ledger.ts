@@ -170,8 +170,13 @@ export function declarationMatchErrors(
     const released = KNOWN_DECLARATION_PACKAGES.some(
       (p) => p.package_name === t.package_name && p.template === t.template && p.package_id === pkg,
     );
-    if (t.package_id !== null ? pkg !== t.package_id : !released)
-      errors.push(`package id ${pkg} is not ${t.package_id ?? "a released cadf-declaration"}`);
+    // The pin names the release the publisher creates under now. A publisher creates by package
+    // name, so after an upgrade its earlier declarations keep the package that created them: any
+    // known release passes too, as does the pin when this validator does not know it yet.
+    if (pkg !== t.package_id && !released)
+      errors.push(
+        `package id ${pkg} is not ${t.package_id !== null ? `${t.package_id} or another released cadf-declaration` : "a released cadf-declaration"}`,
+      );
     const servedTemplate = s.declaration.template_id;
     if (servedTemplate !== undefined && servedTemplate !== found.template_id)
       errors.push(`template_id ${servedTemplate} is not the ledger's ${found.template_id}`);

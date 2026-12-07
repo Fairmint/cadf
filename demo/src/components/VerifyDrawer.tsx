@@ -1,5 +1,4 @@
 import {
-  Alert,
   Anchor,
   Button,
   Code,
@@ -12,12 +11,13 @@ import {
   Timeline,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { LEDGER_CHECK_URL, NO_CANTON_TEXT, NO_CANTON_TITLE } from "../lib/canton";
-import type { RunMode, Step, StepStatus } from "../lib/session";
+import type { ReactNode } from "react";
+import { LEDGER_CHECK_URL, NO_CANTON_TEXT } from "../lib/canton";
+import type { Step, StepStatus } from "../lib/session";
 
 const COLOR: Record<StepStatus, string> = {
   pending: "gray",
-  running: "indigo",
+  running: "blue",
   ok: "teal",
   warn: "yellow",
   fail: "red",
@@ -33,10 +33,9 @@ function pathOf(url: string): string {
   }
 }
 
-/** A step's HTTP requests and notes, folded away until asked for. */
-function StepDetails({ step }: { step: Step }) {
+/** A "Details" link that unfolds its children. */
+function Folded({ children }: { children: ReactNode }) {
   const [opened, { toggle }] = useDisclosure(false);
-  if (step.details.length === 0 && step.requests.length === 0) return null;
   return (
     <>
       <Anchor component="button" size="xs" onClick={toggle} aria-expanded={opened}>
@@ -44,24 +43,59 @@ function StepDetails({ step }: { step: Step }) {
       </Anchor>
       <Collapse expanded={opened}>
         <Stack gap={6} mt={6}>
-          {step.requests.map((r, i) => (
-            <Code key={`${r.url} ${String(i)}`}>
-              GET {pathOf(r.url)} → {r.status ?? r.error ?? "network error"} · {r.ms} ms
-            </Code>
-          ))}
-          {step.details.map((d, i) =>
-            d.startsWith("{") ? (
-              <Code key={`d${String(i)}`} block>
-                {d}
-              </Code>
-            ) : (
-              <Text key={`d${String(i)}`} size="xs" c="dimmed">
-                {d}
-              </Text>
-            ),
-          )}
+          {children}
         </Stack>
       </Collapse>
+    </>
+  );
+}
+
+/** A step's HTTP requests and notes, folded away until asked for. */
+function StepDetails({ step }: { step: Step }) {
+  if (step.details.length === 0 && step.requests.length === 0) return null;
+  return (
+    <Folded>
+      {step.requests.map((r, i) => (
+        <Code key={`${r.url} ${String(i)}`}>
+          GET {pathOf(r.url)} → {r.status ?? r.error ?? "network error"} · {r.ms} ms
+        </Code>
+      ))}
+      {step.details.map((d, i) =>
+        d.startsWith("{") ? (
+          <Code key={`d${String(i)}`} block>
+            {d}
+          </Code>
+        ) : (
+          <Text key={`d${String(i)}`} size="xs" c="dimmed">
+            {d}
+          </Text>
+        ),
+      )}
+    </Folded>
+  );
+}
+
+/** The step this page leaves to the reader: reading each declaration on the ledger. */
+function LedgerStep() {
+  return (
+    <>
+      <Text size="sm" c="dimmed">
+        Not done by this page
+      </Text>
+      <Folded>
+        <Text size="xs" c="dimmed">
+          {NO_CANTON_TEXT}
+        </Text>
+        <Text size="xs" c="dimmed">
+          The publisher or an observer of the declarations reads them with{" "}
+          <Code>cadf validate --ledger</Code>. Any other party on Canton can check them through
+          explicit disclosure with <Code>--ledger --disclosure</Code>, when the archive serves each
+          declaration's template id.
+        </Text>
+        <Anchor href={LEDGER_CHECK_URL} size="xs">
+          How to check on Canton
+        </Anchor>
+      </Folded>
     </>
   );
 }
@@ -72,19 +106,16 @@ export function VerifyDrawer({
   onClose,
   steps,
   busy,
-  finished,
   canPollAgain,
-  onRun,
+  onPollAgain,
   onRestart,
 }: {
   opened: boolean;
   onClose: () => void;
   steps: readonly Step[];
   busy: boolean;
-  /** The finished run's line, which says what was and was not checked. */
-  finished: string | null;
   canPollAgain: boolean;
-  onRun: (mode: RunMode) => void;
+  onPollAgain: () => void;
   onRestart: () => void;
 }) {
   // The last step that finished: the timeline's line is drawn up to it.
@@ -97,30 +128,14 @@ export function VerifyDrawer({
       <Text size="sm" c="dimmed">
         What every consumer does, run in your browser with <Code>@fairmint/cadf/consumer</Code>.
       </Text>
-      <Alert variant="light" color="gray" title={NO_CANTON_TITLE} mt="md">
-        {NO_CANTON_TEXT} <Anchor href={LEDGER_CHECK_URL}>How to check on Canton</Anchor>
-      </Alert>
       <Group gap="xs" mt="md">
-        <Button size="xs" onClick={() => onRun("again")} disabled={busy || !canPollAgain}>
+        <Button size="xs" onClick={onPollAgain} disabled={busy || !canPollAgain}>
           Poll again
-        </Button>
-        <Button
-          size="xs"
-          variant="default"
-          onClick={() => onRun("replay")}
-          disabled={busy || !canPollAgain}
-        >
-          Re-read from start
         </Button>
         <Button size="xs" variant="default" onClick={onRestart} disabled={busy}>
           Start over
         </Button>
       </Group>
-      {finished ? (
-        <Text size="sm" mt="md">
-          {finished}
-        </Text>
-      ) : null}
       <Timeline mt="xl" active={done} bulletSize={20} lineWidth={2}>
         {steps.map((step) => (
           <Timeline.Item
@@ -129,12 +144,19 @@ export function VerifyDrawer({
             color={COLOR[step.status]}
             bullet={step.status === "running" ? <Loader size={10} color="white" /> : null}
           >
-            <Text size="sm" c="dimmed">
-              {step.summary || step.status}
-            </Text>
+            {step.summary ? (
+              <Text size="sm" c="dimmed">
+                {step.summary}
+              </Text>
+            ) : null}
             <StepDetails step={step} />
           </Timeline.Item>
         ))}
+        {steps.length > 0 ? (
+          <Timeline.Item title="Check on Canton" color="gray">
+            <LedgerStep />
+          </Timeline.Item>
+        ) : null}
       </Timeline>
     </Drawer>
   );

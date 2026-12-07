@@ -3,10 +3,20 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
-## 0.7.0
+Merges to `main` publish releases. A pull request that bumps `version` in `package.json` releases
+that version and moves the notes under "Unreleased" to a heading for it. Any other merge that
+changes what ships releases the next patch, and its notes stay under "Unreleased" until the next
+bump; a merge of docs, the demo or tests alone releases nothing. The
+`ts-v<version>` tag on a merge commit says which version shipped it.
 
-The first public release. Not backward compatible (0.x): see **Breaking** for every change and its
-migration. `spec_version` stays `0.1`.
+## Unreleased
+
+Nothing yet.
+
+## 0.8.0
+
+Not backward compatible (0.x): see **Breaking** for every change and its migration. `spec_version`
+stays `0.1`.
 
 ### Highlights
 
@@ -19,8 +29,8 @@ migration. `spec_version` stays `0.1`.
 - **One-line server.** `createFeedHandler(host, { basePath, cors })` serves every route of the
   spec on any Fetch API runtime.
 - **Security fixes** in signature decoding and the item store (below).
-- **Open source.** The package is public on npm, with provenance. `SECURITY.md`,
-  `CONTRIBUTING.md` and a code of conduct are new.
+- **Ready to open.** `SECURITY.md`, `CONTRIBUTING.md` and a code of conduct are new. The package
+  stays restricted to the `@fairmint` npm organization for now.
 
 ### Security
 
@@ -59,17 +69,6 @@ migration. `spec_version` stays `0.1`.
   `isSnapshotComplete`.
 - Validate: `declarationMatchErrors` (compare a ledger declaration with its archived snapshot),
   `methodologyDocumentErrors`, `methodologyHashErrors`, `parseDocument`, `snapshotCorrectionErrors`.
-- Checking a declaration on Canton without being an observer, by explicit disclosure:
-  `cadf validate --ledger --disclosure` and `disclosureDeclarationFetcher` exercise
-  `CadfDeclaration_Check` (cadf-declaration 0.2.0, pinned by package id: `CADF_CHECK_PACKAGES`)
-  with the archive's `created_event_blob` as a disclosed contract. VERIFY "Check a declaration on
-  Canton" gains route B. A check package the publisher's participant does not vet is reported as
-  not checked.
-- The archive's declaration reference gains optional `template_id` and `synchronizer_id`
-  (SPEC 9.4), recorded by `CantonDeclarationLedger`. `PublisherConfig.serveDisclosureReference`
-  writes them into the archived object and `ServingConfig.serveDisclosureReference` serves them at
-  `/archive/<date>`; readers see them only with both set (see Breaking).
-- `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0.
 - `examples/publish-and-serve.ts`: a runnable publisher quickstart. Every TypeScript sample in the
   README and guides is type-checked by the tests.
 - `cadf validate --help` lists every `CADF_LEDGER_*` variable.
@@ -111,10 +110,8 @@ migration. `spec_version` stays `0.1`.
 | Validate | `LEDGER_ENV`, `declarationFetcherFromEnv`, `disclosureFetcherFromEnv` | Build `jsonApiDeclarationFetcher` or `disclosureDeclarationFetcher` with options; `clientCredentialsToken` for OAuth |
 | Validate | `CADF_DECLARATION_BY_NAME`; `DISCOVERY_PATH` | `CADF_DECLARATION_TEMPLATE_ID` from `/canton`; `DISCOVERY_PATH` from the root or `/consumer` |
 | Validate | `Reporter`, `ledgerErrorCode`, `parseRevision`, `signingKeyBytes`, `SCHEMA_BASE`, `SCHEMA_FILES`, `schemaRegistry`, `SchemaRegistry`, `cadfCheckTemplateId` | Internal |
-| Validate | `DeclarationLookup`: `active`, `archived`, `not_found` | Also `rejected` and `uncheckable`; `active.template_id` may be `null` and has optional `warnings` |
 | Validate | Schema problems read `<path>: <message>` | `schema: <path> <message>` (`/` for the root) |
 | Validate | Item and key times compared to the millisecond | Full precision: a `released_at` 1 µs after `record_time` fails |
-| Archive readers | The declaration reference had no other members | An archive may carry `template_id` and `synchronizer_id` (SPEC 9.4). 0.6.0 and earlier refuse such archives, so upgrade readers before a publisher turns on `serveDisclosureReference` (`PublisherConfig` and `ServingConfig`) |
 
 ### Fixed
 
@@ -128,10 +125,97 @@ migration. `spec_version` stays `0.1`.
 - The validator reports a correction that does not replace the latest earlier revision.
 - The default User-Agent no longer names a stale version.
 
+### Demo
+
+- The Code tab offers a quickstart, a daily Node.js job, a browser version, the plain HTTP calls
+  and the CLI, each filled in with the page's feed and run by the demo's tests.
+- The Verification view is driven by `syncFeed`'s `onEvent` hook instead of its own copy of the
+  consumer's steps.
+- The page opens on a labelled example feed; any publisher's URL works. Metric names come from the
+  methodology, and metrics whose descriptions start alike get distinct names.
+- The page says it does not check declarations on Canton, and the Code tab's command line shows
+  the on-ledger check.
+
+## 0.7.1
+
+Fixed:
+
+- The ledger check accepts a declaration created under any released `cadf-declaration`, not only
+  the package id discovery pins. A publisher creates by package name, so once its participant vets
+  0.2.0 its new declarations are created under 0.2.0 while its earlier ones stay under 0.1.0; the
+  validator failed whichever side the pin did not name. The pin still passes when this validator
+  does not know it. SPEC 9.1 and VERIFY say so.
+
+## 0.7.0
+
+Not backward compatible: a minor version (0.x), not a patch. `spec_version` stays `0.1`.
+
+Breaking (archive readers): the archive's declaration reference gains two optional members,
+`template_id` and `synchronizer_id` (SPEC 9.4). The 0.1 archive schema allows no other declaration
+member, so `@fairmint/cadf` 0.5.0 and earlier (the validator and the consumer's `verifyArchive`)
+refuse an archive that carries them. Upgrade readers first. A publisher MUST NOT serve the members
+until its readers have upgraded: the reference publisher and server serve them only when configured
+to (`PublisherConfig.serve_disclosure_reference`, `ServingConfig.serveDisclosureReference`, both off
+by default). An archive without them stays valid to every reader.
+
+Breaking (library API, `@fairmint/cadf/validate`):
+
+- `DeclarationLookup` gains two statuses: `rejected` (the ledger refused a disclosure check because
+  of the declaration) and `uncheckable` (the declaration cannot be checked by disclosure). Code that
+  switches exhaustively on `status` must handle them.
+- `DeclarationLookup` `active`: `template_id` is now `string | null` (null when a disclosure check
+  could not confirm the package), and it gains optional `warnings`.
+- `DeclarationContext` gains an optional `declaration` (the served declaration reference). The
+  validator always passes it; existing callers and fetchers still compile.
+
+Added:
+
+- Check a declaration on Canton without being an observer, through explicit disclosure.
+  `cadf validate <base-url> --ledger --disclosure` checks each declaration as any party
+  (`CADF_LEDGER_ACT_AS`, optionally `CADF_LEDGER_USER_ID`) on a participant connected to the same
+  synchronizer: it submits one `CadfDeclaration_Check` per declaration with the archive's
+  `created_event_blob` as a disclosed contract and compares the returned fields with the archive.
+  `--ledger` alone still reads as the publisher or an observer. Library: `disclosureDeclarationFetcher`
+  and `disclosureFetcherFromEnv` in `@fairmint/cadf/validate`. VERIFY "Check a declaration on Canton"
+  gains route B with the exact request, and `docs/consuming.md` compares the two routes.
+  - The served `synchronizer_id` (the creation synchronizer) goes on the disclosed contract only,
+    never as the command's synchronizer. A check refused with it is retried once without it; a pass
+    then carries a warning that the served synchronizer is stale.
+  - The check exercises the choice through a released package pinned by package id
+    (`CADF_CHECK_PACKAGES`, today cadf-declaration 0.2.0; `CADF_CHECK_PACKAGE_ID`,
+    `cadfCheckTemplateId`; option `checkPackageId`), so a later or custom vetted upgrade cannot
+    supply the result; a declaration created under 0.1.0 is exercised through it as a smart contract
+    upgrade. The command names the template by package name (`CADF_DECLARATION_BY_NAME`) and pins
+    the package with `packageIdSelectionPreference`, since Canton 3.x deprecates package-id template
+    ids in commands. The exercised event must report the pinned package, or the lookup fails, which
+    also catches a participant that ignores the preference.
+  - Refusals are classified by the JSON API error's structured `code` (or, without one, a Canton
+    error id at the start of its `cause`; `ledgerErrorCode`), never by text elsewhere in the body,
+    which can echo request data.
+  - Without a served `template_id` the ledger does not confirm the creation package, so the validator fails
+    the declaration's package check (the discovery pin, or a released package) instead of passing
+    it. Snapshots anchored before this release have no `template_id`: check them by route A.
+  - A check package a participant of the check does not vet (normally the publisher's) is reported
+    as a skipped, not-checked ledger check, since only the publisher can change it. Canton 3.x
+    routing refuses it before submission with `INVALID_PRESCRIBED_SYNCHRONIZER_ID` (the served
+    synchronizer) or `NO_SYNCHRONIZER_FOR_SUBMISSION` (none); those codes count only when the
+    `cause` starts with Canton's message and gives the reason "Some packages are not known to all
+    informees", a text match. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`, raised only when vetting changes
+    while a check is in flight, counts too. Any other form is a failed lookup.
+- `CantonDeclarationLedger` records the create's `template_id` (package-id form) and
+  `synchronizer_id` (`DeclarationRef.template_id`, `.synchronizer_id`); `PublishedSnapshot.templateId`
+  and `.synchronizerId` carry them to the server; `MemoryLedger` reports them when configured
+  (`MemoryLedgerOptions`).
+- The validator knows cadf-declaration 0.2.0 (package id
+  `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85`), and in the observer check also
+  compares a served `template_id` with the ledger's.
+- `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0 and includes the check choice.
+
 Daml package (versioned separately, [`daml/README.md`](daml/README.md)): **cadf-declaration 0.2.0**
 adds the nonconsuming choice `CadfDeclaration_Check` (controller: any `checker` party; returns the
 declaration; creates and archives nothing). Fields and `ensure` are unchanged, and it is a smart
-contract upgrade of 0.1.0.
+contract upgrade of 0.1.0 (`dpm upgrade-check --both` passes; CI now checks it). A publisher that wants
+its declarations checked this way vets 0.2.0 on its participant; so does each checker.
 
 ## 0.6.0
 

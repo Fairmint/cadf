@@ -27,19 +27,34 @@ export function formatValue(value: string, unit: string): string {
   }
 }
 
-/** An RFC 3339 UTC timestamp as `YYYY-MM-DD HH:MM UTC`; anything else unchanged. */
-export function formatTimestamp(timestamp: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(timestamp);
-  return m ? `${m[1]} ${m[2]} UTC` : timestamp;
-}
-
 const DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** The UTC day of a `YYYY-MM-DD` date or a timestamp, or null when it is not a real day. */
+function utcDay(date: string): Date | null {
+  const day = date.slice(0, 10);
+  const d = new Date(`${day}T00:00:00Z`);
+  // Date rolls 2026-02-31 over to March 3: keep only days that round-trip.
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? d : null;
+}
 
 /** A `YYYY-MM-DD` date (or a timestamp's date) as `Dec 3, 2026`; anything else unchanged. */
 export function formatDate(date: string): string {
-  const d = new Date(`${date.slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? date : DATE.format(d);
+  const d = utcDay(date);
+  return d ? DATE.format(d) : date;
+}
+
+/** An RFC 3339 UTC timestamp as `Dec 4, 2026, 00:30 UTC`; anything else unchanged. */
+export function formatTimestamp(timestamp: string): string {
+  const m = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.exec(timestamp);
+  return m ? `${formatDate(timestamp)}, ${m[1]} UTC` : timestamp;
+}
+
+/** A date as a short chart label, `Dec 3`; anything else unchanged. */
+export function formatDay(date: string): string {
+  const d = utcDay(date);
+  return d ? DAY.format(d) : date;
 }
 
 /** A number for a chart axis: `1.2K`, `$3.4M`. */
@@ -108,16 +123,13 @@ export function heldState(item: CadfItem): HeldState {
   return { held: true, reason, nextRelease };
 }
 
-/** A held value's short label, "Held state unknown" when it cannot be computed, null when released. */
-export function heldLabel(item: CadfItem): string | null {
-  const { held } = heldState(item);
-  if (held === null) return "Held state unknown";
-  return held ? `Held since ${formatDate(item.release.value_as_of)}` : null;
-}
-
 export interface MetricInfo {
   readonly name: string;
   readonly description: string | null;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -129,15 +141,19 @@ export function humanizeKey(metric: string): string {
     .slice(metric.indexOf("/") + 1)
     .replace(/_count$/, "")
     .replace(/_/g, " ");
-  return name.charAt(0).toUpperCase() + name.slice(1);
+  return capitalize(name);
 }
 
-/** A metric's readable name and description from the methodology the item cites. */
+/**
+ * A metric's readable name and description from the methodology the item
+ * cites. A description that opens with `Name: ` gives the name, and the rest
+ * is the description.
+ */
 export function describeMetric(metric: string, methodology: Methodology | null): MetricInfo {
-  const entry = methodology?.metrics.find((m) => m.key === metric);
-  const description = entry?.description ?? null;
-  const lead = description ? /^([^:.]{3,48}):\s/.exec(description)?.[1] : undefined;
-  return { name: lead ?? humanizeKey(metric), description };
+  const description = methodology?.metrics.find((m) => m.key === metric)?.description ?? null;
+  const lead = description ? /^([^:.]{3,48}):\s+/.exec(description) : null;
+  if (!description || !lead?.[1]) return { name: humanizeKey(metric), description };
+  return { name: lead[1], description: capitalize(description.slice(lead[0].length)) || null };
 }
 
 /** `key=value` pairs sorted by key, or `all` (the item id's `<dims>`, SPEC 3.1). */

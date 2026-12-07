@@ -307,8 +307,9 @@ Then:
    `feedId`, `asOf`, `methodologyHash`, `mode`, `merkleRoot`,
    `signingKeyId` and `supersedes` equal the archive's values, and its
    `publisher` is the publisher party from discovery. When the disclosed
-   contract's `templateId` was sent, its package id is the one discovery pins (or one the specification
-   lists, when discovery pins none). Without it the ledger has not said
+   contract's `templateId` was sent, its package id is one the specification lists or the one
+   discovery pins. A publisher creates by package name, so after it upgrades, its earlier
+   declarations keep the release that created them. Without it the ledger has not said
    which package created the contract: report the package as not confirmed,
    a failure.
 2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`

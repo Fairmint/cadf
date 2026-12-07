@@ -100,12 +100,15 @@ vector and test updates in the same pull request, and `spec/VERIFY.md` stays in 
 
 Maintainers release; contributors do not need to do anything.
 
-- **npm package.** A pull request bumps `version` in `package.json` and moves the changelog's
-  "Unreleased" entries under the new version. When it merges,
-  [`publish.yml`](.github/workflows/publish.yml) runs the CI checks, publishes to npm through
-  [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token; releases carry npm
-  provenance) and tags the commit `ts-v<version>`. If a publish succeeded but its tag push failed,
-  push the missing tag on the commit that published it.
+- **npm package.** Every merge to `main` that changes what ships is a release
+  ([`publish.yml`](.github/workflows/publish.yml)). A pull request that bumps `version` in
+  `package.json` releases that version and moves the changelog's "Unreleased" entries under it; any
+  other merge that changes what ships releases the next patch. A merge of docs, the demo, tests or
+  CI alone releases nothing. The workflow runs the CI checks, publishes to npm through
+  [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token) and tags the commit
+  `ts-v<version>`. The package is restricted to the `@fairmint` npm organization for now, so
+  releases carry no npm provenance yet. If a publish succeeded but its tag push failed, push the
+  missing tag on the commit that published it.
 - **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
   "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
   CI attaches the DAR to the GitHub release.

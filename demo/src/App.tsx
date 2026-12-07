@@ -3,7 +3,6 @@ import {
   Anchor,
   Box,
   Button,
-  Card,
   Container,
   Group,
   Loader,
@@ -21,11 +20,12 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import { type FormEvent, useEffect, useState } from "react";
 import { CodePanel } from "./components/CodePanel";
+import { InfoTip } from "./components/InfoTip";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
 import { VerifyDrawer } from "./components/VerifyDrawer";
-import { LEDGER_CHECK_URL, runFinishedLine } from "./lib/canton";
-import { dateOf, formatDate } from "./lib/format";
+import { declarationsOf, runFinishedLine } from "./lib/canton";
+import { formatDate, plural } from "./lib/format";
 import { buildSeries } from "./lib/series";
 import { EXAMPLE_BASE_URL } from "./lib/snippets";
 import {
@@ -37,7 +37,7 @@ import {
   searchFor,
   sourceFromParam,
 } from "./lib/source";
-import { feedStatus } from "./lib/status";
+import { failureAdvice, type StoreStatus, storeStatus } from "./lib/status";
 import { type TabId, tabFromHash } from "./lib/tabs";
 import { useConsumer } from "./lib/useConsumer";
 
@@ -72,18 +72,22 @@ export function App() {
     window.history.replaceState(null, "", `${pathname}${next}${hash}`);
   }, [selection]);
 
-  // Follow the hash when it changes in place (a link, Back or Forward).
+  // Follow a link or Back/Forward that changes only the #tab.
   useEffect(() => {
-    const onHash = () => setTab(tabFromHash(window.location.hash) ?? "metrics");
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    // No hash is the first tab; a hash that names no tab leaves the tab open.
+    const follow = () => {
+      const { hash } = window.location;
+      const named = hash === "" || hash === "#" ? "metrics" : tabFromHash(hash);
+      if (named) setTab(named);
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
   }, []);
 
   const selectTab = (value: string | null) => {
-    const id = tabFromHash(value ?? "");
-    if (!id) return;
-    setTab(id);
-    window.history.replaceState(null, "", `#${id}`);
+    if (value !== "metrics" && value !== "code") return;
+    setTab(value);
+    window.history.replaceState(null, "", `#${value}`);
   };
 
   const pick = (kind: SourceKind) => {
@@ -102,22 +106,54 @@ export function App() {
   };
 
   const discovery = session?.discovery?.document ?? null;
-  const feed = session?.feed ?? null;
   const lastRun = session?.runs.at(-1);
-  const series = session ? buildSeries(session.effectiveRecords(), session.methodologyDocs) : [];
+  // Kept while a retry runs, so "Try again" keeps keyboard focus.
+  const failedStep =
+    lastRun?.outcome === "fail" ? lastRun.steps.find((s) => s.status === "fail") : undefined;
+  // An unknown ?feed_id= is a choice to make again, not an outage. A feed that
+  // is no longer listed counts as unknown too, so the picker comes back.
+  const unknownFeed = failedStep?.id === "keys" && feedId !== null;
+  const feed = unknownFeed ? null : (session?.feed ?? null);
+  const series = session
+    ? buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
+    : [];
   const latest = series
-    .flatMap((s) => s.points.map((p) => p.item.as_of))
+    .flatMap((s) => s.points.filter((p) => p.effective).map((p) => p.item.as_of))
     .sort()
     .at(-1);
-  const failedStep = lastRun?.steps.find((s) => s.status === "fail");
+  const unreadable = [
+    ...(session?.records ?? [])
+      .filter((r) => r.verification.item === null)
+      .map((r) => ({ key: r.key, name: r.key, verification: r.verification })),
+    ...[...(session?.rejected ?? [])].map(([json, verification]) => ({
+      key: json,
+      name: "an item without a usable item_id",
+      verification,
+    })),
+  ];
+  const publisher = discovery?.publisher.display_name ?? "";
+  const byline = [
+    feed?.title.startsWith(publisher) ? null : publisher,
+    latest ? `Updated ${formatDate(latest)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
-
-  const status = feedStatus(session, busy);
+  // Once a poll has succeeded, its steps stay one click away, even for an empty feed.
+  const showStatus = busy || Boolean(session?.state);
+  const status = session && !busy ? storeStatus(session) : null;
+  const empty = unknownFeed
+    ? `No feed named "${feedId}". Pick one above.`
+    : lastRun?.outcome === "pick-feed"
+      ? "Pick a feed above."
+      : lastRun && lastRun.outcome !== "fail"
+        ? "No values yet."
+        : null;
 
   return (
     <Container size="lg" py="xl">
       <Group component="header" justify="space-between" mb={40}>
-        <Text fw={700}>
+        <Text fw={600}>
           CADF{" "}
           <Text span c="dimmed" fw={400}>
             Canton Asset Data Feed
@@ -153,37 +189,37 @@ export function App() {
           </form>
         ) : null}
 
-        {session ? (
+        {discovery || showStatus ? (
           <Group justify="space-between" align="flex-end" mb="lg">
-            {discovery ? (
-              <div>
-                <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
+            <div>
+              {feed ? (
+                <Group gap={4} wrap="nowrap">
+                  <Title order={2} fz={{ base: "h3", sm: "h2" }}>
+                    {feed.title}
+                  </Title>
+                  <InfoTip>
+                    Signed daily metrics, anchored on Canton. Your browser checks every value
+                    against what the publisher serves before showing it. It does not read the
+                    ledger.
+                  </InfoTip>
+                </Group>
+              ) : null}
+              {byline ? (
                 <Text c="dimmed" size="sm" mt={4}>
-                  {discovery.publisher.display_name} · {discovery.network}
-                  {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
+                  {byline}
                 </Text>
-              </div>
-            ) : (
-              <div />
-            )}
-            <Button
-              variant="light"
-              color={status.color}
-              onClick={drawer.open}
-              leftSection={busy ? <Loader size={14} color="gray" /> : null}
-            >
-              {status.label}
-            </Button>
+              ) : null}
+            </div>
+            {showStatus ? <StatusButton status={status} onClick={drawer.open} /> : null}
           </Group>
         ) : null}
 
-        {/* Several feeds to choose from, or a ?feed_id= that discovery does not list. */}
-        {discovery && (discovery.feeds.length > 1 || (feedId !== null && !feed && !busy)) ? (
+        {discovery && (discovery.feeds.length > 1 || (feedId !== null && feed === null)) ? (
           <Select
             label="Feed"
             placeholder="Pick a feed"
             data={discovery.feeds.map((f) => ({ value: f.feed_id, label: f.title }))}
-            value={feed?.feed_id ?? feedId}
+            value={feed?.feed_id ?? null}
             onChange={(id) => setSelection({ ...selection, feedId: id })}
             allowDeselect={false}
             maw={360}
@@ -191,16 +227,24 @@ export function App() {
           />
         ) : null}
 
-        {failedStep && !busy ? (
-          <Alert
-            color="red"
-            title={lastRun?.outcome === "fail" ? "The consumer stopped" : "Some items failed"}
-            mb="lg"
-          >
-            <Text size="sm">{failedStep.summary}</Text>
-            <Anchor component="button" size="sm" mt={4} onClick={drawer.open}>
-              See the steps
-            </Anchor>
+        {failedStep && !unknownFeed ? (
+          <Alert color="red" title="Could not read this feed" mb="lg">
+            {failureAdvice(failedStep, source.kind === "custom")}
+            <Group gap="xs" mt="sm">
+              <Button
+                size="xs"
+                variant="default"
+                aria-disabled={busy}
+                onClick={() => {
+                  if (!busy) run("again");
+                }}
+              >
+                {busy ? "Trying…" : "Try again"}
+              </Button>
+              <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
+                See the steps
+              </Button>
+            </Group>
           </Alert>
         ) : null}
 
@@ -217,7 +261,7 @@ export function App() {
                   <MetricCard
                     key={s.key}
                     series={s}
-                    latestDate={latest && dateOf(latest)}
+                    latest={latest}
                     onOpen={() => setOpenSeries(s.key)}
                   />
                 ))}
@@ -225,22 +269,23 @@ export function App() {
             ) : busy ? (
               <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
                 {[1, 2, 3].map((n) => (
-                  <Skeleton key={n} h={170} radius="md" />
+                  <Skeleton key={n} h={150} radius="md" />
                 ))}
               </SimpleGrid>
-            ) : (
-              <Card withBorder padding="xl">
-                <Text c="dimmed" ta="center">
-                  {!session
-                    ? "Enter a publisher's base URL above."
-                    : lastRun?.outcome === "pick-feed"
-                      ? "This publisher lists several feeds. Pick one above."
-                      : lastRun?.outcome === "fail"
-                        ? "Nothing to show: the feed could not be read and verified."
-                        : "No verified values yet."}
-                </Text>
-              </Card>
-            )}
+            ) : empty ? (
+              <Text c="dimmed" ta="center" py="xl">
+                {empty}
+              </Text>
+            ) : null}
+            {unreadable.length > 0 ? (
+              <Stack gap={4} mt="md">
+                {unreadable.map((r) => (
+                  <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+                    Could not read {r.name}: {r.verification.checks.schema.problems[0] ?? "invalid"}
+                  </Text>
+                ))}
+              </Stack>
+            ) : null}
           </Tabs.Panel>
 
           <Tabs.Panel value="code" pt="lg">
@@ -254,7 +299,8 @@ export function App() {
 
       <Stack component="footer" gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
-          Verified by your browser from what the publisher serves; not checked on Canton.
+          Runs a CADF consumer in your browser. It checks what the publisher serves and does not
+          query a Canton node; the Code tab's command line shows the on-ledger check.
         </Text>
         <Group gap="md" justify="center">
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
@@ -263,16 +309,13 @@ export function App() {
           <Anchor size="xs" href={`${REPO}/blob/main/docs/consuming.md`}>
             Consuming guide
           </Anchor>
-          <Anchor size="xs" href={LEDGER_CHECK_URL}>
-            Check on Canton
-          </Anchor>
           <Anchor size="xs" href={`${REPO}/tree/main/demo`}>
             Source
           </Anchor>
         </Group>
       </Stack>
 
-      {/* Announces each step as it runs and the result when the run ends. */}
+      {/* Announces each step as it runs, then how the run ended. */}
       <VisuallyHidden role="status" aria-live="polite">
         {busy
           ? (steps.find((s) => s.status === "running")?.title ?? "Verifying")
@@ -280,9 +323,9 @@ export function App() {
             ? runFinishedLine(lastRun.run, lastRun.outcome)
             : ""}
       </VisuallyHidden>
-
       <MetricDetail
         series={series.find((s) => s.key === openSeries) ?? null}
+        declarations={declarationsOf(session?.archives.values() ?? [])}
         onClose={() => setOpenSeries(null)}
       />
       <VerifyDrawer
@@ -290,11 +333,34 @@ export function App() {
         onClose={drawer.close}
         steps={steps}
         busy={busy}
-        finished={lastRun && !busy ? runFinishedLine(lastRun.run, lastRun.outcome) : null}
-        canPollAgain={(session?.state ?? null) !== null}
-        onRun={run}
+        canPollAgain={Boolean(session?.state)}
+        onPollAgain={() => run("again")}
         onRestart={restart}
       />
     </Container>
+  );
+}
+
+const STATUS_COLOR = { ok: "teal", warn: "yellow", fail: "red" } as const;
+
+/** The one status on the page: what the store holds, coloured by state. Opens the steps. */
+function StatusButton({ status, onClick }: { status: StoreStatus | null; onClick: () => void }) {
+  const label =
+    status === null
+      ? "Verifying…"
+      : status.tone === "fail"
+        ? `${plural(status.count, "item")} not verified`
+        : status.tone === "warn"
+          ? "Verified with warnings"
+          : `${plural(status.count, "item")} verified`;
+  return (
+    <Button
+      variant="light"
+      color={status ? STATUS_COLOR[status.tone] : "gray"}
+      onClick={onClick}
+      leftSection={status ? null : <Loader size={14} color="gray" />}
+    >
+      {label}
+    </Button>
   );
 }
