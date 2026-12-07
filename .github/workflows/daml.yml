@@ -36,8 +36,8 @@ env:
   # Keep in step with sdk-version in daml/daml.yaml and daml/test/daml.yaml.
   DAML_SDK_VERSION: 3.4.11
   # The release this version must upgrade, and a commit whose daml/ builds it.
-  PREVIOUS_DAML_VERSION: 0.1.0
-  PREVIOUS_DAML_COMMIT: 87f00b270623d6c0d44961bb17bdde5fd7206a12
+  PREVIOUS_DAML_VERSION: 0.2.0
+  PREVIOUS_DAML_COMMIT: 31471ff68d113937b69d65dcd013f339a7f6fe40
 
 jobs:
   build-test:

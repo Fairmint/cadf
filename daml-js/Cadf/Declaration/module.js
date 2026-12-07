@@ -13,6 +13,18 @@ var damlTypes = require('@daml/types');
 var pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69 = require('../../deps/ghc-stdlib-DA-Internal-Template-1.0.0');
 
 
+exports.CadfDeclaration_Advance = {
+  decoder: damlTypes.lazyMemo(function () { return jtv.object({next: exports.CadfDeclaration.decoder, }); }),
+  encode: function (__typed__) {
+  return {
+    next: exports.CadfDeclaration.encode(__typed__.next),
+  };
+}
+,
+};
+
+
+
 exports.CadfDeclaration_Check = {
   decoder: damlTypes.lazyMemo(function () { return jtv.object({checker: damlTypes.Party.decoder, }); }),
   encode: function (__typed__) {
@@ -28,10 +40,10 @@ exports.CadfDeclaration_Check = {
 exports.CadfDeclaration = damlTypes.assembleTemplate(
 {
   templateId: '#cadf-declaration:Cadf.Declaration:CadfDeclaration',
-  templateIdWithPackageId: 'f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration',
+  templateIdWithPackageId: '61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7:Cadf.Declaration:CadfDeclaration',
   keyDecoder: damlTypes.lazyMemo(function () { return jtv.constant(undefined); }),
   keyEncode: function () { throw 'EncodeError'; },
-  decoder: damlTypes.lazyMemo(function () { return jtv.object({publisher: damlTypes.Party.decoder, observers: damlTypes.List(damlTypes.Party).decoder, feedId: damlTypes.Text.decoder, asOf: damlTypes.Time.decoder, specVersion: damlTypes.Text.decoder, profiles: damlTypes.List(damlTypes.Text).decoder, methodologyHash: damlTypes.Text.decoder, mode: exports.Mode.decoder, merkleRoot: damlTypes.Text.decoder, items: damlTypes.List(damlTypes.Text).decoder, signingKeyId: damlTypes.Text.decoder, supersedes: jtv.Decoder.withDefault(null, damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).decoder), }); }),
+  decoder: damlTypes.lazyMemo(function () { return jtv.object({publisher: damlTypes.Party.decoder, observers: damlTypes.List(damlTypes.Party).decoder, feedId: damlTypes.Text.decoder, asOf: damlTypes.Time.decoder, specVersion: damlTypes.Text.decoder, profiles: damlTypes.List(damlTypes.Text).decoder, methodologyHash: damlTypes.Text.decoder, mode: exports.Mode.decoder, merkleRoot: damlTypes.Text.decoder, items: damlTypes.List(damlTypes.Text).decoder, signingKeyId: damlTypes.Text.decoder, supersedes: jtv.Decoder.withDefault(null, damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).decoder), history: jtv.Decoder.withDefault(null, damlTypes.Optional(exports.History).decoder), }); }),
   encode: function (__typed__) {
   return {
     publisher: damlTypes.Party.encode(__typed__.publisher),
@@ -46,17 +58,10 @@ exports.CadfDeclaration = damlTypes.assembleTemplate(
     items: damlTypes.List(damlTypes.Text).encode(__typed__.items),
     signingKeyId: damlTypes.Text.encode(__typed__.signingKeyId),
     supersedes: damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).encode(__typed__.supersedes),
+    history: damlTypes.Optional(exports.History).encode(__typed__.history),
   };
 }
 ,
-  Archive: {
-    template: function () { return exports.CadfDeclaration; },
-    choiceName: 'Archive',
-    argumentDecoder: damlTypes.lazyMemo(function () { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.decoder; }),
-    argumentEncode: function (__typed__) { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.encode(__typed__); },
-    resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.Unit.decoder; }),
-    resultEncode: function (__typed__) { return damlTypes.Unit.encode(__typed__); },
-  },
   CadfDeclaration_Check: {
     template: function () { return exports.CadfDeclaration; },
     choiceName: 'CadfDeclaration_Check',
@@ -65,12 +70,42 @@ exports.CadfDeclaration = damlTypes.assembleTemplate(
     resultDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration.decoder; }),
     resultEncode: function (__typed__) { return exports.CadfDeclaration.encode(__typed__); },
   },
+  Archive: {
+    template: function () { return exports.CadfDeclaration; },
+    choiceName: 'Archive',
+    argumentDecoder: damlTypes.lazyMemo(function () { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.decoder; }),
+    argumentEncode: function (__typed__) { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.encode(__typed__); },
+    resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.Unit.decoder; }),
+    resultEncode: function (__typed__) { return damlTypes.Unit.encode(__typed__); },
+  },
+  CadfDeclaration_Advance: {
+    template: function () { return exports.CadfDeclaration; },
+    choiceName: 'CadfDeclaration_Advance',
+    argumentDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration_Advance.decoder; }),
+    argumentEncode: function (__typed__) { return exports.CadfDeclaration_Advance.encode(__typed__); },
+    resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.ContractId(exports.CadfDeclaration).decoder; }),
+    resultEncode: function (__typed__) { return damlTypes.ContractId(exports.CadfDeclaration).encode(__typed__); },
+  },
 }
 
 );
 
 
-damlTypes.registerTemplate(exports.CadfDeclaration, ['f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85', '#cadf-declaration']);
+damlTypes.registerTemplate(exports.CadfDeclaration, ['61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7', '#cadf-declaration']);
+
+
+
+exports.History = {
+  decoder: damlTypes.lazyMemo(function () { return jtv.object({size: damlTypes.Int.decoder, root: damlTypes.Text.decoder, previous: jtv.Decoder.withDefault(null, damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).decoder), }); }),
+  encode: function (__typed__) {
+  return {
+    size: damlTypes.Int.encode(__typed__.size),
+    root: damlTypes.Text.encode(__typed__.root),
+    previous: damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).encode(__typed__.previous),
+  };
+}
+,
+};
 
 
 

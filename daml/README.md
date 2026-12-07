@@ -1,8 +1,9 @@
 # CadfDeclaration
 
 The on-ledger anchor of a CADF snapshot: one Daml template, `Cadf.Declaration:CadfDeclaration`,
-with one nonconsuming choice (`CadfDeclaration_Check`, since 0.2.0) and no dependency beyond
-`daml-prim` and `daml-stdlib`, so the DAR is small and vets on any participant. Section 6 of the
+with a nonconsuming check choice (`CadfDeclaration_Check`, since 0.2.0), a consuming advance
+choice (`CadfDeclaration_Advance`, since 0.3.0) and no dependency beyond `daml-prim` and
+`daml-stdlib`, so the DAR is small and vets on any participant. Section 6 of the
 [CADF specification](../spec/SPEC.md#6-declaration-and-anchor) says how a publisher fills it.
 
 ## Layout
@@ -29,10 +30,32 @@ with one nonconsuming choice (`CadfDeclaration_Check`, since 0.2.0) and no depen
 | `items` | `[Text]` | Empty in `Root` mode, non-empty in `Full` mode |
 | `signingKeyId` | `Text` | Key that signs the served items |
 | `supersedes` | `Optional (ContractId CadfDeclaration)` | Set on a correction |
+| `history` | `Optional History` (since 0.3.0) | The feed's log as of this declaration; at least one entry, root 64 lowercase hexadecimal characters |
 
-The publisher never archives a declaration. The template cannot stop a signatory from archiving
-its own contract, so this is a publisher rule, and a validator reports a declaration that is no
-longer active.
+`History` has `size` (entries in the log, this declaration's included), `root` (the log's
+RFC 6962 root over every snapshot root of the feed, in order, this declaration's last) and
+`previous` (the declaration this one replaced through `CadfDeclaration_Advance`, if any).
+
+Every snapshot must stay confirmable on the ledger for the life of the feed. A declaration
+without a history does that by staying active: the publisher never archives it. The template
+cannot stop a signatory from archiving its own contract, so this is a publisher rule, and a
+validator reports such a declaration once it is no longer active. A declaration with a history
+does it through the feed's one active declaration, whose log commits to every earlier snapshot
+root.
+
+## Advance choice
+
+`choice CadfDeclaration_Advance : ContractId CadfDeclaration with next : CadfDeclaration`,
+controlled by the publisher, archives the declaration and creates `next` in the same transaction.
+It refuses a `next` that names another publisher or feed, carries no history, or whose
+`history.previous` is not the declaration being advanced; when the current declaration has a
+history, `next`'s log must be exactly one entry longer. A declaration without a history (every
+declaration created before 0.3.0) can advance into a log of any size, which is how a feed's
+existing declarations move into one.
+
+The log's root is not checked on the ledger: building and checking RFC 6962 trees is the
+validator's job, against the archived snapshots. The choice checks what the ledger can: that the
+publisher keeps one chain per feed that grows by one entry at a time.
 
 ## Check choice
 
@@ -73,8 +96,8 @@ runs the tests), then:
 ```bash
 dpm build --all             # from this directory
 (cd test && dpm test)       # Daml Script tests
-sha256sum .daml/dist/cadf-declaration-0.2.0.dar
-dpm inspect-dar --json .daml/dist/cadf-declaration-0.2.0.dar | jq -r .main_package_id
+sha256sum .daml/dist/cadf-declaration-0.3.0.dar
+dpm inspect-dar --json .daml/dist/cadf-declaration-0.3.0.dar | jq -r .main_package_id
 ```
 
 The build is reproducible: the same source and SDK version give the same bytes, so a rebuild must
@@ -96,8 +119,16 @@ CI rebuilds the DAR on every push and fails unless its SHA-256 and package id ar
 | --- | --- | --- | --- |
 | 0.1.0 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
 | 0.2.0 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
+| 0.3.0 | `cadf-declaration-0.3.0.dar` | `190fcf59f6a62c13eb3607e4b355b381f7fe363709a2cb8de26e91007939b70b` | `61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7` |
 
 0.2.0 adds `CadfDeclaration_Check` and upgrades 0.1.0: fields and `ensure` are unchanged.
+
+0.3.0 adds the trailing optional field `history`, the type `History`, the choice
+`CadfDeclaration_Advance` and an `ensure` rule on `history`, and upgrades 0.2.0. A declaration
+created under 0.1.0 or 0.2.0 has no history, so the new rule holds for it (`dpm upgrade-check`
+warns that the precondition changed; the rule adds nothing for those). Not yet in the
+specification's section 15, so validators do not accept a declaration created under it yet: vet it
+on a participant only after the specification lists it.
 
 A tag `daml-v<version>` attaches the DAR and a `SHA256SUMS` file to the GitHub release
 ([`../.github/workflows/daml.yml`](../.github/workflows/daml.yml)).

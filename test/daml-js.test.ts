@@ -26,11 +26,11 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(lookupTemplate(`${bindings.packageId}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
   });
 
-  it("has Archive and the nonconsuming check as its only choices", () => {
+  it("has Archive, the check and the advance as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
     );
-    expect(choices.sort()).toEqual(["Archive", "CadfDeclaration_Check"]);
+    expect(choices.sort()).toEqual(["Archive", "CadfDeclaration_Advance", "CadfDeclaration_Check"]);
   });
 
   it("decodes a declaration's create arguments", () => {
@@ -47,7 +47,16 @@ describe("@fairmint/cadf/daml-js", () => {
       items: [],
       signingKeyId: "key",
       supersedes: null,
+      history: null,
     };
     expect(template.decoder.runWithException(args)).toEqual(args);
+    const withHistory = {
+      ...args,
+      history: { size: "2", root: "2".repeat(64), previous: "00ab" },
+    };
+    expect(template.decoder.runWithException(withHistory)).toEqual(withHistory);
+    // A declaration created before 0.3.0 has no history member at all.
+    const { history: _, ...before030 } = args;
+    expect(template.decoder.runWithException(before030)).toEqual(args);
   });
 });

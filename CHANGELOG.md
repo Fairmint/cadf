@@ -11,6 +11,12 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+Changed:
+
+- `@fairmint/cadf/daml-js` is generated from `cadf-declaration` 0.3.0: `CadfDeclaration` gains the
+  optional `history` field, the `History` type and the `CadfDeclaration_Advance` choice. Nothing
+  in the library uses them yet; the specification change that does is under review.
+
 Fixed:
 
 - The ledger check accepts a declaration created under any released `cadf-declaration`, not only
