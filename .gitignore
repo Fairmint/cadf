@@ -8,3 +8,5 @@ coverage/
 daml/.daml/
 daml/test/.daml/
 daml/test/test-results.xml
+daml/upgrade-test/.daml/
+daml/upgrade-test/dars/

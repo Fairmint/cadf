@@ -3,11 +3,19 @@
 
 -- | The on-ledger anchor of one Canton Asset Data Feed (CADF) snapshot.
 --
--- One template. The publisher creates one declaration per snapshot revision
--- and never archives it (a publisher rule: a signatory can always archive its
--- own contract, so validators report a declaration that is no longer active).
--- A correction is a new declaration whose `supersedes` names the one it
--- corrects; the superseded declaration stays active.
+-- One template, one declaration per snapshot revision. A correction is a new
+-- declaration whose `supersedes` names the one it corrects.
+--
+-- Every snapshot must stay confirmable on the ledger for the life of the
+-- feed. Since 0.3.0 a declaration can carry a `history`: the root and size of
+-- an append-only log of every snapshot root of the feed so far, its own last.
+-- The publisher then keeps one active declaration per feed and creates the
+-- next one with `CadfDeclaration_Advance`, which archives the current one; a
+-- past snapshot is confirmed through the active declaration's log. A
+-- declaration without a history stays active instead. The log is built and
+-- checked off the ledger (RFC 6962, like the snapshot's own tree); the choice
+-- checks the parts the ledger can: same publisher and feed, one entry more,
+-- and a link back to the declaration it replaces.
 --
 -- Its one choice, `CadfDeclaration_Check` (since 0.2.0), lets any party read
 -- a declaration on the ledger: a party that is not an observer exercises it
@@ -18,8 +26,10 @@
 -- is nonconsuming and creates nothing.
 module Cadf.Declaration
   ( Mode (..)
+  , History (..)
   , CadfDeclaration (..)
   , CadfDeclaration_Check (..)
+  , CadfDeclaration_Advance (..)
   , isSha256Hex
   ) where
 
@@ -31,6 +41,21 @@ data Mode
     -- ^ Only the Merkle root; `items` is empty.
   | Full
     -- ^ The root and every canonical item, in leaf order.
+  deriving (Eq, Show)
+
+-- | The feed's history as of a declaration (since 0.3.0): an append-only log
+-- of the snapshot roots of every declaration of the feed, in order, this
+-- declaration's last.
+data History = History
+  with
+    size : Int
+      -- ^ Number of entries in the log, this declaration's included. At
+      -- least 1.
+    root : Text
+      -- ^ The log's root, 64 lowercase hex characters.
+    previous : Optional (ContractId CadfDeclaration)
+      -- ^ The declaration this one replaced through
+      -- `CadfDeclaration_Advance`; none for the first.
   deriving (Eq, Show)
 
 -- | True when the text is exactly 64 lowercase hexadecimal characters, the
@@ -68,6 +93,9 @@ template CadfDeclaration
       -- ^ Id of the key that signs the served items.
     supersedes : Optional (ContractId CadfDeclaration)
       -- ^ On a correction, the declaration this one corrects.
+    history : Optional History
+      -- ^ Since 0.3.0: the feed's log as of this declaration. None on a
+      -- declaration that stays active for good.
   where
     signatory publisher
     observer observers
@@ -78,6 +106,9 @@ template CadfDeclaration
         && (case mode of
               Root -> null items
               Full -> not (null items))
+        && (case history of
+              None -> True
+              Some h -> h.size >= 1 && isSha256Hex h.root)
 
     -- | Returns the declaration as the ledger holds it, to any party.
     --
@@ -94,3 +125,29 @@ template CadfDeclaration
       controller checker
       do
         pure this
+
+    -- | Replaces this declaration with the feed's next one (since 0.3.0):
+    -- archives this one and creates `next`, in one transaction.
+    --
+    -- `next` must name the same publisher and feed and carry a history that
+    -- links back to this declaration. When this declaration has a history,
+    -- `next`'s log is one entry longer. A declaration created before 0.3.0
+    -- (or without a history) can advance into a log of any size, which is how
+    -- a feed's existing declarations move into one. The log's root is not
+    -- checked here: validators check it against the archived snapshots.
+    choice CadfDeclaration_Advance : ContractId CadfDeclaration
+      with
+        next : CadfDeclaration
+          -- ^ The declaration to create in this one's place.
+      controller publisher
+      do
+        assertMsg "next must have the same publisher" (next.publisher == publisher)
+        assertMsg "next must be for the same feed" (next.feedId == feedId)
+        nextHistory <- case next.history of
+          Some h -> pure h
+          None -> abort "next must carry a history"
+        assertMsg "next must name this declaration as previous" (nextHistory.previous == Some self)
+        case history of
+          Some h -> assertMsg "next's log must be one entry longer" (nextHistory.size == h.size + 1)
+          None -> pure ()
+        create next

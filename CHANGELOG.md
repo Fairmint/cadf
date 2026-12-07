@@ -11,6 +11,21 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.8.0
+
+Not backward compatible: a minor version (0.x), not a patch. `spec_version` stays `0.1`.
+
+Changed:
+
+- `@fairmint/cadf/daml-js` is generated from `cadf-declaration` 0.3.0: `CadfDeclaration` gains the
+  optional `history` field, the `History` type and the `CadfDeclaration_Advance` choice. Nothing
+  in the library uses them yet; the specification change that does is under review. TypeScript
+  that builds a `CadfDeclaration` must now give `history` (`null` for none). Decoding a declaration
+  created under 0.1.0 or 0.2.0, which has no `history`, gives `history: null`.
+- The template is registered under the package id of every released `cadf-declaration`, not only
+  the one it was generated from, so a declaration the ledger reports under 0.1.0 or 0.2.0 still
+  resolves with `lookupTemplate`.
+
 Fixed:
 
 - The ledger check accepts a declaration created under any released `cadf-declaration`, not only
