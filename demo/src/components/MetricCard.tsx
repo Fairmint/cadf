@@ -1,20 +1,34 @@
 import { Sparkline } from "@mantine/charts";
 import { Box, Card, Text } from "@mantine/core";
-import { formatDate, formatValue, heldState } from "../lib/format";
+import { dateOf, formatDate, formatValue, heldState } from "../lib/format";
 import type { Series } from "../lib/series";
 
-/** One metric at a glance: its latest usable value and its history. Click for the details. */
-export function MetricCard({ series, onOpen }: { series: Series; onOpen: () => void }) {
+/**
+ * One metric at a glance: its latest usable value and its history. Click for the details.
+ * `latest` is the feed's newest snapshot (`as_of`).
+ */
+export function MetricCard({
+  series,
+  latest: feedLatest,
+  onOpen,
+}: {
+  series: Series;
+  latest: string | undefined;
+  onOpen: () => void;
+}) {
   const latest = series.points.filter((p) => p.effective).at(-1)?.item;
   const failed = series.points.filter((p) => !p.effective);
-  // A date line only when it says something: the value is held (or may be), or a value failed.
+  // A date line only when it says something: the value is held (or may be), it is
+  // older than the feed's newest snapshot (no longer served, or another unit), or a value failed.
   const held = latest ? heldState(latest).held : false;
   const heldLine =
     held === null
       ? "Held state unknown"
       : held && latest
         ? `Held since ${formatDate(latest.release.value_as_of)}`
-        : null;
+        : latest && feedLatest && dateOf(latest.as_of) < dateOf(feedLatest)
+          ? `As of ${formatDate(latest.release.value_as_of)}`
+          : null;
   const notVerified =
     failed.length === 1
       ? `${formatDate(failed[0].item.release.value_as_of)} not verified`

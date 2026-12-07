@@ -261,7 +261,12 @@ export function App() {
             {series.length > 0 ? (
               <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
                 {series.map((s) => (
-                  <MetricCard key={s.key} series={s} onOpen={() => setOpenSeries(s.key)} />
+                  <MetricCard
+                    key={s.key}
+                    series={s}
+                    latest={latest}
+                    onOpen={() => setOpenSeries(s.key)}
+                  />
                 ))}
               </SimpleGrid>
             ) : busy ? (

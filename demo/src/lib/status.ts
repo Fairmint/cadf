@@ -8,7 +8,10 @@ import { type ConsumerSession, checkCoverage, type Step } from "./session";
 export type StoreStatus =
   /** Some items cannot be used: they failed a check, failed their archive, conflict, or have no item_id. */
   | { readonly tone: "fail"; readonly count: number }
-  /** Every item passed, but a check did not run on some, or a supersession is unsigned. */
+  /**
+   * Every item passed, but a check did not run on some, a supersession is
+   * unsigned, or an archive failed on a snapshot no stored item binds to.
+   */
   | { readonly tone: "warn" }
   /** Every item passed every check; `count` values can be used. */
   | { readonly tone: "ok"; readonly count: number };
@@ -30,7 +33,10 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
   const unreadable = session.rejected.size;
   if (bad.size + unreadable > 0) return { tone: "fail", count: bad.size + unreadable };
   const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
-  if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0) return { tone: "warn" };
+  // Kept per date across polls, so a quiet poll does not hide it.
+  const archiveFailed = [...session.archives.values()].some((a) => !a.ok);
+  if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0 || archiveFailed)
+    return { tone: "warn" };
   return { tone: "ok", count: session.effectiveIds().size };
 }
 

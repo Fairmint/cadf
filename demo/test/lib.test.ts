@@ -204,7 +204,13 @@ function record(
     item_id: id(over.revision ?? 1),
     ...(over.revision ? { replaces: id(over.revision - 1) } : {}),
   };
-  return { key: it.item_id, raw: {}, verification: { item: it }, outcome } as unknown as ItemRecord;
+  return {
+    key: it.item_id,
+    raw: {},
+    verification: { item: it, ok: outcome === "added" },
+    archiveProblems: [],
+    outcome,
+  } as unknown as ItemRecord;
 }
 
 describe("buildSeries", () => {
@@ -314,6 +320,22 @@ describe("buildSeries", () => {
       series.map((s) => s.points.map((p) => [p.item.release.value_as_of, p.effective])),
     ).toEqual(expect.arrayContaining([[["2026-12-01", true]], [["2026-12-05", true]]]));
     expect(series).toHaveLength(2);
+  });
+
+  it("retires a value only along links a verified copy signed", () => {
+    // X failed on its own. A failed copy B claims to replace X; a usable C replaces B.
+    const x = record({ as_of: "2026-12-02T23:59:59Z" });
+    const b = record({ as_of: "2026-12-01T23:59:59Z" });
+    const c = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 });
+    const bItem = b.verification.item as { replaces?: string };
+    bItem.replaces = x.key;
+    (b.verification as { ok: boolean }).ok = false;
+    const [series] = buildSeries([x, b, c], ids([c]), methodologies);
+    // X stays a failure on the chart; only B, which C replaced, is retired.
+    expect(series?.points.map((p) => [p.item.item_id, p.effective])).toEqual([
+      [c.key, true],
+      [x.key, false],
+    ]);
   });
 
   it("never starts a series for a tampered unit when nothing is usable", () => {

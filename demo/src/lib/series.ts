@@ -66,19 +66,33 @@ export function buildSeries(
   methodologies: ReadonlyMap<string, MethodologyFetch>,
 ): Series[] {
   const copies = new Map<unknown, JsonObject[]>();
-  for (const { raw } of records) copies.set(raw.item_id, [...(copies.get(raw.item_id) ?? []), raw]);
-  const replacesOf = new Map<string, string>();
-  // Values a usable correction replaced: not failures, and their correction stands for them.
-  const corrected = new Set<string>();
-  for (const { verification } of records) {
-    const item = verification.item;
-    if (item?.replaces !== undefined) replacesOf.set(item.item_id, item.replaces);
+  for (const { raw } of records) {
+    const held = copies.get(raw.item_id);
+    if (held) held.push(raw);
+    else copies.set(raw.item_id, [raw]);
   }
-  // Every earlier revision in a usable correction's chain.
+  // Every `replaces` link, to order points; only links a copy that passed every
+  // check signed retire a value (as ItemStore does): a failed copy's is unsigned.
+  const replacesOf = new Map<string, string>();
+  const signedReplacesOf = new Map<string, string>();
+  for (const { verification, archiveProblems } of records) {
+    const item = verification.item;
+    if (item?.replaces === undefined) continue;
+    replacesOf.set(item.item_id, item.replaces);
+    if (verification.ok && archiveProblems.length === 0)
+      signedReplacesOf.set(item.item_id, item.replaces);
+  }
+  // Values a usable correction replaced, along its chain of signed links: not
+  // failures, and their correction stands for them.
+  const corrected = new Set<string>();
   for (const { verification, outcome } of records) {
     const item = verification.item;
     if (!item || outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
-    for (let id = item.replaces; id !== undefined && !corrected.has(id); id = replacesOf.get(id))
+    for (
+      let id = item.replaces;
+      id !== undefined && !corrected.has(id);
+      id = signedReplacesOf.get(id)
+    )
       corrected.add(id);
   }
   // The units each metric's usable values use, with their dates, oldest first;
@@ -91,10 +105,9 @@ export function buildSeries(
     const base = seriesKey(item);
     if (!firstUnit.has(base)) firstUnit.set(base, item.unit);
     if (outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
-    usableUnits.set(base, [
-      ...(usableUnits.get(base) ?? []),
-      { unit: item.unit, date: item.release.value_as_of },
-    ]);
+    const units = usableUnits.get(base) ?? [];
+    units.push({ unit: item.unit, date: item.release.value_as_of });
+    usableUnits.set(base, units);
   }
   for (const units of usableUnits.values()) units.sort((a, b) => (a.date < b.date ? -1 : 1));
   // A usable value keeps its unit. A failed copy's unit may have been tampered

@@ -37,6 +37,16 @@ describe("storeStatus", () => {
     expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 
+  it("warns while a date's archive failed on a snapshot no item binds to", async () => {
+    const session = new ConsumerSession(BASE, null, fakePublisher().fetch);
+    await session.run("first");
+    const [date, archive] = [...session.archives][0] ?? [];
+    if (!date || !archive) throw new Error("no archive");
+    session.archives.set(date, { ...archive, ok: false });
+    await session.run("again");
+    expect(storeStatus(session).tone).toBe("warn");
+  });
+
   it("keeps reporting a tampered copy after a poll that brings nothing new", async () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, null, pub.fetch);
