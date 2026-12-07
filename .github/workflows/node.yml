@@ -149,10 +149,6 @@ jobs:
           bun install --frozen-lockfile
           bun install --frozen-lockfile --cwd demo
 
-      # The demo's tests run examples/cadf-consumer.mjs against the package build.
-      - name: Build the package
-        run: bun run build
-
       - name: Typecheck
         working-directory: demo
         run: bun run typecheck

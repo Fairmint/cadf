@@ -1,76 +1,71 @@
 /**
- * The code the Integrate tab shows, filled in with the feed the reader
- * picked. The Node script is `examples/cadf-consumer.mjs`, checked in, type
- * checked and run by the tests; only its two defaults change here.
+ * The code the Code tab shows, filled in with the feed the reader picked.
+ * The JavaScript snippets are the files in `examples/`, which the tests run
+ * as they are; only their `BASE_URL` and `FEED_ID` values change here.
  */
-import consumerScript from "../../examples/cadf-consumer.mjs?raw";
-import { DEVNET_BASE_URL } from "./source";
+import browserSource from "../../examples/browser.mjs?raw";
+import consumerSource from "../../examples/cadf-consumer.mjs?raw";
+import quickstartSource from "../../examples/quickstart.mjs?raw";
 
-const BASE_LINE = `const BASE_URL = process.env.CADF_BASE_URL || "${DEVNET_BASE_URL}";`;
-const FEED_LINE = `const FEED_ID = process.env.CADF_FEED_ID || "";`;
+/** The values the example files carry: the specification's example publisher. */
+export const EXAMPLE_BASE_URL = "https://feed.example.com";
+export const EXAMPLE_FEED_ID = "example-equity";
 
-/** A JavaScript string literal for `value`. */
-function literal(value: string): string {
-  return JSON.stringify(value);
-}
+const BASE_LINE = /^(const BASE_URL = .*)"https:\/\/feed\.example\.com";$/m;
+const FEED_LINE = /^(const FEED_ID = .*)"example-equity";$/m;
 
-/** The Node consumer script with `baseUrl` and `feedId` as its defaults. */
-export function nodeConsumerScript(baseUrl: string, feedId: string | null): string {
-  if (!consumerScript.includes(BASE_LINE) || !consumerScript.includes(FEED_LINE))
-    throw new Error("examples/cadf-consumer.mjs no longer has its BASE_URL or FEED_ID line");
+/**
+ * `source` with `baseUrl` and `feedId` in its `BASE_URL` and `FEED_ID`
+ * lines. With no feed id the publisher's only feed is followed.
+ */
+export function fill(source: string, baseUrl: string, feedId: string | null): string {
+  if (!BASE_LINE.test(source) || !FEED_LINE.test(source))
+    throw new Error("an example no longer has its BASE_URL or FEED_ID line");
   // Callbacks, so `$&`, `$'` and the like in a value are inserted literally.
-  return consumerScript
-    .replace(BASE_LINE, () => `const BASE_URL = process.env.CADF_BASE_URL || ${literal(baseUrl)};`)
+  return source
+    .replace(BASE_LINE, (_, head: string) => `${head}${JSON.stringify(baseUrl)};`)
     .replace(
       FEED_LINE,
-      () => `const FEED_ID = process.env.CADF_FEED_ID || ${literal(feedId ?? "")};`,
+      (_, head: string) => `${head}${feedId === null ? "undefined" : JSON.stringify(feedId)};`,
     );
 }
 
-/**
- * A browser snippet: the Node script's steps through `syncFeed`, with the
- * cursor and the store in `localStorage`. `syncFeed` also checks again every
- * held copy that is not verified yet, so an item whose archive or methodology
- * fetch failed once is verified on a later run, after the cursor has moved on.
- */
-export function browserSnippet(baseUrl: string, feedId: string | null): string {
-  return `import { discover, ItemStore, selectFeed, syncFeed } from "@fairmint/cadf/consumer";
+export const quickstart = (baseUrl: string, feedId: string | null) =>
+  fill(quickstartSource, baseUrl, feedId);
 
-const BASE_URL = ${literal(baseUrl)};
-const FEED_ID = ${feedId === null ? "undefined" : literal(feedId)};
+export const dailyJob = (baseUrl: string, feedId: string | null) =>
+  fill(consumerSource, baseUrl, feedId);
 
-// Discovery first: the feed's URLs come from it. The publisher must allow
-// cross-origin reads (CORS) for a browser to fetch them.
-const discovery = await discover(BASE_URL);
-const feed = selectFeed(discovery, FEED_ID);
-const key = \`cadf:\${BASE_URL} \${feed.feed_id}\`;
-const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-const store = saved ? ItemStore.fromJSON(saved.store) : new ItemStore();
-
-// Poll from the stored cursor ("start" the first time); verify each item (schema, id,
-// Ed25519 signature, Merkle inclusion, methodology hash); bind it to its archived
-// snapshot; store it (replays skipped, conflicts flagged, signed corrections applied).
-// Held copies that failed earlier, say on a network error, are checked again too.
-const result = await syncFeed({ discovery, feed, store, state: saved?.poll ?? null });
-localStorage.setItem(key, JSON.stringify({ poll: result.state, store: store.toJSON() }));
-
-for (const id of result.newlyConflicted) console.warn(\`conflict: \${id}\`);
-// Page supersessions are not signed and retire nothing on their own; only a
-// verified correction's signed \`replaces\` does. Warn about every one held that it
-// does not back, from this poll or an earlier one (result.unconfirmedSupersessions
-// covers only the pages this poll read).
-for (const s of store.unconfirmedSupersessions())
-  console.warn(\`unconfirmed supersession: \${s.item_id} -> \${s.replaced_by}\`);
-const pending = store.pending().length;
-if (pending > 0) console.warn(\`\${pending} held copies not verified yet (checked again next run)\`);
-
-console.table(store.items().map((i) => ({ id: i.item_id, value: i.value, unit: i.unit })));
-`;
-}
+export const browserSnippet = (baseUrl: string, feedId: string | null) =>
+  fill(browserSource, baseUrl, feedId);
 
 /** `value` as one POSIX shell word: single quotes, embedded `'` as `'\\''`. */
 export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/** The plain HTTP calls, for a consumer in any language (curl and jq here). */
+export function httpRecipe(baseUrl: string, feedId: string | null): string {
+  const pick =
+    feedId === null
+      ? "jq -r '.feeds[0].feed_url'"
+      : `jq -r --arg id ${shellQuote(feedId)} '.feeds[] | select(.feed_id == $id) | .feed_url'`;
+  const feed = feedId === null ? "" : ` --feed ${shellQuote(feedId)}`;
+  return `BASE_URL=${shellQuote(baseUrl)}
+
+# 1. Discovery: the feeds, their URLs and the signing keys. Take every other URL from it.
+curl -s "$BASE_URL/.well-known/canton-asset-feed.json" > discovery.json
+FEED_URL=$(${pick} discovery.json)
+
+# 2. The items since your cursor: "start" the first time, then the "next" you saved.
+#    Follow "next" while "has_more" is true. Send If-None-Match with the page's ETag
+#    next time, and an idle poll is one 304 Not Modified.
+curl -s "$FEED_URL?since=start" | jq '{ next, has_more, items: [.items[] | { item_id, metric, value, unit, as_of }] }'
+
+# 3. Verify every item before you use it: its Ed25519 signature under a discovery key,
+#    its inclusion in the anchored Merkle root, its methodology hash and its archived
+#    snapshot. The steps are in spec/VERIFY.md; the cadf CLI runs every one of them:
+npx @fairmint/cadf validate "$BASE_URL"${feed} --since start`;
 }
 
 /** The CLI commands for the picked feed. */

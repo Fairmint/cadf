@@ -27,9 +27,10 @@ import { VerifyDrawer } from "./components/VerifyDrawer";
 import { LEDGER_CHECK_URL, runFinishedLine } from "./lib/canton";
 import { dateOf, formatDate } from "./lib/format";
 import { buildSeries } from "./lib/series";
+import { EXAMPLE_BASE_URL } from "./lib/snippets";
 import {
   baseUrlProblem,
-  DEVNET_BASE_URL,
+  EXAMPLE_FEED,
   normalizeBaseUrl,
   type Source,
   type SourceKind,
@@ -88,7 +89,7 @@ export function App() {
   const pick = (kind: SourceKind) => {
     const url = normalizeBaseUrl(draft);
     const baseUrl =
-      kind === "devnet" ? DEVNET_BASE_URL : kind === "custom" && !baseUrlProblem(url) ? url : "";
+      kind === "example" ? EXAMPLE_FEED.baseUrl : baseUrlProblem(url) === null ? url : "";
     setSelection({ source: { kind, baseUrl }, draft, feedId: null });
   };
 
@@ -127,8 +128,7 @@ export function App() {
           value={source.kind}
           onChange={(value) => pick(value as SourceKind)}
           data={[
-            { value: "devnet", label: "DevNet" },
-            { value: "mainnet", label: "MainNet" },
+            { value: "example", label: EXAMPLE_FEED.label },
             { value: "custom", label: "Custom URL" },
           ]}
         />
@@ -151,12 +151,6 @@ export function App() {
               </Button>
             </Group>
           </form>
-        ) : null}
-
-        {source.kind === "mainnet" ? (
-          <Alert title="MainNet is not live yet" mb="xl">
-            Pick DevNet to see a live feed, or enter any publisher's URL.
-          </Alert>
         ) : null}
 
         {session ? (
@@ -234,7 +228,7 @@ export function App() {
                   <Skeleton key={n} h={170} radius="md" />
                 ))}
               </SimpleGrid>
-            ) : source.kind === "mainnet" ? null : (
+            ) : (
               <Card withBorder padding="xl">
                 <Text c="dimmed" ta="center">
                   {!session
@@ -251,7 +245,7 @@ export function App() {
 
           <Tabs.Panel value="code" pt="lg">
             <CodePanel
-              baseUrl={source.baseUrl || "https://feed.example.com"}
+              baseUrl={source.baseUrl || EXAMPLE_BASE_URL}
               feedId={feed?.feed_id ?? feedId}
             />
           </Tabs.Panel>
