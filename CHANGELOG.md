@@ -3,9 +3,10 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
-Every merge to `main` publishes a release. A pull request that bumps `version` in `package.json`
-releases that version and moves the notes under "Unreleased" to a heading for it. Any other merge
-releases the next patch, and its notes stay under "Unreleased" until the next bump. The
+Merges to `main` publish releases. A pull request that bumps `version` in `package.json` releases
+that version and moves the notes under "Unreleased" to a heading for it. Any other merge that
+changes what ships releases the next patch, and its notes stay under "Unreleased" until the next
+bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
 ## Unreleased

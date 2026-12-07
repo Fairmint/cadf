@@ -307,15 +307,18 @@ reproduces the released SHA-256 and package id, and that `daml-js/` regenerates 
 
 ### npm package
 
-Every merge to `main` publishes a release.
+Every merge to `main` that changes what ships publishes a release.
 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) runs the same checks as CI, publishes
 to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token), and tags
 the commit `ts-v<version>`. Which version:
 
 - `package.json`'s version, when it is newer than every `ts-v` tag. Bump it in the pull request for a
   minor or major release, and move the CHANGELOG notes under it.
-- Otherwise the next patch after the newest tag. The workflow sets it in its own checkout only, so
-  `package.json` on `main` keeps the last version a pull request chose.
+- Otherwise the next patch after the newest tag, when `src/`, `daml-js/`, `spec/`, `vectors/`,
+  `LICENSE`, `package.json` or `tsconfig.json` changed since that tag. The workflow sets the version
+  in its own checkout only, so `package.json` on `main` keeps the last version a pull request chose.
+- Otherwise nothing: a merge of docs, the demo site, tests, scripts or CI alone ships with the next
+  release.
 
 Re-running the workflow on a commit that already has a `ts-v` tag publishes nothing. If a publish
 succeeded but its tag push failed, the next run picks the same version and npm refuses it: push the
