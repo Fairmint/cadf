@@ -43,7 +43,7 @@ export type StepStatus = "pending" | "running" | "ok" | "warn" | "fail" | "skipp
 export const STEP_TITLES: Readonly<Record<StepId, string>> = {
   discovery: "Read the discovery document",
   keys: "Pick the feed and load its signing keys",
-  poll: "Poll the feed from the stored cursor",
+  poll: "Poll the feed from its cursor (start, the first time)",
   verify: "Verify every item",
   archive: "Verify each archive date",
   store: "Store items, deduplicated on item_id",
