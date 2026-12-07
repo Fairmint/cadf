@@ -208,7 +208,19 @@ describe("ConsumerSession", () => {
     expect(session.records.every((r) => !r.verification.ok)).toBe(true);
     pub.failPaths.clear();
     const again = await session.run("replay");
-    expect(again.counts).toMatchObject({ added: 0, replays: 6, failed: 0 });
+    expect(again.counts).toMatchObject({
+      received: 6,
+      added: 0,
+      replays: 6,
+      failed: 0,
+      rechecked: 6,
+      upgraded: 6,
+    });
+    expect(again.outcome).toBe("ok");
+    expect(session.store.unverified()).toHaveLength(0);
+    const store = again.steps.find((s) => s.id === "store");
+    expect(store?.summary).toContain("re-checked 6 held copies, 6 now verified");
+    expect(store?.details.join("\n")).toContain("re-checked 6 held copies, 6 now verified");
     expect(session.effectiveIds().size).toBe(5);
     expect(session.records).toHaveLength(6);
     for (const r of session.records) {
@@ -216,6 +228,121 @@ describe("ConsumerSession", () => {
       expect(r.archiveProblems).toEqual([]);
       expect(r.archiveChecked).toBe(true);
     }
+  });
+
+  it("updates the record when a replay passes the methodology check but fails archive binding", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    expect(session.records.every((r) => r.verification.checks.methodology.status === "fail")).toBe(
+      true,
+    );
+    pub.failPaths.clear();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ replays: 6, rechecked: 6, upgraded: 0 });
+    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) {
+      // The latest check: the methodology passes now, the archive does not.
+      expect(r.verification.ok).toBe(true);
+      expect(r.verification.checks.methodology.status).toBe("pass");
+      expect(r.archiveProblems.length).toBeGreaterThan(0);
+      expect(r.archiveProblems.join(" ")).not.toMatch(/methodology/);
+    }
+  });
+
+  it("updates the record when a replay still fails the same way", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const before = session.records.map((r) => r.verification);
+    const again = await session.run("replay");
+    expect(again.counts).toMatchObject({ replays: 6, rechecked: 6, upgraded: 0 });
+    expect(session.records).toHaveLength(6);
+    for (const [k, r] of session.records.entries()) {
+      // The record holds this run's check, not the first run's.
+      expect(r.verification).not.toBe(before[k]);
+      expect(r.verification.ok).toBe(true);
+      expect(r.archiveProblems.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("re-checks held copies on 'poll again' after the methodology fetch failed", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/methodology/example-equity-0.1");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const first = await session.run("first");
+    expect(first.counts.failed).toBe(6);
+    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.records.every((r) => !r.verification.ok)).toBe(true);
+    // The cursor moved past every item: the next poll receives nothing new.
+    expect(session.state?.cursor).toBe("i6");
+    pub.failPaths.clear();
+    const again = await session.run("again");
+    expect(again.counts).toMatchObject({ received: 0, added: 0, rechecked: 6, upgraded: 6 });
+    expect(again.outcome).toBe("ok");
+    expect(session.store.unverified()).toHaveLength(0);
+    expect(session.effectiveIds().size).toBe(5);
+    expect(session.records).toHaveLength(6);
+    for (const r of session.records) {
+      expect(r.verification.ok).toBe(true);
+      expect(r.archiveProblems).toEqual([]);
+      expect(r.archiveChecked).toBe(true);
+      expect(r.run).toBe(1);
+    }
+    expect(session.methodologyDocs.get(`${BASE}/methodology/example-equity-0.1`)?.ok).toBe(true);
+    const verify = again.steps.find((s) => s.id === "verify");
+    expect(verify?.status).toBe("ok");
+    expect(verify?.summary).toContain("6 held copies re-checked");
+    const archive = again.steps.find((s) => s.id === "archive");
+    expect(archive?.status).toBe("ok");
+    expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/example-equity/archive/2026-12-31",
+    ]);
+    const store = again.steps.find((s) => s.id === "store");
+    expect(store?.summary).toContain("re-checked 6 held copies, 6 now verified");
+    // Nothing left to re-check: a third poll checks no copy again.
+    const third = await session.run("again");
+    expect(third.counts).toMatchObject({ rechecked: 0, upgraded: 0 });
+    expect(third.steps.find((s) => s.id === "verify")?.status).toBe("skipped");
+  });
+
+  it("re-checks held copies on 'poll again' after the archive fetch failed", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const first = await session.run("first");
+    expect(first.counts.failed).toBe(6);
+    expect(session.effectiveIds().size).toBe(0);
+    expect(session.records.every((r) => r.archiveProblems.length > 0)).toBe(true);
+    pub.failPaths.clear();
+    const again = await session.run("again");
+    expect(again.counts).toMatchObject({ received: 0, rechecked: 6, upgraded: 6 });
+    expect(session.effectiveIds().size).toBe(5);
+    for (const r of session.records) {
+      expect(r.verification.ok).toBe(true);
+      expect(r.archiveProblems).toEqual([]);
+    }
+    expect(session.archives.get("2026-12-31")?.ok).toBe(true);
+    expect(session.effectiveRecords()).toHaveLength(5);
+  });
+
+  it("keeps a held copy unverified, with its latest check, while the fetch still fails", async () => {
+    const pub = fakePublisher();
+    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    await session.run("first");
+    const again = await session.run("again");
+    expect(again.counts).toMatchObject({ rechecked: 6, upgraded: 0 });
+    expect(again.outcome).toBe("warn");
+    const store = again.steps.find((s) => s.id === "store");
+    expect(store?.status).toBe("warn");
+    expect(store?.details.join(" ")).toContain("6 still unverified");
+    expect(session.store.unverified()).toHaveLength(6);
+    expect(session.records).toHaveLength(6);
   });
 
   it("names a check that was skipped instead of saying every check passed", async () => {

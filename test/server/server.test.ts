@@ -10,6 +10,7 @@ import {
 import type { SnapshotState } from "../../src/publisher/types.js";
 import {
   activeKeyFor,
+  buildArchive,
   bundledMethodologyFrom,
   DECLARATION_PACKAGE_NAME,
   DECLARATION_TEMPLATE,
@@ -200,6 +201,29 @@ describe("MemoryFeedReader", () => {
     expect(
       await reader.itemsAfter(fx.methodology.feed_id, null, 10, "2000-01-01T00:00:00Z"),
     ).toEqual([]);
+  });
+
+  it("serves template and synchronizer ids in the archive only when configured to", () => {
+    const published = fx.store.list(fx.methodology.feed_id).flatMap((s) => {
+      const p = publishedSnapshotOf(s);
+      return p ? [p] : [];
+    });
+    const first = published[0];
+    if (!first) throw new Error("no published snapshot");
+    const withIds = {
+      ...first,
+      templateId: `${"ab".repeat(32)}:Cadf.Declaration:CadfDeclaration`,
+      synchronizerId: "example-synchronizer::1220test",
+    };
+    const date = first.date;
+    const off = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m");
+    expect(off.snapshots[0]?.declaration).not.toHaveProperty("template_id");
+    expect(off.snapshots[0]?.declaration).not.toHaveProperty("synchronizer_id");
+    const on = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m", {
+      disclosureReference: true,
+    });
+    expect(on.snapshots[0]?.declaration.template_id).toBe(withIds.templateId);
+    expect(on.snapshots[0]?.declaration.synchronizer_id).toBe(withIds.synchronizerId);
   });
 
   it("serves items in leaf order whatever order the snapshots list them in", async () => {

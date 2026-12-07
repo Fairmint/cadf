@@ -22,6 +22,7 @@ import { CodePanel } from "./components/CodePanel";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
 import { VerifyDrawer } from "./components/VerifyDrawer";
+import { LEDGER_CHECK_URL, runFinishedLine } from "./lib/canton";
 import { dateOf, formatDate, plural } from "./lib/format";
 import { buildSeries } from "./lib/series";
 import {
@@ -250,7 +251,7 @@ export function App() {
 
       <Stack gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
-          Read and verified by your browser from the publisher's public routes.
+          Verified by your browser from what the publisher serves; not checked on Canton.
         </Text>
         <Group gap="md" justify="center">
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
@@ -258,6 +259,9 @@ export function App() {
           </Anchor>
           <Anchor size="xs" href={`${REPO}/blob/main/docs/consuming.md`}>
             Consuming guide
+          </Anchor>
+          <Anchor size="xs" href={LEDGER_CHECK_URL}>
+            Check on Canton
           </Anchor>
           <Anchor size="xs" href={`${REPO}/tree/main/demo`}>
             Source
@@ -274,6 +278,7 @@ export function App() {
         onClose={drawer.close}
         steps={steps}
         busy={busy}
+        finished={lastRun && !busy ? runFinishedLine(lastRun.run, lastRun.outcome) : null}
         canPollAgain={(session?.state ?? null) !== null}
         onRun={run}
         onRestart={restart}

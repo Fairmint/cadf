@@ -13,10 +13,22 @@ var damlTypes = require('@daml/types');
 var pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69 = require('../../deps/ghc-stdlib-DA-Internal-Template-1.0.0');
 
 
+exports.CadfDeclaration_Check = {
+  decoder: damlTypes.lazyMemo(function () { return jtv.object({checker: damlTypes.Party.decoder, }); }),
+  encode: function (__typed__) {
+  return {
+    checker: damlTypes.Party.encode(__typed__.checker),
+  };
+}
+,
+};
+
+
+
 exports.CadfDeclaration = damlTypes.assembleTemplate(
 {
   templateId: '#cadf-declaration:Cadf.Declaration:CadfDeclaration',
-  templateIdWithPackageId: '16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d:Cadf.Declaration:CadfDeclaration',
+  templateIdWithPackageId: 'f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration',
   keyDecoder: damlTypes.lazyMemo(function () { return jtv.constant(undefined); }),
   keyEncode: function () { throw 'EncodeError'; },
   decoder: damlTypes.lazyMemo(function () { return jtv.object({publisher: damlTypes.Party.decoder, observers: damlTypes.List(damlTypes.Party).decoder, feedId: damlTypes.Text.decoder, asOf: damlTypes.Time.decoder, specVersion: damlTypes.Text.decoder, profiles: damlTypes.List(damlTypes.Text).decoder, methodologyHash: damlTypes.Text.decoder, mode: exports.Mode.decoder, merkleRoot: damlTypes.Text.decoder, items: damlTypes.List(damlTypes.Text).decoder, signingKeyId: damlTypes.Text.decoder, supersedes: jtv.Decoder.withDefault(null, damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).decoder), }); }),
@@ -45,12 +57,20 @@ exports.CadfDeclaration = damlTypes.assembleTemplate(
     resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.Unit.decoder; }),
     resultEncode: function (__typed__) { return damlTypes.Unit.encode(__typed__); },
   },
+  CadfDeclaration_Check: {
+    template: function () { return exports.CadfDeclaration; },
+    choiceName: 'CadfDeclaration_Check',
+    argumentDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration_Check.decoder; }),
+    argumentEncode: function (__typed__) { return exports.CadfDeclaration_Check.encode(__typed__); },
+    resultDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration.decoder; }),
+    resultEncode: function (__typed__) { return exports.CadfDeclaration.encode(__typed__); },
+  },
 }
 
 );
 
 
-damlTypes.registerTemplate(exports.CadfDeclaration, ['16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d', '#cadf-declaration']);
+damlTypes.registerTemplate(exports.CadfDeclaration, ['f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85', '#cadf-declaration']);
 
 
 

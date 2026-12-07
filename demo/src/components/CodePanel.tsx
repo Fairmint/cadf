@@ -21,12 +21,12 @@ const OPTIONS = {
   },
   browser: {
     label: "Browser",
-    note: "What this page runs, with its state in localStorage.",
+    note: "The same steps in one syncFeed call, with its state in localStorage. Each run re-checks copies that failed earlier.",
     code: browserSnippet,
   },
   cli: {
     label: "Command line",
-    note: "Check a whole feed. Exits 0 when every item passes.",
+    note: "Check a whole feed; exits 0 when every item passes. --ledger also checks each declaration on Canton, which this page does not do.",
     code: cliCommands,
   },
 } as const;

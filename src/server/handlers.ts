@@ -310,6 +310,7 @@ export async function archiveResponse(
     date,
     snapshots,
     feedUrls(ctx.baseUrl, ctx.bundled.feedId).methodology(ctx.bundled.name),
+    { disclosureReference: ctx.config.serveDisclosureReference === true },
   );
   return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.document);
 }

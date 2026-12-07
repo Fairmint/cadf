@@ -2,14 +2,16 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- | Daml Script tests for CadfDeclaration: both modes, a correction, observer
--- visibility, publisher authority and every `ensure` rule.
+-- visibility, publisher authority, every `ensure` rule, and the check choice
+-- a party that is not an observer exercises through explicit disclosure.
 module Cadf.DeclarationTest where
 
 import Daml.Script
 import DA.Assert ((===))
+import DA.Foldable (forA_)
 import DA.Date (Month (..), date)
 import DA.Time (time)
-import DA.Optional (isSome)
+import DA.Optional (fromSomeNote, isSome)
 import qualified DA.Text
 
 import Cadf.Declaration
@@ -139,3 +141,107 @@ testIsSha256Hex = do
   isSha256Hex (methodologyHashA <> "a") === False
   isSha256Hex "0123456789abcdeF0123456789abcdef0123456789abcdef0123456789abcdef" === False
   isSha256Hex " 123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" === False
+
+-- | A party that is not a stakeholder checks a declaration through explicit
+-- disclosure: the observer (a stakeholder) reads the disclosure, as a feed
+-- serves its `created_event_blob`, and the outsider exercises the check with
+-- it and gets the declaration back unchanged.
+testCheckByDisclosure : Script ()
+testCheckByDisclosure = do
+  Parties{..} <- setupParties
+  forA_ [rootDeclaration publisher [observer], fullDeclaration publisher []] \decl -> do
+    cid <- submit publisher do createCmd decl
+    -- Without the disclosure the outsider cannot see the declaration.
+    submitMustFail outsider do exerciseCmd cid CadfDeclaration_Check with checker = outsider
+    disclosure <- fromSomeNote "the publisher reads the disclosure" <$> queryDisclosure publisher cid
+    checked <- submit (actAs outsider <> disclose disclosure) do
+      exerciseCmd cid CadfDeclaration_Check with checker = outsider
+    checked === decl
+    -- Nonconsuming: the declaration stays active and unchanged, and the
+    -- outsider still does not see it.
+    stillActive <- queryContractId publisher cid
+    stillActive === Some decl
+    seenByOutsider <- queryContractId outsider cid
+    seenByOutsider === None
+    -- A second check passes too.
+    again <- submit (actAs outsider <> disclose disclosure) do
+      exerciseCmd cid CadfDeclaration_Check with checker = outsider
+    again === decl
+
+-- | Stakeholders can check without a disclosure, and observers still read
+-- the declaration directly as before.
+testCheckByStakeholders : Script ()
+testCheckByStakeholders = do
+  Parties{..} <- setupParties
+  let decl = rootDeclaration publisher [observer]
+  cid <- submit publisher do createCmd decl
+  byObserver <- submit observer do exerciseCmd cid CadfDeclaration_Check with checker = observer
+  byObserver === decl
+  byPublisher <- submit publisher do exerciseCmd cid CadfDeclaration_Check with checker = publisher
+  byPublisher === decl
+  seenByObserver <- queryContractId observer cid
+  seenByObserver === Some decl
+
+-- | Only the checker controls the check: no party can exercise it in
+-- another party's name.
+testCheckController : Script ()
+testCheckController = do
+  Parties{..} <- setupParties
+  cid <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher cid
+  submitMustFail (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = observer
+  submitMustFail (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = publisher
+
+-- | A check fails once the publisher has archived the declaration, even with
+-- a disclosure read while it was active: success means active now.
+testCheckAfterArchive : Script ()
+testCheckAfterArchive = do
+  Parties{..} <- setupParties
+  cid <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher cid
+  _ <- submit (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = outsider
+  submit publisher do archiveCmd cid
+  submitMustFail (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = outsider
+  submitMustFail observer do exerciseCmd cid CadfDeclaration_Check with checker = observer
+
+-- | A disclosure of one declaration does not vouch for another: exercising
+-- the check on a different contract id with it fails, whether that contract
+-- is unknown to the checker or archived.
+testCheckWrongDisclosure : Script ()
+testCheckWrongDisclosure = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (rootDeclaration publisher [])
+  second <- submit publisher do createCmd ((rootDeclaration publisher []) with merkleRoot = rootB)
+  firstDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  submitMustFail (actAs outsider <> disclose firstDisclosure) do
+    exerciseCmd second CadfDeclaration_Check with checker = outsider
+  -- The right disclosure for each contract passes and returns that contract.
+  secondDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher second
+  checked <- submit (actAs outsider <> disclose secondDisclosure) do
+    exerciseCmd second CadfDeclaration_Check with checker = outsider
+  checked.merkleRoot === rootB
+
+-- | The check creates and archives nothing: its transaction holds the one
+-- exercise with no child event, and the declaration stays the only one,
+-- active and unchanged.
+testCheckChangesNothing : Script ()
+testCheckChangesNothing = do
+  Parties{..} <- setupParties
+  cid <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher cid
+  tree <- submitTree (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = outsider
+  case tree.rootEvents of
+    [ExercisedEvent ex] -> do
+      ex.choice === "CadfDeclaration_Check"
+      fromAnyContractId @CadfDeclaration ex.contractId === Some cid
+      assertMsg "the check has no child event" (null ex.childEvents)
+    events -> abort ("expected one exercise, got " <> show (length events) <> " root events")
+  after <- query @CadfDeclaration publisher
+  map fst after === [cid]
+  stillActive <- queryContractId observer cid
+  stillActive === Some (rootDeclaration publisher [observer])

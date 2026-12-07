@@ -38,6 +38,10 @@ export interface PublishedSnapshot {
   updateId: string;
   recordTime: string;
   createdEventBlob: string | null;
+  /** The declaration's template id in package-id form, when the anchor recorded it. */
+  templateId?: string | null;
+  /** The synchronizer of the declaration's create, when the anchor recorded it. */
+  synchronizerId?: string | null;
   mode: PublicationMode;
   signingKeyId: string;
   /** Served items, in leaf order. */

@@ -11,6 +11,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { type ReactNode, useState } from "react";
+import { ANCHOR_AS_SERVED } from "../lib/canton";
 import { compactValue, formatDate, formatTimestamp, formatValue, heldState } from "../lib/format";
 import type { Point, Series } from "../lib/series";
 import { CHECK_NAMES } from "../lib/session";
@@ -75,8 +76,11 @@ function PointDetails({ point }: { point: Point }) {
       </Accordion.Item>
       {anchor ? (
         <Accordion.Item value="anchor">
-          <Accordion.Control>Anchor on Canton</Accordion.Control>
+          <Accordion.Control>Anchor</Accordion.Control>
           <Accordion.Panel>
+            <Text size="xs" c="dimmed" mb="xs">
+              {ANCHOR_AS_SERVED}
+            </Text>
             <Facts
               rows={[
                 ["Record time", formatTimestamp(anchor.record_time)],

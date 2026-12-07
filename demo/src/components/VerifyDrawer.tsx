@@ -1,4 +1,5 @@
 import {
+  Alert,
   Anchor,
   Button,
   Code,
@@ -11,6 +12,7 @@ import {
   Timeline,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { LEDGER_CHECK_URL, NO_CANTON_TEXT, NO_CANTON_TITLE } from "../lib/canton";
 import type { RunMode, Step, StepStatus } from "../lib/session";
 
 const COLOR: Record<StepStatus, string> = {
@@ -70,6 +72,7 @@ export function VerifyDrawer({
   onClose,
   steps,
   busy,
+  finished,
   canPollAgain,
   onRun,
   onRestart,
@@ -78,6 +81,8 @@ export function VerifyDrawer({
   onClose: () => void;
   steps: readonly Step[];
   busy: boolean;
+  /** The finished run's line, which says what was and was not checked. */
+  finished: string | null;
   canPollAgain: boolean;
   onRun: (mode: RunMode) => void;
   onRestart: () => void;
@@ -92,6 +97,9 @@ export function VerifyDrawer({
       <Text size="sm" c="dimmed">
         What every consumer does, run in your browser with <Code>@fairmint/cadf/consumer</Code>.
       </Text>
+      <Alert variant="light" color="gray" title={NO_CANTON_TITLE} mt="md">
+        {NO_CANTON_TEXT} <Anchor href={LEDGER_CHECK_URL}>How to check on Canton</Anchor>
+      </Alert>
       <Group gap="xs" mt="md">
         <Button size="xs" onClick={() => onRun("again")} disabled={busy || !canPollAgain}>
           Poll again
@@ -108,6 +116,11 @@ export function VerifyDrawer({
           Start over
         </Button>
       </Group>
+      {finished ? (
+        <Text size="sm" mt="md">
+          {finished}
+        </Text>
+      ) : null}
       <Timeline mt="xl" active={done} bulletSize={20} lineWidth={2}>
         {steps.map((step) => (
           <Timeline.Item

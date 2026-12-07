@@ -6,11 +6,14 @@
  * 1. discovery: `discover(baseUrl)`
  * 2. feed and keys: `selectFeed(discovery, feedId)`; the keys come with discovery
  * 3. poll: `pollFeed(feed, state)`, from `start` the first time
- * 4. verify items: `verifyItem(raw, context)`
+ * 4. verify items: `verifyItem(raw, context)`, for the new items and, as
+ *    `syncFeed` does by default, every held copy in `ItemStore.unverified()`
+ *    (a copy that failed only because a fetch failed passes on a later run)
  * 5. verify archive dates: `verifyArchive(feed, date, { bind, methodologies })`
- *    (every archived item checked in full, the page's items bound to it)
- * 6. store: `ItemStore.add`, `addSupersessions`, `effective()`, and
- *    `unconfirmedSupersessions()` for page supersessions no signed correction backs
+ *    (every archived item checked in full, those items bound to it)
+ * 6. store: `ItemStore.add` (a re-checked copy that passes is upgraded),
+ *    `addSupersessions`, `effective()`, and `unconfirmedSupersessions()` for
+ *    page supersessions no signed correction backs
  * 7. store the cursor: the poll's `state`
  *
  * The session keeps the cursor, the store and the methodology cache between
@@ -112,6 +115,13 @@ export interface RunCounts {
   readonly invalid: number;
   /** Items whose verification or archive binding failed. */
   readonly failed: number;
+  /**
+   * Held copies that were unverified and were checked again this run, whether
+   * re-checked from the store or received again (a replay).
+   */
+  readonly rechecked: number;
+  /** Of those, the copies that passed and are now verified in the store. */
+  readonly upgraded: number;
 }
 
 export type RunOutcome = "ok" | "warn" | "fail" | "pick-feed";
@@ -265,6 +275,8 @@ export class ConsumerSession {
       conflicts: 0,
       invalid: 0,
       failed: 0,
+      rechecked: 0,
+      upgraded: 0,
     };
     const begin = (id: StepId) => {
       this.requests = [];
@@ -382,13 +394,40 @@ export class ConsumerSession {
       pollDetails,
     );
 
-    // 4. Verify every item.
+    // 4. Verify every new item, and check again every held copy that is not
+    // verified (as `syncFeed` does by default): a copy that failed only because
+    // its methodology or archive could not be fetched passes now. A held copy
+    // this poll received again is checked once, as a polled item.
     begin("verify");
     const context = { discovery: this.discovery, feed, methodologies: this.methodologies };
-    const verifications = await Promise.all(poll.items.map((raw) => verifyItem(raw, context)));
+    const polledVerifications = await Promise.all(
+      poll.items.map((raw) => verifyItem(raw, context)),
+    );
+    const polledCanonical = new Set(polledVerifications.map((v) => v.canonical));
+    const heldUnverified = this.store.unverified();
+    const recheck: JsonObject[] = heldUnverified
+      .filter((c) => c.canonical === null || !polledCanonical.has(c.canonical))
+      .map((c) => c.raw);
+    // Held unverified copies this poll received again ("Read from start
+    // again"): checked as polled items, and counted as re-checked too.
+    const polledHeldCanonical = new Set(
+      heldUnverified
+        .map((c) => c.canonical)
+        .filter((c): c is string => c !== null && polledCanonical.has(c)),
+    );
+    const polledHeld = polledHeldCanonical.size;
+    const rechecked = recheck.length + polledHeld;
+    const verifications = [
+      ...polledVerifications,
+      ...(await Promise.all(recheck.map((raw) => verifyItem(raw, context)))),
+    ];
+    // Every item checked this run: the polled ones first, then the re-checked copies.
+    const raws: readonly JsonObject[] = [...poll.items, ...recheck];
+    counts = { ...counts, rechecked };
     for (const v of verifications) {
       const url = v.item?.evidence.methodology;
-      if (url !== undefined && !this.methodologyDocs.has(url))
+      // A failed read is replaced once the methodology is read.
+      if (url !== undefined && !this.methodologyDocs.get(url)?.ok)
         this.methodologyDocs.set(url, await this.methodologies.get(url));
     }
     const failedItems = verifications.filter((v) => !v.ok);
@@ -403,18 +442,27 @@ export class ConsumerSession {
       return `${v.item_id ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
     });
     const passed = passSummary(verifications);
+    const recheckNote =
+      recheck.length > 0
+        ? ` (${plural(poll.items.length, "new item")}, ${plural(recheck.length, "held copy", "held copies")} re-checked)`
+        : "";
     end(
       "verify",
       verifications.length === 0 ? "skipped" : failedItems.length > 0 ? "fail" : passed.status,
       verifications.length === 0
         ? "No new items to verify"
         : failedItems.length > 0
-          ? `${failedItems.length} of ${plural(verifications.length, "item")} failed a check`
-          : passed.summary,
+          ? `${failedItems.length} of ${plural(verifications.length, "item")} failed a check${recheckNote}`
+          : `${passed.summary}${recheckNote}`,
       verifications.length === 0
         ? []
         : [
             ...tally,
+            ...(recheck.length > 0
+              ? [
+                  `Re-checked ${plural(recheck.length, "held copy", "held copies")} that did not pass before, as syncFeed does by default (ItemStore.unverified()): one that failed only because a fetch failed passes now.`,
+                ]
+              : []),
             "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
             ...firstProblems,
           ],
@@ -430,8 +478,8 @@ export class ConsumerSession {
       if (list) list.push(i);
       else byDate.set(date, [i]);
     }
-    const archiveProblems: string[][] = poll.items.map(() => []);
-    const archiveChecked: boolean[] = poll.items.map(() => false);
+    const archiveProblems: string[][] = raws.map(() => []);
+    const archiveChecked: boolean[] = raws.map(() => false);
     const dates = [...byDate.keys()].sort();
     const archiveLines: string[] = [];
     for (const date of dates) {
@@ -442,7 +490,7 @@ export class ConsumerSession {
         // full, methodology included, without fetching a document twice.
         methodologies: this.methodologies,
         fetch: this.logged,
-        bind: indexes.map((i) => poll.items[i] as JsonObject),
+        bind: indexes.map((i) => raws[i] as JsonObject),
       });
       this.archives.set(date, archive);
       for (const [k, i] of indexes.entries()) {
@@ -459,7 +507,7 @@ export class ConsumerSession {
       "archive",
       dates.length === 0 ? "skipped" : archivesFailed > 0 ? "fail" : "ok",
       dates.length === 0
-        ? "No new dates to check"
+        ? "No dates to check"
         : archivesFailed > 0
           ? `${archivesFailed} of ${plural(dates.length, "date")} failed`
           : `${plural(dates.length, "date")} checked: every snapshot root rebuilds and every item is the archive's item`,
@@ -474,6 +522,9 @@ export class ConsumerSession {
     let conflicts = 0;
     let invalid = 0;
     let failed = 0;
+    // Held copies that pass now: re-checked copies and replays of held
+    // unverified copies alike.
+    let upgraded = 0;
     const conflictIds: string[] = [];
     for (const [i, raw] of poll.items.entries()) {
       const verification = verifications[i] as ItemVerification;
@@ -483,28 +534,15 @@ export class ConsumerSession {
       const result = this.store.add(raw, { verified });
       if (result.outcome === "replay") {
         replays++;
-        if (result.upgraded) {
-          // The store now holds this copy as verified; the record the Reports tab
-          // renders must show the same verification, not the failure it replaces.
-          // Matched on canonical JSON, as the store recognizes the replay: member
-          // order does not matter.
-          const canonical = verification.canonical;
-          const at = this.records.findIndex(
-            (r) =>
-              r.raw.item_id === result.item_id &&
-              canonical !== null &&
-              r.verification.canonical === canonical &&
-              !(r.verification.ok && r.archiveChecked && r.archiveProblems.length === 0),
-          );
-          const old = this.records[at];
-          if (old)
-            this.records[at] = {
-              ...old,
-              verification,
-              archiveProblems: problems,
-              archiveChecked: archiveChecked[i] ?? false,
-            };
-        }
+        if (result.upgraded) upgraded++;
+        // A held unverified copy received again was checked again as a polled
+        // item: its record shows that latest check, passed or not, exactly as
+        // the re-check below does.
+        if (
+          result.upgraded ||
+          (verification.canonical !== null && polledHeldCanonical.has(verification.canonical))
+        )
+          this.updateRecord(result.item_id, verification, problems, archiveChecked[i] ?? false);
         continue;
       }
       if (result.outcome === "invalid") {
@@ -528,10 +566,31 @@ export class ConsumerSession {
         run: runNumber,
       });
     }
-    counts = { ...counts, added, replays, conflicts, invalid, failed };
+    // The re-checked held copies: one that passed is upgraded in the store
+    // (`ItemStore.add` with the same bytes, verified); each record shows its
+    // latest check, passed or not.
+    for (const [k, raw] of recheck.entries()) {
+      const i = poll.items.length + k;
+      const verification = verifications[i] as ItemVerification;
+      const problems = archiveProblems[i] ?? [];
+      const checked = archiveChecked[i] ?? false;
+      if (verification.ok && problems.length === 0) {
+        const result = this.store.add(raw, { verified: true });
+        if (result.upgraded) upgraded++;
+      }
+      if (typeof raw.item_id === "string")
+        this.updateRecord(raw.item_id, verification, problems, checked);
+    }
+    const stillUnverified = rechecked - upgraded;
+    counts = { ...counts, added, replays, conflicts, invalid, failed, upgraded };
     const effective = this.store.effective().length;
     const storeDetails = [
       `added ${added}, replays skipped ${replays}, conflicts ${conflicts}${invalid ? `, unreadable ${invalid}` : ""}`,
+      ...(rechecked > 0
+        ? [
+            `re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified${stillUnverified > 0 ? `, ${stillUnverified} still unverified (checked again on the next run)` : ""}`,
+          ]
+        : []),
       `${plural(this.store.size, "id")} held, ${effective} effective (verified, not conflicted, not replaced by a correction)`,
       "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.1).",
     ];
@@ -551,10 +610,11 @@ export class ConsumerSession {
       );
     if (conflictIds.length > 0)
       storeDetails.push(...conflictIds.map((id) => `CONFLICT: ${id} was served with other bytes`));
+    const warn = conflicts > 0 || failed > 0 || unconfirmedCount > 0 || stillUnverified > 0;
     end(
       "store",
-      conflicts > 0 || failed > 0 || unconfirmedCount > 0 ? "warn" : "ok",
-      `${added} added, ${replays} replays skipped, ${conflicts} conflicts${unconfirmedCount > 0 ? `, ${plural(unconfirmedCount, "unconfirmed supersession")}` : ""}`,
+      warn ? "warn" : "ok",
+      `${added} added, ${replays} replays skipped, ${conflicts} conflicts${rechecked > 0 ? `; re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified` : ""}${unconfirmedCount > 0 ? `, ${plural(unconfirmedCount, "unconfirmed supersession")}` : ""}`,
       storeDetails,
     );
 
@@ -565,7 +625,31 @@ export class ConsumerSession {
       JSON.stringify({ [cursorKey(this.baseUrl, feed.feed_id)]: poll.state }, null, 2),
       "Keyed by base URL and feed_id. This page keeps it in memory; a consumer writes it to disk or a database after the items, and polls with it tomorrow.",
     ]);
-    return finish(conflicts > 0 || failed > 0 || unconfirmedCount > 0 ? "warn" : "ok");
+    return finish(warn ? "warn" : "ok");
+  }
+
+  /**
+   * After a held copy is checked again, the record the Run and Reports tabs
+   * render shows that latest check, not the failure it replaces. Matched on
+   * canonical JSON, as the store recognizes the same copy: member order does
+   * not matter. Only a record that has not fully passed is replaced.
+   */
+  private updateRecord(
+    itemId: string | null,
+    verification: ItemVerification,
+    archiveProblems: readonly string[],
+    archiveChecked: boolean,
+  ): void {
+    const canonical = verification.canonical;
+    if (itemId === null || canonical === null) return;
+    const at = this.records.findIndex(
+      (r) =>
+        r.raw.item_id === itemId &&
+        r.verification.canonical === canonical &&
+        !(r.verification.ok && r.archiveChecked && r.archiveProblems.length === 0),
+    );
+    const old = this.records[at];
+    if (old) this.records[at] = { ...old, verification, archiveProblems, archiveChecked };
   }
 }
 
