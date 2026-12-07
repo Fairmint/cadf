@@ -181,7 +181,8 @@ export function App() {
         </Group>
       ) : null}
 
-      {discovery && discovery.feeds.length > 1 ? (
+      {/* Several feeds to choose from, or a ?feed_id= that discovery does not list. */}
+      {discovery && (discovery.feeds.length > 1 || (feedId !== null && !feed && !busy)) ? (
         <Select
           label="Feed"
           placeholder="Pick a feed"
