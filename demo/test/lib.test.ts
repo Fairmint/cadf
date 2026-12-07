@@ -301,6 +301,31 @@ describe("buildSeries", () => {
     expect(new Set(series.map((s) => s.key)).size).toBe(2);
   });
 
+  it("puts a failed copy of another unit in the series in use on its date", () => {
+    const early = record({ as_of: "2026-12-01T23:59:59Z" });
+    const late = record({ as_of: "2026-12-05T23:59:59Z" });
+    (late.verification.item as { unit: string }).unit = "shares";
+    // A newer snapshot of Dec 1 that failed, its unit tampered with.
+    const failed = record({ as_of: "2026-12-06T23:59:59Z", value_as_of: "2026-12-01" });
+    (failed.verification.item as { unit: string }).unit = "usd";
+    const series = buildSeries([early, late, failed], ids([early, late]), methodologies);
+    // It meets the usable Dec 1 value, which stands for the date.
+    expect(
+      series.map((s) => s.points.map((p) => [p.item.release.value_as_of, p.effective])),
+    ).toEqual(expect.arrayContaining([[["2026-12-01", true]], [["2026-12-05", true]]]));
+    expect(series).toHaveLength(2);
+  });
+
+  it("never starts a series for a tampered unit when nothing is usable", () => {
+    const original = record({ as_of: "2026-12-01T23:59:59Z" });
+    const copy = record({ as_of: "2026-12-01T23:59:59Z" }, "conflict");
+    (copy.verification.item as { unit: string }).unit = "usd";
+    const series = buildSeries([original, copy], new Set(), methodologies);
+    expect(series.map((s) => [s.unit, s.points.length])).toEqual([
+      [original.verification.item?.unit, 1],
+    ]);
+  });
+
   it("lets a correction stand for its snapshot when neither copy can be used, a usable one first", () => {
     const original = record({ as_of: "2026-12-01T23:59:59Z" });
     const correction = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 }, "conflict");

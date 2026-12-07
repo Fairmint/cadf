@@ -81,24 +81,32 @@ export function buildSeries(
     for (let id = item.replaces; id !== undefined && !corrected.has(id); id = replacesOf.get(id))
       corrected.add(id);
   }
-  // The units each metric's usable values use, with their dates.
+  // The units each metric's usable values use, with their dates, oldest first;
+  // and the first unit seen, for a metric with no usable value.
   const usableUnits = new Map<string, { unit: string; date: string }[]>();
+  const firstUnit = new Map<string, string>();
   for (const { verification, outcome } of records) {
     const item = verification.item;
-    if (!item || outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
-    const units = usableUnits.get(seriesKey(item)) ?? [];
-    usableUnits.set(seriesKey(item), [
-      ...units,
+    if (!item) continue;
+    const base = seriesKey(item);
+    if (!firstUnit.has(base)) firstUnit.set(base, item.unit);
+    if (outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    usableUnits.set(base, [
+      ...(usableUnits.get(base) ?? []),
       { unit: item.unit, date: item.release.value_as_of },
     ]);
   }
+  for (const units of usableUnits.values()) units.sort((a, b) => (a.date < b.date ? -1 : 1));
   // A usable value keeps its unit. A failed copy's unit may have been tampered
-  // with, so it joins a usable series: its own unit's, else the latest one.
+  // with, so it never starts a series: it joins the series of its own unit, else
+  // the one in use on its date (the earliest before any), else the metric's only one.
   const unitOf = (item: CadfItem, effective: boolean): string => {
-    const units = usableUnits.get(seriesKey(item)) ?? [];
-    if (effective || units.length === 0 || units.some((u) => u.unit === item.unit))
-      return item.unit;
-    return units.reduce((a, b) => (b.date > a.date ? b : a)).unit;
+    const base = seriesKey(item);
+    const units = usableUnits.get(base) ?? [];
+    if (effective || units.some((u) => u.unit === item.unit)) return item.unit;
+    if (units.length === 0) return firstUnit.get(base) ?? item.unit;
+    const date = item.release.value_as_of;
+    return (units.filter((u) => u.date <= date).at(-1) ?? units[0]).unit;
   };
   const groups = new Map<string, { unit: string; byDate: Map<string, Point> }>();
   for (const record of records) {
