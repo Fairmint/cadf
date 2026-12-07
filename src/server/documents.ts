@@ -100,7 +100,7 @@ export function buildArchive(
           // The served items are all public, so the blob (which carries them in full mode) is too.
           created_event_blob: s.createdEventBlob,
           // With the blob, what a party that is not an observer needs to disclose the declaration.
-          // Opt-in: readers on 0.5.0 or earlier refuse an archive that carries them.
+          // Opt-in: readers on `@fairmint/cadf` 0.6.0 or earlier refuse an archive that carries them.
           ...(options.disclosureReference === true
             ? {
                 ...(s.templateId ? { template_id: s.templateId } : {}),

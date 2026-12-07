@@ -442,7 +442,7 @@ export interface PublisherConfig {
   /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
    * when the ledger client recorded them (SPEC 9.4). Default false: a reader on
-   * `@fairmint/cadf` 0.5.0 or earlier refuses an archive that carries them, so
+   * `@fairmint/cadf` 0.6.0 or earlier refuses an archive that carries them, so
    * turn it on only once the feed's readers have upgraded.
    */
   serveDisclosureReference?: boolean;

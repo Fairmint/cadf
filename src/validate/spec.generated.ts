@@ -135,7 +135,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     $id: "https://cadf.invalid/schema/0.1/common.schema.json",
     title: "CADF 0.x shared definitions",
     $comment:
-      "TODO(cadf-owner): the cadf.invalid host is a placeholder until the public repository and its schema host exist.",
+      "The cadf.invalid host in every $id is a placeholder until the schemas have a permanent public host. The ids are names: the validator never fetches them.",
     $defs: {
       decimal: {
         type: "string",

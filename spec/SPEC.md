@@ -27,7 +27,9 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 - **Hashes and salts** are 32 bytes written as 64 lowercase hex characters.
   SHA-256 is the only hash.
 - **Signatures and public keys** are standard base64 with padding
-  (RFC 4648 section 4).
+  (RFC 4648 section 4), in canonical form (RFC 4648 section 3.5): unused
+  padding bits are zero. A verifier MUST reject any other encoding, so each
+  signature and key has exactly one valid text.
 - **Times** are RFC 3339 UTC with a `Z` suffix (`2026-12-31T23:59:59Z`).
   **Dates** are `YYYY-MM-DD` in UTC.
 
@@ -109,7 +111,7 @@ The namespace says what kind of key it is:
   dots, the last starting with a letter. A publisher uses only a DNS name it
   controls, or one whose owner allows it. Extension keys need no approval;
   a publisher SHOULD register them under `extensions/<dns-name>/` of the
-  standard's repository.
+  standard's repository, as its `CONTRIBUTING.md` describes.
 
 Any other namespace makes the key invalid: `example/x` (no profile named
 `example`), `Example.com/x`, `example..com/x`, `-example.com/x` and
@@ -474,11 +476,10 @@ served value as a hint (VERIFY, route B).
 
 These members are not backward compatible for readers. A reader written
 before they were added refuses an archive that carries them, because the
-archive schema allows no other declaration member; `@fairmint/cadf` 0.5.0
-and earlier are such readers. `spec_version` stays `0.1` and an archive
-without them is valid to every reader, so a publisher MUST NOT serve them
-until the readers of its feed have upgraded. The reference publisher and
-server serve them only when configured to.
+archive schema allows no other declaration member. `spec_version` stays
+`0.1` and an archive without them is valid to every reader, so a publisher
+MUST NOT serve them until the readers of its feed have upgraded. The
+reference publisher and server serve them only when configured to.
 
 The created-event blob of a full-mode declaration is served only when all
 its items are public, because the blob carries the items. The archive is

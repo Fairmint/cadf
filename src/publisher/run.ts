@@ -396,7 +396,7 @@ export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): Ar
       // Full mode: the blob carries the items; every item here is public.
       created_event_blob: anchor.created_event_blob,
       // With the blob, what a party that is not an observer needs to disclose the declaration.
-      // Opt-in: readers on 0.5.0 or earlier refuse an archive that carries them.
+      // Opt-in: readers on `@fairmint/cadf` 0.6.0 or earlier refuse an archive that carries them.
       ...(ctx.config.serveDisclosureReference === true
         ? {
             ...(anchor.template_id ? { template_id: anchor.template_id } : {}),
