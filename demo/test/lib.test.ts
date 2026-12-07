@@ -21,7 +21,7 @@ import {
   shorten,
 } from "../src/lib/format";
 import { buildSeries } from "../src/lib/series";
-import type { ItemRecord } from "../src/lib/session";
+import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
   DEVNET_BASE_URL,
@@ -29,6 +29,7 @@ import {
   sourceFromParam,
   sourceToParam,
 } from "../src/lib/source";
+import { failureAdvice } from "../src/lib/status";
 import { tabFromHash } from "../src/lib/tabs";
 import { example } from "./fake-publisher";
 
@@ -181,6 +182,8 @@ function record(
     dimensions?: Record<string, string>;
     as_of: string;
     value_as_of?: string;
+    /** A correction's revision: 2 or higher appends `:r<n>` to the id. */
+    revision?: number;
   },
   outcome: ItemRecord["outcome"] = "added",
 ): ItemRecord {
@@ -194,7 +197,7 @@ function record(
     ...base,
     metric,
     dimensions: dims,
-    item_id: `${metric} ${JSON.stringify(dims)} ${over.as_of}`,
+    item_id: `${metric} ${JSON.stringify(dims)} ${over.as_of}${over.revision ? `:r${over.revision}` : ""}`,
   };
   return { key: it.item_id, raw: {}, verification: { item: it }, outcome } as unknown as ItemRecord;
 }
@@ -264,6 +267,48 @@ describe("buildSeries", () => {
     expect(series?.points.map((p) => [p.item.as_of, p.effective])).toEqual([
       ["2026-12-01T23:59:59Z", true],
     ]);
+  });
+
+  it("lets a correction stand for its snapshot when neither copy can be used, a usable one first", () => {
+    const original = record({ as_of: "2026-12-01T23:59:59Z" });
+    const correction = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 }, "conflict");
+    // The correction is in conflict, so neither it nor the original it replaced is effective.
+    for (const records of [
+      [original, correction],
+      [correction, original],
+    ]) {
+      const [series] = buildSeries(records, new Set(), methodologies);
+      expect(series?.points.map((p) => p.item.item_id)).toEqual([correction.key]);
+    }
+    const [series] = buildSeries([original, correction], ids([original]), methodologies);
+    expect(series?.points.map((p) => [p.item.item_id, p.effective])).toEqual([
+      [original.key, true],
+    ]);
+  });
+});
+
+describe("failureAdvice", () => {
+  const step = (id: Step["id"], ...statuses: (number | null)[]): Step => ({
+    id,
+    title: "",
+    status: "fail",
+    summary: "",
+    details: [],
+    requests: statuses.map((status) => ({
+      url: "https://feed.example.com",
+      status,
+      ms: 1,
+      conditional: false,
+      error: status === null ? "Failed to fetch" : null,
+    })),
+  });
+
+  it("suggests CORS only when a custom publisher's discovery got no answer", () => {
+    expect(failureAdvice(step("discovery", null), true)).toContain("CORS");
+    expect(failureAdvice(step("discovery", null), false)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 500), true)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 200), true)).toContain("does not pass the checks");
+    expect(failureAdvice(step("poll", 200, null), true)).toContain("did not answer");
   });
 });
 

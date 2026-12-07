@@ -35,7 +35,7 @@ import {
   searchFor,
   sourceFromParam,
 } from "./lib/source";
-import { type StoreStatus, storeStatus } from "./lib/status";
+import { failureAdvice, type StoreStatus, storeStatus } from "./lib/status";
 import { type TabId, tabFromHash } from "./lib/tabs";
 import { useConsumer } from "./lib/useConsumer";
 
@@ -92,8 +92,15 @@ export function App() {
   };
 
   const discovery = session?.discovery?.document ?? null;
-  const feed = session?.feed ?? null;
   const lastRun = session?.runs.at(-1);
+  const failedStep =
+    lastRun?.outcome === "fail" && !busy
+      ? lastRun.steps.find((s) => s.status === "fail")
+      : undefined;
+  // An unknown ?feed_id= is a choice to make again, not an outage. A feed that
+  // is no longer listed counts as unknown too, so the picker comes back.
+  const unknownFeed = failedStep?.id === "keys" && feedId !== null;
+  const feed = unknownFeed ? null : (session?.feed ?? null);
   const series = session
     ? buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
     : [];
@@ -101,12 +108,6 @@ export function App() {
     .flatMap((s) => s.points.filter((p) => p.effective).map((p) => p.item.as_of))
     .sort()
     .at(-1);
-  const failedStep =
-    lastRun?.outcome === "fail" && !busy
-      ? lastRun.steps.find((s) => s.status === "fail")
-      : undefined;
-  // An unknown ?feed_id= is a choice to make again, not an outage.
-  const unknownFeed = failedStep?.id === "keys" && feedId !== null;
   const unreadable = session?.records.filter((r) => r.verification.item === null) ?? [];
   const publisher = discovery?.publisher.display_name ?? "";
   const byline = [
@@ -116,7 +117,8 @@ export function App() {
     .filter(Boolean)
     .join(" · ");
   const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
-  const showStatus = busy || (session?.records.length ?? 0) > 0;
+  // Once a poll has succeeded, its steps stay one click away, even for an empty feed.
+  const showStatus = busy || Boolean(session?.state);
   const status = session && !busy ? storeStatus(session) : null;
   const empty =
     source.kind === "mainnet"
@@ -207,13 +209,9 @@ export function App() {
 
       {failedStep && !unknownFeed ? (
         <Alert color="red" title="Could not read this feed" mb="lg">
-          {failedStep.id === "discovery" && source.kind === "custom"
-            ? "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS)."
-            : failedStep.requests.some((r) => r.status === null || r.status >= 500)
-              ? "The publisher did not answer. Try again in a minute."
-              : "The publisher served a document that does not pass the checks."}
+          {failureAdvice(failedStep, source.kind === "custom")}
           <Group gap="xs" mt="sm">
-            <Button size="xs" variant="default" onClick={restart}>
+            <Button size="xs" variant="default" onClick={() => run("again")}>
               Try again
             </Button>
             <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>

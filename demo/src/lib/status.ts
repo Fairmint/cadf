@@ -3,7 +3,7 @@
  * records, not the last run, so a later clean poll does not hide an item that
  * failed or a conflict that is still held.
  */
-import { type ConsumerSession, checkCoverage } from "./session";
+import { type ConsumerSession, checkCoverage, type Step } from "./session";
 
 export type StoreStatus =
   /** Some items cannot be used: they failed a check, failed their archive, or conflict. */
@@ -29,4 +29,14 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
   const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
   if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0) return { tone: "warn" };
   return { tone: "ok", count: session.effectiveIds().size };
+}
+
+/** What to do about the step that stopped a run, in one sentence. */
+export function failureAdvice(step: Step, customUrl: boolean): string {
+  // No answer at all: from a custom publisher, most often a cross-origin refusal.
+  if (step.id === "discovery" && customUrl && step.requests.some((r) => r.status === null))
+    return "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS).";
+  if (step.requests.some((r) => r.status === null || r.status >= 500))
+    return "The publisher did not answer. Try again in a minute.";
+  return "The publisher served a document that does not pass the checks.";
 }

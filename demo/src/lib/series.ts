@@ -32,10 +32,19 @@ function seriesKey(item: CadfItem): string {
   return dims === "all" ? item.metric : `${item.metric} ${dims}`;
 }
 
-/** True when `a` should stand for its date instead of `b`: a usable value first, then the newer snapshot. */
+/** A correction's revision, from its id's `:r<n>` suffix (SPEC 3.1); 1 otherwise. */
+function revision(item: CadfItem): number {
+  return Number(/:r([0-9]+)$/.exec(item.item_id)?.[1] ?? 1);
+}
+
+/**
+ * True when `a` should stand for its date instead of `b`: a usable value
+ * first, then the newer snapshot, then the later correction of that snapshot.
+ */
 function wins(a: Point, b: Point): boolean {
   if (a.effective !== b.effective) return a.effective;
-  return a.item.as_of > b.item.as_of;
+  if (a.item.as_of !== b.item.as_of) return a.item.as_of > b.item.as_of;
+  return revision(a.item) > revision(b.item);
 }
 
 export function buildSeries(
