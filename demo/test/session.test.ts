@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, failedSnapshots } from "../src/lib/reports";
+import { buildSeries } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { BASE, example, fakePublisher } from "./fake-publisher";
 
@@ -182,20 +182,20 @@ describe("ConsumerSession", () => {
     ]);
   });
 
-  it("builds the report: one date, one snapshot, archive checked", async () => {
+  it("charts the effective items: one point per metric and date, the correction winning", async () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
-    const report = buildReport(session.records, session.archives);
-    expect(report.unreadable).toEqual([]);
-    expect(report.dates.map((d) => d.date)).toEqual(["2026-12-31"]);
-    const snapshots = report.dates[0]?.snapshots ?? [];
-    expect(snapshots.map((s) => [s.revision, s.archiveOk, s.items.length])).toEqual([
-      ["1", true, 5],
-      ["2", true, 1],
-    ]);
-    expect(failedSnapshots(report)).toBe(0);
-    expect(snapshots[1]?.supersedes).toBe(snapshots[0]?.contractId);
+    const effective = session.effectiveRecords();
+    expect(effective.map((r) => r.item.item_id).sort()).toEqual([...session.effectiveIds()].sort());
+    const series = buildSeries(effective, session.methodologyDocs);
+    expect(series.flatMap((s) => s.points)).toHaveLength(5);
+    const corrected = series.find((s) => s.points.some((p) => p.item.item_id === CORRECTION));
+    expect(corrected?.points.map((p) => p.item.item_id)).toEqual([CORRECTION]);
+    for (const p of series.flatMap((s) => s.points)) {
+      expect(p.archiveChecked).toBe(true);
+      expect(p.archiveProblems).toEqual([]);
+    }
   });
 
   it("updates the record when a replay re-verifies a copy that failed on a network error", async () => {
@@ -250,7 +250,7 @@ describe("ConsumerSession", () => {
     for (const r of session.records) expect(r.verification.ok).toBe(true);
   });
 
-  it("fails every item and its snapshot when the archive document itself fails", async () => {
+  it("fails every item of a date whose archive document fails", async () => {
     const pub = fakePublisher();
     const fetch: typeof pub.fetch = async (url, init) => {
       const r = await pub.fetch(url, init);
@@ -265,27 +265,24 @@ describe("ConsumerSession", () => {
     expect(session.effectiveIds().size).toBe(0);
     for (const r of session.records)
       expect(r.archiveProblems.some((p) => p.includes("feed_id example-other"))).toBe(true);
-    const report = buildReport(session.records, session.archives);
-    expect(failedSnapshots(report)).toBe(2);
-    for (const s of report.dates[0]?.snapshots ?? []) {
-      expect(s.archiveOk).toBe(false);
-      expect(s.archiveProblems.join(" ")).toContain("feed_id example-other");
-    }
+    expect(session.effectiveRecords()).toEqual([]);
+    expect(run.steps.find((s) => s.id === "archive")?.status).toBe("fail");
   });
 
   it("says the archive was not read, not that it lacks the declaration", async () => {
     const pub = fakePublisher();
     pub.failPaths.add("/example-equity/archive/2026-12-31");
     const session = new ConsumerSession(BASE, null, pub.fetch);
-    await session.run("first");
-    const report = buildReport(session.records, session.archives);
-    const snapshots = report.dates[0]?.snapshots ?? [];
-    expect(snapshots.length).toBeGreaterThan(0);
-    for (const s of snapshots) {
-      expect(s.archiveOk).toBe(false);
-      const text = s.archiveProblems.join(" ");
-      expect(text).toContain("the archive was not read");
+    const run = await session.run("first");
+    expect(session.effectiveRecords()).toEqual([]);
+    expect(session.records.length).toBeGreaterThan(0);
+    for (const r of session.records) {
+      const text = r.archiveProblems.join(" ");
+      expect(text).toContain("could not be checked");
       expect(text).not.toContain("does not list");
     }
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.status).toBe("fail");
+    expect(archive?.details.join(" ")).toContain("answered HTTP 500");
   });
 });

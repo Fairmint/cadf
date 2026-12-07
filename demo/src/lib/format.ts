@@ -115,8 +115,13 @@ export interface MetricInfo {
   readonly description: string | null;
 }
 
+/** `fairmint.com/canton_traffic_cc_spent` as `Canton traffic CC spent`; a `_count` suffix is dropped. */
 function humanizeKey(metric: string): string {
-  const name = metric.slice(metric.indexOf("/") + 1).replace(/_/g, " ");
+  const name = metric
+    .slice(metric.indexOf("/") + 1)
+    .replace(/_count$/, "")
+    .replace(/_/g, " ")
+    .replace(/\bcc\b/g, "CC");
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 

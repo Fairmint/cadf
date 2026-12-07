@@ -22,7 +22,7 @@ import { CodePanel } from "./components/CodePanel";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
 import { VerifyDrawer } from "./components/VerifyDrawer";
-import { formatDate, plural } from "./lib/format";
+import { dateOf, formatDate, plural } from "./lib/format";
 import { buildSeries } from "./lib/series";
 import {
   baseUrlProblem,
@@ -93,18 +93,21 @@ export function App() {
   const feed = session?.feed ?? null;
   const lastRun = session?.runs.at(-1);
   const series = session ? buildSeries(session.effectiveRecords(), session.methodologyDocs) : [];
-  const latest = series.flatMap((s) => s.points.map((p) => p.item.as_of)).sort().at(-1);
+  const latest = series
+    .flatMap((s) => s.points.map((p) => p.item.as_of))
+    .sort()
+    .at(-1);
   const failedStep = lastRun?.steps.find((s) => s.status === "fail");
   const draftProblem = draft.trim() === "" ? null : baseUrlProblem(draft);
 
   const status = busy
     ? { color: "gray", label: "Verifying…" }
-    : lastRun?.outcome === "ok"
-      ? { color: "teal", label: `${plural(session?.records.length ?? 0, "item")} verified` }
-      : lastRun?.outcome === "warn"
-        ? { color: "yellow", label: "Verified with warnings" }
-        : lastRun?.outcome === "fail"
-          ? { color: "red", label: "Verification failed" }
+    : lastRun?.outcome === "fail" || failedStep
+      ? { color: "red", label: "Verification failed" }
+      : lastRun?.outcome === "ok"
+        ? { color: "teal", label: `${plural(session?.records.length ?? 0, "item")} verified` }
+        : lastRun?.outcome === "warn"
+          ? { color: "yellow", label: "Verified with warnings" }
           : { color: "gray", label: "Verification" };
 
   return (
@@ -186,9 +189,13 @@ export function App() {
       ) : null}
 
       {failedStep && !busy ? (
-        <Alert color="red" title="The consumer stopped" mb="lg">
-          {failedStep.summary}{" "}
-          <Anchor component="button" size="sm" onClick={drawer.open}>
+        <Alert
+          color="red"
+          title={lastRun?.outcome === "fail" ? "The consumer stopped" : "Some items failed"}
+          mb="lg"
+        >
+          <Text size="sm">{failedStep.summary}</Text>
+          <Anchor component="button" size="sm" mt={4} onClick={drawer.open}>
             See the steps
           </Anchor>
         </Alert>
@@ -204,7 +211,12 @@ export function App() {
           {series.length > 0 ? (
             <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
               {series.map((s) => (
-                <MetricCard key={s.key} series={s} onOpen={() => setOpenSeries(s.key)} />
+                <MetricCard
+                  key={s.key}
+                  series={s}
+                  latestDate={latest && dateOf(latest)}
+                  onOpen={() => setOpenSeries(s.key)}
+                />
               ))}
             </SimpleGrid>
           ) : busy ? (
@@ -213,11 +225,11 @@ export function App() {
                 <Skeleton key={n} h={170} radius="md" />
               ))}
             </SimpleGrid>
-          ) : (
+          ) : source.kind === "mainnet" ? null : (
             <Card withBorder padding="xl">
               <Text c="dimmed" ta="center">
                 {!session
-                  ? "Pick a publisher to read its feed."
+                  ? "Enter a publisher's base URL above."
                   : lastRun?.outcome === "pick-feed"
                     ? "This publisher lists several feeds. Pick one above."
                     : lastRun?.outcome === "fail"

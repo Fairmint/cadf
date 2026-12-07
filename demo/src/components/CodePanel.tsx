@@ -1,4 +1,13 @@
-import { Anchor, Box, Button, Code, CopyButton, SegmentedControl, Stack, Text } from "@mantine/core";
+import {
+  Anchor,
+  Box,
+  Button,
+  Code,
+  CopyButton,
+  SegmentedControl,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { useState } from "react";
 import { browserSnippet, cliCommands, nodeConsumerScript } from "../lib/snippets";
 

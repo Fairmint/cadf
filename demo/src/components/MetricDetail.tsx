@@ -11,13 +11,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { type ReactNode, useState } from "react";
-import {
-  compactValue,
-  formatDate,
-  formatTimestamp,
-  formatValue,
-  heldState,
-} from "../lib/format";
+import { compactValue, formatDate, formatTimestamp, formatValue, heldState } from "../lib/format";
 import type { Point, Series } from "../lib/series";
 import { CHECK_NAMES } from "../lib/session";
 
@@ -133,11 +127,15 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
         ) : null}
         <AreaChart
           h={220}
-          data={points.map((p) => ({ date: formatDate(p.item.as_of), value: Number(p.item.value) }))}
+          data={points.map((p) => ({
+            date: formatDate(p.item.as_of),
+            value: Number(p.item.value),
+          }))}
           dataKey="date"
           series={[{ name: "value", label: series?.name ?? "", color: "indigo.6" }]}
           curveType="monotone"
           gridAxis="y"
+          xAxisProps={{ minTickGap: 24 }}
           valueFormatter={(n) => formatValue(String(n), unit)}
           yAxisProps={{ tickFormatter: (n: number) => compactValue(n, unit), width: 56 }}
         />
@@ -151,7 +149,10 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
             </Table.Thead>
             <Table.Tbody>
               {[...points].reverse().map((p) => (
-                <Table.Tr key={p.key} bg={p === point ? "var(--mantine-primary-color-light)" : undefined}>
+                <Table.Tr
+                  key={p.key}
+                  {...(p === point ? { bg: "var(--mantine-primary-color-light)" } : {})}
+                >
                   <Table.Td>
                     <UnstyledButton onClick={() => setPicked(p.item.item_id)} fz="sm">
                       {formatDate(p.item.as_of)}

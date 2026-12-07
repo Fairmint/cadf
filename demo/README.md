@@ -5,12 +5,13 @@ store it. It runs `@fairmint/cadf/consumer` in the browser against a public feed
 and each HTTP request, then gives the code to do the same. It reads only what the feed serves to
 anyone: no sign-in, no private data.
 
-| Tab | What it shows |
+Built with [Mantine](https://mantine.dev) and its charts (Recharts), with no custom CSS.
+
+| Part | What it shows |
 | --- | --- |
-| Run the integration | The consumer's steps, live: discovery, the feed and its signing keys, a poll from `start` following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`), the cursor stored. "Poll again" polls from the stored cursor; "Read from start again" shows replays skipped; a conflict (an id served with other bytes) is flagged. |
-| Reports | The stored items by snapshot date and revision: value or held state (the held reason and next release from the served `release` block), anchor details, archive binding and a badge per check. |
-| Integrate | [`examples/cadf-consumer.mjs`](examples/cadf-consumer.mjs), a complete Node.js consumer (cursor and store in a file keyed by base URL and `feed_id`, JSONL output with `item_id` and `replaces`), a browser snippet, and `cadf validate`. |
-| What a consumer does | The checklist, and the optional on-ledger check. |
+| Metrics | One card per metric (and set of dimensions): the latest verified value and a sparkline. A card opens the metric's chart, its values by date and, for the picked date, the release (held state, next release), every check, the Canton anchor and the item as served. Only effective items count: verified, not in conflict, not replaced by a correction. |
+| Verification (the status button) | The consumer's steps, live: discovery, the feed and its signing keys, a poll from `start` following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`), the cursor stored, each with its HTTP requests. "Poll again" polls from the stored cursor; "Re-read from start" shows replays skipped. |
+| Code | [`examples/cadf-consumer.mjs`](examples/cadf-consumer.mjs), a complete Node.js consumer (cursor and store in a file keyed by base URL and `feed_id`, JSONL output with `item_id` and `replaces`), a browser snippet, and `cadf validate`. |
 
 The publisher is picked with `?feed=`: `devnet` (the default, `https://apiv2.dev.fairmint.co/cadf`),
 `mainnet` (not live yet) or any base URL (`http` or `https`). `?feed_id=` picks one feed when the
@@ -35,7 +36,7 @@ bun run build               # at the repository root first: the tests run the ex
 cd demo
 bun run typecheck
 bun run test
-bun run build               # dist/; DEMO_BASE_PATH=/cadf/ for a GitHub Pages project site
+bun run build               # dist/ (~300 kB gzip of JS); DEMO_BASE_PATH=/cadf/ for a GitHub Pages project site
 bun run preview             # serves dist/ on http://localhost:4173
 ```
 

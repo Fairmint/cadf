@@ -139,9 +139,9 @@ const current = store.effective(); // verified, deduplicated, corrections applie
 ### Demo site
 
 [`demo/`](demo/README.md) is a public site that runs this consumer in the browser against a live feed
-(DevNet by default, or any publisher's base URL), step by step with every HTTP request, shows the
-verified reports, and gives a complete Node.js consumer script
-([`demo/examples/cadf-consumer.mjs`](demo/examples/cadf-consumer.mjs)) and the consumer checklist.
+(DevNet by default, or any publisher's base URL), charts each verified metric, shows every step and
+HTTP request on demand, and gives a complete Node.js consumer script
+([`demo/examples/cadf-consumer.mjs`](demo/examples/cadf-consumer.mjs)).
 It builds from `src/` and deploys to GitHub Pages from `main`
 ([`.github/workflows/pages.yml`](.github/workflows/pages.yml)).
 
