@@ -8,11 +8,20 @@ import type {
 import {
   addDays,
   countContributors,
+  dateOfCutoff,
+  dayCutoff,
+  daysBetween,
+  decAbs,
+  decAdd,
+  decCmp,
   decideMetric,
   decisionReport,
+  decMul,
   decRoundDown,
   decSub,
+  decSum,
   holdoutThreshold,
+  isDecimal,
   isQuarterEnd,
   isReleaseDay,
   nextReleaseDate,
@@ -140,6 +149,128 @@ describe("decimals", () => {
     expect(decRoundDown("-1", "1000")).toBe("-1000");
     expect(decSub("0.3", "0.1")).toBe("0.2");
     expect(normalizeDecimal("1.500")).toBe("1.5");
+  });
+});
+
+describe("decimal arithmetic", () => {
+  it.each([
+    ["decAdd", decAdd("1.25", "-0.25"), "1"],
+    ["decAdd", decAdd("-0.1", "-0.02"), "-0.12"],
+    ["decAdd", decAdd("999999999999999999999", "1"), "1000000000000000000000"],
+    ["decSub", decSub("1", "1.000"), "0"],
+    ["decSub", decSub("-1.5", "0.5"), "-2"],
+    ["decMul", decMul("-1.5", "2.0"), "-3"],
+    ["decMul", decMul("0.1", "0.1"), "0.01"],
+    ["decMul", decMul("-2", "-0.25"), "0.5"],
+    ["decSum", decSum([]), "0"],
+    ["decSum", decSum(["0.1", "0.2", "-0.3"]), "0"],
+    ["decAbs", decAbs("-0.5"), "0.5"],
+    ["decAbs", decAbs("7.10"), "7.1"],
+    ["decRoundDown", decRoundDown("-1.5", "1"), "-2"],
+    ["decRoundDown", decRoundDown("-2", "1"), "-2"],
+    ["decRoundDown", decRoundDown("0.99", "0.25"), "0.75"],
+    ["decRoundDown", decRoundDown("-0.01", "0.25"), "-0.25"],
+    ["decRoundDown", decRoundDown("5", "0.5"), "5"],
+  ])("%s gives %s", (_name, actual, expected) => {
+    expect(actual).toBe(expected);
+  });
+
+  it("compares across scales and signs", () => {
+    expect(decCmp("1.10", "1.1")).toBe(0);
+    expect(decCmp("-0.01", "0")).toBe(-1);
+    expect(decCmp("10", "9.999")).toBe(1);
+    expect(decCmp("-10", "-9.999")).toBe(-1);
+  });
+
+  it("normalizes to one canonical form, with no negative zero", () => {
+    expect(normalizeDecimal("-0.0")).toBe("0");
+    expect(normalizeDecimal("-00")).toBe("0");
+    expect(normalizeDecimal("007.50")).toBe("7.5");
+    expect(isDecimal("0")).toBe(true);
+    expect(isDecimal("-0.5")).toBe(true);
+    expect(isDecimal("-0")).toBe(false);
+    expect(isDecimal("1.50")).toBe(false);
+    expect(isDecimal("01")).toBe(false);
+    expect(isDecimal(1)).toBe(false);
+  });
+
+  it.each(["1.", "+1", "1e3", "", ".5", "1,5", " 1"])("refuses %j", (text) => {
+    expect(() => normalizeDecimal(text)).toThrow(/not a decimal string/);
+    expect(() => decAdd(text, "1")).toThrow(/not a decimal string/);
+  });
+
+  it("refuses a round_down step that is not positive", () => {
+    expect(() => decRoundDown("10", "0")).toThrow(/must be positive/);
+    expect(() => decRoundDown("10", "-1")).toThrow(/must be positive/);
+  });
+
+  it("matches scaled BigInt arithmetic on random values", () => {
+    let seed = 0x2545f491;
+    const next = () => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return seed >>> 0;
+    };
+    const SCALE = 6;
+    /** `units` scaled by 10^-scale, as a decimal string. */
+    const text = (units: bigint, scale: number) => {
+      const neg = units < 0n;
+      const digits = (neg ? -units : units).toString().padStart(scale + 1, "0");
+      const int = digits.slice(0, digits.length - scale);
+      const frac = scale > 0 ? `.${digits.slice(digits.length - scale)}` : "";
+      return normalizeDecimal(`${neg ? "-" : ""}${int}${frac}`);
+    };
+    const random = (): [string, bigint] => {
+      const units = BigInt(next() % 2_000_000_000) - 1_000_000_000n;
+      const scale = next() % (SCALE + 1);
+      return [text(units, scale), units * 10n ** BigInt(SCALE - scale)];
+    };
+    const toText = (scaled: bigint) => text(scaled, SCALE);
+    for (let i = 0; i < 2000; i++) {
+      const [a, x] = random();
+      const [b, y] = random();
+      expect(decAdd(a, b)).toBe(toText(x + y));
+      expect(decSub(a, b)).toBe(toText(x - y));
+      expect(decCmp(a, b)).toBe(x < y ? -1 : x > y ? 1 : 0);
+    }
+  });
+});
+
+describe("UTC dates", () => {
+  it.each([
+    ["2026-03-30", "2026-03-31"],
+    ["2026-03-31", "2026-06-30"],
+    ["2026-06-30", "2026-09-30"],
+    ["2026-09-30", "2026-12-31"],
+    ["2026-12-31", "2027-03-31"],
+    ["2026-01-01", "2026-03-31"],
+  ])("the quarter_start release after %s is %s", (date, next) => {
+    expect(nextReleaseDate("quarter_start", date)).toBe(next);
+    expect(isQuarterEnd(next)).toBe(true);
+  });
+
+  it("refuses dates that are not YYYY-MM-DD calendar dates", () => {
+    expect(() => addDays("2026-02-30", 1)).toThrow(/not a calendar date/);
+    expect(() => addDays("2026-2-1", 1)).toThrow(/not a date/);
+    expect(() => daysBetween("2026-13-01", "2026-01-01")).toThrow(/not a (calendar )?date/);
+    expect(() => isQuarterEnd("2026-06-31")).toThrow(/not a calendar date/);
+  });
+
+  it("counts days in UTC across leap days and year ends", () => {
+    expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
+    expect(daysBetween("2026-12-31", "2027-01-01")).toBe(1);
+    expect(daysBetween("2028-01-01", "2029-01-01")).toBe(366);
+    expect(addDays("2026-03-28", 2)).toBe("2026-03-30");
+  });
+
+  it("maps a cutoff to the day it closes", () => {
+    expect(dayCutoff("2026-12-31").toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    expect(dateOfCutoff("2027-01-01T00:00:00Z")).toBe("2026-12-31");
+    // A cutoff inside a day closes that day.
+    expect(dateOfCutoff("2027-01-01T12:00:00Z")).toBe("2027-01-01");
+    expect(dateOfCutoff(new Date("2027-01-01T00:00:00.001Z"))).toBe("2027-01-01");
+    expect(() => dateOfCutoff("garbage")).toThrow(/not a cutoff time/);
   });
 });
 

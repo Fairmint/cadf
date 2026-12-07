@@ -44,9 +44,9 @@ function format(d: Dec): string {
   return neg ? `-${digits}` : digits;
 }
 
-/** True when `text` is a canonical CADF decimal string. */
+/** True when `text` is a canonical CADF decimal string (`-0` is not: zero is `0`). */
 export function isDecimal(text: unknown): text is string {
-  return typeof text === "string" && DECIMAL_RE.test(text);
+  return typeof text === "string" && DECIMAL_RE.test(text) && text !== "-0";
 }
 
 /** Normalizes a decimal string to its canonical CADF form (no trailing zeros, no `-0`). */
