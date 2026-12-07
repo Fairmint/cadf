@@ -117,7 +117,7 @@ function checkSupersessions(s: Session, p: FeedDocument, url: string): void {
 
 /**
  * Follows `next` from `start` until a page is empty, checking each page and
- * the walk's paging rules. Returns the ids served, in order of the items.
+ * the walk's paging rules. Returns the items served, in order, and their ids.
  */
 async function walkFrom(
   s: Session,

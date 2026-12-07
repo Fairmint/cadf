@@ -19,7 +19,7 @@ export const DECLARATION_TEMPLATE_BY_NAME = `#${DECLARATION_PACKAGE_NAME}:${DECL
 
 /** True for the declaration's template id in package-id form: `<64 hex>:Cadf.Declaration:CadfDeclaration`. */
 export function isDeclarationPackageTemplateId(id: string): boolean {
-  return /^[0-9a-f]{64}:Cadf\.Declaration:CadfDeclaration$/.test(id);
+  return /^[0-9a-f]{64}:/.test(id) && id.slice(65) === DECLARATION_TEMPLATE;
 }
 
 /**
