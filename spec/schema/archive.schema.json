@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cadf.invalid/schema/0.1/archive.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.1/archive.schema.json",
   "title": "CADF archive document (/archive/<date>)",
   "type": "object",
   "required": ["spec_version", "feed_id", "date", "snapshots"],

@@ -1,24 +1,94 @@
-import { Button, Code, CopyButton, Group, SegmentedControl, Stack, Text } from "@mantine/core";
-import { useState } from "react";
-import { browserSnippet, cliCommands, nodeConsumerScript } from "../lib/snippets";
+import {
+  Anchor,
+  Button,
+  Code,
+  CopyButton,
+  Group,
+  SegmentedControl,
+  Stack,
+  Text,
+} from "@mantine/core";
+import type { ReactNode } from "react";
+import {
+  browserSnippet,
+  cantonLedger,
+  cliCommands,
+  dailyJob,
+  httpRecipe,
+  quickstart,
+} from "../lib/snippets";
+
+const REPO = "https://github.com/Fairmint/cadf/blob/main";
+
+interface Option {
+  readonly label: string;
+  readonly note: ReactNode;
+  readonly code: (baseUrl: string, feedId: string | null) => string;
+}
 
 const OPTIONS = {
-  node: { label: "Node.js", code: nodeConsumerScript },
-  browser: { label: "Browser", code: browserSnippet },
-  cli: { label: "Command line", code: cliCommands },
-} as const;
-type Option = keyof typeof OPTIONS;
+  quickstart: {
+    label: "Quickstart",
+    note: "Paste into quickstart.mjs and run it with Node.js 22 or later: it prints the newest verified value of each metric.",
+    code: quickstart,
+  },
+  daily: {
+    label: "Node.js daily job",
+    note: "Run once a day from cron. It saves its state to a file, appends each newly verified item to a JSONL file, and exits 1 when an item fails a check, 2 when the feed cannot be read.",
+    code: dailyJob,
+  },
+  browser: {
+    label: "Browser",
+    note: "The same in a web page, with its state in localStorage.",
+    code: browserSnippet,
+  },
+  http: {
+    label: "Plain HTTP",
+    note: (
+      <>
+        For any language: discovery, then the feed from a cursor. Verify every item before you use
+        it, as <Anchor href={`${REPO}/spec/VERIFY.md`}>spec/VERIFY.md</Anchor> describes.
+      </>
+    ),
+    code: httpRecipe,
+  },
+  ledger: {
+    label: "Canton ledger",
+    note: "The check this page cannot run: it has no Canton participant to ask. Run it where you have a Ledger JSON API and a party that can read the declarations, after replacing the placeholders. It confirms each snapshot's declaration is on the ledger, still active, and names what the archive serves. The Command line option runs the same check with --ledger.",
+    code: cantonLedger,
+  },
+  cli: {
+    label: "Command line",
+    note: "Check a whole feed; exits 0 when every item passes. --ledger also checks each declaration on Canton, which this page does not do.",
+    code: cliCommands,
+  },
+} satisfies Record<string, Option>;
+export type CodeOption = keyof typeof OPTIONS;
+
+const isOptionKey = (value: string): value is CodeOption => Object.hasOwn(OPTIONS, value);
 
 /** The code to consume this feed yourself, one snippet at a time. */
-export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string | null }) {
-  const [option, setOption] = useState<Option>("node");
-  const source = OPTIONS[option].code(baseUrl, feedId);
+export function CodePanel({
+  baseUrl,
+  feedId,
+  option,
+  onOptionChange,
+}: {
+  baseUrl: string;
+  feedId: string | null;
+  option: CodeOption;
+  onOptionChange: (option: CodeOption) => void;
+}) {
+  const { label, note, code }: Option = OPTIONS[option];
+  const source = code(baseUrl, feedId);
   return (
     <Stack gap="md">
       <Group justify="space-between">
         <SegmentedControl
           value={option}
-          onChange={(value) => setOption(value as Option)}
+          onChange={(value) => {
+            if (isOptionKey(value)) onOptionChange(value);
+          }}
           data={Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }))}
         />
         <CopyButton value={source}>
@@ -29,13 +99,17 @@ export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string
           )}
         </CopyButton>
       </Group>
+      <Text size="sm" c="dimmed">
+        {note}
+      </Text>
       {/* Focusable, so a keyboard can scroll it; a region, so its label is read. */}
-      <Code block mah={560} tabIndex={0} role="region" aria-label={`${OPTIONS[option].label} code`}>
+      <Code block mah={560} tabIndex={0} role="region" aria-label={`${label} code`}>
         {source}
       </Code>
       <Text size="sm" c="dimmed">
-        Install with <Code>npm install @fairmint/cadf</Code> (restricted for now; access on
-        request).
+        Install with <Code>npm install @fairmint/cadf</Code> (restricted to the @fairmint npm
+        organization for now). The{" "}
+        <Anchor href={`${REPO}/docs/consuming.md`}>consuming guide</Anchor> explains each step.
       </Text>
     </Stack>
   );

@@ -1,9 +1,8 @@
 /**
- * Item ids across polls (SPEC.md 3.1): a replay is skipped, a different item
- * under a held id is a conflict that is flagged and never replaces the
- * copy held, and an item with no canonical form poisons its id. The cases
- * are the ones the apiv2 playground's integrity tests pinned down, on
- * synthetic vector data only.
+ * Item ids across polls (SPEC.md 3.1): a replay is skipped, two verified
+ * copies with different bytes under one id are a conflict and neither is
+ * effective, and a copy that does not verify never displaces a verified one.
+ * Synthetic vector data only.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -18,6 +17,7 @@ import {
 import {
   BASE,
   copy,
+  equivocate,
   exampleItems,
   type FakePublisher,
   fakePublisher,
@@ -41,20 +41,20 @@ async function sync(items: JsonObject[], store: ItemStore, state: PollState | nu
 describe("the item store", () => {
   it("skips a replay of a held item", () => {
     const store = new ItemStore();
-    expect(store.add(first(), { verified: true }).outcome).toBe("added");
-    expect(store.add(copy(first()), { verified: true }).outcome).toBe("replay");
+    expect(store.add(first(), { status: "verified" }).outcome).toBe("added");
+    expect(store.add(copy(first()), { status: "verified" }).outcome).toBe("replay");
     expect(store.copiesOf(first().item_id as string)).toHaveLength(1);
     expect(store.effective()).toHaveLength(1);
   });
 
   it("flags a different item under a held id, keeps both copies, and never makes either effective", async () => {
     const store = new ItemStore();
-    store.add(first(), { verified: true });
+    store.add(first(), { status: "verified" });
     const forged = await resign({ ...first(), value: "1" });
-    const result = store.add(forged, { verified: true });
+    const result = store.add(forged, { status: "verified" });
     expect(result).toEqual({
       outcome: "conflict",
-      item_id: first().item_id,
+      itemId: first().item_id,
       newlyConflicted: true,
       upgraded: false,
     });
@@ -64,45 +64,78 @@ describe("the item store", () => {
     ]);
     expect(store.effective()).toEqual([]);
     // A third, different copy: still a conflict, not newly flagged.
-    const third = store.add(await resign({ ...first(), value: "2" }), { verified: true });
+    const third = store.add(await resign({ ...first(), value: "2" }), { status: "verified" });
     expect(third).toEqual({
       outcome: "conflict",
-      item_id: first().item_id,
+      itemId: first().item_id,
       newlyConflicted: false,
       upgraded: false,
     });
     // Each copy served again is a replay of a held copy.
-    expect(store.add(copy(forged), { verified: true }).outcome).toBe("replay");
-    expect(store.add(first(), { verified: true }).outcome).toBe("replay");
+    expect(store.add(copy(forged), { status: "verified" }).outcome).toBe("replay");
+    expect(store.add(first(), { status: "verified" }).outcome).toBe("replay");
   });
 
-  it("an item with no canonical form poisons its id for later copies", () => {
+  it("an item with no canonical form is held as rejected and blocks nothing", () => {
     const store = new ItemStore();
-    // A JSON number has no CADF canonical form.
+    // A JSON number has no CADF canonical form, so no check can pass it.
     const unhashable: JsonObject = { ...first(), note: 1 };
-    expect(store.add(unhashable, { verified: false })).toEqual({
-      outcome: "conflict",
-      item_id: first().item_id,
-      newlyConflicted: true,
-      upgraded: false,
-    });
-    expect(store.add(copy(unhashable), { verified: false }).outcome).toBe("replay");
-    const later = store.add(first(), { verified: true });
-    expect(later).toEqual({
-      outcome: "conflict",
-      item_id: first().item_id,
-      newlyConflicted: false,
-      upgraded: false,
-    });
+    expect(store.add(unhashable, { status: "verified" }).outcome).toBe("added");
+    expect(store.copiesOf(first().item_id as string)[0]?.status).toBe("rejected");
+    expect(store.add(copy(unhashable), { status: "pending" }).outcome).toBe("replay");
+    expect(store.add(first(), { status: "verified" }).outcome).toBe("added");
+    expect(store.effective().map((c) => c.itemId)).toEqual([first().item_id]);
+  });
+
+  it("a copy that fails a check never displaces the verified one", () => {
+    const store = new ItemStore();
+    store.add(first(), { status: "verified" });
+    const tampered = { ...first(), value: "1" };
+    for (const status of ["rejected", "pending"] as const) {
+      const added = store.add({ ...tampered, note: status }, { status });
+      expect(added).toEqual({
+        outcome: "added",
+        itemId: first().item_id,
+        newlyConflicted: false,
+        upgraded: false,
+      });
+    }
+    expect(store.conflicts().size).toBe(0);
+    expect(store.effective().map((c) => c.itemId)).toEqual([first().item_id]);
+    expect(store.rejected()).toHaveLength(1);
+    expect(store.pending()).toHaveLength(1);
+    // The same after a restart.
+    const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
+    expect(restored.effective().map((c) => c.itemId)).toEqual([first().item_id]);
+  });
+
+  it("a pending copy that later verifies with other bytes makes the id conflicted", async () => {
+    const store = new ItemStore();
+    store.add(first(), { status: "verified" });
+    const forged = await resign({ ...first(), value: "1" });
+    expect(store.add(forged, { status: "pending" }).newlyConflicted).toBe(false);
+    const upgraded = store.add(copy(forged), { status: "verified" });
+    expect(upgraded).toMatchObject({ outcome: "replay", upgraded: true, newlyConflicted: true });
     expect(store.effective()).toEqual([]);
+  });
+
+  it("keeps a bounded number of copies that are not verified per id", () => {
+    const store = new ItemStore();
+    store.add(first(), { status: "verified" });
+    for (let i = 0; i < 20; i++)
+      store.add({ ...first(), value: String(i) }, { status: i % 2 ? "pending" : "rejected" });
+    const held = store.copiesOf(first().item_id as string);
+    expect(held.filter((c) => c.status === "verified")).toHaveLength(1);
+    expect(held.length).toBeLessThanOrEqual(9);
+    expect(store.effective()).toHaveLength(1);
   });
 
   it("holds an unverified item but never makes it effective, and refuses a non-item", () => {
     const store = new ItemStore();
-    expect(store.add(first(), { verified: false }).outcome).toBe("added");
+    expect(store.add(first(), { status: "pending" }).outcome).toBe("added");
     expect(store.effective()).toEqual([]);
-    expect(store.add({ value: "1" }, { verified: true }).outcome).toBe("invalid");
-    expect(store.add("x", { verified: true }).outcome).toBe("invalid");
+    expect(store.add({ value: "1" }, { status: "verified" }).outcome).toBe("invalid");
+    expect(store.add("x", { status: "verified" }).outcome).toBe("invalid");
   });
 
   it("retires a corrected item once its correction is held, and a supersession alone retires nothing", () => {
@@ -112,34 +145,34 @@ describe("the item store", () => {
     const replaced = correction.replaces as string;
     const store = new ItemStore();
     store.addSupersessions([{ item_id: replaced, replaced_by: correction.item_id as string }]);
-    for (const i of items.filter((x) => x !== correction)) store.add(i, { verified: true });
-    expect(store.effective().map((i) => i.item_id)).toContain(replaced);
-    store.add(correction, { verified: true });
-    expect(store.effective().map((i) => i.item_id)).not.toContain(replaced);
+    for (const i of items.filter((x) => x !== correction)) store.add(i, { status: "verified" });
+    expect(store.effective().map((i) => i.itemId)).toContain(replaced);
+    store.add(correction, { status: "verified" });
+    expect(store.effective().map((i) => i.itemId)).not.toContain(replaced);
     expect(store.effective()).toHaveLength(items.length - 1);
   });
 
   it("round-trips through toJSON and fromJSON", async () => {
     const store = new ItemStore();
-    for (const i of exampleItems()) store.add(i, { verified: true });
-    store.add(await resign({ ...first(), value: "1" }), { verified: true });
+    for (const i of exampleItems()) store.add(i, { status: "verified" });
+    store.add(await resign({ ...first(), value: "1" }), { status: "verified" });
     const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
     expect(restored.toJSON()).toEqual(store.toJSON());
     expect([...restored.conflicts()]).toEqual([first().item_id]);
-    expect(restored.effective().map((i) => i.item_id)).toEqual(
-      store.effective().map((i) => i.item_id),
+    expect(restored.effective().map((i) => i.itemId)).toEqual(
+      store.effective().map((i) => i.itemId),
     );
   });
 });
 
 describe("conflicts across polls", () => {
-  it("a later poll skips a replay and flags a conflicting reuse; a third poll still refuses the id", async () => {
+  it("a later poll skips a replay, and a copy the archive does not hold stays pending beside the verified one", async () => {
     const [head, ...rest] = exampleItems();
     if (!head) throw new Error("no items");
     const store = new ItemStore();
     const one = await sync([head], store);
     expect(one.items.map((i) => i.added.outcome)).toEqual(["added"]);
-    expect(one.items[0]?.verification.ok).toBe(true);
+    expect(one.items[0]?.ok).toBe(true);
 
     const replay = await sync([copy(head), ...rest], store);
     expect(replay.items.map((i) => i.added.outcome)).toEqual([
@@ -148,32 +181,62 @@ describe("conflicts across polls", () => {
     ]);
     expect(replay.newlyConflicted).toEqual([]);
 
-    // Same id, different content, re-signed so its own signature passes: only the archive and
-    // the store catch it.
-    const forged = await resign({ ...head, value: "1" });
-    const conflict = await sync([forged], store);
-    expect(conflict.items[0]?.verification.checks.signature.status).toBe("pass");
-    expect(conflict.items[0]?.archiveProblems.length).toBeGreaterThan(0);
-    expect(conflict.items[0]?.added.outcome).toBe("conflict");
-    expect(conflict.newlyConflicted).toEqual([head.item_id]);
-    expect(store.effective().map((i) => i.item_id)).not.toContain(head.item_id);
-
-    const third = await sync([await resign({ ...head, value: "2" })], store);
-    expect(third.items[0]?.added.outcome).toBe("conflict");
-    expect(third.newlyConflicted).toEqual([]);
+    // Same id, different content, passing every check of its own: the archive holds the
+    // genuine item, so the forged copy never verifies and the genuine one stays effective.
+    const forged = await equivocate(head, "1");
+    const run = await sync([forged], store);
+    expect(run.items[0]?.verification.ok).toBe(true);
+    expect(run.items[0]?.ok).toBe(false);
+    expect(run.items[0]?.problems.some((p) => p.startsWith("archive: "))).toBe(true);
+    expect(run.items[0]?.status).toBe("pending");
+    expect(run.newlyConflicted).toEqual([]);
+    expect(store.effective().map((i) => i.itemId)).toContain(head.item_id);
   });
 
-  it("a same-poll conflict keeps both copies, and a later poll of either adds nothing", async () => {
+  it("two verified copies under one id (no archive check) conflict, and neither is effective", async () => {
     const head = first();
-    const forged = await resign({ ...head, value: "1" });
+    const forged = await equivocate(head, "1");
     const store = new ItemStore();
-    const run = await sync([head, forged], store);
+    const publisher = fakePublisher([head, forged]);
+    const discovery = await discover(BASE, { fetch: publisher.fetch });
+    const feed = selectFeed(discovery);
+    const run = await syncFeed({
+      discovery,
+      feed,
+      store,
+      state: null,
+      fetch: publisher.fetch,
+      checkArchive: false,
+    });
     expect(run.items.map((i) => i.added.outcome)).toEqual(["added", "conflict"]);
-    expect(store.copiesOf(head.item_id as string)).toHaveLength(2);
+    expect(run.newlyConflicted).toEqual([head.item_id]);
+    expect(run.newlyEffective).toEqual([]);
+    expect(store.effective().map((c) => c.itemId)).not.toContain(head.item_id);
     for (const again of [copy(head), copy(forged)]) {
       const later = await sync([again], store);
       expect(later.items.map((i) => i.added.outcome)).toEqual(["replay"]);
     }
     expect(store.copiesOf(head.item_id as string)).toHaveLength(2);
+  });
+
+  it("a tampered response does not remove a genuine item, now or after a restart", async () => {
+    const items = exampleItems();
+    const store = new ItemStore();
+    await sync(items, store);
+    expect(store.effective()).toHaveLength(5);
+    const [head] = items;
+    if (!head) throw new Error("no items");
+    // A changed value without a new signature: its own bytes fail, so it is rejected.
+    const tampered = await sync([{ ...copy(head), value: "999" }], store);
+    expect(tampered.items[0]?.status).toBe("rejected");
+    expect(tampered.items[0]?.added.outcome).toBe("added");
+    expect(store.conflicts().size).toBe(0);
+    expect(store.effective()).toHaveLength(5);
+    const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
+    const again = await sync(items, restored);
+    expect(again.newlyEffective).toEqual([]);
+    expect(restored.effective()).toHaveLength(5);
+    // A rejected copy is not checked again.
+    expect(restored.pending()).toEqual([]);
   });
 });

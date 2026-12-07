@@ -17,7 +17,9 @@
     "skipLibCheck": true,
     "types": ["vite/client"],
     "paths": {
-      "@fairmint/cadf/consumer": ["../src/consumer/index.ts"]
+      "@fairmint/cadf": ["../src/index.ts"],
+      "@fairmint/cadf/consumer": ["../src/consumer/index.ts"],
+      "@fairmint/cadf/core": ["../src/core/index.ts"]
     }
   },
   "include": ["src"]

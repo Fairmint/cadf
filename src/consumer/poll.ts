@@ -8,18 +8,17 @@
  * Items come back as received, in publication order. Deduplication is the
  * `ItemStore`'s job (SPEC.md 3.1), so nothing is dropped here.
  */
+
 import type { DiscoveryFeed, Supersession } from "../core/types.js";
+import { START_CURSOR } from "../internal/protocol.js";
 import {
   ConsumerError,
   type FetchOptions,
-  fetchOf,
   getJson,
   isJsonObject,
   type JsonObject,
 } from "./http.js";
 
-/** The cursor that starts a feed at its first item (SPEC.md 9.2). */
-export const START = "start";
 const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
 
 /** What a consumer stores between polls of one feed. */
@@ -51,7 +50,7 @@ export interface FeedPoll {
 
 /** The first poll's state: from the feed's first item, no `ETag`. */
 export function initialPollState(): PollState {
-  return { cursor: START, etag: null };
+  return { cursor: START_CURSOR, etag: null };
 }
 
 function pageUrl(feedUrl: string, cursor: string): string {
@@ -103,7 +102,6 @@ export async function pollFeed(
   state: PollState | null,
   options?: PollOptions,
 ): Promise<FeedPoll> {
-  const fetchImpl = fetchOf(options);
   const from = state ?? initialPollState();
   if (!CURSOR_RE.test(from.cursor))
     throw new ConsumerError("stored cursor is not a cursor", feed.feed_url);
@@ -115,7 +113,7 @@ export async function pollFeed(
   for (;;) {
     const url = pageUrl(feed.feed_url, cursor);
     const conditional = pages === 0 && from.etag !== null ? { "if-none-match": from.etag } : {};
-    const got = await getJson(fetchImpl, url, conditional);
+    const got = await getJson(url, options, conditional);
     pages++;
     if (!got) {
       if (pages === 1 && from.etag !== null)

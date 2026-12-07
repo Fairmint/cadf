@@ -1,5 +1,5 @@
 {
-  "description": "One root-mode snapshot of five illustrative items (two equity profile metrics and three example.com extension metrics), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature).",
+  "description": "One root-mode snapshot of five illustrative items (two equity profile metrics and three example.com extension metrics), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
   "signing_domain": "cadf-item-signature-v0",
   "key": {
     "key_id": "cadf-test-vector-key-0",
@@ -617,6 +617,20 @@
         }
       },
       "signing_input_sha256": "e66692708b430fc46e0eafe6e9a7482b3d089cd71e5db16d040c04851383feb8"
+    }
+  ],
+  "non_canonical_base64": [
+    {
+      "name": "signature with a padding bit set",
+      "field": "served_items[0].item.signature.sig",
+      "canonical": "vSIQeltpj3s6AQwOGMdrBBmidf523XVFGHiLwqj4R9l5lz17mSV8NNWu0N7huOytPKPEPnnVpfmqVzR3d539BA==",
+      "value": "vSIQeltpj3s6AQwOGMdrBBmidf523XVFGHiLwqj4R9l5lz17mSV8NNWu0N7huOytPKPEPnnVpfmqVzR3d539BB=="
+    },
+    {
+      "name": "public key with a padding bit set",
+      "field": "key.public_key",
+      "canonical": "WA8B2sthvaNkbxHRxS1ni1bzZ4pZVdqdaXmRU9u1Efo=",
+      "value": "WA8B2sthvaNkbxHRxS1ni1bzZ4pZVdqdaXmRU9u1Efp="
     }
   ]
 }

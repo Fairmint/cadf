@@ -1,20 +1,15 @@
 /**
  * What a CADF consumer does, one step at a time, with every HTTP request it
- * makes recorded against the step that made it. Each step calls the
- * `@fairmint/cadf/consumer` function a real consumer calls:
+ * makes recorded against the step that made it. The steps are the
+ * `@fairmint/cadf/consumer` calls a consumer makes:
  *
  * 1. discovery: `discover(baseUrl)`
  * 2. feed and keys: `selectFeed(discovery, feedId)`; the keys come with discovery
- * 3. poll: `pollFeed(feed, state)`, from `start` the first time
- * 4. verify items: `verifyItem(raw, context)`, for the new items and, as
- *    `syncFeed` does by default, every held copy in `ItemStore.unverified()`
- *    (a copy that failed only because a fetch failed passes on a later run)
- * 5. verify archive dates: `verifyArchive(feed, date, { bind, methodologies })`
- *    (every archived item checked in full, those items bound to it)
- * 6. store: `ItemStore.add` (a re-checked copy that passes is upgraded),
- *    `addSupersessions`, `effective()`, and `unconfirmedSupersessions()` for
- *    page supersessions no signed correction backs
- * 7. store the cursor: the poll's `state`
+ * 3-6. `syncFeed`: poll from the stored cursor, verify every item (and every
+ *    held copy that did not pass yet), check each archive date and bind the
+ *    items to it, and store them. Its `onEvent` hook reports each of those
+ *    steps as it happens, so the page shows them without doing any of them.
+ * 7. store the cursor: the sync's `state`
  *
  * The session keeps the cursor, the store and the methodology cache between
  * runs, as a consumer keeps them between daily polls.
@@ -26,6 +21,7 @@ import {
   type Discovery,
   type DiscoveryFeed,
   discover,
+  type FeedPoll,
   type FetchLike,
   ItemStore,
   type ItemVerification,
@@ -33,14 +29,13 @@ import {
   MethodologyCache,
   type MethodologyFetch,
   type PollState,
-  pollFeed,
-  START,
-  type Supersession,
+  START_CURSOR,
+  type SyncedItem,
+  type SyncResult,
   selectFeed,
-  verifyArchive,
-  verifyItem,
+  syncFeed,
 } from "@fairmint/cadf/consumer";
-import { dateOf, plural, shorten } from "./format";
+import { plural, shorten } from "./format";
 
 export type StepId = "discovery" | "keys" | "poll" | "verify" | "archive" | "store" | "cursor";
 export type StepStatus = "pending" | "running" | "ok" | "warn" | "fail" | "skipped";
@@ -48,7 +43,7 @@ export type StepStatus = "pending" | "running" | "ok" | "warn" | "fail" | "skipp
 export const STEP_TITLES: Readonly<Record<StepId, string>> = {
   discovery: "Read the discovery document",
   keys: "Pick the feed and load its signing keys",
-  poll: "Poll the feed from the stored cursor",
+  poll: "Poll the feed from its cursor (start, the first time)",
   verify: "Verify every item",
   archive: "Verify each archive date",
   store: "Store items, deduplicated on item_id",
@@ -192,6 +187,32 @@ export function cursorKey(baseUrl: string, feedId: string): string {
   return `${baseUrl} ${feedId}`;
 }
 
+/** A methodology cache that also keeps each document the items cited, for display. */
+class ShownMethodologies extends MethodologyCache {
+  readonly shown = new Map<string, MethodologyFetch>();
+
+  override get(url: string): Promise<MethodologyFetch> {
+    const doc = super.get(url);
+    void doc.then((m) => {
+      // A failed read is replaced once the methodology is read.
+      if (!this.shown.get(url)?.ok) this.shown.set(url, m);
+    });
+    return doc;
+  }
+}
+
+/** The sync steps, in order; `syncFeed` reports where it is through `onEvent`. */
+type SyncStep = "poll" | "verify" | "archive" | "store";
+const SYNC_STEPS: readonly SyncStep[] = ["poll", "verify", "archive", "store"];
+
+/** What one run's `syncFeed` reported, step by step. */
+interface SyncLog {
+  poll: FeedPoll | null;
+  readonly verified: { readonly verification: ItemVerification; readonly recheck: boolean }[];
+  readonly archives: ArchiveVerification[];
+  readonly stored: { readonly item: SyncedItem; readonly recheck: boolean }[];
+}
+
 export class ConsumerSession {
   discovery: Discovery | null = null;
   feed: DiscoveryFeed | null = null;
@@ -201,14 +222,14 @@ export class ConsumerSession {
   readonly records: ItemRecord[] = [];
   /** The latest archive verification of each date. */
   readonly archives = new Map<string, ArchiveVerification>();
-  /** Methodologies the items cited, by URL. */
-  readonly methodologyDocs = new Map<string, MethodologyFetch>();
   readonly runs: RunSummary[] = [];
   /** Items the store could not take (no string item_id), by their JSON: never records, kept across polls. */
   readonly rejected = new Map<string, ItemVerification>();
-  private readonly methodologies: MethodologyCache;
+  private readonly methodologies: ShownMethodologies;
   private readonly fetchImpl: FetchLike;
   private requests: RequestLog[] = [];
+  /** Called before each request, so a request starts the step it belongs to. */
+  private beforeRequest: () => void = () => {};
 
   constructor(
     readonly baseUrl: string,
@@ -216,38 +237,41 @@ export class ConsumerSession {
     fetchImpl: FetchLike = browserFetch(),
   ) {
     this.fetchImpl = fetchImpl;
-    this.methodologies = new MethodologyCache({ fetch: this.logged });
+    this.methodologies = new ShownMethodologies({ fetch: this.logged });
+  }
+
+  /** Methodologies the items cited, by URL. */
+  get methodologyDocs(): ReadonlyMap<string, MethodologyFetch> {
+    return this.methodologies.shown;
   }
 
   /** Every fetch goes through here, so each step lists the requests it made. */
   private readonly logged: FetchLike = async (url, init) => {
+    this.beforeRequest();
     const started = Date.now();
     const conditional = Object.keys(init.headers).some((h) => h.toLowerCase() === "if-none-match");
+    const log = (status: number | null, error: string | null) =>
+      this.requests.push({ url, status, ms: Date.now() - started, conditional, error });
     try {
       const response = await this.fetchImpl(url, init);
-      this.requests.push({
-        url,
-        status: response.status,
-        ms: Date.now() - started,
-        conditional,
-        error: null,
-      });
+      log(response.status, null);
       return response;
     } catch (e) {
-      this.requests.push({
-        url,
-        status: null,
-        ms: Date.now() - started,
-        conditional,
-        error: errorText(e),
-      });
+      log(null, errorText(e));
       throw e;
     }
   };
 
+  /** The canonical JSON of each copy `effective()` returns: what `buildSeries` charts as usable. */
+  effectiveCopies(): ReadonlySet<string> {
+    const out = new Set<string>();
+    for (const s of this.store.effective()) if (s.canonical !== null) out.add(s.canonical);
+    return out;
+  }
+
   /** Copies of items held, by `item_id`, that `effective()` returns. */
   effectiveIds(): ReadonlySet<string> {
-    return new Set(this.store.effective().map((s) => s.item_id));
+    return new Set(this.store.effective().map((s) => s.itemId));
   }
 
   /**
@@ -267,33 +291,17 @@ export class ConsumerSession {
       ]),
     );
     const list = () => STEP_ORDER.map((id) => steps.get(id) as Step);
-    let counts: RunCounts = {
-      received: 0,
-      added: 0,
-      replays: 0,
-      conflicts: 0,
-      invalid: 0,
-      failed: 0,
-      rechecked: 0,
-      upgraded: 0,
-    };
     const begin = (id: StepId) => {
       this.requests = [];
       steps.set(id, { ...(steps.get(id) as Step), status: "running" });
       onUpdate(list());
     };
-    const end = (id: StepId, status: StepStatus, summary: string, details: string[] = []) => {
-      steps.set(id, {
-        ...(steps.get(id) as Step),
-        status,
-        summary,
-        details,
-        requests: this.requests,
-      });
+    const end = (id: StepId, done: Pick<Step, "status" | "summary" | "details">) => {
+      steps.set(id, { ...(steps.get(id) as Step), ...done, requests: this.requests });
       this.requests = [];
       onUpdate(list());
     };
-    const finish = (outcome: RunOutcome): RunSummary => {
+    const finish = (outcome: RunOutcome, counts: RunCounts = NO_COUNTS): RunSummary => {
       for (const id of STEP_ORDER) {
         const s = steps.get(id) as Step;
         if (s.status === "pending")
@@ -310,239 +318,140 @@ export class ConsumerSession {
     try {
       this.discovery = await discover(this.baseUrl, { fetch: this.logged });
     } catch (e) {
-      end("discovery", "fail", errorText(e), [
-        "A consumer starts from <base URL>/.well-known/canton-asset-feed.json and takes every other URL from it.",
-      ]);
+      end("discovery", {
+        status: "fail",
+        summary: errorText(e),
+        details: [
+          "A consumer starts from <base URL>/.well-known/canton-asset-feed.json and takes every other URL from it.",
+        ],
+      });
       return finish("fail");
     }
-    const doc = this.discovery.document;
-    end(
-      "discovery",
-      "ok",
-      `${doc.publisher.display_name} on ${NETWORK_NAMES[doc.network] ?? doc.network}: ${plural(doc.feeds.length, "feed")}, ${plural(doc.signing_keys.length, "signing key")}, CADF ${doc.spec_version}`,
-      [
-        "Parsed strictly (a duplicate member or a JSON number rejects it) and checked against discovery.schema.json; feed ids and key ids are each listed once.",
-        ...doc.feeds.map(
-          (f) => `Feed ${f.feed_id}: ${f.title} (${f.mode} mode, ${f.profiles.join(", ")})`,
-        ),
-      ],
-    );
+    const discovery = this.discovery;
+    end("discovery", discoveryStep(discovery));
 
     // 2. The feed and its keys.
     begin("keys");
     try {
-      this.feed = selectFeed(this.discovery, this.feedId ?? undefined);
+      this.feed = selectFeed(discovery, this.feedId ?? undefined);
     } catch (e) {
-      const several = this.feedId === null && doc.feeds.length > 1;
-      end(
-        "keys",
-        several ? "warn" : "fail",
-        several ? `This publisher lists ${doc.feeds.length} feeds: pick one.` : errorText(e),
-      );
+      const several = this.feedId === null && discovery.document.feeds.length > 1;
+      end("keys", {
+        status: several ? "warn" : "fail",
+        summary: several
+          ? `This publisher lists ${discovery.document.feeds.length} feeds: pick one.`
+          : errorText(e),
+        details: [],
+      });
       return finish(several ? "pick-feed" : "fail");
     }
     const feed = this.feed;
-    end(
-      "keys",
-      "ok",
-      `Feed ${feed.feed_id}; ${plural(doc.signing_keys.length, "key")} (${doc.signing_keys.filter((k) => k.status === "active").length} active)`,
-      [
-        `feed_url ${feed.feed_url}`,
-        `archive_url_template ${feed.archive_url_template}`,
-        `methodology_url ${feed.methodology_url}`,
-        "These URLs come from discovery, never from the consumer's own idea of the layout (SPEC 9).",
-        ...doc.signing_keys.map(
-          (k) =>
-            `Key ${k.key_id}: ${k.alg}, ${k.status}, valid from ${k.valid_from}${k.valid_until ? ` until ${k.valid_until}` : ""}`,
-        ),
-      ],
-    );
+    end("keys", keysStep(discovery, feed));
 
-    // 3. Poll.
-    const from: PollState | null = mode === "again" ? this.state : null;
+    // 3-6. One `syncFeed` call; its events move the page from step to step.
+    const from = mode === "again" ? this.state : null;
+    const pendingBefore = new Set(
+      this.store.pending().flatMap((c) => (c.canonical === null ? [] : [c.canonical])),
+    );
+    const log: SyncLog = { poll: null, verified: [], archives: [], stored: [] };
+    let at: SyncStep = "poll";
+    const endSync = (id: SyncStep) => {
+      if (id === "poll" && log.poll) end("poll", pollStep(log.poll, from));
+      else if (id === "verify") end("verify", verifyStep(log));
+      else if (id === "archive") end("archive", archiveStep(log.archives));
+    };
+    const advance = (to: SyncStep) => {
+      while (SYNC_STEPS.indexOf(at) < SYNC_STEPS.indexOf(to)) {
+        endSync(at);
+        at = SYNC_STEPS[SYNC_STEPS.indexOf(at) + 1] as SyncStep;
+        begin(at);
+      }
+    };
+    // Every item is checked before the first archive request.
+    this.beforeRequest = () => {
+      if (at === "verify" && log.verified.length > 0) advance("archive");
+    };
     begin("poll");
-    let poll: Awaited<ReturnType<typeof pollFeed>>;
+    let result: SyncResult;
     try {
-      poll = await pollFeed(feed, from, { fetch: this.logged });
-    } catch (e) {
-      end("poll", "fail", errorText(e), [
-        "The stored cursor is unchanged, so retrying is safe: the store skips replays.",
-      ]);
-      return finish("fail");
-    }
-    counts = { ...counts, received: poll.items.length };
-    const fromCursor = from?.cursor ?? START;
-    const pollDetails = [
-      `since=${fromCursor === START ? START : shorten(fromCursor, 12)}${from?.etag ? " with If-None-Match" : ""}`,
-      `${plural(poll.pages, "page")}, ${plural(poll.items.length, "item")}, ${plural(poll.supersessions.length, "supersession")}; followed next while has_more was true`,
-      `next cursor ${shorten(poll.state.cursor, 12)}`,
-    ];
-    if (poll.notModified) pollDetails.push("304 Not Modified: nothing new, one request.");
-    else if (poll.items.length === 0 && poll.state.etag === null)
-      pollDetails.push(
-        "Nothing new. No ETag was readable here: a browser sees it only when the server lists ETag in Access-Control-Expose-Headers. A server-side consumer reads it, sends If-None-Match next time, and an idle poll costs one 304.",
-      );
-    else if (poll.state.etag !== null)
-      pollDetails.push(`ETag ${poll.state.etag} stored: the next poll sends If-None-Match.`);
-    if (!poll.complete) pollDetails.push("Stopped at the page limit; the next poll continues.");
-    end(
-      "poll",
-      poll.complete ? "ok" : "warn",
-      poll.notModified
-        ? "304 Not Modified: nothing new"
-        : `${plural(poll.items.length, "item")} in ${plural(poll.pages, "page")}`,
-      pollDetails,
-    );
-
-    // 4. Verify every new item, and check again every held copy that is not
-    // verified (as `syncFeed` does by default): a copy that failed only because
-    // its methodology or archive could not be fetched passes now. A held copy
-    // this poll received again is checked once, as a polled item.
-    begin("verify");
-    const context = { discovery: this.discovery, feed, methodologies: this.methodologies };
-    const polledVerifications = await Promise.all(
-      poll.items.map((raw) => verifyItem(raw, context)),
-    );
-    const polledCanonical = new Set(polledVerifications.map((v) => v.canonical));
-    const heldUnverified = this.store.unverified();
-    const recheck: JsonObject[] = heldUnverified
-      .filter((c) => c.canonical === null || !polledCanonical.has(c.canonical))
-      .map((c) => c.raw);
-    // Held unverified copies this poll received again ("Read from start
-    // again"): checked as polled items, and counted as re-checked too.
-    const polledHeldCanonical = new Set(
-      heldUnverified
-        .map((c) => c.canonical)
-        .filter((c): c is string => c !== null && polledCanonical.has(c)),
-    );
-    const polledHeld = polledHeldCanonical.size;
-    const rechecked = recheck.length + polledHeld;
-    const verifications = [
-      ...polledVerifications,
-      ...(await Promise.all(recheck.map((raw) => verifyItem(raw, context)))),
-    ];
-    // Every item checked this run: the polled ones first, then the re-checked copies.
-    const raws: readonly JsonObject[] = [...poll.items, ...recheck];
-    counts = { ...counts, rechecked };
-    for (const v of verifications) {
-      const url = v.item?.evidence.methodology;
-      // A failed read is replaced once the methodology is read.
-      if (url !== undefined && !this.methodologyDocs.get(url)?.ok)
-        this.methodologyDocs.set(url, await this.methodologies.get(url));
-    }
-    const failedItems = verifications.filter((v) => !v.ok);
-    const tally = CHECK_NAMES.map((name) => {
-      const pass = verifications.filter((v) => v.checks[name].status === "pass").length;
-      const fail = verifications.filter((v) => v.checks[name].status === "fail").length;
-      const skipped = verifications.length - pass - fail;
-      return `${name}: ${pass} pass${fail ? `, ${fail} FAIL` : ""}${skipped ? `, ${skipped} not checked` : ""}`;
-    });
-    const failures = failedItems.map((v) => {
-      const failed = CHECK_NAMES.find((n) => v.checks[n].status === "fail");
-      return `${v.item_id ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
-    });
-    const passed = passSummary(verifications);
-    const recheckNote =
-      recheck.length > 0
-        ? ` (${plural(poll.items.length, "new item")}, ${plural(recheck.length, "held copy", "held copies")} re-checked)`
-        : "";
-    end(
-      "verify",
-      verifications.length === 0 ? "skipped" : failedItems.length > 0 ? "fail" : passed.status,
-      verifications.length === 0
-        ? "No new items to verify"
-        : failedItems.length > 0
-          ? `${failedItems.length} of ${plural(verifications.length, "item")} failed a check${recheckNote}`
-          : `${passed.summary}${recheckNote}`,
-      verifications.length === 0
-        ? []
-        : [
-            ...tally,
-            ...(recheck.length > 0
-              ? [
-                  `Re-checked ${plural(recheck.length, "held copy", "held copies")} that did not pass before, as syncFeed does by default (ItemStore.unverified()): one that failed only because a fetch failed passes now.`,
-                ]
-              : []),
-            "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
-            ...failures,
-          ],
-    );
-
-    // 5. Archive dates: rebuild each snapshot root and bind each item to it.
-    begin("archive");
-    const byDate = new Map<string, number[]>();
-    for (const [i, v] of verifications.entries()) {
-      if (!v.item) continue;
-      const date = dateOf(v.item.as_of);
-      const list = byDate.get(date);
-      if (list) list.push(i);
-      else byDate.set(date, [i]);
-    }
-    const archiveProblems: string[][] = raws.map(() => []);
-    const archiveChecked: boolean[] = raws.map(() => false);
-    const dates = [...byDate.keys()].sort();
-    const archiveLines: string[] = [];
-    for (const date of dates) {
-      const indexes = byDate.get(date) ?? [];
-      const archive = await verifyArchive(feed, date, {
-        discovery: this.discovery,
-        // The same cache as the item checks: every archived item is checked in
-        // full, methodology included, without fetching a document twice.
+      result = await syncFeed({
+        discovery,
+        feed,
+        store: this.store,
+        state: from,
         methodologies: this.methodologies,
         fetch: this.logged,
-        bind: indexes.map((i) => raws[i] as JsonObject),
+        onEvent: (event) => {
+          if (event.type === "polled") {
+            log.poll = event.poll;
+            advance("verify");
+          } else if (event.type === "verified") log.verified.push(event);
+          else if (event.type === "archive") {
+            advance("archive");
+            log.archives.push(event.archive);
+            this.archives.set(event.archive.date, event.archive);
+          } else if (event.type === "stored") {
+            advance("store");
+            log.stored.push(event);
+          }
+        },
       });
-      this.archives.set(date, archive);
-      for (const [k, i] of indexes.entries()) {
-        archiveChecked[i] = true;
-        archiveProblems[i]?.push(...(archive.bindings[k]?.problems ?? ["not bound"]));
-      }
-      const bound = archive.bindings.filter((b) => b.ok).length;
-      archiveLines.push(
-        `${date}: ${archive.ok ? "ok" : "FAIL"}, ${plural(archive.snapshots.length, "snapshot")} (roots rebuilt, revision chain checked), ${bound} of ${plural(archive.bindings.length, "item")} bound${archive.problems[0] ? `; ${archive.problems[0]}` : ""}${archive.snapshots.find((s) => !s.ok)?.problems[0] ? `; ${archive.snapshots.find((s) => !s.ok)?.problems[0]}` : ""}`,
-      );
+    } catch (e) {
+      end(at, {
+        status: "fail",
+        summary: errorText(e),
+        details: ["The stored cursor is unchanged, so retrying is safe: the store skips replays."],
+      });
+      return finish("fail");
+    } finally {
+      this.beforeRequest = () => {};
     }
-    const archivesFailed = dates.filter((d) => !this.archives.get(d)?.ok).length;
-    end(
-      "archive",
-      dates.length === 0 ? "skipped" : archivesFailed > 0 ? "fail" : "ok",
-      dates.length === 0
-        ? "No dates to check"
-        : archivesFailed > 0
-          ? `${archivesFailed} of ${plural(dates.length, "date")} failed`
-          : `${plural(dates.length, "date")} checked: every snapshot root rebuilds and every item is the archive's item`,
-      archiveLines,
-    );
+    advance("store");
 
-    // 6. Store, deduplicated on item_id (SPEC 3.1), corrections applied (SPEC 8).
-    begin("store");
-    this.store.addSupersessions(poll.supersessions);
+    const counts = this.keep(log, result, pendingBefore, runNumber);
+    const store = storeStep(log, result, counts, this.store);
+    end("store", store);
+
+    // 7. The cursor.
+    begin("cursor");
+    this.state = result.state;
+    end("cursor", {
+      status: "ok",
+      summary: `Stored next = ${shorten(result.state.cursor, 12)} for ${feed.feed_id}`,
+      details: [
+        JSON.stringify({ [cursorKey(this.baseUrl, feed.feed_id)]: result.state }, null, 2),
+        "Keyed by base URL and feed_id. This page keeps it in memory; a consumer writes it to disk or a database after the items, and polls with it tomorrow.",
+      ],
+    });
+    return finish(store.status === "warn" ? "warn" : "ok", counts);
+  }
+
+  /** Records what the sync stored, for the page to render, and counts it. */
+  private keep(
+    log: SyncLog,
+    result: SyncResult,
+    pendingBefore: ReadonlySet<string>,
+    run: number,
+  ): RunCounts {
     let added = 0;
     let replays = 0;
     let conflicts = 0;
     let invalid = 0;
     let failed = 0;
-    // Held copies that pass now: re-checked copies and replays of held
-    // unverified copies alike.
-    let upgraded = 0;
-    const conflictIds: string[] = [];
-    for (const [i, raw] of poll.items.entries()) {
-      const verification = verifications[i] as ItemVerification;
-      const problems = archiveProblems[i] ?? [];
-      const verified = verification.ok && problems.length === 0;
-      if (!verified) failed++;
-      const result = this.store.add(raw, { verified });
+    let rechecked = 0;
+    for (const { item, recheck } of log.stored) {
+      const { raw, verification, archiveProblems, archiveChecked, added: result } = item;
+      const canonical = verification.canonical;
+      if (recheck || (canonical !== null && pendingBefore.has(canonical))) rechecked++;
+      if (recheck) {
+        this.updateRecord(result.itemId, verification, archiveProblems, archiveChecked);
+        continue;
+      }
+      if (!item.ok) failed++;
       if (result.outcome === "replay") {
         replays++;
-        if (result.upgraded) upgraded++;
-        // A held unverified copy received again was checked again as a polled
-        // item: its record shows that latest check, passed or not, exactly as
-        // the re-check below does.
-        if (
-          result.upgraded ||
-          (verification.canonical !== null && polledHeldCanonical.has(verification.canonical))
-        )
-          this.updateRecord(result.item_id, verification, problems, archiveChecked[i] ?? false);
+        // A copy received again was checked again: its record shows that latest check.
+        this.updateRecord(result.itemId, verification, archiveProblems, archiveChecked);
         continue;
       }
       if (result.outcome === "invalid") {
@@ -551,89 +460,36 @@ export class ConsumerSession {
         continue;
       }
       if (result.outcome === "added") added++;
-      else {
-        conflicts++;
-        if (result.newlyConflicted && result.item_id) conflictIds.push(result.item_id);
-      }
-      const id = result.item_id ?? "(no item_id)";
+      else conflicts++;
+      const id = result.itemId ?? "(no item_id)";
       const copies = this.records.filter((r) => r.raw.item_id === id).length;
       this.records.push({
         key: copies === 0 ? id : `${id}#${copies + 1}`,
         raw,
         verification,
-        archiveProblems: problems,
-        archiveChecked: archiveChecked[i] ?? false,
+        archiveProblems,
+        archiveChecked,
         outcome: result.outcome,
-        run: runNumber,
+        run,
       });
     }
-    // The re-checked held copies: one that passed is upgraded in the store
-    // (`ItemStore.add` with the same bytes, verified); each record shows its
-    // latest check, passed or not.
-    for (const [k, raw] of recheck.entries()) {
-      const i = poll.items.length + k;
-      const verification = verifications[i] as ItemVerification;
-      const problems = archiveProblems[i] ?? [];
-      const checked = archiveChecked[i] ?? false;
-      if (verification.ok && problems.length === 0) {
-        const result = this.store.add(raw, { verified: true });
-        if (result.upgraded) upgraded++;
-      }
-      if (typeof raw.item_id === "string")
-        this.updateRecord(raw.item_id, verification, problems, checked);
-    }
-    const stillUnverified = rechecked - upgraded;
-    counts = { ...counts, added, replays, conflicts, invalid, failed, upgraded };
-    const effective = this.store.effective().length;
-    const storeDetails = [
-      `added ${added}, replays skipped ${replays}, conflicts ${conflicts}${invalid ? `, unreadable ${invalid}` : ""}`,
-      ...(rechecked > 0
-        ? [
-            `re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified${stillUnverified > 0 ? `, ${stillUnverified} still unverified (checked again on the next run)` : ""}`,
-          ]
-        : []),
-      `${plural(this.store.size, "id")} held, ${effective} effective (verified, not conflicted, not replaced by a correction)`,
-      "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.1).",
-    ];
-    // Page supersessions are not signed: they retire nothing on their own. Only a
-    // verified correction whose signed `replaces` names the item does (SPEC 8).
-    const unconfirmed = this.store.unconfirmedSupersessions();
-    const isUnconfirmed = (s: Supersession) =>
-      unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by);
-    const unconfirmedCount = poll.supersessions.filter(isUnconfirmed).length;
-    if (poll.supersessions.length > 0)
-      storeDetails.push(
-        ...poll.supersessions.map((s) =>
-          isUnconfirmed(s)
-            ? `UNCONFIRMED supersession: the page says ${s.item_id} is replaced by ${s.replaced_by}, but no verified copy of ${s.replaced_by} signs replaces = ${s.item_id}; ${s.item_id} is not retired`
-            : `Supersession: ${s.item_id} is replaced by ${s.replaced_by} (confirmed by the correction's signed replaces)`,
-        ),
-      );
-    if (conflictIds.length > 0)
-      storeDetails.push(...conflictIds.map((id) => `CONFLICT: ${id} was served with other bytes`));
-    const warn = conflicts > 0 || failed > 0 || unconfirmedCount > 0 || stillUnverified > 0;
-    end(
-      "store",
-      warn ? "warn" : "ok",
-      `${added} added, ${replays} replays skipped, ${conflicts} conflicts${rechecked > 0 ? `; re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified` : ""}${unconfirmedCount > 0 ? `, ${plural(unconfirmedCount, "unconfirmed supersession")}` : ""}`,
-      storeDetails,
-    );
-
-    // 7. The cursor.
-    begin("cursor");
-    this.state = poll.state;
-    end("cursor", "ok", `Stored next = ${shorten(poll.state.cursor, 12)} for ${feed.feed_id}`, [
-      JSON.stringify({ [cursorKey(this.baseUrl, feed.feed_id)]: poll.state }, null, 2),
-      "Keyed by base URL and feed_id. This page keeps it in memory; a consumer writes it to disk or a database after the items, and polls with it tomorrow.",
-    ]);
-    return finish(warn ? "warn" : "ok");
+    return {
+      received: log.poll?.items.length ?? 0,
+      added,
+      replays,
+      conflicts,
+      invalid,
+      failed,
+      rechecked,
+      upgraded: result.upgraded.length,
+    };
   }
 
   /**
    * After a held copy is checked again, the record the page renders shows
-   * that latest check, not the failure it replaces. Matched on
-   * canonical JSON, as the store recognizes the same copy: member order does
-   * not matter. Only a record that has not fully passed is replaced.
+   * that latest check, not the failure it replaces. Matched on canonical
+   * JSON, as the store recognizes the same copy: member order does not
+   * matter. Only a record that has not fully passed is replaced.
    */
   private updateRecord(
     itemId: string | null,
@@ -650,8 +506,179 @@ export class ConsumerSession {
         !(r.verification.ok && r.archiveChecked && r.archiveProblems.length === 0),
     );
     const old = this.records[at];
-    if (old) this.records[at] = { ...old, verification, archiveProblems, archiveChecked };
+    if (!old) return;
+    // A sync that skipped the archive leaves the earlier archive result standing.
+    this.records[at] = archiveChecked
+      ? { ...old, verification, archiveProblems, archiveChecked }
+      : { ...old, verification };
   }
+}
+
+const NO_COUNTS: RunCounts = {
+  received: 0,
+  added: 0,
+  replays: 0,
+  conflicts: 0,
+  invalid: 0,
+  failed: 0,
+  rechecked: 0,
+  upgraded: 0,
+};
+
+type StepResult = Pick<Step, "status" | "summary" | "details">;
+
+function discoveryStep(discovery: Discovery): StepResult {
+  const doc = discovery.document;
+  return {
+    status: "ok",
+    summary: `${doc.publisher.display_name} on ${NETWORK_NAMES[doc.network] ?? doc.network}: ${plural(doc.feeds.length, "feed")}, ${plural(doc.signing_keys.length, "signing key")}, CADF ${doc.spec_version}`,
+    details: [
+      "Parsed strictly (a duplicate member or a JSON number rejects it) and checked against discovery.schema.json; feed ids and key ids are each listed once.",
+      ...doc.feeds.map(
+        (f) => `Feed ${f.feed_id}: ${f.title} (${f.mode} mode, ${f.profiles.join(", ")})`,
+      ),
+    ],
+  };
+}
+
+function keysStep(discovery: Discovery, feed: DiscoveryFeed): StepResult {
+  const keys = discovery.document.signing_keys;
+  return {
+    status: "ok",
+    summary: `Feed ${feed.feed_id}; ${plural(keys.length, "key")} (${keys.filter((k) => k.status === "active").length} active)`,
+    details: [
+      `feed_url ${feed.feed_url}`,
+      `archive_url_template ${feed.archive_url_template}`,
+      `methodology_url ${feed.methodology_url}`,
+      "These URLs come from discovery, never from the consumer's own idea of the layout (SPEC 9).",
+      ...keys.map(
+        (k) =>
+          `Key ${k.key_id}: ${k.alg}, ${k.status}, valid from ${k.valid_from}${k.valid_until ? ` until ${k.valid_until}` : ""}`,
+      ),
+    ],
+  };
+}
+
+function pollStep(poll: FeedPoll, from: PollState | null): StepResult {
+  const fromCursor = from?.cursor ?? START_CURSOR;
+  const details = [
+    `since=${fromCursor === START_CURSOR ? START_CURSOR : shorten(fromCursor, 12)}${from?.etag ? " with If-None-Match" : ""}`,
+    `${plural(poll.pages, "page")}, ${plural(poll.items.length, "item")}, ${plural(poll.supersessions.length, "supersession")}; followed next while has_more was true`,
+    `next cursor ${shorten(poll.state.cursor, 12)}`,
+  ];
+  if (poll.notModified) details.push("304 Not Modified: nothing new, one request.");
+  else if (poll.items.length === 0 && poll.state.etag === null)
+    details.push(
+      "Nothing new. No ETag was readable here: a browser sees it only when the server lists ETag in Access-Control-Expose-Headers. A server-side consumer reads it, sends If-None-Match next time, and an idle poll costs one 304.",
+    );
+  else if (poll.state.etag !== null)
+    details.push(`ETag ${poll.state.etag} stored: the next poll sends If-None-Match.`);
+  if (!poll.complete) details.push("Stopped at the page limit; the next poll continues.");
+  return {
+    status: poll.complete ? "ok" : "warn",
+    summary: poll.notModified
+      ? "304 Not Modified: nothing new"
+      : `${plural(poll.items.length, "item")} in ${plural(poll.pages, "page")}`,
+    details,
+  };
+}
+
+function verifyStep(log: SyncLog): StepResult {
+  const verifications = log.verified.map((v) => v.verification);
+  if (verifications.length === 0)
+    return { status: "skipped", summary: "No new items to verify", details: [] };
+  const rechecked = log.verified.filter((v) => v.recheck).length;
+  const failedItems = verifications.filter((v) => !v.ok);
+  const tally = CHECK_NAMES.map((name) => {
+    const pass = verifications.filter((v) => v.checks[name].status === "pass").length;
+    const fail = verifications.filter((v) => v.checks[name].status === "fail").length;
+    const skipped = verifications.length - pass - fail;
+    return `${name}: ${pass} pass${fail ? `, ${fail} FAIL` : ""}${skipped ? `, ${skipped} not checked` : ""}`;
+  });
+  const failures = failedItems.map((v) => {
+    const failed = CHECK_NAMES.find((n) => v.checks[n].status === "fail");
+    return `${v.itemId ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
+  });
+  const passed = passSummary(verifications);
+  const recheckNote =
+    rechecked > 0
+      ? ` (${plural(verifications.length - rechecked, "new item")}, ${plural(rechecked, "held copy", "held copies")} re-checked)`
+      : "";
+  return {
+    status: failedItems.length > 0 ? "fail" : passed.status,
+    summary:
+      failedItems.length > 0
+        ? `${failedItems.length} of ${plural(verifications.length, "item")} failed a check${recheckNote}`
+        : `${passed.summary}${recheckNote}`,
+    details: [
+      ...tally,
+      ...(rechecked > 0
+        ? [
+            `Re-checked ${plural(rechecked, "held copy", "held copies")} that did not pass before (ItemStore.pending()): one that failed only because a fetch failed passes now.`,
+          ]
+        : []),
+      "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
+      ...failures,
+    ],
+  };
+}
+
+function archiveStep(archives: readonly ArchiveVerification[]): StepResult {
+  if (archives.length === 0)
+    return { status: "skipped", summary: "No dates to check", details: [] };
+  const failed = archives.filter((a) => !a.ok).length;
+  return {
+    status: failed > 0 ? "fail" : "ok",
+    summary:
+      failed > 0
+        ? `${failed} of ${plural(archives.length, "date")} failed`
+        : `${plural(archives.length, "date")} checked: every snapshot root rebuilds and every item is the archive's item`,
+    details: archives.map((archive) => {
+      const bound = archive.bindings.filter((b) => b.ok).length;
+      const snapshotProblem = archive.snapshots.find((s) => !s.ok)?.problems[0];
+      return `${archive.date}: ${archive.ok ? "ok" : "FAIL"}, ${plural(archive.snapshots.length, "snapshot")} (roots rebuilt, revision chain checked), ${bound} of ${plural(archive.bindings.length, "item")} bound${archive.problems[0] ? `; ${archive.problems[0]}` : ""}${snapshotProblem ? `; ${snapshotProblem}` : ""}`;
+    }),
+  };
+}
+
+function storeStep(
+  log: SyncLog,
+  result: SyncResult,
+  counts: RunCounts,
+  store: ItemStore,
+): StepResult {
+  const { added, replays, conflicts, invalid, failed, rechecked, upgraded } = counts;
+  const stillUnverified = rechecked - upgraded;
+  const supersessions = log.poll?.supersessions ?? [];
+  const isUnconfirmed = (s: { item_id: string; replaced_by: string }) =>
+    result.unconfirmedSupersessions.some(
+      (u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by,
+    );
+  const unconfirmed = result.unconfirmedSupersessions.length;
+  const details = [
+    `added ${added}, replays skipped ${replays}, conflicts ${conflicts}${invalid ? `, unreadable ${invalid}` : ""}`,
+    ...(rechecked > 0
+      ? [
+          `re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified${stillUnverified > 0 ? `, ${stillUnverified} still unverified (checked again on the next run)` : ""}`,
+        ]
+      : []),
+    `${plural(store.size, "id")} held, ${store.effective().length} effective (verified, not conflicted, not replaced by a correction)`,
+    "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.1).",
+    // Page supersessions are not signed: they retire nothing on their own. Only a
+    // verified correction whose signed `replaces` names the item does (SPEC 8).
+    ...supersessions.map((s) =>
+      isUnconfirmed(s)
+        ? `UNCONFIRMED supersession: the page says ${s.item_id} is replaced by ${s.replaced_by}, but no verified copy of ${s.replaced_by} signs replaces = ${s.item_id}; ${s.item_id} is not retired`
+        : `Supersession: ${s.item_id} is replaced by ${s.replaced_by} (confirmed by the correction's signed replaces)`,
+    ),
+    ...result.newlyConflicted.map((id) => `CONFLICT: ${id} was served with other bytes`),
+  ];
+  const warn = conflicts > 0 || failed > 0 || unconfirmed > 0 || stillUnverified > 0;
+  return {
+    status: warn ? "warn" : "ok",
+    summary: `${added} added, ${replays} replays skipped, ${conflicts} conflicts${rechecked > 0 ? `; re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified` : ""}${unconfirmed > 0 ? `, ${plural(unconfirmed, "unconfirmed supersession")}` : ""}`,
+    details,
+  };
 }
 
 export { ConsumerError };

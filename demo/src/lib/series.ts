@@ -8,8 +8,15 @@
  * whose unit changed (a new methodology version may retune one) is one series
  * per unit, so a chart never plots two units on one axis.
  */
-import type { CadfItem, JsonObject, MethodologyFetch } from "@fairmint/cadf/consumer";
-import { describeMetric, dimensionsLabel } from "./format";
+
+import {
+  type CadfItem,
+  itemSeriesKey,
+  type JsonObject,
+  type MethodologyFetch,
+} from "@fairmint/cadf/consumer";
+import { canonicalize } from "@fairmint/cadf/core";
+import { describeMetric, dimensionsLabel, humanizeKey } from "./format";
 import { CHECK_NAMES, type ItemRecord } from "./session";
 
 /** A stored record with its typed item, and whether a consumer may use its value. */
@@ -21,7 +28,7 @@ export type Point = ItemRecord & {
 };
 
 export interface Series {
-  /** The metric, its dimensions when it has any, and its unit. */
+  /** `itemSeriesKey` in the series' unit: the asset, metric, dimensions and unit. */
   readonly key: string;
   readonly name: string;
   readonly description: string | null;
@@ -30,9 +37,9 @@ export interface Series {
   readonly points: readonly Point[];
 }
 
-function seriesKey(item: CadfItem): string {
-  const dims = dimensionsLabel(item.dimensions);
-  return dims === "all" ? item.metric : `${item.metric} ${dims}`;
+/** The series key without the unit: one metric across every unit it was served in. */
+function metricKey(item: CadfItem): string {
+  return itemSeriesKey({ ...item, unit: "" });
 }
 
 /**
@@ -62,9 +69,18 @@ function wins(a: Point, b: Point, replacesOf: ReadonlyMap<string, string>): bool
 
 export function buildSeries(
   records: readonly ItemRecord[],
-  effectiveIds: ReadonlySet<string>,
+  effectiveCopies: ReadonlySet<string>,
   methodologies: ReadonlyMap<string, MethodologyFetch>,
 ): Series[] {
+  // Effective per copy, not per id: a tampered copy held beside the verified
+  // one shares its id but may name another asset, and must never chart as usable.
+  const isEffective = (raw: JsonObject): boolean => {
+    try {
+      return effectiveCopies.has(canonicalize(raw));
+    } catch {
+      return false;
+    }
+  };
   const copies = new Map<unknown, JsonObject[]>();
   for (const { raw } of records) {
     const held = copies.get(raw.item_id);
@@ -85,9 +101,9 @@ export function buildSeries(
   // Values a usable correction replaced, along its chain of signed links: not
   // failures, and their correction stands for them.
   const corrected = new Set<string>();
-  for (const { verification, outcome } of records) {
+  for (const { verification, raw } of records) {
     const item = verification.item;
-    if (!item || outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    if (!item || !isEffective(raw)) continue;
     for (
       let id = item.replaces;
       id !== undefined && !corrected.has(id);
@@ -99,12 +115,12 @@ export function buildSeries(
   // and the first unit seen, for a metric with no usable value.
   const usableUnits = new Map<string, { unit: string; date: string }[]>();
   const firstUnit = new Map<string, string>();
-  for (const { verification, outcome } of records) {
+  for (const { verification, raw } of records) {
     const item = verification.item;
     if (!item) continue;
-    const base = seriesKey(item);
+    const base = metricKey(item);
     if (!firstUnit.has(base)) firstUnit.set(base, item.unit);
-    if (outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    if (!isEffective(raw)) continue;
     const units = usableUnits.get(base) ?? [];
     units.push({ unit: item.unit, date: item.release.value_as_of });
     usableUnits.set(base, units);
@@ -114,7 +130,7 @@ export function buildSeries(
   // with, so it never starts a series: it joins the series of its own unit, else
   // the one in use on its date (the earliest before any), else the metric's only one.
   const unitOf = (item: CadfItem, effective: boolean): string => {
-    const base = seriesKey(item);
+    const base = metricKey(item);
     const units = usableUnits.get(base) ?? [];
     if (effective || units.some((u) => u.unit === item.unit)) return item.unit;
     if (units.length === 0) return firstUnit.get(base) ?? item.unit;
@@ -128,12 +144,12 @@ export function buildSeries(
     const point: Point = {
       ...record,
       item,
-      effective: record.outcome === "added" && effectiveIds.has(item.item_id),
+      effective: isEffective(record.raw),
       copies: copies.get(item.item_id) ?? [record.raw],
     };
     if (!point.effective && point.copies.length === 1 && corrected.has(item.item_id)) continue;
     const unit = unitOf(item, point.effective);
-    const key = `${seriesKey(item)} [${unit}]`;
+    const key = itemSeriesKey({ ...item, unit });
     const group = groups.get(key) ?? { unit, byDate: new Map<string, Point>() };
     groups.set(key, group);
     const { byDate } = group;
@@ -153,21 +169,29 @@ export function buildSeries(
     const dims = dimensionsLabel(first.dimensions);
     const at = methodology?.metrics.findIndex((m) => m.key === first.metric) ?? -1;
     order.set(key, at === -1 ? Number.MAX_SAFE_INTEGER : at);
+    const named = (name: string) => (dims === "all" ? name : `${name} (${dims})`);
     return {
       key,
-      name: dims === "all" ? info.name : `${info.name} (${dims})`,
+      metric: first.metric,
+      fallbackName: named(humanizeKey(first.metric)),
+      name: named(info.name),
       description: info.description,
       unit,
       points,
     };
   });
+  const shared = (s: { name: string }) => series.filter((o) => o.name === s.name).length > 1;
+  // Two metrics whose descriptions start alike: their keys tell them apart.
+  const clashing = series.filter(
+    (s) => shared(s) && series.some((o) => o.name === s.name && o.metric !== s.metric),
+  );
+  for (const s of clashing) s.name = s.fallbackName;
   // A metric served in more than one unit: its names say which.
-  const named = series.map((s) => {
-    const shared = series.filter((o) => o.name === s.name).length > 1;
-    return shared ? { ...s, name: `${s.name} (${s.unit})` } : s;
-  });
+  for (const s of series.filter(shared)) s.name = `${s.name} (${s.unit})`;
   const rank = (s: Series) => order.get(s.key) ?? Number.MAX_SAFE_INTEGER;
-  return named.sort((a, b) => rank(a) - rank(b) || (a.key < b.key ? -1 : 1));
+  return series
+    .map(({ metric: _m, fallbackName: _f, ...s }): Series => s)
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1));
 }
 
 /**

@@ -1,5 +1,5 @@
 {
-  "//": "Type-checks the browser-safe entries (consumer, core) without Node.js types: a Buffer, process or node: import there fails.",
+  "//": "Type-checks the browser-safe entries (consumer, core, testing) without Node.js types: a Buffer, process or node: import there fails.",
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "composite": false,
@@ -8,5 +8,5 @@
     "types": []
   },
   "include": [],
-  "files": ["src/consumer/index.ts", "src/core/index.ts"]
+  "files": ["src/consumer/index.ts", "src/core/index.ts", "src/testing/index.ts"]
 }

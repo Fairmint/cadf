@@ -17,9 +17,8 @@
 #
 # Actions are pinned by commit SHA: this job can publish the package (id-token: write).
 #
-# One-time setup is a human step: npm can only attach a trusted publisher to a package that exists, so
-# an owner publishes a 0.0.0 placeholder and configures the trusted publisher (README, "Releasing").
-# Until then the publish step fails with an authentication error.
+# The trusted publisher (this repository's publish.yml) is configured on npmjs.com; without it the
+# publish step fails with an authentication error. See CONTRIBUTING.md, "Releases".
 #
 name: publish
 

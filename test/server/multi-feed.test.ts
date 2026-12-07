@@ -201,3 +201,30 @@ describe("a host's feeds must agree", () => {
     expect(() => hostFeeds(keys)).toThrow(/reserved/);
   });
 });
+
+describe("signing keys across feeds", () => {
+  it("answers 503 when two feeds list one key id with different content", async () => {
+    const forged = {
+      key_id: a.keyId,
+      alg: "ed25519" as const,
+      public_key: `${"A".repeat(42)}A=`,
+      status: "retired" as const,
+      valid_from: "2026-01-01T00:00:00Z",
+      valid_until: "2026-06-01T00:00:00Z",
+    };
+    const clash: FeedHost = {
+      feeds: [
+        a.context,
+        { ...b.context, config: { ...b.context.config, configuredKeys: [forged] } },
+      ],
+    };
+    for (const path of ["/.well-known/canton-asset-feed.json", `/keys/${a.keyId}`]) {
+      const res = await status(path, clash);
+      expect(res.status, path).toBe(503);
+      expect(JSON.parse(res.body), path).toMatchObject({
+        error: "host_misconfigured",
+        message: `signing key ${a.keyId} is listed with different content`,
+      });
+    }
+  });
+});

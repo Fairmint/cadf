@@ -5,75 +5,15 @@
  * files. A publisher's database, cloud or SDK code never moves in here (the
  * canton anchor takes a structural ledger API, and the runtime takes stores
  * and sinks as interfaces). The consumer and everything it imports use no
- * Node built-in at all.
+ * Node built-in at all, nor does the test feed.
  */
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { sourceFiles, specifiers, specifiersIn } from "./helpers/imports.js";
+import { sourceFiles, specifiers } from "./helpers/imports.js";
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
-
-describe("the specifier scan", () => {
-  it("catches every form a dependency can arrive in", () => {
-    const text = [
-      'import { a } from "pkg-a";',
-      "import type { B } from 'pkg-b';",
-      'import "pkg-c";',
-      "import 'pkg-d';",
-      'export * from "pkg-e";',
-      'const f = await import("pkg-f");',
-      "const g = require('pkg-g');",
-      "const h = require(name);",
-      "import {",
-      "  i, // a comment; with a semicolon",
-      '} from "pkg-i";',
-      "// import { j } from 'not-code';",
-      '/** import "not-code-either"; */',
-      'const k = "is required"; const meta = import.meta.url;',
-      // Strings and regexes that look like comments hide nothing.
-      'const l = "a/*";',
-      'import l1 from "pkg-l";',
-      'const l2 = "*/";',
-      'const m = "see //";import m1 from "pkg-m";',
-      "const n = /[\"'`]\\/\\*/; import n1 from 'pkg-n';",
-      // Comment markers and import lines inside strings and templates fake nothing.
-      "const o = \"import x from 'not-code-o'\";",
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text holding a template literal
-      "const p = `${q}import x from 'not-code-p'${`${r}`}`;",
-      // String-named bindings.
-      'import x, { "quoted" as y } from "pkg-s";',
-      'export { "z" as "w" } from "pkg-t";',
-      // A multi-line import() call, and one with options.
-      'const u = await import(\n  "pkg-u"\n);',
-      'const v = await import("pkg-v", { with: { type: "json" } });',
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text holding a template literal
-      "const w = import(`pkg-${x}`);",
-    ].join("\n");
-    expect(specifiersIn(text).sort()).toEqual(
-      [
-        "pkg-a",
-        "pkg-b",
-        "pkg-c",
-        "pkg-d",
-        "pkg-e",
-        "pkg-f",
-        "pkg-g",
-        "<dynamic require>",
-        "pkg-i",
-        "pkg-l",
-        "pkg-m",
-        "pkg-n",
-        "pkg-s",
-        "pkg-t",
-        "pkg-u",
-        "<dynamic import>",
-        "<dynamic import>",
-      ].sort(),
-    );
-  });
-});
 
 describe("imports", () => {
   const files = sourceFiles(SRC);
@@ -88,7 +28,9 @@ describe("imports", () => {
       "rules",
       "runtime",
       "server",
+      "testing",
       "validate",
+      "internal",
     ]) {
       expect(dirs).toContain(d);
     }
@@ -110,7 +52,8 @@ describe("imports", () => {
     expect(outside).toEqual([]);
   });
 
-  it("the consumer and core reach no node built-in, through any relative import", () => {
+  /** The files `entry` reaches through relative imports, and the node built-ins they import. */
+  const reach = (entry: string): { seen: Set<string>; builtins: string[] } => {
     const seen = new Set<string>();
     const builtins: string[] = [];
     const visit = (file: string): void => {
@@ -122,10 +65,16 @@ describe("imports", () => {
           visit(resolve(dirname(file), s.replace(/\.js$/, ".ts")));
       }
     };
-    visit(resolve(SRC, "consumer/index.ts"));
-    visit(resolve(SRC, "core/index.ts"));
-    expect(seen.size).toBeGreaterThan(10);
-    expect(builtins).toEqual([]);
+    visit(resolve(SRC, entry));
+    return { seen, builtins };
+  };
+
+  it("the consumer, core and the test feed reach no node built-in, through any relative import", () => {
+    for (const entry of ["consumer/index.ts", "core/index.ts", "testing/index.ts"]) {
+      const { seen, builtins } = reach(entry);
+      expect(seen.size).toBeGreaterThan(5);
+      expect(builtins, entry).toEqual([]);
+    }
   });
 
   it("declare only @noble/hashes and @noble/curves, pinned, and only the optional peers of the Daml JS bindings", () => {

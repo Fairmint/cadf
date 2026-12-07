@@ -1,5 +1,7 @@
 import type { ArchiveVerification, CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import { canonicalize } from "@fairmint/cadf/core";
 import { describe, expect, it } from "vitest";
+import { example } from "../../test/consumer/publisher";
 import {
   ANCHOR_AS_SERVED,
   declarationsOf,
@@ -24,14 +26,13 @@ import { buildSeries, zeroBasedDomain } from "../src/lib/series";
 import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
-  DEVNET_BASE_URL,
+  EXAMPLE_FEED,
   searchFor,
   sourceFromParam,
   sourceToParam,
 } from "../src/lib/source";
 import { failureAdvice } from "../src/lib/status";
 import { tabFromHash } from "../src/lib/tabs";
-import { example } from "./fake-publisher";
 
 function item(overrides: {
   as_of?: string;
@@ -54,11 +55,13 @@ function item(overrides: {
 }
 
 describe("source", () => {
-  it("defaults to DevNet and reads ?feed=", () => {
-    expect(sourceFromParam(null)).toMatchObject({ kind: "devnet", baseUrl: DEVNET_BASE_URL });
-    expect(sourceFromParam("devnet")).toMatchObject({ kind: "devnet" });
-    expect(sourceFromParam(`${DEVNET_BASE_URL}/`)).toMatchObject({ kind: "devnet" });
-    expect(sourceFromParam("mainnet")).toMatchObject({ kind: "mainnet", baseUrl: "" });
+  it("defaults to the example feed and reads ?feed=", () => {
+    const example = { kind: "example", baseUrl: EXAMPLE_FEED.baseUrl };
+    expect(sourceFromParam(null)).toMatchObject(example);
+    expect(sourceFromParam("example")).toMatchObject(example);
+    // Links made before the example feed was named keep working.
+    expect(sourceFromParam("devnet")).toMatchObject(example);
+    expect(sourceFromParam(`${EXAMPLE_FEED.baseUrl}/`)).toMatchObject(example);
     expect(sourceFromParam("https://feed.example.com/cadf/")).toMatchObject({
       kind: "custom",
       baseUrl: "https://feed.example.com/cadf",
@@ -84,14 +87,11 @@ describe("source", () => {
 
   it("round-trips a source through the query string", () => {
     const custom = { kind: "custom", baseUrl: "https://feed.example.com" } as const;
-    expect(sourceToParam({ kind: "devnet", baseUrl: DEVNET_BASE_URL }, "")).toBeNull();
-    expect(sourceToParam({ kind: "mainnet", baseUrl: "" }, "")).toBe("mainnet");
+    expect(sourceToParam({ kind: "example", baseUrl: EXAMPLE_FEED.baseUrl }, "")).toBeNull();
     expect(searchFor("?x=1", custom, "", "example-equity")).toBe(
       "?x=1&feed=https%3A%2F%2Ffeed.example.com&feed_id=example-equity",
     );
-    expect(searchFor("?feed=mainnet&feed_id=a", { kind: "devnet", baseUrl: "" }, "", null)).toBe(
-      "",
-    );
+    expect(searchFor("?feed=x&feed_id=a", { kind: "example", baseUrl: "" }, "", null)).toBe("");
     const search = searchFor("", custom, "", null);
     expect(sourceFromParam(new URLSearchParams(search).get("feed"))).toMatchObject(custom);
   });
@@ -102,7 +102,9 @@ describe("format", () => {
     expect(formatValue("1234567.891", "usd")).toBe("$1,234,567.891");
     expect(formatValue("-1500", "usd")).toBe("-$1,500");
     expect(formatValue("12", "count")).toBe("12");
-    expect(formatValue("100000000000000000001", "cc")).toBe("100,000,000,000,000,000,001 CC");
+    expect(formatValue("100000000000000000001", "shares")).toBe(
+      "100,000,000,000,000,000,001 shares",
+    );
     expect(formatValue("7", "shares")).toBe("7 shares");
   });
 
@@ -150,13 +152,13 @@ describe("format", () => {
       name: "Traffic bytes",
       description: "Synchronizer traffic, in bytes.",
     });
-    // Without a methodology entry, the key: a trailing "count" dropped, "cc" as CC.
+    // Without a methodology entry, the key in words, a trailing "count" dropped.
     expect(describeMetric("equity/holders_count", null)).toEqual({
       name: "Holders",
       description: null,
     });
-    expect(describeMetric("example.com/canton_traffic_cc_spent", null).name).toBe(
-      "Canton traffic CC spent",
+    expect(describeMetric("example.com/companies_onboarded_count", null).name).toBe(
+      "Companies onboarded",
     );
     expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
     expect(dimensionsLabel({})).toBe("all");
@@ -177,7 +179,7 @@ describe("format", () => {
   });
 });
 
-/** A stored record of `item` for buildSeries, which reads only the item and the outcome. */
+/** A stored record of `item` for buildSeries, which reads the item and its raw copy. */
 function record(
   over: {
     metric?: string;
@@ -206,7 +208,7 @@ function record(
   };
   return {
     key: it.item_id,
-    raw: {},
+    raw: it,
     verification: { item: it, ok: outcome === "added" },
     archiveProblems: [],
     outcome,
@@ -229,8 +231,8 @@ describe("buildSeries", () => {
       } as unknown as MethodologyFetch,
     ],
   ]);
-  const ids = (records: ItemRecord[]) =>
-    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+  // The copies the store holds as effective, as `ConsumerSession.effectiveCopies` gives them.
+  const ids = (records: ItemRecord[]) => new Set(records.map((r) => canonicalize(r.raw)));
 
   it("groups by metric and dimensions, in the methodology's order", () => {
     const records = [
@@ -267,8 +269,23 @@ describe("buildSeries", () => {
     const conflict = record({ as_of: "2026-12-03T23:59:59Z" }, "conflict");
     const records = [ok, failed, conflict];
     // Only `ok` is effective: `failed` failed a check, `conflict` was served with other bytes.
-    const [series] = buildSeries(records, ids([ok, conflict]), methodologies);
+    const [series] = buildSeries(records, ids([ok]), methodologies);
     expect(series?.points.map((p) => p.effective)).toEqual([true, false, false]);
+  });
+
+  it("charts a copy as usable only when that copy is the effective one, not just its id", () => {
+    const genuine = record({ as_of: "2026-12-01T23:59:59Z" });
+    const item = genuine.verification.item as CadfItem;
+    const forged = {
+      ...genuine,
+      key: `${item.item_id}#2`,
+      raw: { ...item, asset: { ...item.asset, id: "someone-else" } },
+      verification: { item: { ...item, asset: { ...item.asset, id: "someone-else" } }, ok: false },
+    } as unknown as ItemRecord;
+    const series = buildSeries([genuine, forged], ids([genuine]), methodologies);
+    const points = series.flatMap((s) => s.points);
+    expect(points).toHaveLength(2);
+    expect(points.filter((p) => p.effective).map((p) => p.item.asset.id)).toEqual([item.asset.id]);
   });
 
   it("lets a usable value stand for its date over one that is not", () => {
@@ -367,8 +384,8 @@ describe("buildSeries", () => {
 });
 
 describe("buildSeries corrections", () => {
-  const ids = (records: ItemRecord[]) =>
-    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+  // The copies the store holds as effective, as `ConsumerSession.effectiveCopies` gives them.
+  const ids = (records: ItemRecord[]) => new Set(records.map((r) => canonicalize(r.raw)));
   const methodologies = new Map<string, MethodologyFetch>();
 
   it("leaves out a value a usable correction replaced, even when the correction moved its date", () => {
@@ -463,6 +480,32 @@ describe("heldState with values it cannot compute", () => {
   });
 });
 
+describe("buildSeries names", () => {
+  it("names two metrics apart when their descriptions start alike", () => {
+    const url = item({}).evidence.methodology;
+    const alike = new Map<string, MethodologyFetch>([
+      [
+        url,
+        {
+          ok: true,
+          methodology: {
+            metrics: [
+              { key: "example.com/a_count", description: "Extension metric: ants." },
+              { key: "example.com/b_count", description: "Extension metric: bees." },
+            ],
+          },
+        } as unknown as MethodologyFetch,
+      ],
+    ]);
+    const records = [
+      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/a_count" }),
+      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/b_count" }),
+    ];
+    const ids = new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+    expect(buildSeries(records, ids, alike).map((s) => s.name)).toEqual(["A", "B"]);
+  });
+});
+
 describe("tabs", () => {
   it("names a tab only for a known tab hash", () => {
     expect(tabFromHash("#metrics")).toBe("metrics");
@@ -516,6 +559,7 @@ describe("canton wording", () => {
 
   it("says the page does not check Canton and the anchor is as served", () => {
     expect(NO_CANTON_TEXT).toContain("on the ledger and still active");
+    expect(NO_CANTON_TEXT).toContain("no Canton participant or Ledger JSON API");
     expect(ANCHOR_AS_SERVED).toContain("did not check them against the ledger");
     expect(LEDGER_CHECK_URL).toBe(
       "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton",

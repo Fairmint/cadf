@@ -1,7 +1,7 @@
 /**
  * Writes `daml-js/`: the Daml JS bindings of the CadfDeclaration DAR, published as
- * `@fairmint/cadf/daml-js` so tools that read the ledger through `@daml/types` (Canton Ops' choice
- * panel, for one) recognize `Cadf.Declaration:CadfDeclaration`.
+ * `@fairmint/cadf/daml-js` so tools that read the ledger through `@daml/types` (ledger explorers,
+ * for example) recognize `Cadf.Declaration:CadfDeclaration`.
  *
  * It runs `dpm codegen-js` on the DAR built from `daml/` (`dpm build --all` first), copies the
  * `cadf-declaration` package and every `@daml.js/*` package it requires, and points those requires

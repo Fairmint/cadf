@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { BASE, fakePublisher } from "../../test/consumer/publisher";
 import { ConsumerSession } from "../src/lib/session";
 import { storeStatus } from "../src/lib/status";
-import { BASE, fakePublisher } from "./fake-publisher";
 
 // The status reads what the store holds, so a later poll that brings nothing
 // new never turns an earlier failure green.
@@ -15,22 +15,22 @@ describe("storeStatus", () => {
 
   it("keeps reporting items whose archive failed on a later poll", async () => {
     const pub = fakePublisher();
-    pub.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     await session.run("again");
     expect(storeStatus(session).tone).toBe("fail");
-    pub.failPaths.clear();
+    pub.model.failPaths.clear();
     await session.run("again");
     expect(storeStatus(session).tone).toBe("ok");
   });
 
   it("keeps reporting an unreadable item after a poll that brings nothing new", async () => {
     const pub = fakePublisher();
-    const first = pub.items[0];
+    const first = pub.model.items[0];
     if (!first) throw new Error("no items");
     const { item_id: _, ...noId } = first;
-    pub.items[0] = noId as typeof first;
+    pub.model.items[0] = noId as typeof first;
     const session = new ConsumerSession(BASE, null, pub.fetch);
     expect((await session.run("first")).counts.invalid).toBe(1);
     expect((await session.run("again")).counts.invalid).toBe(0);
@@ -51,12 +51,13 @@ describe("storeStatus", () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
-    const first = pub.items[0];
+    const first = pub.model.items[0];
     if (!first) throw new Error("no items");
-    pub.items[0] = { ...first, value: "999" };
+    pub.model.items[0] = { ...first, value: "999" };
     await session.run("replay");
     expect((await session.run("again")).counts.conflicts).toBe(0);
-    expect(session.store.conflicts().size).toBe(1);
+    // The other bytes fail their signature: the copy is held as rejected, beside the verified one.
+    expect(session.store.conflicts().size).toBe(0);
     expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 });

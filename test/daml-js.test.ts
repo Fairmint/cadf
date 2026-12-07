@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { lookupTemplate } from "@daml/types";
 import { describe, expect, it } from "vitest";
 import { CADF_DECLARATION_TEMPLATE_ID } from "../src/canton/ledger.js";
+import { DECLARATION_RELEASES } from "../src/internal/protocol.js";
 
 const require = createRequire(import.meta.url);
 const bindings = require("@fairmint/cadf/daml-js");
@@ -37,6 +38,9 @@ describe("@fairmint/cadf/daml-js", () => {
     for (const id of released) {
       expect(lookupTemplate(`${id}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
     }
+    // The validator accepts a declaration from every release, these bindings' own included.
+    expect(DECLARATION_RELEASES.map((r) => r.packageId)).toEqual(released);
+    expect(released).toContain(bindings.packageId);
   });
 
   it("has Archive, the check and the advance as its only choices", () => {

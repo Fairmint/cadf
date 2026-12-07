@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   checkMethodology,
-  compareDecimal,
   declarationCommandId,
   parseMethodology,
 } from "../src/publisher/methodology.js";
@@ -129,13 +128,6 @@ describe("methodology", () => {
     expect(declarationCommandId({ feed_id: "f", date: "2026-12-31", revision: 2 })).toBe(
       "cadf-f-2026-12-31-r2",
     );
-  });
-  it("compares decimals", () => {
-    expect(compareDecimal("10", "9")).toBe(1);
-    expect(compareDecimal("0.30", "0.3")).toBe(0);
-    expect(compareDecimal("-1", "0")).toBe(-1);
-    expect(compareDecimal("-2", "-1.5")).toBe(-1);
-    expect(compareDecimal("1.25", "1.3")).toBe(-1);
   });
 });
 

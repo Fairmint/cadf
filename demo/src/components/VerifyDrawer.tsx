@@ -76,25 +76,30 @@ function StepDetails({ step }: { step: Step }) {
 }
 
 /** The step this page leaves to the reader: reading each declaration on the ledger. */
-function LedgerStep() {
+function LedgerStep({ onShowCode }: { onShowCode: () => void }) {
   return (
     <>
       <Text size="sm" c="dimmed">
         Not done by this page
       </Text>
-      <Folded>
-        <Text size="xs" c="dimmed">
-          {NO_CANTON_TEXT}
-        </Text>
-        <Text size="xs" c="dimmed">
-          The publisher or an observer of the declarations reads them with{" "}
-          <Code>cadf validate --ledger</Code>. Any other party on Canton can check them through
-          explicit disclosure with <Code>--ledger --disclosure</Code> (not released yet), when the
-          archive serves each declaration's template id.
-        </Text>
+      <Text size="xs" c="dimmed" mt={4}>
+        {NO_CANTON_TEXT}
+      </Text>
+      <Group gap="md" mt={6}>
+        <Anchor component="button" size="xs" onClick={onShowCode}>
+          Show the code that checks it
+        </Anchor>
         <Anchor href={LEDGER_CHECK_URL} size="xs">
           How to check on Canton
         </Anchor>
+      </Group>
+      <Folded>
+        <Text size="xs" c="dimmed">
+          The publisher or an observer of the declarations reads them with{" "}
+          <Code>cadf validate --ledger</Code>. Any other party on Canton can check them through
+          explicit disclosure with <Code>--ledger --disclosure</Code>, when the archive serves each
+          declaration's template id.
+        </Text>
       </Folded>
     </>
   );
@@ -109,6 +114,7 @@ export function VerifyDrawer({
   canPollAgain,
   onPollAgain,
   onRestart,
+  onShowLedgerCode,
 }: {
   opened: boolean;
   onClose: () => void;
@@ -117,6 +123,7 @@ export function VerifyDrawer({
   canPollAgain: boolean;
   onPollAgain: () => void;
   onRestart: () => void;
+  onShowLedgerCode: () => void;
 }) {
   // The last step that finished: the timeline's line is drawn up to it.
   const done = steps.reduce(
@@ -154,7 +161,7 @@ export function VerifyDrawer({
         ))}
         {steps.length > 0 ? (
           <Timeline.Item title="Check on Canton" color="gray">
-            <LedgerStep />
+            <LedgerStep onShowCode={onShowLedgerCode} />
           </Timeline.Item>
         ) : null}
       </Timeline>

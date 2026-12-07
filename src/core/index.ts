@@ -1,7 +1,90 @@
-export * from "./bytes.js";
-export * from "./canonical-json.js";
-export * from "./item.js";
+/**
+ * `@fairmint/cadf/core`: the item format and its cryptography, shared by
+ * publishers and verifiers: types, canonical JSON (RFC 8785), item ids,
+ * hashing, the Merkle tree, and Ed25519 signing and verification. Runs in a
+ * browser: no Node.js built-in.
+ */
+export { fromBase64, HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "./bytes.js";
+export {
+  type CadfJson,
+  type CanonicalizeOptions,
+  CanonicalJsonError,
+  canonicalBytes,
+  canonicalize,
+  type JsonPrimitive,
+  type JsonValue,
+  parseStrictJson,
+} from "./canonical-json.js";
+export {
+  type AnchorCheck,
+  type Commitment,
+  type CommittedLeaf,
+  commitItems,
+  compareItemIds,
+  fullModeEntry,
+  hashedForm,
+  hashedText,
+  ITEM_SIGNATURE_DOMAIN,
+  itemLeafHash,
+  makeItemId,
+  signItem,
+  signingInput,
+  stampAnchor,
+  verifyItemAnchor,
+  verifyItemSignature,
+} from "./item.js";
 export { ed25519RawFromSpki, signingKeyIdFor } from "./keys.js";
-export * from "./merkle.js";
-export * from "./signing.js";
-export * from "./types.js";
+export {
+  inclusionPath,
+  leafHash,
+  merkleRoot,
+  type PathStep,
+  paddingLeafHash,
+  rootFromPath,
+  type Side,
+  verifyInclusion,
+} from "./merkle.js";
+export {
+  ed25519PublicKeyFromSeed,
+  ed25519SeedSigner,
+  ed25519Verify,
+  type Signer,
+} from "./signing.js";
+export {
+  type Aggregation,
+  type Anchor,
+  type ArchiveDeclaration,
+  type ArchiveDocument,
+  type ArchiveSnapshot,
+  type Asset,
+  type CadfItem,
+  DATE_RE,
+  DECIMAL_RE,
+  DIMENSION_TOKEN_RE,
+  type DiscoveryDocument,
+  type DiscoveryFeed,
+  type Evidence,
+  EXTENSION_NAMESPACE_RE,
+  FEED_ID_RE,
+  type FeedDocument,
+  type HashedItem,
+  type ItemSignature,
+  isExtensionKey,
+  METRIC_KEY_RE,
+  metricNamespace,
+  type Network,
+  PROFILE_NAME_RE,
+  type Privacy,
+  type PublicationMode,
+  type PublisherInfo,
+  type Release,
+  type SigningKey,
+  type Source,
+  SPEC_VERSION,
+  SUPPRESSION_RE,
+  type Supersession,
+  TIMESTAMP_RE,
+  type Trust,
+  UINT_RE,
+  type Visibility,
+} from "./types.js";

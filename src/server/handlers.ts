@@ -6,26 +6,27 @@
  * One base URL can serve several feeds (a `FeedHost`; a single
  * `FeedServerContext` is a host of one feed). The discovery document, the
  * methodology versions and the signing keys are publisher-wide, at the base
- * URL; each feed's pages, Atom feed and archive are under `/<feed_id>/`. A
- * host routes requests to the handlers:
+ * URL; each feed's pages, Atom feed and archive are under `/<feed_id>/`.
+ * `createFeedHandler` (router.ts) routes a `Request` to them; a host may also
+ * call them itself, passing the request's `If-None-Match` header last:
  *
  * | Route | Handler |
  * | --- | --- |
- * | `/.well-known/canton-asset-feed.json` | `discoveryResponse(host)`: every feed |
- * | `/methodology/<name>` | `methodologyResponse(host, name)` |
- * | `/keys/<key id>` | `keyResponse(host, keyId)` |
- * | `/<feed id>/feed.json?since=&limit=` | `feedJsonResponse(host, feedId, query)` |
- * | `/<feed id>/feed.atom?since=&limit=` | `feedAtomResponse(host, feedId, query)` |
- * | `/<feed id>/archive/<date>` | `archiveResponse(host, feedId, date)` |
+ * | `/.well-known/canton-asset-feed.json` | `discoveryResponse(host, ifNoneMatch)`: every feed |
+ * | `/methodology/<name>` | `methodologyResponse(host, name, ifNoneMatch)` |
+ * | `/keys/<key id>` | `keyResponse(host, keyId, ifNoneMatch)` |
+ * | `/<feed id>/feed.json?since=&limit=` | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
+ * | `/<feed id>/feed.atom?since=&limit=` | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
+ * | `/<feed id>/archive/<date>` | `archiveResponse(host, feedId, date, ifNoneMatch)` |
  *
  * A feed-scoped handler answers 404 `feed_not_found` for a feed id the host
- * does not serve. The host checks request syntax first (a calendar date, a
- * cursor of at most 512 `[A-Za-z0-9_-]` characters, `limit` from 1 to
- * `MAX_PAGE_SIZE`). The feed handlers check `limit` again and refuse anything
- * else with 400 `invalid_limit`, so a page always moves forward.
+ * does not serve. Every input a reader sees is checked here: the archive date
+ * (400 `invalid_date`), the cursor (400 `invalid_cursor`) and `limit` (400
+ * `invalid_limit` unless an integer from 1 to `MAX_PAGE_SIZE`, so a page
+ * always moves forward).
  */
 import type { FeedDocument, SigningKey } from "../core/types.js";
-import { feedUrls, MAX_PAGE_SIZE, RESERVED_FEED_IDS } from "./config.js";
+import { feedUrls, MAX_PAGE_SIZE, RESERVED_FEED_IDS, type ServingConfig } from "./config.js";
 import { type FeedHost, FeedHttpError, type FeedServerContext } from "./context.js";
 import { CursorError, decodeCursor, encodeCursor, START_CURSOR } from "./cursor.js";
 import {
@@ -41,6 +42,7 @@ import {
 import { CACHE_CONTROL, CONTENT_TYPE, documentResponse } from "./http.js";
 import type { FeedPosition, PublishedItem } from "./reader.js";
 import { methodologyText, signingKeys } from "./sources.js";
+import { isCalendarDate } from "./time.js";
 
 function publisherOf(ctx: FeedServerContext): PublisherIdentity {
   const { partyId, displayName, cnsName } = ctx.config.publisher;
@@ -63,13 +65,25 @@ function sharedPart(ctx: FeedServerContext): string {
   return toJsonText([ctx.baseUrl, network, publisher, observers, declarationPackageId]);
 }
 
+/** Paging settings a feed cannot serve with (a page that never advances, or a settle time that is not a time). */
+function pagingProblem(config: ServingConfig): string | null {
+  const { pageSize, settleSeconds } = config;
+  if (!(Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)) {
+    return `pageSize must be an integer from 1 to ${MAX_PAGE_SIZE}`;
+  }
+  if (!(Number.isFinite(settleSeconds) && settleSeconds >= 0)) {
+    return "settleSeconds must be a finite number of seconds, 0 or more";
+  }
+  return null;
+}
+
 /**
  * The feeds of a host, checked: at least one, distinct feed ids that the
- * route layout can serve, and the same base URL, network, publisher,
- * observers and declaration package id, and a methodology name that two
- * feeds bundle must have the same text (`/methodology/<name>` is host-wide).
- * Throws `FeedHttpError` 503
- * `host_misconfigured` otherwise.
+ * route layout can serve, a `pageSize` from 1 to `MAX_PAGE_SIZE` and a
+ * finite `settleSeconds` of 0 or more, the same base URL, network,
+ * publisher, observers and declaration package id, and a methodology name
+ * that two feeds bundle must have the same text (`/methodology/<name>` is
+ * host-wide). Throws `FeedHttpError` 503 `host_misconfigured` otherwise.
  */
 export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServerContext[] {
   const feeds = "feeds" in host ? host.feeds : [host];
@@ -82,6 +96,8 @@ export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServ
     const id = f.bundled.feedId;
     if (ids.has(id)) throw misconfigured(`feed ${id} is configured twice`);
     if (RESERVED_FEED_IDS.has(id)) throw misconfigured(`feed id ${id} is reserved by the routes`);
+    const paging = pagingProblem(f.config);
+    if (paging) throw misconfigured(`feed ${id}: ${paging}`);
     if (sharedPart(f) !== shared)
       throw misconfigured(
         `feed ${id} differs from feed ${first.bundled.feedId} in base URL, network, publisher, observers or declaration package id`,
@@ -218,7 +234,7 @@ export async function feedJsonResponse(
   host: FeedHost | FeedServerContext,
   feedId: string,
   query: { since?: string | undefined; limit?: number | undefined },
-  ifNoneMatch: string | undefined,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   const page = await feedPage(feedContext(host, feedId), query);
   return documentResponse(ifNoneMatch, toJsonText(page), CONTENT_TYPE.json, CACHE_CONTROL.feed);
@@ -228,7 +244,7 @@ export async function feedAtomResponse(
   host: FeedHost | FeedServerContext,
   feedId: string,
   query: { since?: string | undefined; limit?: number | undefined },
-  ifNoneMatch: string | undefined,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   const ctx = feedContext(host, feedId);
   const page = await feedPage(ctx, query);
@@ -273,7 +289,7 @@ async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput
 /** The discovery document: the publisher, every feed of the host, and every signing key. */
 export async function discoveryResponse(
   host: FeedHost | FeedServerContext,
-  ifNoneMatch: string | undefined,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   const feeds = hostFeeds(host);
   const first = feeds[0] as FeedServerContext;
@@ -299,9 +315,12 @@ export async function archiveResponse(
   host: FeedHost | FeedServerContext,
   feedId: string,
   date: string,
-  ifNoneMatch: string | undefined,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   const ctx = feedContext(host, feedId);
+  if (!isCalendarDate(date)) {
+    throw new FeedHttpError(400, "invalid_date", `${date} is not a calendar date`);
+  }
   const snapshots = await ctx.reader.snapshotsOn(ctx.bundled.feedId, date);
   if (snapshots.length === 0)
     throw new FeedHttpError(404, "archive_not_found", `no published snapshot for ${date}`);
@@ -325,7 +344,7 @@ export async function archiveResponse(
 export async function methodologyResponse(
   host: FeedHost | FeedServerContext,
   name: string,
-  ifNoneMatch: string | undefined,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   let found: { feedId: string; text: string } | null = null;
   for (const ctx of hostFeeds(host)) {
@@ -352,7 +371,7 @@ export async function methodologyResponse(
 export async function keyResponse(
   host: FeedHost | FeedServerContext,
   keyId: string,
-  ifNoneMatch: string | undefined,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   const key = (await hostKeys(hostFeeds(host))).find((k) => k.key_id === keyId);
   if (!key) throw new FeedHttpError(404, "key_not_found", `no signing key ${keyId}`);

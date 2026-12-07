@@ -14,25 +14,52 @@ The examples use the illustrative methodology
 
 One base URL can serve several feeds of the same publisher
 ([SPEC 9](../spec/SPEC.md#9-documents-and-routes)). What belongs to the publisher is served once,
-at the base URL; what belongs to one feed is under that feed's id. In the reference server
-(`@fairmint/cadf/server`) each route is one handler, and a host passes it a `FeedHost` (every
-feed's `FeedServerContext`; a single context is a host of one feed):
+at the base URL; what belongs to one feed is under that feed's id. The reference server
+(`@fairmint/cadf/server`) serves them all from a `FeedHost` (every feed's `FeedServerContext`; a
+single context is a host of one feed) on any Fetch API runtime:
+
+<!-- prelude
+import type { FeedHost } from "@fairmint/cadf/server";
+declare const host: FeedHost;
+-->
+```ts
+import { createFeedHandler } from "@fairmint/cadf/server";
+
+// Served under https://example.com/cadf
+export default { fetch: createFeedHandler(host, { basePath: "/cadf" }) };
+```
+
+`createFeedHandler` answers GET and HEAD (405 otherwise), checks request syntax, answers 404
+`not_found` for any other path, and turns every refusal into a `{ "error", "message" }` JSON body
+with its status. With `{ cors: true }` it also lets browsers on any origin read the feed (it allows
+any origin, exposes `ETag` and answers the `OPTIONS` preflight of a conditional GET); leave it off
+when the host or a CDN sets CORS itself. A framework that falls through to its own routes calls
+`routeFeedRequest(host, { path, query, ifNoneMatch })` instead, which answers `null` for a path
+that is not a feed route. Each route is also a handler a host can call itself; the last argument is
+the request's `If-None-Match` header (`request.headers.get("if-none-match")`):
 
 | Route | Scope | Handler |
 | --- | --- | --- |
-| `/.well-known/canton-asset-feed.json` | Publisher: lists every feed and every signing key | `discoveryResponse(host)` |
-| `/methodology/<name>` | Publisher | `methodologyResponse(host, name)` |
-| `/keys/<key_id>` | Publisher | `keyResponse(host, keyId)` |
-| `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query)` |
-| `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query)` |
-| `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date)` |
+| `/.well-known/canton-asset-feed.json` | Publisher: lists every feed and every signing key | `discoveryResponse(host, ifNoneMatch)` |
+| `/methodology/<name>` | Publisher | `methodologyResponse(host, name, ifNoneMatch)` |
+| `/keys/<key_id>` | Publisher | `keyResponse(host, keyId, ifNoneMatch)` |
+| `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date, ifNoneMatch)` |
+
+A handler throws `FeedHttpError`; `feedErrorResponse(error)` maps it to the same JSON body. A
+malformed request is a 400: `invalid_date` (an archive date that is not a calendar date),
+`invalid_cursor`, `invalid_limit` (not an integer from 1 to `MAX_PAGE_SIZE`), or, from the router,
+`invalid_path` (a malformed percent-encoding or methodology name). `parseFeedQuery` and
+`isMethodologyName` are the router's checks, for a host that validates with its own schema.
 
 A feed-scoped handler answers 404 `feed_not_found` for a feed id the host does not serve. Every
 feed of a host shares its base URL, network, publisher, observers and declaration package id; a
-host whose feeds disagree, list a feed twice, or use the reserved feed ids `keys` or
-`methodology` answers 503 `host_misconfigured`. `feedUrls(base, feedId)` and
-`publisherUrls(base)` build the URLs, so the publisher's `methodology_url` and the discovery
-document agree.
+host whose feeds disagree, list a feed twice, use the reserved feed ids `keys` or `methodology`,
+list one signing key id with different content, or configure a `pageSize` outside 1 to
+`MAX_PAGE_SIZE` or a `settleSeconds` that is not a finite number of 0 or more answers 503
+`host_misconfigured` on every route. `feedUrls(base, feedId)` and `publisherUrls(base)` build the
+URLs, so the publisher's `methodologyUrl` and the discovery document agree.
 
 A consumer never builds these paths itself: it reads the discovery document and takes each feed's
 `feed_url`, `atom_url` and `archive_url_template` from it ([Consuming a CADF feed](consuming.md)).
@@ -94,9 +121,10 @@ ask for a correction, and a correction passes the same rule as any other change.
 
 ### The job
 
-In the reference library the job is `runJob` from `@fairmint/cadf/runtime` (README,
-["Run the feed job"](../README.md#run-the-feed-job)). A publisher schedules it once a day after
-the cutoff and as an hourly sweep; both calls do the same thing:
+In the reference library the job is `runJob(deps, now)` from `@fairmint/cadf/runtime` (README,
+["Run the feed job"](../README.md#run-the-feed-job)). `deps.context(methodology)` supplies the
+adapters and the configuration, including the store and `config.feedStart`. A publisher schedules
+it once a day after the cutoff and as an hourly sweep; both calls do the same thing:
 
 1. Publish every snapshot from the feed's start through yesterday that is not complete, oldest
    first. A late run still publishes a missed day under that day's `as_of`.
@@ -106,9 +134,27 @@ the cutoff and as an hourly sweep; both calls do the same thing:
    alerts.
 3. Some days before a quarter ends (`previewDays`, default 7), send a restricted preview of what
    the quarter-start release would publish to the publisher's `AlertSink`. The preview holds true
-   values and contributors, so a sink forwards only its safe lines (`previewLines`), as it does
+   values, contributors and values not yet released, so a sink forwards only its safe lines
+   (`previewLines`: metric, release date, action and outcomes, no value), as it does
    `report.summary` for a snapshot.
 4. Run at most one queued correction.
+
+`logAlertSink(log)` is a ready-made `AlertSink` over a structured logger (`console` works): it
+logs `report.summary`, `previewLines` and the name of a failure's error, never the restricted
+objects. Error messages and waiting reasons can quote private inputs (a contributor id, a source's
+answer), so it leaves them out too. To see them, or a preview's values
+(`previews[i].decision.published_value`), write a sink for a restricted channel that wraps
+`logAlertSink` and logs them there.
+
+Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`. A
+durable `Store` must also make each `saveStep` an atomic insert-if-absent followed by a compare (one
+`INSERT ... ON CONFLICT DO NOTHING` and a read back, not a read then an insert). As a last guard,
+the publisher refuses to finish a snapshot whose decision and computed values name different
+methodologies, which only overlapping runs produce, before anything is anchored.
+
+A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
+example as one indexed query on the step each snapshot reached. With it, a run reads only the days
+that are not complete (and the preview days) instead of every day since the feed's start.
 
 Nothing in the job names a metric. What the reference publisher stores for review at each step is
 in [VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value).
@@ -158,8 +204,30 @@ The person never computes, decides or publishes a value: the job claims the requ
 `CorrectionQueue`, records the revision it will publish (`assign`), and runs `runCorrection`,
 which recomputes those series from the sources under the freezes in force when the request was
 made. A run that stops after publishing finishes that same revision on the next run, so one
-request never publishes two revisions. A failed request stays failed; a person files a new one
-after fixing the cause.
+request never publishes two revisions.
+
+A correction is refused when the rule would hold the series instead of releasing it: a frozen
+series, a day its schedule does not release (for example `quarter_start` on any day but a quarter's
+last), or inputs the rule holds (no per-contributor values). A held value is the previous release,
+so publishing it would turn the date back to older data. Freeze or schedule refusals open no
+revision.
+
+Only a refusal by the publisher (`PublisherError`: an unknown series, nothing to correct, a wrong
+revision) fails the request (`CorrectionQueue.fail`); a person files a new one after fixing the
+cause. Any other error (the ledger, the archive, the store) leaves the request running, and the next
+run resumes the same revision (`JobResult.correction.status` is `retrying`). Once a correction is
+decided, its decision already counts for the release rules of later days, so it is finished rather
+than abandoned. An unfinished correction resumes only with the same series.
+
+### Anchoring on Canton
+
+`CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication
+period: before every create it lists the publisher's active declarations
+(`DeclarationLedgerApi.getActiveContracts`, which must return the complete set, for example from the
+streaming active-contracts endpoint, not a list capped by the node) and reads the update of each
+one for the same feed and `as_of`. The updates of the declarations a correction supersedes are not
+read, so a correction anchors after the participant pruned them. Any other declaration of that day
+must still have a readable update, which holds within the deduplication or retry window.
 
 ## Methodology changes
 

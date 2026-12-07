@@ -183,8 +183,8 @@ export function checkItemProfile(
     if (item.privacy.visibility !== "public") {
       errors.push(`visibility ${item.privacy.visibility}: profile ${ref} is a public aggregate`);
     }
-    // TODO(cadf-owner): profile.json has no field for the required aggregation
-    // level; a public aggregate is held to `publisher`, as the equity profile says.
+    // SPEC 11: a public aggregate requires `publisher` aggregation. profile.json
+    // has no field for the level, so the kind implies it.
     if (item.privacy.aggregation !== "publisher") {
       errors.push(
         `company-level item: aggregation '${item.privacy.aggregation}' is below the publisher level that profile ${ref} requires`,

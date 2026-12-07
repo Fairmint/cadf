@@ -11,6 +11,151 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.9.0
+
+Not backward compatible (0.x): see **Breaking** for every change and its migration. `spec_version`
+stays `0.1`.
+
+### Highlights
+
+- **One-call consumer.** `followFeed(baseUrl)` reads discovery, polls, verifies and stores, and
+  keeps one saved state. `sync()` returns `newlyEffective`; `latest()` gives the newest verified
+  value of each metric. The package root, `@fairmint/cadf`, is now the consumer.
+- **Testing entry.** `@fairmint/cadf/testing` serves the spec's example feed in memory, with real
+  signatures, so a consumer can test its integration offline, including corrections and tampered
+  items.
+- **One-line server.** `createFeedHandler(host, { basePath, cors })` serves every route of the
+  spec on any Fetch API runtime.
+- **Security fixes** in signature decoding and the item store (below).
+- **Ready to open.** `SECURITY.md`, `CONTRIBUTING.md` and a code of conduct are new. The package
+  stays restricted to the `@fairmint` npm organization for now.
+
+### Security
+
+- Signatures and public keys must be canonical base64 (RFC 4648 section 3.5). Before, setting the
+  unused padding bits produced a second, fully verifying copy of any signed item. SPEC 1 now says
+  so, and `vectors/snapshot.json` gains `non_canonical_base64`, a signature and a key to reject.
+- A copy that fails its checks (a forged value, an unknown key id) can no longer remove a genuine
+  item from an `ItemStore`. Only two verified copies with different bytes are a conflict.
+- A forged copy under a key id discovery does not list can no longer stay pending for good. It is
+  rejected a week after it was first held (`UNKNOWN_KEY_GRACE_MS`), a held copy that still fails
+  its item checks causes no archive fetch, and the store holds at most 1000 unverified copies,
+  dropping unsigned ones before one the publisher signed (`UnverifiedCopy.since`, `.signed`).
+- `verifyItem` no longer fetches the methodology URL of an item whose signature failed, so an
+  unsigned item cannot make the consumer request an arbitrary URL. `MethodologyCache` is bounded.
+- A correction must replace the latest earlier revision of its date. The consumer and the
+  validator reject one that skips a revision, and `effective()` never holds two revisions of one
+  metric and date.
+- `cadf validate` no longer fetches the methodology URL of an item whose signature failed.
+- `previewLines` no longer holds a value the quarter-start release has not published, and
+  `logAlertSink` logs a failure's error name only, not its message or a waiting reason, which can
+  quote private inputs. A sink for a restricted channel reads them from the objects it is given.
+
+### Added
+
+- Consumer: `followFeed` (`FollowState`, version 1), `SyncResult.newlyEffective` and
+  `noLongerEffective`, `SyncedItem.ok`, `problems`, `status` and `archiveChecked` (false when the sync skipped the archive, so empty `archiveProblems` is not read as a pass), `onEvent` progress events,
+  `signal` and `timeoutMs` on every call (`DEFAULT_TIMEOUT_MS`, 30 s, body included),
+  `itemSeriesKey`, `seriesOf`, `latestBySeries`, `problemsOf`, `START_CURSOR`, and the
+  `Methodology` types. A throw from `onEvent` fails the sync and leaves the store and the saved
+  state as they were.
+- `@fairmint/cadf/testing`: `createTestFeed` (`publishDay`, `correct`, `tamper`, an in-process
+  `fetch`, or `listen` for a local port) and `exampleMethodology`.
+- Server: `createFeedHandler` (`basePath`, opt-in `cors`), `routeFeedRequest`,
+  `feedErrorResponse`, `parseFeedQuery`, `isMethodologyName`. New errors: 400 `invalid_date` and
+  `invalid_path`, 404 `not_found`, 405 `method_not_allowed`, and 503 `host_misconfigured` for an
+  invalid `pageSize` or `settleSeconds`. The handlers accept a `null` `If-None-Match`, as
+  `Headers.get` returns it. The server no longer uses `Buffer`.
+- Runtime: `logAlertSink`, a ready-made `AlertSink` over any structured logger.
+- Publisher: `Store.incompleteDates` (optional; a run then reads only unfinished days) and
+  `isSnapshotComplete`.
+- Validate: `declarationMatchErrors` (compare a ledger declaration with its archived snapshot),
+  `methodologyDocumentErrors`, `methodologyHashErrors`, `parseDocument`, `snapshotCorrectionErrors`.
+- `examples/publish-and-serve.ts`: a runnable publisher quickstart. Every TypeScript sample in the
+  README and guides is type-checked by the tests.
+- `cadf validate --help` lists every `CADF_LEDGER_*` variable.
+
+### Breaking
+
+| Area | Before | After (migration) |
+| --- | --- | --- |
+| Package root | `@fairmint/cadf` re-exported core, publisher, rules and validate | It is the consumer. Import the rest from `/core`, `/publisher`, `/rules`, `/validate` |
+| Package root | `seriesKey(metric)` from the root was the rules function (`key:k=v,...`) | Import it from `/rules`. The consumer's series of an item is `itemSeriesKey(item)`, a different key |
+| Consumer | `START` | `START_CURSOR` |
+| Consumer | `ItemStore.add(raw, { verified })` | `add(raw, { status: "verified" \| "pending" \| "rejected" })` |
+| Consumer | `StoredItem.verified`, `.item_id` | `.status`, `.itemId`; verified copies carry `item: CadfItem` |
+| Consumer | `store.unverified()` | `store.pending()` (to check again); `store.rejected()` (failed for good) |
+| Consumer | `effective()` returned stored copies | Returns `VerifiedCopy[]`: use `.item`, or `store.items()` |
+| Consumer | `AddResult.item_id`, `ItemVerification.item_id`, `ItemBinding.item_id`, `SnapshotVerification.contract_id` | `itemId`, `contractId`. `ItemVerification` gains `retryable` |
+| Consumer | `ItemStoreState` version 1 | Version 2. `fromJSON` still reads version 1 |
+| Consumer | No deadline | 30 s per request: raise `timeoutMs`, or pass `Infinity`. A value that is not positive throws |
+| Consumer | `MethodologyCache(...)` cached failures | Failures are retried; the constructor takes `MethodologyCacheOptions` (`maxEntries`, default 100) |
+| Consumer | A failed signature still checked the methodology | Reported "not checked: the signature failed"; read the signature check |
+| Consumer | A methodology listing one metric and dimensions twice passed | `verifyItem` fails it |
+| Core | `fromBase64` accepted any padding bits | Throws on non-canonical base64 |
+| Core | `verifyInclusion` without `index`/`treeSize`; any side | Both required. For a bare fold use `rootFromPath`, which throws on a bad side |
+| Core | `toHex`, `fromHex`, `concatBytes`, `sha256`, `randomBytes`, `randomSaltHex` | Use `sha256Hex`, `toBase64`/`fromBase64`, or the platform |
+| Core | `hashedBytes`, `nodeHash`, `LEAF_PREFIX`, `NODE_PREFIX`, `splitPoint`, `expectedSides`, `compareUtf16`, `findUnpairedSurrogate` | Use `leafHash`, `merkleRoot`, `rootFromPath`, `verifyInclusion` |
+| Rules | `decAdd`, `decAbs` | `decSum([a, b])`; `decCmp` with `decSub` |
+| Rules | `isDecimal("-0")` was true | False: a metric source returns `"0"` |
+| Publisher | `PublisherConfig.pad_to_tree_size`, `methodology_url`, `feed_start`, `serve_disclosure_reference` | `padToTreeSize`, `methodologyUrl`, `feedStart`, `serveDisclosureReference` |
+| Publisher | `ArchiveWriter.put` returned `{ version_id }`; `MemoryArchive.objects` | `{ versionId }`; entries use `contentType`, `versionId` |
+| Publisher | `RuleInput.threshold_by_value`, `released_at`; `ReleasePreview.metric_key`, `release_date`; `DecisionReport.feed_id`; `MemoryDeclaration.command_id` | `thresholdByValue`, `releasedAt`; `metricKey`, `releaseDate`; `feedId`; `commandId` |
+| Publisher | `compareDecimal` | `decCmp` from `/rules` |
+| Publisher | `declarationArgs`, `archiveSnapshot`, `archiveMethodologyKey`, `declarationCommandId` exported | Internal |
+| Publisher | A correction the rule holds published the previous release | Throws `PublisherError` (frozen, not a release day, or held) |
+| Runtime | `runJob(deps, kind, now)`; `JobKind` | `runJob(deps, now)`: drop the kind |
+| Runtime | `JobDeps.store`, `JobDeps.feedStart` | Read from `deps.context()`: set `config.feedStart` there. Missing, it throws |
+| Runtime | `JobResult.correction.status`: `done` or `failed` | Also `retrying` |
+| Runtime | Any correction error failed the request | Only a `PublisherError` calls `CorrectionQueue.fail`; others are retried next run |
+| Runtime | `previewLines` included each metric's projected value | No value. A restricted sink reads `preview.decision.published_value` |
+| Canton | `createArguments`, `isReplayError`, `normalizeRecordTime` | Removed |
+| Validate | `LEDGER_ENV`, `declarationFetcherFromEnv`, `disclosureFetcherFromEnv` | Build `jsonApiDeclarationFetcher` or `disclosureDeclarationFetcher` with options; `clientCredentialsToken` for OAuth |
+| Validate | `CADF_DECLARATION_BY_NAME`; `DISCOVERY_PATH` | `CADF_DECLARATION_TEMPLATE_ID` from `/canton`; `DISCOVERY_PATH` from the root or `/consumer` |
+| Validate | `Reporter`, `ledgerErrorCode`, `parseRevision`, `signingKeyBytes`, `SCHEMA_BASE`, `SCHEMA_FILES`, `schemaRegistry`, `SchemaRegistry`, `cadfCheckTemplateId` | Internal |
+| Validate | Schema problems read `<path>: <message>` | `schema: <path> <message>` (`/` for the root) |
+| Validate | Item and key times compared to the millisecond | Full precision: a `released_at` 1 µs after `record_time` fails |
+| Spec | Schema `$id`s under the placeholder `https://cadf.invalid/schema/0.1/` | Under `https://fairmint.github.io/cadf/schema/0.1/`, where the demo site serves each schema. Update any `$ref` to the old ids |
+
+### Fixed
+
+- The ledger check accepts a declaration created under `cadf-declaration` 0.3.0, whose bindings
+  0.8.0 ships. A disclosure check still runs through 0.2.0 by default until publishers vet 0.3.0.
+- Timestamps compare at full fractional precision whatever their offset: `latestBySeries` orders
+  `as_of` values below a millisecond apart, `declarationMatchErrors` and `CantonDeclarationLedger`
+  no longer accept a ledger `asOf` a microsecond off when it carries an offset, and a record time
+  with an offset keeps its fractional digits.
+- Corrections of dates older than the participant's pruning horizon can be anchored.
+- `CantonDeclarationLedger` reads only the declarations it needs, without created-event blobs, and
+  reports "declaration not found" only for a real not-found error.
+- An invalid `pageSize` no longer makes the feed loop forever or look empty.
+- The server checks request syntax itself (dates, cursors, limits, percent-encoding).
+- A job run no longer re-reads every snapshot since the feed's start, and overlapping runs cannot
+  mix two methodologies in one snapshot.
+- The validator reports a correction that does not replace the latest earlier revision.
+- The validator fails a `released_at` or `record_time` that is not a real instant (February 30),
+  which it used to skip.
+- `clientCredentialsToken` requests time out (`timeoutMs`, default 30 s) and take a `signal`, so a
+  stalled token endpoint no longer hangs `cadf validate --ledger`.
+- `CantonDeclarationLedger` refuses a declaration whose command id created one it supersedes,
+  instead of creating a second one under that id.
+- The default User-Agent no longer names a stale version.
+
+### Demo
+
+- The Code tab offers a quickstart, a daily Node.js job, a browser version, the plain HTTP calls
+  and the CLI, each filled in with the page's feed and run by the demo's tests.
+- The Verification view is driven by `syncFeed`'s `onEvent` hook instead of its own copy of the
+  consumer's steps.
+- The page opens on a labelled example feed; any publisher's URL works. Metric names come from the
+  methodology, and metrics whose descriptions start alike get distinct names.
+- The page says it does not check declarations on Canton (a static page has no participant to
+  ask), and the Code tab's Canton ledger option shows the code that does: `jsonApiDeclarationFetcher`
+  and `declarationMatchErrors` on each synced archive, tested against a fake Ledger JSON API.
+- The site serves the JSON Schemas at their `$id`s.
+
 ## 0.8.0
 
 Not backward compatible: a minor version (0.x), not a patch. `spec_version` stays `0.1`.
@@ -25,6 +170,8 @@ Changed:
 - The template is registered under the package id of every released `cadf-declaration`, not only
   the one it was generated from, so a declaration the ledger reports under 0.1.0 or 0.2.0 still
   resolves with `lookupTemplate`.
+
+## 0.7.1
 
 Fixed:
 
@@ -161,14 +308,14 @@ Consumer and server fixes (same release):
 
 Changed (breaking):
 
-- Feed-scoped routes (SPEC 9, owner decision: one publisher base URL can serve several feeds).
+- Feed-scoped routes (SPEC 9: one publisher base URL can serve several feeds).
   Discovery, `/methodology/<name>` and `/keys/<key_id>` stay at the base URL, and discovery lists every
   feed; each feed's pages, Atom feed and archive move under its id: `/<feed_id>/feed.json`,
   `/<feed_id>/feed.atom`, `/<feed_id>/archive/<date>`. Consumers MUST take `feed_url`, `atom_url` and
   `archive_url_template` from discovery and not construct them; the table is the reference layout.
   `spec_version` stays `0.1`: the specification is a pre-1.0 draft, no document shape changes (only
-  the URLs discovery lists), and there are no external consumers yet. A publisher on 0.4 moves its feed
-  routes under `/<feed_id>/` when it upgrades (apiv2: `/cadf/<feed_id>/...`).
+  the URLs discovery lists). A publisher on 0.4 moves its feed routes under `/<feed_id>/` when it
+  upgrades (for example `/cadf/<feed_id>/...`).
 - `@fairmint/cadf/server`: the handlers take a `FeedHost` (`{ feeds: FeedServerContext[] }`; a single
   `FeedServerContext` is a host of one feed). `feedJsonResponse`, `feedAtomResponse` and
   `archiveResponse` take the feed id after the host and answer 404 `feed_not_found` for a feed the host
@@ -211,7 +358,7 @@ Added:
 - `@fairmint/cadf/daml-js`: the Daml JS bindings of the `cadf-declaration` 0.1.0 DAR (package id
   `16750394…f0789d`), generated by `dpm codegen-js` (`bun run daml-js`). Importing it registers
   `Cadf.Declaration:CadfDeclaration` with `@daml/types`, so tools that look templates up there
-  (Canton Ops' choice panel) recognize declarations. `@daml/types` and
+  (ledger explorers, for example) recognize declarations. `@daml/types` and
   `@mojotech/json-type-validation` are optional peer dependencies; nothing else changes for a consumer
   that does not import it.
 

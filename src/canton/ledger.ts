@@ -12,7 +12,9 @@
  * arguments; a duplicate-command rejection is recovered the same way. One
  * created by this command id with other arguments, one whose update cannot be
  * read, or one with these arguments created by another command is an error,
- * never a second create.
+ * never a second create. The declarations a correction supersedes (directly
+ * or through earlier corrections) existed before its command and are never
+ * read, so a correction anchors after the participant pruned their updates.
  *
  * Each reference also records the create's template id (package-id form) and
  * synchronizer id, which a party that is not an observer needs to check the
@@ -21,12 +23,17 @@
  * Offers no archive: nothing here exercises a choice.
  */
 import { randomUUID } from "node:crypto";
+import {
+  DECLARATION_TEMPLATE,
+  DECLARATION_TEMPLATE_BY_NAME,
+  isDeclarationPackageTemplateId,
+} from "../internal/protocol.js";
+import { sameInstant as sameInstantOf, toUtcTimestamp } from "../internal/time.js";
+import { isRecord } from "../internal/util.js";
 import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../publisher/types.js";
 
 /** Template id by package name: resolves to whichever vetted version of `cadf-declaration`. */
-export const CADF_DECLARATION_TEMPLATE_ID = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
-const TEMPLATE_SUFFIX = ":Cadf.Declaration:CadfDeclaration";
-const PACKAGE_ID_TEMPLATE = /^[0-9a-f]{64}:Cadf\.Declaration:CadfDeclaration$/;
+export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
 
 /**
  * The three Ledger JSON API v2 calls the client makes, as a structural type:
@@ -49,6 +56,13 @@ export interface DeclarationLedgerApi {
     actAs: string[];
     transactionFormat: TransactionFormat;
   }): Promise<unknown>;
+  /**
+   * Called before every create. It must return the complete active set for
+   * the parties and template (for example from the streaming or websocket
+   * `/v2/state/active-contracts`): a list cut at the node's
+   * `http-list-max-elements-limit` would make anchoring fail or miss an
+   * existing declaration. The client asks for no created-event blobs here.
+   */
   getActiveContracts(params: {
     parties: string[];
     templateIds: string[];
@@ -136,21 +150,17 @@ function transactionsFor(parties: readonly string[]) {
   return { includeTransactions: transactionFormatFor(parties) };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function str(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
 function isDeclarationTemplate(templateId: unknown): boolean {
-  return typeof templateId === "string" && templateId.endsWith(TEMPLATE_SUFFIX);
+  return typeof templateId === "string" && templateId.endsWith(`:${DECLARATION_TEMPLATE}`);
 }
 
 /** Absolute timestamps compare as instants: the ledger may add fractional zeros. */
 function sameInstant(a: unknown, b: string): boolean {
-  return typeof a === "string" && Date.parse(a) === Date.parse(b);
+  return typeof a === "string" && sameInstantOf(a, b);
 }
 
 function argumentsMatch(actual: unknown, expected: CreateArguments): boolean {
@@ -212,12 +222,9 @@ function createdEvents(events: readonly unknown[]): Record<string, unknown>[] {
 
 /** Normalizes the ledger's record time to RFC 3339 UTC with a `Z` suffix. */
 export function normalizeRecordTime(value: string): string {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new LedgerAnchorError(`ledger returned record time ${value}`);
-  if (/Z$/.test(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(value)) {
-    return value;
-  }
-  return new Date(ms).toISOString();
+  const utc = toUtcTimestamp(value);
+  if (utc === null) throw new LedgerAnchorError(`ledger returned record time ${value}`);
+  return utc;
 }
 
 function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
@@ -245,7 +252,9 @@ function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
     update_id: tx.updateId,
     record_time: normalizeRecordTime(tx.recordTime),
     created_event_blob: blob,
-    ...(templateId && PACKAGE_ID_TEMPLATE.test(templateId) ? { template_id: templateId } : {}),
+    ...(templateId && isDeclarationPackageTemplateId(templateId)
+      ? { template_id: templateId }
+      : {}),
     ...(tx.synchronizerId ? { synchronizer_id: tx.synchronizerId } : {}),
   };
 }
@@ -266,6 +275,22 @@ function errorText(error: unknown, seen = new Set<unknown>()): string {
 
 export function isReplayError(error: unknown): boolean {
   return REPLAY_ERROR.test(errorText(error));
+}
+
+/** `first` and the declarations it supersedes, transitively, among `events`. */
+function ancestorsOf(
+  first: string | null,
+  events: readonly Record<string, unknown>[],
+): Set<string> {
+  const supersedes = new Map<string, string | null>();
+  for (const e of events) {
+    if (typeof e.contractId !== "string" || !isRecord(e.createArgument)) continue;
+    const s = e.createArgument.supersedes;
+    supersedes.set(e.contractId, typeof s === "string" ? s : null);
+  }
+  const out = new Set<string>();
+  for (let id = first; id !== null && !out.has(id); id = supersedes.get(id) ?? null) out.add(id);
+  return out;
 }
 
 export interface CantonLedgerOptions {
@@ -319,7 +344,10 @@ export class CantonDeclarationLedger implements LedgerClient {
    * id names both) has its update read. One created by `commandId` with other
    * arguments is an error, so a retry past the deduplication period never
    * creates a second declaration; so is one whose update cannot be read, and
-   * one with these arguments created by another command.
+   * one with these arguments created by another command. The ancestors of
+   * `expected` (the chain its `supersedes` names) were active before this
+   * command and may have been pruned, so they are skipped unless their update
+   * can be read and shows this same command id, which is an error.
    */
   private async findExisting(
     expected: CreateArguments,
@@ -329,7 +357,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     const active = await this.options.api.getActiveContracts({
       parties,
       templateIds: [CADF_DECLARATION_TEMPLATE_ID],
-      includeCreatedEventBlob: true,
+      includeCreatedEventBlob: false,
     });
     const sameSnapshot = (Array.isArray(active) ? active : [])
       .map((entry) => {
@@ -348,18 +376,32 @@ export class CantonDeclarationLedger implements LedgerClient {
           sameInstant(a.asOf, expected.asOf)
         );
       });
+    const ancestors = ancestorsOf(expected.supersedes, sameSnapshot);
     let unconfirmedMatch = false;
     for (const event of sameSnapshot) {
-      const matches = argumentsMatch(event.createArgument, expected);
       const offset = Number(event.offset);
-      const tx = Number.isSafeInteger(offset)
-        ? transactionFromResponse(
-            await this.options.api.getUpdateByOffset({
-              offset,
-              updateFormat: transactionsFor(parties),
-            }),
-          )
-        : null;
+      const readUpdate = async () =>
+        Number.isSafeInteger(offset)
+          ? transactionFromResponse(
+              await this.options.api.getUpdateByOffset({
+                offset,
+                updateFormat: transactionsFor(parties),
+              }),
+            )
+          : null;
+      if (typeof event.contractId === "string" && ancestors.has(event.contractId)) {
+        // An ancestor's update may be pruned, so an unreadable one is skipped;
+        // a readable one created by this command means the command id is reused.
+        const tx = await readUpdate().catch(() => null);
+        if (tx?.commandId === commandId) {
+          throw new LedgerAnchorError(
+            `command ${commandId} already created declaration ${event.contractId}, which these arguments supersede`,
+          );
+        }
+        continue;
+      }
+      const matches = argumentsMatch(event.createArgument, expected);
+      const tx = await readUpdate();
       if (!tx) {
         throw new LedgerAnchorError(
           `declaration ${String(event.contractId)} may have been created by command ${commandId}, but its update at offset ${String(event.offset)} cannot be read`,

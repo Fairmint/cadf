@@ -23,6 +23,7 @@ import { type Methodology, methodologyHash } from "../../src/publisher/index.js"
 import { isFrozen, suppressionString } from "../../src/rules/engine.js";
 import {
   comparePositions,
+  createFeedHandler,
   type FeedServerContext,
   MemoryFeedReader,
   type PublicFeedReader,
@@ -33,7 +34,6 @@ import type {
   DeclarationLookup,
   LedgerDeclaration,
 } from "../../src/validate/ledger.js";
-import { routeFeedRequest } from "./feed-router.js";
 
 /** Narrows a value the fixture knows is present; throws otherwise. */
 export function must<T>(value: T | null | undefined): T {
@@ -175,12 +175,10 @@ async function respond(model: FeedModel, base: string, url: URL, ifNoneMatch?: s
   if (raw !== undefined) {
     return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8" } });
   }
-  const res = await routeFeedRequest(
-    contextFor(model, base),
-    url.pathname,
-    url.searchParams,
-    model.ignoreIfNoneMatch ? undefined : ifNoneMatch,
-  );
+  const headers = new Headers();
+  if (ifNoneMatch !== undefined && !model.ignoreIfNoneMatch)
+    headers.set("if-none-match", ifNoneMatch);
+  const res = await createFeedHandler(contextFor(model, base))(new Request(url, { headers }));
   if (model.falseHasMore && url.pathname.endsWith("/feed.json") && res.status === 200) {
     // Test switch: the page lies that nothing follows.
     const doc = JSON.parse(await res.text()) as { has_more: boolean };

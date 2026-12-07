@@ -2,17 +2,15 @@
  * UTC calendar helpers for snapshot dates (`YYYY-MM-DD`) and release schedules.
  */
 import { DATE_RE } from "../core/types.js";
+import { isCalendarDate } from "../internal/time.js";
 import type { Schedule } from "../publisher/types.js";
 
 const DAY_MS = 86_400_000;
 
 function toEpochDay(date: string): number {
   if (!DATE_RE.test(date)) throw new Error(`not a date: ${date}`);
-  const ms = Date.parse(`${date}T00:00:00Z`);
-  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== date) {
-    throw new Error(`not a calendar date: ${date}`);
-  }
-  return ms / DAY_MS;
+  if (!isCalendarDate(date)) throw new Error(`not a calendar date: ${date}`);
+  return Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 }
 
 function fromEpochDay(day: number): string {
@@ -42,6 +40,7 @@ export function dayCutoff(date: string): Date {
 /** The UTC date a cutoff closes (the day before the cutoff instant's date, for midnight cutoffs). */
 export function dateOfCutoff(cutoff: string | Date): string {
   const ms = typeof cutoff === "string" ? Date.parse(cutoff) : cutoff.getTime();
+  if (Number.isNaN(ms)) throw new Error(`not a cutoff time: ${String(cutoff)}`);
   return fromEpochDay(Math.ceil(ms / DAY_MS) - 1);
 }
 

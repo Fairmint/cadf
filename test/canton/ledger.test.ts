@@ -4,11 +4,10 @@ import {
   CADF_DECLARATION_TEMPLATE_ID,
   CantonDeclarationLedger,
   type CreateArguments,
-  createArguments,
   type DeclarationLedgerApi,
-  isReplayError,
   LedgerAnchorError,
 } from "../../src/canton/index.js";
+import { createArguments, isReplayError, normalizeRecordTime } from "../../src/canton/ledger.js";
 import type { DeclarationArgs } from "../../src/publisher/index.js";
 
 const PUBLISHER = "example-publisher::1220test";
@@ -122,7 +121,11 @@ class FakeLedger implements DeclarationLedgerApi {
     };
   }
 
-  async getActiveContracts() {
+  /** `includeCreatedEventBlob` of each active-contracts read. */
+  readonly activeBlobRequests: boolean[] = [];
+
+  async getActiveContracts(params: Parameters<DeclarationLedgerApi["getActiveContracts"]>[0]) {
+    this.activeBlobRequests.push(params.includeCreatedEventBlob);
     return this.created.map((c) => ({
       contractEntry: {
         JsActiveContract: { createdEvent: this.event(c).CreatedEvent, synchronizerId: "s" },
@@ -245,12 +248,12 @@ describe("CantonDeclarationLedger", () => {
     // The active-contract read misses it once (for example a lagging read), then the submit is rejected.
     const realAcs = fake.getActiveContracts.bind(fake);
     let first = true;
-    fake.getActiveContracts = async () => {
+    fake.getActiveContracts = async (params) => {
       if (first) {
         first = false;
         return [];
       }
-      return realAcs();
+      return realAcs(params);
     };
     const ref = await ledger.createDeclaration(ARGS, "cmd-1");
     expect(ref.contract_id).toBe("00cid1");
@@ -307,6 +310,20 @@ describe("CantonDeclarationLedger command identity past deduplication", () => {
     expect(fake.created.length).toBe(2);
   });
 
+  it("refuses a correction under the command id of the declaration it supersedes", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const r1 = await ledger.createDeclaration(ARGS, "cmd-1");
+    fake.dedupExpired = true;
+    await expect(
+      ledger.createDeclaration(
+        { ...ARGS, merkle_root: "c".repeat(64), supersedes: r1.contract_id },
+        "cmd-1",
+      ),
+    ).rejects.toThrow(/command cmd-1 already created declaration 00cid1, which these arguments/);
+    expect(fake.created.length).toBe(1);
+  });
+
   it("refuses when a same-snapshot declaration's update cannot be read", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
@@ -318,5 +335,50 @@ describe("CantonDeclarationLedger command identity past deduplication", () => {
       ledger.createDeclaration({ ...ARGS, merkle_root: "c".repeat(64) }, "cmd-1"),
     ).rejects.toThrow(/cannot be read/);
     expect(fake.created.length).toBe(1);
+  });
+
+  it("anchors corrections whose superseded declarations' updates were pruned", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const r1 = await ledger.createDeclaration(ARGS, "cmd-r1");
+    const read = fake.getUpdateByOffset.bind(fake);
+    let pruneBelow = 102;
+    fake.getUpdateByOffset = async (params) => {
+      if (params.offset < pruneBelow)
+        throw new Error("PARTICIPANT_PRUNED_DATA_ACCESSED(9,0): pruned");
+      return read(params);
+    };
+    const r2Args = { ...ARGS, merkle_root: "c".repeat(64), supersedes: r1.contract_id };
+    const r2 = await ledger.createDeclaration(r2Args, "cmd-r2");
+    expect(r2.contract_id).toBe("00cid2");
+    // A retry past deduplication still finds revision 2 by its own update.
+    fake.dedupExpired = true;
+    expect((await ledger.createDeclaration(r2Args, "cmd-r2")).contract_id).toBe("00cid2");
+    // A correction of the correction skips the whole superseded chain.
+    pruneBelow = 103;
+    const r3 = await ledger.createDeclaration(
+      { ...ARGS, merkle_root: "d".repeat(64), supersedes: r2.contract_id },
+      "cmd-r3",
+    );
+    expect(r3.contract_id).toBe("00cid3");
+    expect(fake.created.length).toBe(3);
+  });
+
+  it("reads the active set without created-event blobs", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const ref = await ledger.createDeclaration(ARGS, "cmd-1");
+    expect(ref.created_event_blob).toBe("blob-00cid1");
+    expect(fake.activeBlobRequests).toEqual([false]);
+  });
+});
+
+describe("normalizeRecordTime", () => {
+  it("writes the instant in UTC and keeps every fractional digit", () => {
+    expect(normalizeRecordTime("2026-12-01T00:31:10.123456Z")).toBe("2026-12-01T00:31:10.123456Z");
+    expect(normalizeRecordTime("2026-12-01T01:31:10.1234567+01:00")).toBe(
+      "2026-12-01T00:31:10.1234567Z",
+    );
+    expect(() => normalizeRecordTime("2026-02-30T00:00:00Z")).toThrow(/record time/);
   });
 });

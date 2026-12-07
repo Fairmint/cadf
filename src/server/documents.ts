@@ -7,7 +7,7 @@
  * Documents are written as canonical JSON (RFC 8785), so the same state
  * always gives the same bytes and the same `ETag`.
  */
-import { canonicalize, type JsonValue } from "../core/canonical-json.js";
+import { canonicalize } from "../core/canonical-json.js";
 import {
   type ArchiveDocument,
   type ArchiveSnapshot,
@@ -19,14 +19,13 @@ import {
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
+import { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE } from "../internal/protocol.js";
 import { snapshotAsOf } from "../rules/dates.js";
 
 import type { feedUrls } from "./config.js";
 import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
-/** The declaration template, by package name (SPEC.md, "Reference contract"). */
-export const DECLARATION_PACKAGE_NAME = "cadf-declaration";
-export const DECLARATION_TEMPLATE = "Cadf.Declaration:CadfDeclaration";
+export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
 
 /** `generated_at` of a feed with nothing published yet (a fixed value keeps its `ETag` stable). */
 export const EMPTY_FEED_GENERATED_AT = "1970-01-01T00:00:00Z";
@@ -40,7 +39,7 @@ export interface PublisherIdentity {
 type Urls = ReturnType<typeof feedUrls>;
 
 export function toJsonText(doc: unknown): string {
-  return canonicalize(doc as JsonValue);
+  return canonicalize(doc);
 }
 
 export function buildFeedPage(args: {
@@ -101,7 +100,7 @@ export function buildArchive(
           // The served items are all public, so the blob (which carries them in full mode) is too.
           created_event_blob: s.createdEventBlob,
           // With the blob, what a party that is not an observer needs to disclose the declaration.
-          // Opt-in: readers on 0.5.0 or earlier refuse an archive that carries them.
+          // Opt-in: readers on `@fairmint/cadf` 0.6.0 or earlier refuse an archive that carries them.
           ...(options.disclosureReference === true
             ? {
                 ...(s.templateId ? { template_id: s.templateId } : {}),
@@ -203,7 +202,7 @@ export function buildAtom(page: FeedDocument, urls: Urls): string {
       `    <category term="${xml(item.asset.asset_class)}"/>`,
       `    <category term="${xml(item.metric)}"/>`,
       `    <link rel="alternate" href="${xml(item.evidence.methodology)}"/>`,
-      `    <content type="application/json">${xml(canonicalize(item as unknown as JsonValue))}</content>`,
+      `    <content type="application/json">${xml(canonicalize(item))}</content>`,
       "  </entry>",
     ].join("\n");
   });

@@ -4,9 +4,9 @@ import { defineConfig } from "vite";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 /**
- * The demo builds from this repository's source, not from npm: the alias
- * points `@fairmint/cadf/consumer` at `../src/consumer`, so no npm login is
- * needed and the site always shows the code on its branch.
+ * The demo builds from this repository's source, not from npm: the aliases
+ * point `@fairmint/cadf`, `@fairmint/cadf/consumer` and `@fairmint/cadf/core` at `../src`, so no npm
+ * login is needed and the site always shows the code on its branch.
  *
  * `DEMO_BASE_PATH` sets the public path (GitHub Pages project sites serve
  * under `/<repo>/`); unset, the site is served at `/`.
@@ -16,8 +16,16 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: "@fairmint/cadf/consumer",
+        find: /^@fairmint\/cadf$/,
+        replacement: fileURLToPath(new URL("../src/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@fairmint\/cadf\/consumer$/,
         replacement: fileURLToPath(new URL("../src/consumer/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@fairmint\/cadf\/core$/,
+        replacement: fileURLToPath(new URL("../src/core/index.ts", import.meta.url)),
       },
     ],
   },

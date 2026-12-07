@@ -3,7 +3,6 @@
  * fixture sources, a deterministic salt and clock, and any Store. It matches
  * the environment publishers' own job tests use, so replayed values agree.
  */
-import { readFileSync } from "node:fs";
 import { ed25519SeedSigner, type Signer, sha256Hex, utf8 } from "../../src/core/index.js";
 import {
   type Contribution,
@@ -15,18 +14,14 @@ import {
   MemoryLedger,
   type Methodology,
   type PublisherContext,
-  parseMethodology,
   type Store,
 } from "../../src/publisher/index.js";
 import { daysBetween } from "../../src/rules/index.js";
+import { exampleMethodology } from "../../src/testing/index.js";
+
+export { exampleMethodology };
 
 export const FEED_START = "2026-06-01";
-
-export function exampleMethodology(): Methodology {
-  return parseMethodology(
-    readFileSync(new URL("../../spec/examples/methodology.json", import.meta.url), "utf8"),
-  );
-}
 
 const day = (date: string) => daysBetween(FEED_START, date);
 
@@ -63,10 +58,10 @@ export function feedEnv(
     config: {
       network: "devnet",
       mode: "root",
-      pad_to_tree_size: 4,
-      methodology_url: (name) => `https://feed.example.test/methodology/${name}`,
+      padToTreeSize: 4,
+      methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: [],
-      feed_start: FEED_START,
+      feedStart: FEED_START,
     },
     adapters: {
       sources: {

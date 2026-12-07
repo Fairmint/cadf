@@ -3,12 +3,14 @@
  * other URL (each feed's pages, Atom feed and archive, the methodology) comes
  * from it or from the items, never from the consumer's own layout.
  */
-import type { DiscoveryDocument, DiscoveryFeed, SigningKey } from "../core/types.js";
-import { validateDocument } from "../validate/schemas.js";
-import { isJsonDocumentUrl, trimTrailingSlashes } from "../validate/text-scan.js";
-import { ConsumerError, type FetchOptions, fetchOf, getJson } from "./http.js";
 
-export const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
+import type { DiscoveryDocument, DiscoveryFeed, SigningKey } from "../core/types.js";
+import { DISCOVERY_PATH } from "../internal/protocol.js";
+import { parseDocument } from "../validate/schemas.js";
+import { isJsonDocumentUrl, trimTrailingSlashes } from "../validate/text-scan.js";
+import { ConsumerError, type FetchOptions, getJson } from "./http.js";
+
+export { DISCOVERY_PATH };
 
 /** A fetched, schema-valid discovery document and its signing keys by id. */
 export interface Discovery {
@@ -29,19 +31,23 @@ export function discoveryUrl(baseUrl: string): string {
  * Fetches the discovery document of a publisher base URL (or the discovery
  * URL itself) and checks it: strict parse, the discovery schema, feed ids
  * and key ids listed once. Throws `ConsumerError` otherwise.
+ *
+ * Call it again at the start of every sync rather than keeping the result:
+ * a publisher adds a key when it rotates, and items signed with the new key
+ * fail against a discovery document read before.
  */
 export async function discover(baseUrl: string, options?: FetchOptions): Promise<Discovery> {
   const url = discoveryUrl(baseUrl);
-  const got = await getJson(fetchOf(options), url);
+  const got = await getJson(url, options);
   if (!got) throw new ConsumerError(`${url} answered 304 to an unconditional request`, url, 304);
-  const errors = validateDocument("discovery", got.value);
-  if (errors.length > 0)
+  const parsed = parseDocument("discovery", got.value);
+  if (!parsed.ok)
     throw new ConsumerError(
-      `${url} is not a valid discovery document: ${errors.map((e) => `${e.path || "/"} ${e.message}`).join("; ")}`,
+      `${url} is not a valid discovery document: ${parsed.problems.join("; ")}`,
       url,
       200,
     );
-  const document = got.value as unknown as DiscoveryDocument;
+  const document: DiscoveryDocument = parsed.value;
   const feedIds = new Set<string>();
   for (const f of document.feeds) {
     if (feedIds.has(f.feed_id)) throw new ConsumerError(`feed ${f.feed_id} is listed twice`, url);

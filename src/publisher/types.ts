@@ -139,7 +139,7 @@ export interface Contribution {
 
 /** Hash of an input the value was computed from (SPEC.md, input manifest). */
 export interface InputHash {
-  /** What was read, for example `table:portal` or `register:<id>@<version>`. */
+  /** What was read, for example `table:holdings` or `register:<id>@<version>`. */
   input: string;
   /** SHA-256, 64 lowercase hex. */
   sha256: string;
@@ -338,6 +338,14 @@ export interface PreviousRelease {
  * Persistence for the run. Every save is idempotent: saving the same step
  * again with identical content is a no-op, and with different content must
  * throw, so a resumed run can never change what an earlier attempt stored.
+ *
+ * Concurrency: runs of one feed must not overlap (the operator schedules them
+ * one at a time or holds a lock around each run). The store must still make
+ * each `saveStep` an atomic insert-if-absent followed by a compare, for
+ * example one `INSERT ... ON CONFLICT DO NOTHING` and a read back, never a
+ * read then an insert: two writers must not both succeed with different
+ * content. The publisher also refuses to finish a snapshot whose decision and
+ * compute name different methodologies, which only overlapping runs produce.
  */
 export interface Store {
   /** Creates the snapshot row if absent; returns its state. */
@@ -365,6 +373,14 @@ export interface Store {
    * (throws) once the decide step is saved.
    */
   discardCompute(key: SnapshotKey): Promise<void>;
+  /**
+   * Optional. The dates from `from` through `through` (inclusive, oldest
+   * first) whose revision 1 snapshot is not complete: no snapshot, or one
+   * neither published nor decided with no items. With it, a run reads only
+   * those days instead of every day since the feed's start; implement it as
+   * one indexed query.
+   */
+  incompleteDates?(feedId: string, from: string, through: string): Promise<string[]>;
   /** Stored true values of a metric for a date range, for rule replays and lagged metrics. */
   loadMetricValue(feedId: string, metricKey: string, date: string): Promise<MetricValue | null>;
 }
@@ -404,7 +420,7 @@ export interface LedgerClient {
 /** Immutable archive (for example a versioned, object-locked bucket). */
 export interface ArchiveWriter {
   /** Writes an object; must not overwrite an existing version. Returns its version id. */
-  put(key: string, body: Uint8Array, contentType: string): Promise<{ version_id: string }>;
+  put(key: string, body: Uint8Array, contentType: string): Promise<{ versionId: string }>;
 }
 
 export interface Clock {
@@ -416,19 +432,20 @@ export interface PublisherConfig {
   network: Network;
   mode: PublicationMode;
   /** Pad every tree to at least this many leaves with padding leaves; 0 for none. */
-  pad_to_tree_size: number;
-  methodology_url: (name: string) => string;
+  padToTreeSize: number;
+  /** The URL a methodology version is served at (`feedUrls(base, feedId).methodology`). */
+  methodologyUrl: (name: string) => string;
   /** Observer parties of each declaration, resolved from configuration. Default none. */
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
-  feed_start?: string;
+  feedStart?: string;
   /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
    * when the ledger client recorded them (SPEC 9.4). Default false: a reader on
-   * `@fairmint/cadf` 0.5.0 or earlier refuses an archive that carries them, so
+   * `@fairmint/cadf` 0.6.0 or earlier refuses an archive that carries them, so
    * turn it on only once the feed's readers have upgraded.
    */
-  serve_disclosure_reference?: boolean;
+  serveDisclosureReference?: boolean;
 }
 
 export interface PublisherAdapters {

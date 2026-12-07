@@ -5,7 +5,6 @@ import { verifyItemAnchor, verifyItemSignature } from "../src/core/item.js";
 import { ed25519SeedSigner, type Signer } from "../src/core/signing.js";
 import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/types.js";
 import {
-  archiveMethodologyKey,
   archiveSnapshotKey,
   type Contribution,
   datedListSource,
@@ -31,6 +30,7 @@ import {
   type Store,
   snapshotReport,
 } from "../src/publisher/index.js";
+import { archiveMethodologyKey } from "../src/publisher/run.js";
 import { addDays, daysBetween, decideMetric, isQuarterEnd } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 
@@ -101,10 +101,10 @@ function makeEnv(
     config: {
       network: "devnet",
       mode: "root",
-      pad_to_tree_size: 8,
-      methodology_url: (name) => `https://feed.example.test/methodology/${name}`,
+      padToTreeSize: 8,
+      methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: [],
-      feed_start: FEED_START,
+      feedStart: FEED_START,
       ...opts.config,
     },
     adapters: {
@@ -188,7 +188,7 @@ describe("end-to-end snapshot (in memory)", () => {
     // One declaration with the deterministic command id and the snapshot's root.
     expect(env.ledger.declarations).toHaveLength(1);
     const decl = must(env.ledger.declarations[0]);
-    expect(decl.command_id).toBe("cadf-example-equity-2026-12-31-r1");
+    expect(decl.commandId).toBe("cadf-example-equity-2026-12-31-r1");
     expect(decl.args.merkle_root).toBe(must(r.state.commit).root);
     expect(decl.args.methodology_sha256).toBe(methodologyHash(env.ctx.methodology));
     expect(decl.args.items).toEqual([]);
@@ -214,7 +214,7 @@ describe("end-to-end snapshot (in memory)", () => {
   });
 
   it("full mode puts one entry per leaf in the declaration", async () => {
-    const env = makeEnv({ config: { mode: "full", pad_to_tree_size: 0 } });
+    const env = makeEnv({ config: { mode: "full", padToTreeSize: 0 } });
     const r = await runSnapshot(env.ctx, "2026-12-31");
     const entries = must(env.ledger.declarations[0]).args.items;
     expect(entries).toHaveLength(must(r.state.commit).tree_size);
@@ -481,7 +481,7 @@ describe("corrections", () => {
     expect(must(items[0]).value).toBe("999");
     await checkServed(env, items, must(r2.state.commit).root);
     expect(env.ledger.declarations).toHaveLength(2);
-    expect(must(env.ledger.declarations[1]).command_id).toBe("cadf-example-equity-2026-12-31-r2");
+    expect(must(env.ledger.declarations[1]).commandId).toBe("cadf-example-equity-2026-12-31-r2");
     expect(must(env.ledger.declarations[1]).args.supersedes).toBe(
       must(r1.state.anchor).contract_id,
     );
@@ -510,12 +510,12 @@ describe("corrections", () => {
     expect(prev?.published_value).toBe("999");
   });
 
-  it("refuses to correct a series the rule leaves absent", async () => {
+  it("refuses to correct a series the rule leaves absent (frozen before its first release)", async () => {
     const env = makeEnv();
     await runSnapshot(env.ctx, "2026-12-31");
     await expect(
       runCorrection(env.ctx, "2026-12-31", ["example.com/ledger_transactions_count"]),
-    ).rejects.toThrow(/no earlier item to replace/);
+    ).rejects.toThrow(/frozen/);
     // The refusal leaves no unfinished revision behind, so a later valid
     // correction of that date is not blocked.
     expect(
@@ -605,8 +605,8 @@ describe("pre-quarter preview", () => {
     env.clock.set("2027-03-25T00:31:00Z");
     await runThrough(env.ctx, "2027-03-24");
     const previews = await previewNextReleases(env.ctx, "2027-03-24");
-    const v = must(previews.find((p) => p.metric_key === "equity/valuation_usd"));
-    expect(v.release_date).toBe("2027-03-31");
+    const v = must(previews.find((p) => p.metricKey === "equity/valuation_usd"));
+    expect(v.releaseDate).toBe("2027-03-31");
     expect(v.decision.action).toBe("release");
     expect(v.decision.held_out).toEqual([
       { contributor_id: "co-big", rule: "large_change_holdout" },
@@ -617,7 +617,7 @@ describe("pre-quarter preview", () => {
     await runThrough(env2.ctx, "2027-03-24");
     const v2 = must(
       (await previewNextReleases(env2.ctx, "2027-03-24")).find(
-        (p) => p.metric_key === "equity/valuation_usd",
+        (p) => p.metricKey === "equity/valuation_usd",
       ),
     );
     expect(v2.decision.held_out).toBeUndefined();
@@ -666,9 +666,9 @@ describe("frozen metrics", () => {
       frozen: true,
       date,
       value: null,
-      threshold_by_value: null,
+      thresholdByValue: null,
       previous: await env.store.loadPreviousRelease("example-equity", series, date),
-      released_at: "2027-01-01T00:31:00Z",
+      releasedAt: "2027-01-01T00:31:00Z",
     });
   }
 
@@ -764,5 +764,121 @@ describe("corrections at an assigned revision", () => {
       /2 or more/,
     );
     expect(env.ledger.declarations).toHaveLength(1);
+  });
+});
+
+describe("corrections the rule holds", () => {
+  const ONBOARDED = "example.com/companies_onboarded_count";
+  const HOLDERS = "equity/holders_count";
+  const VALUATION = "equity/valuation_usd";
+  const revision2 = { feed_id: "example-equity", date: "2027-01-01", revision: 2 };
+
+  it("refuses to correct a frozen series and opens no revision", async () => {
+    const env = makeEnv();
+    await runSnapshot(env.ctx, "2026-12-31");
+    await runSnapshot(env.ctx, "2027-01-01");
+    const frozen = { ...env.ctx, methodology: { ...env.ctx.methodology, name: "frozen" } };
+    frozen.methodology.metrics = frozen.methodology.metrics.map((m) =>
+      m.key === ONBOARDED ? { ...m, rule: { ...m.rule, freeze: true } } : m,
+    );
+    await expect(runCorrection(frozen, "2027-01-01", [ONBOARDED])).rejects.toThrow(/is frozen/);
+    expect(await env.store.loadSnapshot(revision2)).toBeNull();
+    expect(env.ledger.declarations).toHaveLength(2);
+  });
+
+  it("refuses to correct a quarter_start series on a day that is not a release day", async () => {
+    const env = makeEnv();
+    await runSnapshot(env.ctx, "2026-12-31");
+    await runSnapshot(env.ctx, "2027-01-01");
+    await expect(runCorrection(env.ctx, "2027-01-01", [HOLDERS])).rejects.toThrow(
+      /not a quarter_start release day/,
+    );
+    expect(await env.store.loadSnapshot(revision2)).toBeNull();
+  });
+
+  it("refuses at decide a correction the rule holds for its computed inputs", async () => {
+    const env = makeEnv();
+    const r1 = await runSnapshot(env.ctx, "2026-12-31");
+    // The source now returns no contributors: the rule holds the previous value.
+    env.ctx.adapters.sources = {
+      ...env.ctx.adapters.sources,
+      "example.valuations": fixtureSource(() => "1"),
+    };
+    await expect(runCorrection(env.ctx, "2026-12-31", [VALUATION])).rejects.toThrow(
+      /the rule holds it/,
+    );
+    const key = { ...r1.key, revision: 2 };
+    expect(must(await env.store.loadSnapshot(key)).decide).toBeUndefined();
+    expect(env.ledger.declarations).toHaveLength(1);
+  });
+});
+
+describe("overlapping runs", () => {
+  it("refuses to finish a snapshot decided under another methodology than its compute", async () => {
+    const env = makeEnv();
+    const m1 = { ...env.ctx.methodology, name: "example-equity-0.2" };
+    // While this run decides, another run (a new deploy) recomputes the
+    // snapshot under m1; then this run dies.
+    env.ctx.adapters.store = {
+      openSnapshot: (k, s) => env.store.openSnapshot(k, s),
+      loadSnapshot: (k) => env.store.loadSnapshot(k),
+      loadPreviousRelease: (f, m, d) => env.store.loadPreviousRelease(f, m, d),
+      loadMetricValue: (f, m, d) => env.store.loadMetricValue(f, m, d),
+      discardCompute: (k) => env.store.discardCompute(k),
+      async saveStep(k, s, o) {
+        if (s === "decide") {
+          const compute = must(must(await env.store.loadSnapshot(k)).compute);
+          await env.store.discardCompute(k);
+          await env.store.saveStep(k, "compute", {
+            ...compute,
+            methodology_sha256: methodologyHash(m1),
+          });
+        }
+        await env.store.saveStep(k, s, o);
+        if (s === "decide") throw new Error("injected crash after decide");
+      },
+    };
+    await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/injected crash/);
+    env.ctx.adapters.store = env.store;
+    await expect(runSnapshot({ ...env.ctx, methodology: m1 }, "2026-12-31")).rejects.toThrow(
+      /runs of one feed overlapped/,
+    );
+    expect(env.ledger.declarations).toHaveLength(0);
+  });
+});
+
+describe("runThrough over a store without incompleteDates", () => {
+  it("publishes the same snapshots, reading every day", async () => {
+    const fast = makeEnv();
+    let reads = 0;
+    const slow = makeEnv({
+      store: (inner) => ({
+        openSnapshot: (k, s) => inner.openSnapshot(k, s),
+        loadSnapshot: (k) => {
+          reads++;
+          return inner.loadSnapshot(k);
+        },
+        loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
+        loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
+        discardCompute: (k) => inner.discardCompute(k),
+        saveStep: (k, s, o) => inner.saveStep(k, s, o),
+      }),
+    });
+    const a = await runThrough(fast.ctx, "2026-06-10");
+    const b = await runThrough(slow.ctx, "2026-06-10");
+    expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
+    reads = 0;
+    expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
+    expect(reads).toBe(12);
+    // With incompleteDates, only the two new days are read.
+    const fastStore = fast.store;
+    let fastReads = 0;
+    const load = fastStore.loadSnapshot.bind(fastStore);
+    fastStore.loadSnapshot = (k) => {
+      fastReads++;
+      return load(k);
+    };
+    expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
+    expect(fastReads).toBe(2);
   });
 });

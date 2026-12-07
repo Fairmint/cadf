@@ -7,18 +7,22 @@
  * fetched from the URL it cites, hashing to the hash it carries.
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
-import { canonicalize, type JsonValue } from "../core/canonical-json.js";
+import { canonicalize } from "../core/canonical-json.js";
 import { verifyItemAnchor } from "../core/item.js";
 import type { ArchiveDocument, CadfItem, DiscoveryFeed } from "../core/types.js";
+import { errorText, itemIdOf } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
 import {
   correctionErrors,
   itemDeclarationErrors,
   itemIdErrors,
   itemSignatureErrors,
+  methodologyDocumentErrors,
   methodologyErrors,
+  methodologyHashErrors,
   releaseProblems,
   snapshotChainErrors,
+  snapshotCorrectionErrors,
   snapshotRootErrors,
 } from "../validate/checks.js";
 import {
@@ -27,9 +31,9 @@ import {
   type ProfileDefinition,
   profileRef,
 } from "../validate/profiles.js";
-import { validateDocument } from "../validate/schemas.js";
+import { parseDocument } from "../validate/schemas.js";
 import { archiveUrl, type Discovery } from "./discovery.js";
-import { type FetchOptions, fetchOf, getJson, isJsonObject } from "./http.js";
+import { type FetchOptions, getJson } from "./http.js";
 
 /**
  * One check's outcome: `pass` with no problems, `fail` with at least one, or
@@ -45,45 +49,58 @@ function check(problems: readonly string[]): Check {
   return { status: problems.length === 0 ? "pass" : "fail", problems };
 }
 
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-function schemaProblems(kind: Parameters<typeof validateDocument>[0], value: unknown): string[] {
-  return validateDocument(kind, value).map((e) => `schema: ${e.path || "/"} ${e.message}`);
-}
-
 /** A methodology fetched from the URL items cite, with its hash (SPEC.md 10), or why it could not be read. */
 export type MethodologyFetch =
   | { readonly ok: true; readonly methodology: Methodology; readonly sha256: string }
   | { readonly ok: false; readonly problem: string };
 
-/** Methodology documents by URL, each fetched once. */
+/** Options of a `MethodologyCache`. */
+export interface MethodologyCacheOptions extends FetchOptions {
+  /** Documents kept; the oldest is dropped past it. Default 100. */
+  maxEntries?: number;
+}
+
+/**
+ * Methodology documents by URL, each fetched once. Only documents that were
+ * read and are schema-valid stay cached: a failed read is tried again on
+ * the next `get` (calls made while it is in flight share it). `verifyItem`
+ * asks only for URLs a valid signature covers, so a feed cannot make the
+ * cache fetch or keep arbitrary URLs.
+ */
 export class MethodologyCache {
   private readonly docs = new Map<string, Promise<MethodologyFetch>>();
 
-  constructor(private readonly options?: FetchOptions) {}
+  constructor(private readonly options: MethodologyCacheOptions = {}) {}
 
   get(url: string): Promise<MethodologyFetch> {
-    let doc = this.docs.get(url);
-    if (!doc) {
-      doc = this.load(url);
-      this.docs.set(url, doc);
+    const held = this.docs.get(url);
+    if (held) return held;
+    const doc = this.load(url).then((m) => {
+      if (!m.ok && this.docs.get(url) === doc) this.docs.delete(url);
+      return m;
+    });
+    this.docs.set(url, doc);
+    const max = this.options.maxEntries ?? 100;
+    for (const oldest of this.docs.keys()) {
+      if (this.docs.size <= max) break;
+      this.docs.delete(oldest);
     }
     return doc;
   }
 
   private async load(url: string): Promise<MethodologyFetch> {
     try {
-      const got = await getJson(fetchOf(this.options), url);
+      const got = await getJson(url, this.options);
       if (!got) return { ok: false, problem: `${url} answered 304 to an unconditional request` };
-      const errors = schemaProblems("methodology", got.value);
-      if (errors.length > 0) return { ok: false, problem: `${url}: ${errors.join("; ")}` };
-      const methodology = got.value as unknown as Methodology;
+      const parsed = parseDocument("methodology", got.value);
+      if (!parsed.ok)
+        return {
+          ok: false,
+          problem: `${url}: ${parsed.problems.map((p) => `schema: ${p}`).join("; ")}`,
+        };
+      const methodology = parsed.value;
       return { ok: true, methodology, sha256: sha256Hex(utf8(canonicalize(methodology))) };
     } catch (e) {
-      // A failed read is retried on the next call.
-      this.docs.delete(url);
       return { ok: false, problem: `could not read methodology ${url}: ${errorText(e)}` };
     }
   }
@@ -101,13 +118,20 @@ export interface VerifyContext {
 
 export interface ItemVerification {
   /** `item_id`, when the item has a string one. */
-  readonly item_id: string | null;
+  readonly itemId: string | null;
   /** The typed item, once it passed the served-item schema; null otherwise. */
   readonly item: CadfItem | null;
   /** Its canonical JSON, or null when it has none (a number, an unpaired surrogate). */
   readonly canonical: string | null;
   /** True when every check passed. */
   readonly ok: boolean;
+  /**
+   * True when the item failed only checks that depend on another document
+   * (its methodology, or a signing key the discovery document read does not
+   * list yet), so checking it again later can pass. False when it passed, or
+   * when its own bytes fail a check: that never changes.
+   */
+  readonly retryable: boolean;
   readonly checks: {
     /** Strict JSON and `item.schema.json#/$defs/served` (VERIFY step 1). */
     readonly schema: Check;
@@ -140,8 +164,9 @@ function profilesFor(extra: readonly ProfileDefinition[] = []): Map<string, Prof
 const SKIPPED: Check = { status: "skipped", problems: [] };
 
 const NOT_CHECKED: Check = check(["not checked: the item failed its schema"]);
+const SIGNATURE_FAILED: Check = check(["not checked: the signature failed"]);
 
-function canonicalOf(raw: JsonValue): string | null {
+function canonicalOf(raw: unknown): string | null {
   try {
     return canonicalize(raw);
   } catch {
@@ -150,30 +175,45 @@ function canonicalOf(raw: JsonValue): string | null {
 }
 
 /**
+ * Every problem of a verification, one string each: `<check>: <problem>` for
+ * each failed check, then `archive: <problem>` for each archive problem.
+ */
+export function problemsOf(
+  verification: ItemVerification,
+  archiveProblems: readonly string[] = [],
+): string[] {
+  const out: string[] = [];
+  for (const [name, c] of Object.entries(verification.checks))
+    if (c.status === "fail") for (const p of c.problems) out.push(`${name}: ${p}`);
+  for (const p of archiveProblems) out.push(`archive: ${p}`);
+  return out;
+}
+
+/**
  * VERIFY.md "Check an item", every step: schema, id, inclusion, signature,
  * methodology (fetched once per URL through `context.methodologies`),
  * release block and profile. Never throws for a bad item; a methodology it
- * cannot read fails the methodology check.
+ * cannot read fails the methodology check. The methodology URL is fetched
+ * only once the signature passed: the URL comes from the item, and an
+ * unsigned one must not make the consumer request it.
  */
-export async function verifyItem(
-  raw: JsonValue,
-  context: VerifyContext,
-): Promise<ItemVerification> {
-  const itemId = isJsonObject(raw) && typeof raw.item_id === "string" ? raw.item_id : null;
+export async function verifyItem(raw: unknown, context: VerifyContext): Promise<ItemVerification> {
+  const itemId = itemIdOf(raw);
   const canonical = canonicalOf(raw);
-  const schema = check(
-    canonical === null
-      ? ["not canonical JSON (a CADF document has no numbers and no unpaired surrogates)"]
-      : schemaProblems("servedItem", raw),
-  );
-  if (schema.status === "fail") {
+  const parsed = canonical === null ? null : parseDocument("servedItem", raw);
+  if (!parsed?.ok) {
     return {
-      item_id: itemId,
+      itemId,
       item: null,
       canonical,
       ok: false,
+      retryable: false,
       checks: {
-        schema,
+        schema: check(
+          parsed
+            ? parsed.problems.map((p) => `schema: ${p}`)
+            : ["not canonical JSON (a CADF document has no numbers and no unpaired surrogates)"],
+        ),
         id: NOT_CHECKED,
         signature: NOT_CHECKED,
         inclusion: NOT_CHECKED,
@@ -184,49 +224,53 @@ export async function verifyItem(
       warnings: [],
     };
   }
-  const item = raw as unknown as CadfItem;
+  const item = parsed.value;
   const warnings: string[] = [];
   const anchor = verifyItemAnchor(item);
   const release = releaseProblems(item);
   warnings.push(...release.warnings);
   const profile = checkItemProfile(item, profilesFor(context.profiles));
   warnings.push(...profile.warnings);
-  const m = await context.methodologies.get(item.evidence.methodology);
-  const methodology = !m.ok
-    ? [m.problem]
-    : m.sha256 !== item.evidence.methodology_sha256
-      ? [
-          `methodology hash does not resolve: ${item.evidence.methodology} hashes to ${m.sha256}, the item says ${item.evidence.methodology_sha256}`,
-        ]
-      : [
-          ...(m.methodology.feed_id === context.feed.feed_id
-            ? []
-            : [`methodology feed_id ${m.methodology.feed_id} is not ${context.feed.feed_id}`]),
-          ...methodologyErrors(item, m.methodology),
-        ];
+  const signature = check(itemSignatureErrors(item, context.discovery.keys));
   const checks = {
-    schema,
+    schema: check([]),
     id: check([...itemIdErrors(item, context.feed.feed_id), ...(correctionErrors(item) ?? [])]),
-    signature: check(itemSignatureErrors(item, context.discovery.keys)),
+    signature,
     inclusion: check(anchor.ok ? [] : [`wrong root: ${anchor.reason}`]),
-    methodology: check(methodology),
+    methodology:
+      signature.status === "pass"
+        ? check(await methodologyProblems(item, context))
+        : SIGNATURE_FAILED,
     release: check(release.errors),
     profile: profile.known ? check(profile.errors) : SKIPPED,
   };
-  return {
-    item_id: itemId,
-    item,
-    canonical,
-    ok: Object.values(checks).every((c) => c.status !== "fail"),
-    checks,
-    warnings,
-  };
+  const ok = Object.values(checks).every((c) => c.status !== "fail");
+  const keyMissing =
+    item.signature !== undefined && !context.discovery.keys.has(item.signature.key_id);
+  const retryable =
+    !ok &&
+    Object.entries(checks).every(
+      ([name, c]) =>
+        c.status !== "fail" || name === "methodology" || (name === "signature" && keyMissing),
+    );
+  return { itemId, item, canonical, ok, retryable, checks, warnings };
+}
+
+async function methodologyProblems(item: CadfItem, context: VerifyContext): Promise<string[]> {
+  const m = await context.methodologies.get(item.evidence.methodology);
+  if (!m.ok) return [m.problem];
+  const hash = methodologyHashErrors(item, m.sha256);
+  if (hash.length > 0) return hash;
+  return [
+    ...methodologyDocumentErrors(m.methodology, context.feed.feed_id),
+    ...methodologyErrors(item, m.methodology),
+  ];
 }
 
 /** One snapshot of an archive date, checked. */
 export interface SnapshotVerification {
   readonly revision: string;
-  readonly contract_id: string;
+  readonly contractId: string;
   /** Revision chain and root rebuilt from the items and padding leaves. */
   readonly ok: boolean;
   readonly problems: readonly string[];
@@ -234,7 +278,7 @@ export interface SnapshotVerification {
 
 /** A feed item bound to the archived snapshot its anchor names. */
 export interface ItemBinding {
-  readonly item_id: string | null;
+  readonly itemId: string | null;
   readonly ok: boolean;
   readonly problems: readonly string[];
 }
@@ -260,15 +304,16 @@ export interface ArchiveVerification {
  * every archived item checked in full as `verifyItem` does for `feed` and
  * bound to the snapshot that holds it, and, for every item in `bind` (items
  * from the feed's pages), that the archive holds the same item under the
- * declaration its anchor names. A problem with the document itself fails
- * every binding too. Never throws for a bad archive; an unreadable one fails.
+ * declaration its anchor names. Each later revision must correct the latest
+ * earlier one (SPEC.md 8). A problem with the document itself fails every
+ * binding too. Never throws for a bad archive; an unreadable one fails.
  */
 export async function verifyArchive(
   feed: DiscoveryFeed,
   date: string,
   context: Pick<VerifyContext, "discovery"> &
     Partial<Pick<VerifyContext, "methodologies" | "profiles">> &
-    FetchOptions & { bind?: readonly JsonValue[] },
+    FetchOptions & { bind?: readonly unknown[] },
 ): Promise<ArchiveVerification> {
   const url = archiveUrl(feed, date);
   const bind = context.bind ?? [];
@@ -280,22 +325,23 @@ export async function verifyArchive(
     problems: [problem],
     snapshots: [],
     bindings: bind.map((raw) => ({
-      item_id: isJsonObject(raw) && typeof raw.item_id === "string" ? raw.item_id : null,
+      itemId: itemIdOf(raw),
       ok: false,
       problems: [`archive ${url} could not be checked`],
     })),
   });
-  let value: JsonValue;
+  let value: unknown;
   try {
-    const got = await getJson(fetchOf(context), url);
+    const got = await getJson(url, context);
     if (!got) return unbound(`${url} answered 304 to an unconditional request`);
     value = got.value;
   } catch (e) {
     return unbound(errorText(e));
   }
-  const schema = schemaProblems("archive", value);
-  if (schema.length > 0) return unbound(`${url}: ${schema.join("; ")}`);
-  const archive = value as unknown as ArchiveDocument;
+  const parsed = parseDocument("archive", value);
+  if (!parsed.ok)
+    return unbound(`${url}: ${parsed.problems.map((p) => `schema: ${p}`).join("; ")}`);
+  const archive = parsed.value;
   const problems: string[] = [];
   if (archive.feed_id !== feed.feed_id)
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
@@ -304,62 +350,63 @@ export async function verifyArchive(
   const itemContext: VerifyContext = {
     discovery: context.discovery,
     feed,
-    methodologies:
-      context.methodologies ?? new MethodologyCache(context.fetch ? { fetch: context.fetch } : {}),
+    methodologies: context.methodologies ?? new MethodologyCache(context),
     ...(context.profiles ? { profiles: context.profiles } : {}),
   };
   const snapshots: SnapshotVerification[] = [];
   for (const [i, s] of archive.snapshots.entries()) {
     const previous = i > 0 ? (archive.snapshots[i - 1] ?? null) : null;
-    const errors = [...snapshotChainErrors(date, s, i, previous), ...snapshotRootErrors(s)];
-    const checked = await Promise.all(
-      s.items.map((item) => verifyItem(item as unknown as JsonValue, itemContext)),
-    );
+    const errors = [
+      ...snapshotChainErrors(date, s, i, previous),
+      ...snapshotCorrectionErrors(s, archive.snapshots.slice(0, i)),
+      ...snapshotRootErrors(s),
+    ];
+    const checked = await Promise.all(s.items.map((item) => verifyItem(item, itemContext)));
     for (const [k, v] of checked.entries()) {
       const id = s.items[k]?.item_id ?? `item ${k}`;
-      for (const [name, c] of Object.entries(v.checks))
-        for (const p of c.problems) errors.push(`${id}: ${name}: ${p}`);
+      for (const p of problemsOf(v)) errors.push(`${id}: ${p}`);
       if (v.item && v.canonical !== null)
         for (const e of itemDeclarationErrors(v.item, v.canonical, s, date))
           errors.push(`${id}: ${e}`);
     }
     snapshots.push({
       revision: s.revision,
-      contract_id: s.declaration.contract_id,
+      contractId: s.declaration.contract_id,
       ok: errors.length === 0,
       problems: errors,
     });
   }
 
   const bindings = bind.map((raw): ItemBinding => {
-    const itemId = isJsonObject(raw) && typeof raw.item_id === "string" ? raw.item_id : null;
+    const itemId = itemIdOf(raw);
     const canonical = canonicalOf(raw);
-    if (canonical === null || schemaProblems("servedItem", raw).length > 0)
+    const served = canonical === null ? null : parseDocument("servedItem", raw);
+    if (canonical === null || !served?.ok)
       return {
-        item_id: itemId,
+        itemId,
         ok: false,
         problems: [...problems.map((p) => `archive: ${p}`), "not a served item"],
       };
-    const item = raw as unknown as CadfItem;
+    const item = served.value;
     const contractId = item.evidence.anchor?.contract_id;
     const snapshot = archive.snapshots.find((s) => s.declaration.contract_id === contractId);
     if (!snapshot)
       return {
-        item_id: itemId,
+        itemId,
         ok: false,
         problems: [
           ...problems.map((p) => `archive: ${p}`),
           `declaration ${contractId ?? "(none)"} is not in the archive for ${date}`,
         ],
       };
-    const verified = snapshots.find((s) => s.contract_id === contractId);
+    const verified = snapshots.find((s) => s.contractId === contractId);
     const errors = [
       ...problems.map((p) => `archive: ${p}`),
       ...itemDeclarationErrors(item, canonical, snapshot, date),
     ];
     if (verified && !verified.ok)
       errors.push(`its snapshot r${snapshot.revision} fails its checks`);
-    return { item_id: itemId, ok: errors.length === 0, problems: errors };
+    return { itemId, ok: errors.length === 0, problems: errors };
   });
 
   return {

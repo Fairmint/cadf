@@ -3,10 +3,10 @@
 A public aggregate profile for private-company equity registers. Every
 item is one aggregate across all the registers a publisher operates.
 
-**Status: draft.** The four metrics below are the version 1 profile of the
-CADF proposal (Appendix B). A changed meaning is always a new key, never a
-new definition of an old one. Further metrics are added as profile revisions
-under the governance process.
+**Status: draft.** A changed meaning is always a new key, never a new
+definition of an old one. Further metrics are added as profile revisions, by
+pull request to this repository (see
+[`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).
 
 The machine-readable list is [`profile.json`](profile.json).
 

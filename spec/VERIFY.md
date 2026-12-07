@@ -29,8 +29,8 @@ cadf validate <base URL> --ledger --disclosure    # the same as any party, throu
 `--ledger` reads the Ledger JSON API URL and credentials from
 `CADF_LEDGER_*` environment variables (`cadf validate --help` lists them);
 `--disclosure` also needs `CADF_LEDGER_ACT_AS`, the checking party.
-The exit code is 0 when every check passes and 1 when any fails; every
-problem is reported, not only the first.
+The exit code is 0 when every check passes, 1 when any fails and 2 on a
+usage error; every problem is reported, not only the first.
 
 The rest of this page states each check precisely, so that it can be done
 without the reference tool.
@@ -64,8 +64,14 @@ content of an Atom entry, never its text) and the publisher's signing keys
    is `signature.key_id`; its `valid_from` and `valid_until` must cover the
    anchor's `record_time`. The signed bytes are
    `ASCII("cadf-item-signature-v0") || 0x00 || canonical(item without "signature")`,
-   and `sig` is a base64 Ed25519 (RFC 8032) signature over them.
-7. **Check the methodology** (section 10). Fetch `evidence.methodology`;
+   and `sig` is a base64 Ed25519 (RFC 8032) signature over them. `sig` and
+   the key's `public_key` must be canonical base64 (RFC 4648 section 3.5:
+   the unused bits of the last character are zero): reject any other
+   encoding, or changing that last character makes a second copy of the
+   item that still verifies.
+7. **Check the methodology** (section 10). Only for an item whose signature
+   verified, so an unsigned item cannot make a verifier request an arbitrary
+   URL: fetch `evidence.methodology`;
    `SHA-256(canonical(methodology))` must equal
    `evidence.methodology_sha256`, and the methodology must list the item's
    `metric` with the item's `unit` and `profile`.
@@ -90,6 +96,12 @@ const canon = (v) =>
     ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}`
     : JSON.stringify(v);
 const sha256 = (...parts) => createHash("sha256").update(Buffer.concat(parts)).digest();
+// Buffer.from accepts any base64; only the canonical encoding of the bytes is valid.
+const base64 = (s) => {
+  const bytes = Buffer.from(s, "base64");
+  if (bytes.toString("base64") !== s) throw new Error(`non-canonical base64: ${s}`);
+  return bytes;
+};
 
 // Leaf: the item without evidence.anchor and signature, salted.
 const { signature, ...unsigned } = item;
@@ -110,7 +122,7 @@ const rootOk = root === anchor.merkle_root && (!expectedRoot || root === expecte
 // Signature over the item without "signature".
 const spki = Buffer.concat([
   Buffer.from("302a300506032b6570032100", "hex"), // DER prefix of a raw Ed25519 public key
-  Buffer.from(publicKeyB64, "base64"),
+  base64(publicKeyB64),
 ]);
 const signed = Buffer.concat([
   Buffer.from("cadf-item-signature-v0", "ascii"),
@@ -118,7 +130,7 @@ const signed = Buffer.concat([
   Buffer.from(canon(unsigned), "utf8"),
 ]);
 const sigOk = verify(null, signed, createPublicKey({ key: spki, format: "der", type: "spki" }),
-  Buffer.from(signature.sig, "base64"));
+  base64(signature.sig));
 
 console.log(`root ${root} ${rootOk ? "matches" : "DOES NOT MATCH"}`);
 console.log(`signature by ${signature.key_id} ${sigOk ? "valid" : "INVALID"}`);

@@ -10,18 +10,16 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { bytesToNumberLE, numberToBytesLE } from "@noble/curves/utils.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { concatBytes, fromHex, sha256 } from "../../src/core/bytes.js";
 import {
   type CadfItem,
   commitItems,
-  concatBytes,
   ed25519PublicKeyFromSeed,
   ed25519SeedSigner,
   ed25519Verify,
   fromBase64,
-  fromHex,
   type HashedItem,
   merkleRoot,
-  sha256,
   signItem,
   utf8,
   verifyItemAnchor,

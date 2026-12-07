@@ -1,19 +1,29 @@
 /**
- * `@fairmint/cadf/consumer`: read and verify a CADF feed anywhere, a browser
- * included. It imports no Node.js built-in: hashing and Ed25519 are
- * `@noble`, randomness is not needed, and the network is an injectable
- * `fetch` (default `globalThis.fetch`).
+ * `@fairmint/cadf/consumer` (also the package root, `@fairmint/cadf`): read
+ * and verify a CADF feed anywhere, a browser included. It imports no Node.js
+ * built-in: hashing and Ed25519 are `@noble`, and the network is an
+ * injectable `fetch` (default `globalThis.fetch`).
+ *
+ * The short way, `followFeed`, does everything below and keeps one state:
+ *
+ *     const feed = followFeed("https://publisher.example", { state: saved });
+ *     const { newlyEffective } = await feed.sync();
+ *     console.table(feed.latest());
+ *     save(feed.toJSON());
+ *
+ * The parts, for a caller that keeps its own state:
  *
  * 1. `discover(baseUrl)`: the publisher's discovery document, which lists
- *    every feed and signing key. Take every other URL from it.
+ *    every feed and signing key. Take every other URL from it, and read it
+ *    again before each sync.
  * 2. `pollFeed(feed, state)`: the items published since the stored cursor
  *    (`start` the first time), following `next` while `has_more`, with
  *    `If-None-Match` on a repeat poll.
  * 3. `verifyItem(raw, context)` and `verifyArchive(feed, date, context)`:
  *    VERIFY.md's item and snapshot checks, the same functions `cadf validate`
  *    runs.
- * 4. `ItemStore`: deduplicates on `item_id` (replays skipped, conflicts
- *    flagged and never replaced) and applies corrections.
+ * 4. `ItemStore`: deduplicates on `item_id`, keeps each copy's status, flags
+ *    conflicts between verified copies and applies corrections.
  *
  * `syncFeed` does steps 2 to 4 in one call.
  */
@@ -27,6 +37,8 @@ export type {
   SigningKey,
   Supersession,
 } from "../core/types.js";
+export { START_CURSOR } from "../internal/protocol.js";
+export type { Methodology, MethodologyMetric } from "../publisher/types.js";
 export {
   archiveUrl,
   DISCOVERY_PATH,
@@ -36,7 +48,15 @@ export {
   selectFeed,
 } from "./discovery.js";
 export {
+  type FollowEvent,
+  type FollowedFeed,
+  type FollowOptions,
+  type FollowState,
+  followFeed,
+} from "./follow.js";
+export {
   ConsumerError,
+  DEFAULT_TIMEOUT_MS,
   type FetchLike,
   type FetchOptions,
   type FetchResponse,
@@ -49,23 +69,37 @@ export {
   type PollOptions,
   type PollState,
   pollFeed,
-  START,
 } from "./poll.js";
+export { itemSeriesKey, latestBySeries, seriesOf } from "./series.js";
 export {
+  type AddOptions,
   type AddOutcome,
   type AddResult,
+  type CopyStatus,
   ItemStore,
   type ItemStoreState,
+  type ItemStoreStateV1,
   type StoredItem,
+  UNKNOWN_KEY_GRACE_MS,
+  type UnverifiedCopy,
+  type VerifiedCopy,
 } from "./store.js";
-export { type SyncedItem, type SyncOptions, type SyncResult, syncFeed } from "./sync.js";
+export {
+  type SyncEvent,
+  type SyncedItem,
+  type SyncOptions,
+  type SyncResult,
+  syncFeed,
+} from "./sync.js";
 export {
   type ArchiveVerification,
   type Check,
   type ItemBinding,
   type ItemVerification,
   MethodologyCache,
+  type MethodologyCacheOptions,
   type MethodologyFetch,
+  problemsOf,
   type SnapshotVerification,
   type VerifyContext,
   verifyArchive,

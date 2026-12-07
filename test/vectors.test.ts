@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   type CadfItem,
   canonicalize,
+  fromBase64,
   hashedForm,
   parseStrictJson,
   verifyItemAnchor,
@@ -150,6 +151,26 @@ describe("snapshot vector", () => {
       expect(verifyItemAnchor(s.item, v.root)).toEqual({ ok: true, leaf_hash: l.leaf_hash });
     });
   });
+});
+
+describe("non-canonical base64 vector", () => {
+  const v = read("vectors/snapshot.json");
+  for (const c of v.non_canonical_base64) {
+    it(`rejects: ${c.name}`, () => {
+      expect(c.value).not.toBe(c.canonical);
+      // A lenient decoder reads both as the same bytes: that is the second copy to refuse.
+      expect(Buffer.from(c.value, "base64")).toEqual(Buffer.from(c.canonical, "base64"));
+      expect(() => fromBase64(c.value)).toThrow(/non-canonical/);
+      const item: CadfItem = v.served_items[0].item;
+      const pub = Buffer.from(v.key.public_key, "base64");
+      if (c.field === "key.public_key") expect(c.canonical).toBe(v.key.public_key);
+      else {
+        expect(c.canonical).toBe(item.signature?.sig);
+        const signature = { ...item.signature, sig: c.value } as NonNullable<CadfItem["signature"]>;
+        expect(verifyItemSignature({ ...item, signature }, pub)).toBe(false);
+      }
+    });
+  }
 });
 
 describe("correction vector", () => {

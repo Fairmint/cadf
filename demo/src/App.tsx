@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { type FormEvent, useEffect, useState } from "react";
-import { CodePanel } from "./components/CodePanel";
+import { type CodeOption, CodePanel } from "./components/CodePanel";
 import { InfoTip } from "./components/InfoTip";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
@@ -27,9 +27,10 @@ import { VerifyDrawer } from "./components/VerifyDrawer";
 import { declarationsOf, runFinishedLine } from "./lib/canton";
 import { formatDate, plural } from "./lib/format";
 import { buildSeries } from "./lib/series";
+import { EXAMPLE_BASE_URL } from "./lib/snippets";
 import {
   baseUrlProblem,
-  DEVNET_BASE_URL,
+  EXAMPLE_FEED,
   normalizeBaseUrl,
   type Source,
   type SourceKind,
@@ -62,6 +63,7 @@ export function App() {
   const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash) ?? "metrics");
   const [drawerOpened, drawer] = useDisclosure(false);
   const [openSeries, setOpenSeries] = useState<string | null>(null);
+  const [codeOption, setCodeOption] = useState<CodeOption>("quickstart");
   const { session, steps, busy, run, restart } = useConsumer(source.baseUrl, feedId);
 
   // Keep the publisher and feed in the URL, so a link opens the same view.
@@ -89,10 +91,17 @@ export function App() {
     window.history.replaceState(null, "", `#${value}`);
   };
 
+  const showLedgerCode = () => {
+    setCodeOption("ledger");
+    selectTab("code");
+    drawer.close();
+    setOpenSeries(null);
+  };
+
   const pick = (kind: SourceKind) => {
     const url = normalizeBaseUrl(draft);
     const baseUrl =
-      kind === "devnet" ? DEVNET_BASE_URL : kind === "custom" && !baseUrlProblem(url) ? url : "";
+      kind === "example" ? EXAMPLE_FEED.baseUrl : baseUrlProblem(url) === null ? url : "";
     setSelection({ source: { kind, baseUrl }, draft, feedId: null });
   };
 
@@ -114,7 +123,7 @@ export function App() {
   const unknownFeed = failedStep?.id === "keys" && feedId !== null;
   const feed = unknownFeed ? null : (session?.feed ?? null);
   const series = session
-    ? buildSeries(session.records, session.effectiveIds(), session.methodologyDocs)
+    ? buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs)
     : [];
   const latest = series
     .flatMap((s) => s.points.filter((p) => p.effective).map((p) => p.item.as_of))
@@ -141,16 +150,13 @@ export function App() {
   // Once a poll has succeeded, its steps stay one click away, even for an empty feed.
   const showStatus = busy || Boolean(session?.state);
   const status = session && !busy ? storeStatus(session) : null;
-  const empty =
-    source.kind === "mainnet"
-      ? "MainNet is not live yet."
-      : unknownFeed
-        ? `No feed named "${feedId}". Pick one above.`
-        : lastRun?.outcome === "pick-feed"
-          ? "Pick a feed above."
-          : lastRun && lastRun.outcome !== "fail"
-            ? "No values yet."
-            : null;
+  const empty = unknownFeed
+    ? `No feed named "${feedId}". Pick one above.`
+    : lastRun?.outcome === "pick-feed"
+      ? "Pick a feed above."
+      : lastRun && lastRun.outcome !== "fail"
+        ? "No values yet."
+        : null;
 
   return (
     <Container size="lg" py="xl">
@@ -166,8 +172,7 @@ export function App() {
           value={source.kind}
           onChange={(value) => pick(value as SourceKind)}
           data={[
-            { value: "devnet", label: "DevNet" },
-            { value: "mainnet", label: "MainNet" },
+            { value: "example", label: EXAMPLE_FEED.label },
             { value: "custom", label: "Custom URL" },
           ]}
         />
@@ -293,8 +298,10 @@ export function App() {
 
           <Tabs.Panel value="code" pt="lg">
             <CodePanel
-              baseUrl={source.baseUrl || "https://feed.example.com"}
+              baseUrl={source.baseUrl || EXAMPLE_BASE_URL}
               feedId={feed?.feed_id ?? feedId}
+              option={codeOption}
+              onOptionChange={setCodeOption}
             />
           </Tabs.Panel>
         </Tabs>
@@ -302,7 +309,8 @@ export function App() {
 
       <Stack component="footer" gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
-          Runs a CADF consumer in your browser.
+          Runs a CADF consumer in your browser. It checks what the publisher serves and does not
+          query a Canton node; the Code tab's Canton ledger option shows the on-ledger check.
         </Text>
         <Group gap="md" justify="center">
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
@@ -329,6 +337,7 @@ export function App() {
         series={series.find((s) => s.key === openSeries) ?? null}
         declarations={declarationsOf(session?.archives.values() ?? [])}
         onClose={() => setOpenSeries(null)}
+        onShowLedgerCode={showLedgerCode}
       />
       <VerifyDrawer
         opened={drawerOpened}
@@ -338,6 +347,7 @@ export function App() {
         canPollAgain={Boolean(session?.state)}
         onPollAgain={() => run("again")}
         onRestart={restart}
+        onShowLedgerCode={showLedgerCode}
       />
     </Container>
   );

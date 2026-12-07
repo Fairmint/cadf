@@ -10,15 +10,10 @@ import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds, itemLeafHash, makeItemId, verifyItemSignature } from "../core/item.js";
 import { merkleRoot } from "../core/merkle.js";
 import type { ArchiveSnapshot, CadfItem, SigningKey } from "../core/types.js";
+import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
+import { errorText } from "../internal/util.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
 import { isFrozen, suppressionString } from "../rules/engine.js";
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-/** RFC 3339 instant to epoch milliseconds (NaN when malformed). */
-const ms = (t: string) => Date.parse(t);
 
 /** Parses `<base>:<date>[:rN]` item ids. */
 export function parseRevision(
@@ -108,8 +103,14 @@ export function itemSignatureErrors(
   const raw = key.alg === "ed25519" ? signingKeyBytes(key) : null;
   if (!raw) return [`signing key ${keyId} has an unusable public key`];
   if (!verifyItemSignature(item, raw)) return [`bad signature: does not verify under key ${keyId}`];
-  const t = ms(anchor.record_time);
-  if (!(t >= ms(key.valid_from)) || (key.valid_until !== null && !(t <= ms(key.valid_until)))) {
+  const t = anchor.record_time;
+  const until = key.valid_until;
+  if (![t, key.valid_from, ...(until === null ? [] : [until])].every(isUtcTimestamp))
+    return [`record_time or key ${keyId}'s validity is not an RFC 3339 UTC timestamp`];
+  if (
+    compareUtcTimestamps(t, key.valid_from) < 0 ||
+    (until !== null && compareUtcTimestamps(t, until) > 0)
+  ) {
     return [
       `signed for a declaration recorded at ${anchor.record_time}, outside key ${keyId}'s validity`,
     ];
@@ -125,7 +126,18 @@ export function releaseProblems(item: CadfItem): { errors: string[]; warnings: s
   if (item.release.value_as_of > date)
     errors.push(`value_as_of ${item.release.value_as_of} is after the snapshot date ${date}`);
   const recordTime = item.evidence.anchor?.record_time;
-  if (recordTime !== undefined && ms(item.release.released_at) > ms(recordTime)) {
+  // The schema's pattern admits impossible instants (February 30), which no
+  // comparison can order.
+  const invalid = Object.entries({
+    released_at: item.release.released_at,
+    ...(recordTime === undefined ? {} : { record_time: recordTime }),
+  }).filter(([, t]) => !isUtcTimestamp(t));
+  for (const [name, t] of invalid) errors.push(`${name} ${t} is not an RFC 3339 UTC timestamp`);
+  if (
+    invalid.length === 0 &&
+    recordTime !== undefined &&
+    compareUtcTimestamps(item.release.released_at, recordTime) > 0
+  ) {
     errors.push(
       `released_at ${item.release.released_at} is after the declaration's record_time ${recordTime}`,
     );
@@ -138,6 +150,37 @@ export function releaseProblems(item: CadfItem): { errors: string[]; warnings: s
 
 function sameDims(a: Record<string, string>, b: Record<string, string>): boolean {
   return canonicalize(a) === canonicalize(b);
+}
+
+/**
+ * A methodology document names `feedId` (when given) and lists each series,
+ * a metric key with its dimensions, once: an item could not say which entry
+ * it follows otherwise.
+ */
+export function methodologyDocumentErrors(m: Methodology, feedId?: string): string[] {
+  const errors: string[] = [];
+  if (feedId !== undefined && m.feed_id !== feedId)
+    errors.push(`methodology feed_id ${m.feed_id} is not ${feedId}`);
+  const series = new Set<string>();
+  for (const metric of m.metrics) {
+    const key = `${metric.key} ${canonicalize(metric.dimensions)}`;
+    if (series.has(key))
+      errors.push(`metric ${metric.key} is listed twice with the same dimensions`);
+    series.add(key);
+  }
+  return errors;
+}
+
+/**
+ * VERIFY "Check an item" step 7, first half: the methodology the item cites
+ * hashes (`sha256`, of its canonical JSON) to the item's `methodology_sha256`.
+ */
+export function methodologyHashErrors(item: CadfItem, sha256: string): string[] {
+  return sha256 === item.evidence.methodology_sha256
+    ? []
+    : [
+        `methodology hash does not resolve: ${item.evidence.methodology} hashes to ${sha256}, the item says ${item.evidence.methodology_sha256}`,
+      ];
 }
 
 /**
@@ -271,6 +314,40 @@ export function snapshotChainErrors(
     s.items.some((it) => it.privacy.visibility !== "public")
   ) {
     errors.push("a full-mode created-event blob is served while some items are restricted");
+  }
+  return errors;
+}
+
+/**
+ * VERIFY "Check a snapshot" step 4, the correction chain (SPEC 8): each item
+ * of a revision 2 or later snapshot `replaces` the latest earlier revision's
+ * id for the same metric and dimensions, an id that one of `previous` (the
+ * date's earlier snapshots, in revision order) holds. Without this, a
+ * correction that skips a revision leaves two revisions of one value
+ * effective at once.
+ */
+export function snapshotCorrectionErrors(
+  s: ArchiveSnapshot,
+  previous: readonly ArchiveSnapshot[],
+): string[] {
+  if (previous.length === 0) return [];
+  const latest = new Map<string, string>();
+  for (const p of previous)
+    for (const item of p.items) {
+      const rev = parseRevision(item.item_id);
+      if (rev) latest.set(rev.base, item.item_id);
+    }
+  const errors: string[] = [];
+  for (const item of s.items) {
+    const rev = parseRevision(item.item_id);
+    if (!rev) continue;
+    const expected = latest.get(rev.base);
+    if (expected === undefined)
+      errors.push(`${item.item_id} corrects an item that no earlier snapshot of the date holds`);
+    else if (item.replaces !== expected)
+      errors.push(
+        `${item.item_id} replaces ${item.replaces ?? "nothing"}; the latest earlier revision is ${expected}`,
+      );
   }
   return errors;
 }

@@ -8,6 +8,7 @@ import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { addDays } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
+import { isSnapshotComplete } from "./run.js";
 import {
   type ArchiveWriter,
   type Clock,
@@ -93,6 +94,15 @@ export class MemoryStore implements Store {
     delete state.compute;
   }
 
+  async incompleteDates(feedId: string, from: string, through: string): Promise<string[]> {
+    const out: string[] = [];
+    for (let date = from; date <= through; date = addDays(date, 1)) {
+      const state = this.snapshots.get(snapshotId({ feed_id: feedId, date, revision: 1 }));
+      if (!isSnapshotComplete(state ?? null)) out.push(date);
+    }
+    return out;
+  }
+
   /** Every snapshot of a feed, oldest date and revision first. */
   list(feedId: string): SnapshotState[] {
     return this.sorted(feedId).map((s) => structuredClone(s));
@@ -165,7 +175,7 @@ export class MemoryStore implements Store {
 }
 
 export interface MemoryDeclaration {
-  command_id: string;
+  commandId: string;
   args: DeclarationArgs;
   ref: DeclarationRef;
 }
@@ -190,7 +200,7 @@ export class MemoryLedger implements LedgerClient {
 
   async createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef> {
     this.calls++;
-    const existing = this.declarations.find((d) => d.command_id === commandId);
+    const existing = this.declarations.find((d) => d.commandId === commandId);
     if (existing) {
       if (!same(existing.args, args)) {
         throw new Error(`command ${commandId} was already submitted with different arguments`);
@@ -209,7 +219,7 @@ export class MemoryLedger implements LedgerClient {
       ...(this.options.templateId ? { template_id: this.options.templateId } : {}),
       ...(this.options.synchronizerId ? { synchronizer_id: this.options.synchronizerId } : {}),
     };
-    this.declarations.push({ command_id: commandId, args: structuredClone(args), ref });
+    this.declarations.push({ commandId, args: structuredClone(args), ref });
     return { ...ref };
   }
 }
@@ -218,20 +228,20 @@ export class MemoryLedger implements LedgerClient {
 export class MemoryArchive implements ArchiveWriter {
   readonly objects = new Map<
     string,
-    { body: Uint8Array; content_type: string; version_id: string }
+    { body: Uint8Array; contentType: string; versionId: string }
   >();
 
-  async put(key: string, body: Uint8Array, contentType: string): Promise<{ version_id: string }> {
+  async put(key: string, body: Uint8Array, contentType: string): Promise<{ versionId: string }> {
     const existing = this.objects.get(key);
     const digest = sha256Hex(body);
     if (existing) {
       if (sha256Hex(existing.body) !== digest)
         throw new Error(`archive object ${key} already exists`);
-      return { version_id: existing.version_id };
+      return { versionId: existing.versionId };
     }
-    const version_id = digest.slice(0, 32);
-    this.objects.set(key, { body: new Uint8Array(body), content_type: contentType, version_id });
-    return { version_id };
+    const versionId = digest.slice(0, 32);
+    this.objects.set(key, { body: new Uint8Array(body), contentType, versionId });
+    return { versionId };
   }
 
   text(key: string): string | undefined {

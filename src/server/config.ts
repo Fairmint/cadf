@@ -40,7 +40,7 @@ export interface ServingConfig {
   /**
    * Serve each declaration's `template_id` and `synchronizer_id` in the
    * archive when the reader supplies them (SPEC 9.4). Default false: a reader
-   * on `@fairmint/cadf` 0.5.0 or earlier refuses an archive that carries
+   * on `@fairmint/cadf` 0.6.0 or earlier refuses an archive that carries
    * them, so turn it on only once the feed's readers have upgraded.
    */
   serveDisclosureReference?: boolean;

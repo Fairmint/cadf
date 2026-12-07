@@ -1,0 +1,32 @@
+name: Bug report
+description: Something in @fairmint/cadf, the CLI or the demo does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Do not report security vulnerabilities here. Use the repository's Security tab,
+        "Report a vulnerability" (see SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The @fairmint/cadf version, and your runtime (Node.js version or browser).
+      placeholder: "@fairmint/cadf 0.7.0, Node.js 24.1"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: >
+        A minimal script or command. `createTestFeed` from @fairmint/cadf/testing gives a feed to
+        reproduce against. Leave out tokens and private data.
+      render: ts

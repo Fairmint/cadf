@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { fromBase64, toBase64 } from "../../src/core/bytes.js";
+import { canonicalize, parseStrictJson } from "../../src/core/canonical-json.js";
 import {
   ed25519PublicKeyFromSeed,
   ed25519RawFromSpki,
@@ -23,6 +24,7 @@ import {
   publishedSnapshotOf,
   publisherUrls,
   signingKeys,
+  strongEtag,
 } from "../../src/server/index.js";
 import { specifiers } from "../helpers/imports.js";
 import { BASE_PATH, type FeedFixture, ORIGIN, publishedFeed, request } from "./fixture.js";
@@ -315,14 +317,28 @@ describe("documents", () => {
       `/methodology/${fx.methodology.name}`,
       `/keys/${fx.keyId}`,
     ];
-    const tags: Record<string, string | null> = {};
+    // Locks the served bytes, which every consumer caches by ETag. A change
+    // shows as a readable diff of the document under __snapshots__/served/.
     for (const p of paths) {
       const res = await request(fx.context, `${ORIGIN}${BASE_PATH}${p}`);
       expect(res.status, p).toBe(200);
-      tags[p.replace(fx.keyId, "<active key>")] = res.headers.get("etag");
+      expect(res.headers.get("etag"), p).toBe(strongEtag(res.body));
+      const slug = p
+        .replace(fx.keyId, "active-key")
+        .replace(/^[/.]+/, "")
+        .replace(/[^a-z0-9.-]+/gi, "_");
+      if (p.includes("feed.atom")) {
+        await expect(res.body).toMatchFileSnapshot(`__snapshots__/served/${slug}.xml`);
+        continue;
+      }
+      // Canonical JSON is one line; the snapshot is indented, and the
+      // canonical check makes it pin the exact bytes all the same.
+      const doc = parseStrictJson(res.body);
+      expect(canonicalize(doc), p).toBe(res.body);
+      await expect(`${JSON.stringify(doc, null, 2)}\n`).toMatchFileSnapshot(
+        `__snapshots__/served/${slug}.json`,
+      );
     }
-    // Locks the served bytes (the ETag is the SHA-256 of the body): a change here changes what every consumer caches.
-    expect(tags).toMatchSnapshot();
   });
 });
 
@@ -330,13 +346,13 @@ describe("purity", () => {
   it("src/server imports only core, rules, publisher types, its own files and node:*", () => {
     const dir = new URL("../../src/server/", import.meta.url);
     const allowed =
-      /^(\.\/[a-z-]+\.js|\.\.\/core\/[a-z-]+\.js|\.\.\/rules\/[a-z-]+\.js|\.\.\/publisher\/types\.js|node:[a-z]+)$/;
+      /^(\.\/[a-z-]+\.js|\.\.\/(core|internal)\/[a-z-]+\.js|\.\.\/rules\/[a-z-]+\.js|\.\.\/publisher\/types\.js|node:[a-z]+)$/;
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(5);
     for (const f of files) {
       // No package import at all (no `@fairmint/*`, no database client): only relative files and node:*.
-      // The scan catches side-effect imports, require() and both quote styles; test/imports.test.ts
-      // checks the same for the whole package, and that package.json declares no dependencies.
+      // test/imports.test.ts checks the same for the whole package, and that package.json
+      // declares no dependencies.
       for (const s of specifiers(fileURLToPath(new URL(f, dir))))
         expect(s, `${f} imports ${s}`).toMatch(allowed);
     }

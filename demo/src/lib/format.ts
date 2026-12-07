@@ -22,8 +22,6 @@ export function formatValue(value: string, unit: string): string {
       return `${sign}$${number}`;
     case "count":
       return `${sign}${number}`;
-    case "cc":
-      return `${sign}${number} CC`;
     default:
       return `${sign}${number} ${unit}`;
   }
@@ -134,13 +132,15 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A metric key's name part, readable: `x/traffic_cc_spent` as `Traffic CC spent`, `x/holders_count` as `Holders`. */
-function humanizeKey(metric: string): string {
+/**
+ * A metric key in words, for a metric whose methodology gives no name of its
+ * own: `example.com/companies_onboarded_count` as `Companies onboarded`.
+ */
+export function humanizeKey(metric: string): string {
   const name = metric
     .slice(metric.indexOf("/") + 1)
-    .replace(/_/g, " ")
-    .replace(/ count$/, "")
-    .replace(/\bcc\b/g, "CC");
+    .replace(/_count$/, "")
+    .replace(/_/g, " ");
   return capitalize(name);
 }
 
