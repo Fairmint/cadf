@@ -1,5 +1,7 @@
 # CADF consumer demo
 
+Live at <https://fairmint.github.io/cadf/>.
+
 A public site that shows what a consumer of a CADF feed does: pull the feed, verify every item and
 store it. It runs `@fairmint/cadf/consumer` in the browser against a public feed and shows each step
 and each HTTP request, then gives the code to do the same. It reads only what the feed serves to
@@ -25,7 +27,8 @@ document lists several. Every other URL comes from the discovery document.
 ## Run it locally
 
 The site builds from this repository's source: Vite aliases `@fairmint/cadf` and
-`@fairmint/cadf/consumer` to `../src`, so no npm login is needed.
+`@fairmint/cadf/consumer` to `../src`, so the page always runs the consumer as it is in this
+repository.
 
 ```sh
 bun install                 # at the repository root (the consumer's dependencies; esbuild for the tests)
@@ -50,7 +53,7 @@ The tests use the specification's example documents only (`spec/examples/`, serv
 tests' fake publisher in `test/consumer/publisher.ts`), never live feed data. They run every
 JavaScript example in `examples/` as the Code tab fills it in: the Node.js ones with `node`, in a
 project whose `@fairmint/cadf` is this repository's source bundled with esbuild, and the browser one
-in-process. The consuming guide's quickstart must be the same file.
+in-process. The quickstart in the README and the consuming guide must be the same file.
 
 ## Deploy
 
@@ -63,5 +66,5 @@ once a custom domain is set.
 
 A browser reads a feed only when the publisher allows cross-origin reads. It sees an `ETag` only when
 the publisher also lists it in `Access-Control-Expose-Headers`; without it the page says so, and the
-repeat poll is a full request. A server-side consumer always gets the `ETag`, so its idle daily poll
+repeat poll is a full request. `createFeedHandler(host, { cors: true })` sets both. A server-side consumer always gets the `ETag`, so its idle daily poll
 is one `304 Not Modified`.

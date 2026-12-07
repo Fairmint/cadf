@@ -33,7 +33,7 @@ last sync stopped, save `feed.toJSON()` and pass it back as `followFeed(url, { s
 returns `newlyEffective`, the items that became usable in this sync: forward those to a database or
 a queue. [`demo/examples/cadf-consumer.mjs`](../demo/examples/cadf-consumer.mjs) does both from a
 daily cron job, and [`demo/examples/browser.mjs`](../demo/examples/browser.mjs) keeps the state in
-`localStorage`; the [demo site](../demo/README.md)'s Code tab shows them filled in for any feed.
+`localStorage`; the [demo site](https://fairmint.github.io/cadf/)'s Code tab shows them filled in for any feed.
 
 A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so retrying
 is safe. Overlapping `sync()` calls run one after another.
@@ -94,6 +94,11 @@ Every request has a deadline, 30 seconds by default (`timeoutMs`; `Infinity` for
 included, even with a `fetch` that ignores the abort signal. Pass `signal` to cancel, for example when a component
 unmounts:
 
+<!-- prelude
+import { type FollowState, followFeed } from "@fairmint/cadf";
+declare const url: string;
+declare const state: FollowState | null;
+-->
 ```ts
 const controller = new AbortController();
 const feed = followFeed(url, { state });
@@ -133,7 +138,7 @@ const current = store.items(); // verified, unconflicted, corrections applied
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
 | Poll | `pollFeed(feed, state)` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304` |
 | Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the release block and the profile |
-| Check a date | `verifyArchive(feed, date, { bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
+| Check a date | `verifyArchive(feed, date, { discovery, bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
 | Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
 | All of it | `syncFeed` | Poll, check, bind, store |
 
@@ -186,6 +191,38 @@ A non-observer checks each new snapshot's declaration once, after `syncFeed` rep
 running the check on every poll would cost a transaction each time and tell the publisher's
 participant how often the reader looks.
 
+From code, `@fairmint/cadf/validate` looks a declaration up and compares it with the archived
+snapshot that names it. This observer reads through the Ledger JSON API v2 (route A);
+`disclosureDeclarationFetcher` is route B. Each sync returns the archives it checked:
+
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { declarationMatchErrors, jsonApiDeclarationFetcher } from "@fairmint/cadf/validate";
+
+const ledger = jsonApiDeclarationFetcher({
+  url: "https://participant.example.com/api/json-api",
+  token: async () => process.env.LEDGER_TOKEN ?? null,
+  readAs: ["observer-party::1220..."],
+});
+const feed = followFeed("https://feed.example.com");
+const { archives } = await feed.sync();
+for (const { archive } of archives) {
+  for (const snapshot of archive?.snapshots ?? []) {
+    const discovery = feed.discovery?.document;
+    if (!discovery) continue;
+    const found = await ledger.fetchDeclaration(snapshot.declaration.contract_id, {
+      publisher_party: discovery.publisher.party_id,
+      declaration: snapshot.declaration,
+    });
+    const errors =
+      found.status === "active"
+        ? declarationMatchErrors(found, snapshot, discovery)
+        : [`declaration is ${found.status}`];
+    if (errors.length > 0) console.warn(snapshot.declaration.contract_id, errors);
+  }
+}
+```
+
 Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.2.0,
 Canton's routing refuses the check before submission, with `INVALID_PRESCRIBED_SYNCHRONIZER_ID`
 (when the archive serves `synchronizer_id`) or `NO_SYNCHRONIZER_FOR_SUBMISSION`, whose cause says
@@ -194,6 +231,7 @@ publisher can change that, and `cadf validate --ledger --disclosure` reports eac
 checked rather than as a setup error. It recognizes that reason by Canton's message text; a routing
 refusal for any other reason is reported as a failed lookup. A checker whose own participant does not
 vet 0.2.0 gets the same refusal, so vet it before checking. The check also confirms the declaration's package only
-when the archive serves `template_id`; a publisher serves it (and `synchronizer_id`) only once its
-readers run a `@fairmint/cadf` release newer than 0.5.0, which refuses archives carrying them
-(SPEC 9.4). Without it the validator fails the package check, and route A is the way to check.
+when the archive serves `template_id`. A publisher serves it (and `synchronizer_id`) only once its
+readers accept them: `@fairmint/cadf` 0.7.0 and later do, while 0.6.0 and earlier refuse such
+archives (SPEC 9.4). Without it the validator fails the package check, and route A is the way to
+check.

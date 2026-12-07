@@ -12,6 +12,7 @@ import {
 } from "../src/lib/snippets";
 
 const GUIDE = readFileSync(new URL("../../docs/consuming.md", import.meta.url), "utf8");
+const README = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
 
 describe("snippets", () => {
   it("fills every example with the picked feed", () => {
@@ -66,7 +67,8 @@ describe("snippets", () => {
     expect(httpRecipe("https://x.example", evil)).toContain(`--arg id '${evil}'`);
   });
 
-  it("the consuming guide's quickstart is the Code tab's quickstart", () => {
+  it("the README's and the consuming guide's quickstart is the Code tab's quickstart", () => {
     expect(GUIDE).toContain(`\`\`\`js\n${quickstartSource}\`\`\``);
+    expect(README).toContain(`\`\`\`js\n${quickstartSource}\`\`\``);
   });
 });

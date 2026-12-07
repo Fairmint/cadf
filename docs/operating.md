@@ -18,6 +18,10 @@ at the base URL; what belongs to one feed is under that feed's id. The reference
 (`@fairmint/cadf/server`) serves them all from a `FeedHost` (every feed's `FeedServerContext`; a
 single context is a host of one feed) on any Fetch API runtime:
 
+<!-- prelude
+import type { FeedHost } from "@fairmint/cadf/server";
+declare const host: FeedHost;
+-->
 ```ts
 import { createFeedHandler } from "@fairmint/cadf/server";
 
