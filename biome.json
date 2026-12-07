@@ -91,7 +91,7 @@
       }
     },
     {
-      "includes": ["scripts/**/*.ts", "demo/examples/**"],
+      "includes": ["scripts/**/*.ts", "examples/**", "demo/examples/**"],
       "linter": {
         "rules": {
           "suspicious": {
