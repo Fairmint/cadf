@@ -105,6 +105,12 @@ export interface SyncedItem {
   readonly verification: ItemVerification;
   /** Problems binding it to its archived snapshot; empty when it bound or the archive was not checked. */
   readonly archiveProblems: readonly string[];
+  /**
+   * Whether this sync checked it against its archive. False when `checkArchive`
+   * is off, when the item has no date, or for a held copy that still fails its
+   * item checks: empty `archiveProblems` then says nothing about the archive.
+   */
+  readonly archiveChecked: boolean;
   /** True when every check passed and it bound to its archive: it was stored as verified. */
   readonly ok: boolean;
   /** Every problem, one string each: `<check>: ...` and `archive: ...` (see `problemsOf`). */
@@ -239,6 +245,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   }
 
   const archiveProblems: string[][] = raws.map(() => []);
+  const archiveChecked = new Set<number>();
   const archives: ArchiveVerification[] = [];
   if (options.checkArchive ?? true) {
     const byDate = new Map<string, number[]>();
@@ -263,8 +270,10 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       });
       archives.push(archive);
       emit({ type: "archive", archive });
-      for (const [k, i] of indexes.entries())
+      for (const [k, i] of indexes.entries()) {
+        archiveChecked.add(i);
         archiveProblems[i]?.push(...(archive.bindings[k]?.problems ?? ["not bound"]));
+      }
     }
   }
   // An abort mid-sync failed fetches: storing those copies as pending would be noise.
@@ -290,6 +299,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       raw,
       verification,
       archiveProblems: problems,
+      archiveChecked: archiveChecked.has(i),
       ok: status === "verified",
       problems: problemsOf(verification, problems),
       status,

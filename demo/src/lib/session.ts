@@ -433,8 +433,7 @@ export class ConsumerSession {
     let failed = 0;
     let rechecked = 0;
     for (const { item, recheck } of log.stored) {
-      const { raw, verification, archiveProblems, added: result } = item;
-      const archiveChecked = verification.item !== null;
+      const { raw, verification, archiveProblems, archiveChecked, added: result } = item;
       const canonical = verification.canonical;
       if (recheck || (canonical !== null && pendingBefore.has(canonical))) rechecked++;
       if (recheck) {
@@ -500,7 +499,11 @@ export class ConsumerSession {
         !(r.verification.ok && r.archiveChecked && r.archiveProblems.length === 0),
     );
     const old = this.records[at];
-    if (old) this.records[at] = { ...old, verification, archiveProblems, archiveChecked };
+    if (!old) return;
+    // A sync that skipped the archive leaves the earlier archive result standing.
+    this.records[at] = archiveChecked
+      ? { ...old, verification, archiveProblems, archiveChecked }
+      : { ...old, verification };
   }
 }
 

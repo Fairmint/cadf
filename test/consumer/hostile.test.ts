@@ -13,6 +13,7 @@ import {
   type JsonObject,
   MethodologyCache,
   pollFeed,
+  type SyncedItem,
   selectFeed,
   syncFeed,
   verifyItem,
@@ -143,6 +144,7 @@ describe("items that do not verify", () => {
       checkArchive: false,
     });
     expect(run.archives).toEqual([]);
+    expect(run.items.every((i) => !i.archiveChecked)).toBe(true);
     expect(publisher.log.some((l) => l.includes("/archive/"))).toBe(false);
     expect(store.effective()).toHaveLength(5);
   });
@@ -239,17 +241,27 @@ describe("forged copies under a key id nobody published", () => {
     const store = new ItemStore();
     const first = await syncFeed({ discovery, feed, store, state: null, fetch: publisher.fetch });
     expect(first.items.slice(-2).map((i) => i.status)).toEqual(["pending", "pending"]);
+    expect(first.items.every((i) => i.archiveChecked)).toBe(true);
 
     publisher.log.length = 0;
+    const rechecked: SyncedItem[] = [];
     const next = await syncFeed({
       discovery,
       feed,
       store,
       state: first.state,
       fetch: publisher.fetch,
+      onEvent: (e) => {
+        if (e.type === "stored" && e.recheck) rechecked.push(e.item);
+      },
     });
     expect(publisher.log.filter((l) => l.includes("/archive/"))).toEqual([]);
     expect(next.items).toEqual([]);
+    // Skipped, not clean: empty archiveProblems must not read as a passed archive check.
+    expect(rechecked.map((i) => [i.archiveChecked, i.archiveProblems.length])).toEqual([
+      [false, 0],
+      [false, 0],
+    ]);
     expect(store.pending()).toHaveLength(2);
 
     vi.useFakeTimers({ toFake: ["Date"] });

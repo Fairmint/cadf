@@ -56,7 +56,7 @@ stays `0.1`.
 ### Added
 
 - Consumer: `followFeed` (`FollowState`, version 1), `SyncResult.newlyEffective` and
-  `noLongerEffective`, `SyncedItem.ok`, `problems` and `status`, `onEvent` progress events,
+  `noLongerEffective`, `SyncedItem.ok`, `problems`, `status` and `archiveChecked` (false when the sync skipped the archive, so empty `archiveProblems` is not read as a pass), `onEvent` progress events,
   `signal` and `timeoutMs` on every call (`DEFAULT_TIMEOUT_MS`, 30 s, body included),
   `itemSeriesKey`, `seriesOf`, `latestBySeries`, `problemsOf`, `START_CURSOR`, and the
   `Methodology` types. A throw from `onEvent` fails the sync and leaves the store and the saved
