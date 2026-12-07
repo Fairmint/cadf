@@ -64,6 +64,9 @@ describe("canonical JSON", () => {
     expect(() => parseStrictJson('{"a":1}')).toThrow(/numbers/);
     expect(parseStrictJson('{"a":1.5}', { numbers: "allow" })).toEqual({ a: 1.5 });
     expect(() => parseStrictJson('{"a":"1"} x')).toThrow(/trailing/);
+    expect(() => parseStrictJson("[".repeat(300))).toThrow(/nesting/);
+    expect(parseStrictJson(`${"[".repeat(256)}${"]".repeat(256)}`)).toBeDefined();
+    expect(() => parseStrictJson("1e400", { numbers: "allow" })).toThrow(/range/);
     expect(parseStrictJson(' {"a":["\\u00e9",true,null]} ')).toEqual({ a: ["é", true, null] });
   });
 });
@@ -74,6 +77,13 @@ describe("bytes", () => {
     expect(() => fromHex("abc")).toThrow();
     expect(() => fromBase64("abc")).toThrow();
     expect(fromBase64("YWJj")).toEqual(utf8("abc"));
+  });
+  it("rejects base64 whose unused padding bits are not zero (RFC 4648 3.5)", () => {
+    // "QQ==" and "QR==" both carry the byte 0x41; only "QQ==" is canonical.
+    expect(fromBase64("QQ==")).toEqual(utf8("A"));
+    expect(() => fromBase64("QR==")).toThrow(/non-canonical/);
+    expect(fromBase64("QUI=")).toEqual(utf8("AB"));
+    expect(() => fromBase64("QUJ=")).toThrow(/non-canonical/);
   });
 });
 
@@ -110,8 +120,14 @@ describe("Merkle tree", () => {
     expect(verifyInclusion({ leaf: ls[4] as string, path: p, root, index: 4, treeSize: 6 })).toBe(
       false,
     );
-    expect(verifyInclusion({ leaf: ls[4] as string, path: p, root, index: 4 })).toBe(false);
-    expect(verifyInclusion({ leaf: ls[3] as string, path: p, root })).toBe(false);
+    expect(verifyInclusion({ leaf: ls[3] as string, path: p, root, index: 4, treeSize: 5 })).toBe(
+      false,
+    );
+    expect(verifyInclusion({ leaf: ls[4] as string, path: p, root, index: 5, treeSize: 5 })).toBe(
+      false,
+    );
+    const garbage = p.map((s) => ({ ...s, side: s.side === "left" ? "garbage" : s.side }));
+    expect(() => rootFromPath(ls[4] as string, garbage as typeof p)).toThrow(/left or right/);
     expect(() => inclusionPath(ls, 5)).toThrow();
     expect(() => leafHash("00", utf8("x"))).toThrow(/salt/);
     expect(paddingLeafHash(salt("p"))).toBe(leafHash(salt("p"), new Uint8Array(0)));

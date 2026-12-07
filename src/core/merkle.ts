@@ -118,34 +118,34 @@ export function rootFromPath(leafHex: string, path: readonly PathStep[]): string
   let current = leafHex;
   for (const step of path) {
     if (!HASH_HEX_RE.test(step.hash)) throw new Error("path hash must be 64 lowercase hex");
+    if (step.side !== "left" && step.side !== "right")
+      throw new Error("path side must be left or right");
     current = step.side === "right" ? nodeHash(current, step.hash) : nodeHash(step.hash, current);
   }
   return current;
 }
 
 /**
- * Verifies a leaf against a root. With `index` and `treeSize` the check is
- * strict: the path's length and sides must be the ones RFC 6962 gives for
- * that position, so a path cannot claim another leaf position.
+ * Verifies a leaf at `index` of a tree of `treeSize` leaves against a root
+ * (SPEC.md 5.5): the path's length and sides must be the ones RFC 6962 gives
+ * for that position, so a path cannot claim another leaf position, and the
+ * path must fold to `root`.
  */
 export function verifyInclusion(args: {
   leaf: string;
   path: readonly PathStep[];
   root: string;
-  index?: number;
-  treeSize?: number;
+  index: number;
+  treeSize: number;
 }): boolean {
-  if (args.index !== undefined || args.treeSize !== undefined) {
-    if (args.index === undefined || args.treeSize === undefined) return false;
-    let sides: Side[];
-    try {
-      sides = expectedSides(args.index, args.treeSize);
-    } catch {
-      return false;
-    }
-    if (sides.length !== args.path.length) return false;
-    if (sides.some((s, i) => args.path[i]?.side !== s)) return false;
+  let sides: Side[];
+  try {
+    sides = expectedSides(args.index, args.treeSize);
+  } catch {
+    return false;
   }
+  if (sides.length !== args.path.length) return false;
+  if (sides.some((s, i) => args.path[i]?.side !== s)) return false;
   try {
     return rootFromPath(args.leaf, args.path) === args.root;
   } catch {

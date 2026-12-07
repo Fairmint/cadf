@@ -64,6 +64,22 @@
     {
       "name": "trailing comma",
       "input": "{\"a\":\"1\",}"
+    },
+    {
+      "name": "unterminated string",
+      "input": "\"a"
+    },
+    {
+      "name": "raw control character in string",
+      "input": "\"a\u0001\""
+    },
+    {
+      "name": "unknown escape",
+      "input": "\"\\x\""
+    },
+    {
+      "name": "short \\u escape",
+      "input": "\"\\u12\""
     }
   ]
 }

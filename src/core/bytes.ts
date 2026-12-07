@@ -43,7 +43,13 @@ export function toBase64(bytes: Uint8Array): string {
   return out;
 }
 
-/** Decodes standard base64 with padding; rejects any other alphabet or form. */
+/**
+ * Decodes standard base64 with padding; rejects any other alphabet or form,
+ * and any encoding that is not the canonical one for its bytes (RFC 4648
+ * section 3.5: the unused bits of the last character are zero). Otherwise
+ * `...BA==` and `...BB==` would decode to the same signature, and anyone
+ * could make a second copy of a signed item that still verifies.
+ */
 export function fromBase64(text: string): Uint8Array {
   if (!BASE64_RE.test(text)) throw new Error("expected standard padded base64");
   const pad = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
@@ -59,6 +65,7 @@ export function fromBase64(text: string): Uint8Array {
     if (o < out.length) out[o++] = (n >> 8) & 255;
     if (o < out.length) out[o++] = n & 255;
   }
+  if (toBase64(out) !== text) throw new Error("non-canonical base64: the padding bits must be zero");
   return out;
 }
 

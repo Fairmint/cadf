@@ -62,6 +62,10 @@ function canonicalVectors() {
     ["duplicate member", '{"a":"1","a":"2"}'],
     ["unpaired surrogate", '"\\ud800"'],
     ["trailing comma", '{"a":"1",}'],
+    ["unterminated string", '"a'],
+    ["raw control character in string", '"a\u0001"'],
+    ["unknown escape", '"\\x"'],
+    ["short \\u escape", '"\\u12"'],
   ];
   return {
     description:
