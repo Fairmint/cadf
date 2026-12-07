@@ -55,8 +55,12 @@ declaration created before 0.3.0) can advance into a log of any size, which is h
 existing declarations move into one.
 
 The log's root is not checked on the ledger: building and checking RFC 6962 trees is the
-validator's job, against the archived snapshots. The choice checks what the ledger can: that the
-publisher keeps one chain per feed that grows by one entry at a time.
+validator's job, against the archived snapshots. The choice checks each step it makes: the next
+declaration links back to the one it archives and its log is one entry longer. It does not make a
+feed's chain the only one: the publisher, as sole signatory, can still create a declaration with a
+history directly, so a second chain for the same feed is possible on the ledger. One active
+declaration per feed is a publisher rule, like never archiving a declaration without a history, and
+a validator checks it off the ledger.
 
 ## Check choice
 
