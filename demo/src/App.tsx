@@ -15,6 +15,7 @@ import {
   Text,
   TextInput,
   Title,
+  VisuallyHidden,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { type FormEvent, useEffect, useState } from "react";
@@ -68,6 +69,13 @@ export function App() {
     const next = searchFor(search, selection.source, selection.draft, selection.feedId);
     window.history.replaceState(null, "", `${pathname}${next}${hash}`);
   }, [selection]);
+
+  // Follow the hash when it changes in place (a link, Back or Forward).
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash(window.location.hash) ?? "metrics");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const selectTab = (value: string | null) => {
     const id = tabFromHash(value ?? "");
@@ -149,15 +157,19 @@ export function App() {
         </Alert>
       ) : null}
 
-      {discovery ? (
+      {session ? (
         <Group justify="space-between" align="flex-end" mb="lg">
-          <div>
-            <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
-            <Text c="dimmed" size="sm" mt={4}>
-              {discovery.publisher.display_name} · {discovery.network}
-              {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
-            </Text>
-          </div>
+          {discovery ? (
+            <div>
+              <Title order={2}>{feed?.title ?? discovery.publisher.display_name}</Title>
+              <Text c="dimmed" size="sm" mt={4}>
+                {discovery.publisher.display_name} · {discovery.network}
+                {latest ? ` · latest snapshot ${formatDate(latest)}` : ""}
+              </Text>
+            </div>
+          ) : (
+            <div />
+          )}
           <Button
             variant="light"
             color={status.color}
@@ -261,6 +273,15 @@ export function App() {
           </Anchor>
         </Group>
       </Stack>
+
+      {/* Announces each step as it runs and the result when the run ends. */}
+      <VisuallyHidden role="status" aria-live="polite">
+        {busy
+          ? (steps.find((s) => s.status === "running")?.title ?? "Verifying")
+          : lastRun
+            ? runFinishedLine(lastRun.run, lastRun.outcome)
+            : ""}
+      </VisuallyHidden>
 
       <MetricDetail
         series={series.find((s) => s.key === openSeries) ?? null}

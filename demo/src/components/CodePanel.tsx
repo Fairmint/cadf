@@ -62,7 +62,8 @@ export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string
             </Button>
           )}
         </CopyButton>
-        <Code block mah={560} style={{ overflow: "auto" }}>
+        {/* Focusable, so a keyboard can scroll it. */}
+        <Code block mah={560} style={{ overflow: "auto" }} tabIndex={0}>
           {source}
         </Code>
       </Box>
