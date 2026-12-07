@@ -13,7 +13,8 @@
       "!**/coverage",
       "!spec/schema",
       "!daml",
-      "!daml-js"
+      "!daml-js",
+      "!test/server/__snapshots__"
     ]
   },
   "formatter": {
