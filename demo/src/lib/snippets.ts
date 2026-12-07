@@ -5,6 +5,7 @@
  */
 import browserSource from "../../examples/browser.mjs?raw";
 import consumerSource from "../../examples/cadf-consumer.mjs?raw";
+import cantonLedgerSource from "../../examples/canton-ledger.mjs?raw";
 import quickstartSource from "../../examples/quickstart.mjs?raw";
 
 /** The values the example files carry: the specification's example publisher. */
@@ -38,6 +39,9 @@ export const dailyJob = (baseUrl: string, feedId: string | null) =>
 
 export const browserSnippet = (baseUrl: string, feedId: string | null) =>
   fill(browserSource, baseUrl, feedId);
+
+export const cantonLedger = (baseUrl: string, feedId: string | null) =>
+  fill(cantonLedgerSource, baseUrl, feedId);
 
 /** `value` as one POSIX shell word: single quotes, embedded `'` as `'\\''`. */
 export function shellQuote(value: string): string {

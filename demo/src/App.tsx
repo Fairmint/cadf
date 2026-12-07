@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { type FormEvent, useEffect, useState } from "react";
-import { CodePanel } from "./components/CodePanel";
+import { type CodeOption, CodePanel } from "./components/CodePanel";
 import { InfoTip } from "./components/InfoTip";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
@@ -63,6 +63,7 @@ export function App() {
   const [tab, setTab] = useState<TabId>(() => tabFromHash(window.location.hash) ?? "metrics");
   const [drawerOpened, drawer] = useDisclosure(false);
   const [openSeries, setOpenSeries] = useState<string | null>(null);
+  const [codeOption, setCodeOption] = useState<CodeOption>("quickstart");
   const { session, steps, busy, run, restart } = useConsumer(source.baseUrl, feedId);
 
   // Keep the publisher and feed in the URL, so a link opens the same view.
@@ -88,6 +89,13 @@ export function App() {
     if (value !== "metrics" && value !== "code") return;
     setTab(value);
     window.history.replaceState(null, "", `#${value}`);
+  };
+
+  const showLedgerCode = () => {
+    setCodeOption("ledger");
+    selectTab("code");
+    drawer.close();
+    setOpenSeries(null);
   };
 
   const pick = (kind: SourceKind) => {
@@ -292,6 +300,8 @@ export function App() {
             <CodePanel
               baseUrl={source.baseUrl || EXAMPLE_BASE_URL}
               feedId={feed?.feed_id ?? feedId}
+              option={codeOption}
+              onOptionChange={setCodeOption}
             />
           </Tabs.Panel>
         </Tabs>
@@ -300,7 +310,7 @@ export function App() {
       <Stack component="footer" gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
           Runs a CADF consumer in your browser. It checks what the publisher serves and does not
-          query a Canton node; the Code tab's command line shows the on-ledger check.
+          query a Canton node; the Code tab's Canton ledger option shows the on-ledger check.
         </Text>
         <Group gap="md" justify="center">
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
@@ -327,6 +337,7 @@ export function App() {
         series={series.find((s) => s.key === openSeries) ?? null}
         declarations={declarationsOf(session?.archives.values() ?? [])}
         onClose={() => setOpenSeries(null)}
+        onShowLedgerCode={showLedgerCode}
       />
       <VerifyDrawer
         opened={drawerOpened}
@@ -336,6 +347,7 @@ export function App() {
         canPollAgain={Boolean(session?.state)}
         onPollAgain={() => run("again")}
         onRestart={restart}
+        onShowLedgerCode={showLedgerCode}
       />
     </Container>
   );

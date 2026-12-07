@@ -3,7 +3,7 @@
 export const SCHEMAS: Readonly<Record<string, unknown>> = {
   "archive.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/archive.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/archive.schema.json",
     title: "CADF archive document (/archive/<date>)",
     type: "object",
     required: ["spec_version", "feed_id", "date", "snapshots"],
@@ -132,10 +132,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "common.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/common.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/common.schema.json",
     title: "CADF 0.x shared definitions",
     $comment:
-      "The cadf.invalid host in every $id is a placeholder until the schemas have a permanent public host. The ids are names: the validator never fetches them.",
+      "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
     $defs: {
       decimal: {
         type: "string",
@@ -321,7 +321,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "discovery.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/discovery.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/discovery.schema.json",
     title: "CADF discovery document (/.well-known/canton-asset-feed.json)",
     type: "object",
     required: [
@@ -452,7 +452,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "feed.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/feed.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/feed.schema.json",
     title: "CADF feed document (/feed.json)",
     type: "object",
     required: [
@@ -535,7 +535,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "item.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/item.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/item.schema.json",
     title: "CADF item",
     description:
       "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither.",
@@ -766,7 +766,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "methodology.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/methodology.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/methodology.schema.json",
     title: "CADF methodology file",
     description:
       "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
@@ -1025,7 +1025,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "profile.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://cadf.invalid/schema/0.1/profile.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.1/profile.schema.json",
     title: "CADF profile (machine-readable part)",
     type: "object",
     required: ["profile", "version", "status", "kind", "asset_class", "metrics"],

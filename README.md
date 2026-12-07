@@ -260,7 +260,7 @@ byte-identical.
 | --- | --- |
 | [`spec/SPEC.md`](spec/SPEC.md) | The specification (0.x draft) |
 | [`spec/VERIFY.md`](spec/VERIFY.md) | How anyone checks an item, a snapshot, a declaration and the release rules |
-| [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, methodology, profile |
+| [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.1/` |
 | [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction) |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
 | [`docs/`](docs/) | Guides for consuming and operating a feed (informative) |

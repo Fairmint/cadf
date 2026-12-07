@@ -16,11 +16,11 @@ export const LEDGER_CHECK_URL =
   "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton";
 
 export const NO_CANTON_TEXT =
-  "Every check here uses what the publisher serves over HTTP: signatures, Merkle inclusion and archives. It does not ask a Canton participant whether each snapshot's declaration contract is on the ledger and still active.";
+  "This page checks what the publisher serves over HTTP: signatures, Merkle inclusion, archives and release rules. It does not check the declarations on Canton: a static page has no Canton participant or Ledger JSON API to ask whether each snapshot's declaration is on the ledger and still active.";
 
 /** The line under a snapshot's anchor values. */
 export const ANCHOR_AS_SERVED =
-  "These values are as the publisher serves them. This page did not check them against the ledger.";
+  "These values are as the publisher serves them. This page has no Canton participant to ask, so it did not check them against the ledger.";
 
 /** How a finished run is announced. */
 export function runFinishedLine(run: number, outcome: RunOutcome): string {

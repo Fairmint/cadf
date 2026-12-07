@@ -4,10 +4,10 @@ import { type SchemaError, SchemaRegistry } from "./json-schema.js";
 import { SCHEMAS } from "./spec.generated.js";
 
 /**
- * Base URI of the 0.x schemas. The `cadf.invalid` host is a placeholder until
- * the schemas have a permanent public host; the ids are names, never fetched.
+ * Base URI of the 0.x schemas. The demo site serves a copy of each schema at its id, but the
+ * validator never fetches them: it uses the copies bundled with the package.
  */
-export const SCHEMA_BASE = "https://cadf.invalid/schema/0.1/";
+export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.1/";
 
 export const SCHEMA_FILES = {
   common: "common.schema.json",

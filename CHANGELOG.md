@@ -112,6 +112,7 @@ stays `0.1`.
 | Validate | `Reporter`, `ledgerErrorCode`, `parseRevision`, `signingKeyBytes`, `SCHEMA_BASE`, `SCHEMA_FILES`, `schemaRegistry`, `SchemaRegistry`, `cadfCheckTemplateId` | Internal |
 | Validate | Schema problems read `<path>: <message>` | `schema: <path> <message>` (`/` for the root) |
 | Validate | Item and key times compared to the millisecond | Full precision: a `released_at` 1 µs after `record_time` fails |
+| Spec | Schema `$id`s under the placeholder `https://cadf.invalid/schema/0.1/` | Under `https://fairmint.github.io/cadf/schema/0.1/`, where the demo site serves each schema. Update any `$ref` to the old ids |
 
 ### Fixed
 
@@ -133,8 +134,10 @@ stays `0.1`.
   consumer's steps.
 - The page opens on a labelled example feed; any publisher's URL works. Metric names come from the
   methodology, and metrics whose descriptions start alike get distinct names.
-- The page says it does not check declarations on Canton, and the Code tab's command line shows
-  the on-ledger check.
+- The page says it does not check declarations on Canton (a static page has no participant to
+  ask), and the Code tab's Canton ledger option shows the code that does: `jsonApiDeclarationFetcher`
+  and `declarationMatchErrors` on each synced archive, tested against a fake Ledger JSON API.
+- The site serves the JSON Schemas at their `$id`s.
 
 ## 0.7.1
 

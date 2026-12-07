@@ -543,6 +543,7 @@ describe("canton wording", () => {
 
   it("says the page does not check Canton and the anchor is as served", () => {
     expect(NO_CANTON_TEXT).toContain("on the ledger and still active");
+    expect(NO_CANTON_TEXT).toContain("no Canton participant or Ledger JSON API");
     expect(ANCHOR_AS_SERVED).toContain("did not check them against the ledger");
     expect(LEDGER_CHECK_URL).toBe(
       "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton",

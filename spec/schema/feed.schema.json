@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cadf.invalid/schema/0.1/feed.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.1/feed.schema.json",
   "title": "CADF feed document (/feed.json)",
   "type": "object",
   "required": [

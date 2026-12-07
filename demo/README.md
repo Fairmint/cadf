@@ -10,8 +10,8 @@ anyone: no sign-in, no private data.
 | Part | What it shows |
 | --- | --- |
 | Metrics tab | One card per metric: its latest verified value and a sparkline. A card opens the metric's chart, its values by date and, for each date, the release, the checks, the Canton anchor (as served, with who can check it on the ledger) and the item as served. A value that failed verification, failed its archive or is in conflict is marked "Not verified" and left out of the chart as a gap. |
-| Code tab | Copy-paste code filled in with the feed on the page: a ten-line [quickstart](examples/quickstart.mjs) that prints the newest verified value of each metric, a [daily Node.js job](examples/cadf-consumer.mjs) (state in a file, newly verified items appended to JSONL, exit codes for cron), a [browser](examples/browser.mjs) version with its state in `localStorage`, the plain HTTP calls for any language, and `cadf validate` with its on-ledger checks. |
-| Status button | What the store holds (verified, with warnings, or how many items are not verified). It opens the consumer's steps, live, as `syncFeed` reports them through its `onEvent` hook: discovery, the feed and its signing keys, a poll following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`) and the cursor stored, each with its HTTP requests. A held copy that did not pass is checked again on every poll, as `syncFeed` does. The last step, "Check on Canton", is not done by the page, which has no Canton node: it says who can read each declaration on the ledger (`cadf validate --ledger`, or `--ledger --disclosure` for a party that is not an observer). "Poll again" polls from the stored cursor; "Start over" starts a new consumer. |
+| Code tab | Copy-paste code filled in with the feed on the page: a ten-line [quickstart](examples/quickstart.mjs) that prints the newest verified value of each metric, a [daily Node.js job](examples/cadf-consumer.mjs) (state in a file, newly verified items appended to JSONL, exit codes for cron), a [browser](examples/browser.mjs) version with its state in `localStorage`, the plain HTTP calls for any language, a [Canton ledger](examples/canton-ledger.mjs) check (each snapshot's declaration read through a participant's Ledger JSON API and compared with the archive, with placeholders for the participant and party; the page itself cannot run it), and `cadf validate` with its on-ledger checks. |
+| Status button | What the store holds (verified, with warnings, or how many items are not verified). It opens the consumer's steps, live, as `syncFeed` reports them through its `onEvent` hook: discovery, the feed and its signing keys, a poll following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`) and the cursor stored, each with its HTTP requests. A held copy that did not pass is checked again on every poll, as `syncFeed` does. The last step, "Check on Canton", is not done by the page, which has no Canton node: it says who can read each declaration on the ledger (`cadf validate --ledger`, or `--ledger --disclosure` for a party that is not an observer) and links to the Code tab's Canton ledger option, as the metric detail's anchor section does. "Poll again" polls from the stored cursor; "Start over" starts a new consumer. |
 
 The page uses [Mantine](https://mantine.dev) components with their defaults and no custom CSS.
 
@@ -48,13 +48,13 @@ Lint and formatting are the repository's (`bun run lint` at the root covers `dem
 The tests use the specification's example documents only (`spec/examples/`, served by the consumer
 tests' fake publisher in `test/consumer/publisher.ts`), never live feed data. They run every
 JavaScript example in `examples/` as the Code tab fills it in: the Node.js ones with `node`, in a
-project whose `@fairmint/cadf` is this repository's source bundled with esbuild, and the browser one
-in-process. The quickstart in the README and the consuming guide must be the same file.
+project whose `@fairmint/cadf` is this repository's source bundled with esbuild (the Canton ledger
+one against a fake Ledger JSON API), and the browser one in-process. The quickstart in the README and the consuming guide must be the same file.
 
 ## Deploy
 
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) typechecks and tests the site, builds
-it and deploys it to GitHub Pages on every push to `main` (and on demand). Pages must first be enabled in the repository
+it, adds the JSON Schemas under `schema/0.1/` (where each schema's `$id` points) and deploys it to GitHub Pages on every push to `main` (and on demand). Pages must first be enabled in the repository
 settings with Source "GitHub Actions". The base path comes from Pages: `/<repo>/` on `github.io`, `/`
 once a custom domain is set.
 

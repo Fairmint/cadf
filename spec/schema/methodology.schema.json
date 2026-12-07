@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cadf.invalid/schema/0.1/methodology.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.1/methodology.schema.json",
   "title": "CADF methodology file",
   "description": "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
   "type": "object",

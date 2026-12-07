@@ -4,6 +4,7 @@ import {
   Accordion,
   Anchor,
   Code,
+  Group,
   Modal,
   Paper,
   ScrollArea,
@@ -56,9 +57,11 @@ function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
 function PointDetails({
   point,
   declarations,
+  onShowLedgerCode,
 }: {
   point: Point;
   declarations: ReadonlyMap<string, Declaration>;
+  onShowLedgerCode: () => void;
 }) {
   const { item } = point;
   const held = heldState(item);
@@ -107,9 +110,14 @@ function PointDetails({
                 ["Can check", declaration ? whoCanCheck(declaration) : null],
               ]}
             />
-            <Anchor href={LEDGER_CHECK_URL} size="sm" mt="xs" display="inline-block">
-              How to check on Canton
-            </Anchor>
+            <Group gap="md" mt="xs">
+              <Anchor component="button" size="sm" onClick={onShowLedgerCode}>
+                Show the code that checks it
+              </Anchor>
+              <Anchor href={LEDGER_CHECK_URL} size="sm">
+                How to check on Canton
+              </Anchor>
+            </Group>
           </Accordion.Panel>
         </Accordion.Item>
       ) : null}
@@ -139,10 +147,12 @@ export function MetricDetail({
   series,
   declarations,
   onClose,
+  onShowLedgerCode,
 }: {
   series: Series | null;
   declarations: ReadonlyMap<string, Declaration>;
   onClose: () => void;
+  onShowLedgerCode: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const phone = useMediaQuery("(max-width: 36em)");
@@ -261,7 +271,11 @@ export function MetricDetail({
             <Text size="sm" fw={500} mb="xs">
               {formatDate(point.item.release.value_as_of)}
             </Text>
-            <PointDetails point={point} declarations={declarations} />
+            <PointDetails
+              point={point}
+              declarations={declarations}
+              onShowLedgerCode={onShowLedgerCode}
+            />
           </div>
         ) : null}
       </Stack>

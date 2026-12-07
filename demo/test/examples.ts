@@ -15,6 +15,7 @@ import { build } from "esbuild";
 import { BASE, type FakePublisher } from "../../test/consumer/publisher";
 
 const SOURCE = fileURLToPath(new URL("../../src/index.ts", import.meta.url));
+const VALIDATE = fileURLToPath(new URL("../../src/validate/index.ts", import.meta.url));
 const PRELOAD = fileURLToPath(new URL("./redirect-fetch.mjs", import.meta.url));
 
 /** A new project directory with `@fairmint/cadf` installed from source. */
@@ -24,11 +25,15 @@ export async function consumerProject(): Promise<{ dir: string; remove: () => Pr
   await mkdir(pkg, { recursive: true });
   await writeFile(
     join(pkg, "package.json"),
-    JSON.stringify({ name: "@fairmint/cadf", type: "module", exports: "./index.js" }),
+    JSON.stringify({
+      name: "@fairmint/cadf",
+      type: "module",
+      exports: { ".": "./index.js", "./validate": "./validate.js" },
+    }),
   );
   await build({
-    entryPoints: [SOURCE],
-    outfile: join(pkg, "index.js"),
+    entryPoints: { index: SOURCE, validate: VALIDATE },
+    outdir: pkg,
     bundle: true,
     platform: "node",
     format: "esm",
@@ -64,7 +69,7 @@ export interface Run {
   readonly stderr: string;
 }
 
-/** `node <file>` in `cwd`, its requests to `BASE` sent to `origin`. */
+/** `node <file>` in `cwd`, its requests to `BASE` sent to `origin` (and the ledger placeholder's to `env.CADF_TEST_LEDGER_ORIGIN`). */
 export function runNode(
   cwd: string,
   file: string,

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cadf.invalid/schema/0.1/common.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.1/common.schema.json",
   "title": "CADF 0.x shared definitions",
-  "$comment": "The cadf.invalid host in every $id is a placeholder until the schemas have a permanent public host. The ids are names: the validator never fetches them.",
+  "$comment": "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
   "$defs": {
     "decimal": {
       "type": "string",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cadf.invalid/schema/0.1/item.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.1/item.schema.json",
   "title": "CADF item",
   "description": "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither.",
   "type": "object",

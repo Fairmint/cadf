@@ -8,8 +8,15 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { type ReactNode, useState } from "react";
-import { browserSnippet, cliCommands, dailyJob, httpRecipe, quickstart } from "../lib/snippets";
+import type { ReactNode } from "react";
+import {
+  browserSnippet,
+  cantonLedger,
+  cliCommands,
+  dailyJob,
+  httpRecipe,
+  quickstart,
+} from "../lib/snippets";
 
 const REPO = "https://github.com/Fairmint/cadf/blob/main";
 
@@ -45,19 +52,33 @@ const OPTIONS = {
     ),
     code: httpRecipe,
   },
+  ledger: {
+    label: "Canton ledger",
+    note: "The check this page cannot run: it has no Canton participant to ask. Run it where you have a Ledger JSON API and a party that can read the declarations, after replacing the placeholders. It confirms each snapshot's declaration is on the ledger, still active, and names what the archive serves. The Command line option runs the same check with --ledger.",
+    code: cantonLedger,
+  },
   cli: {
     label: "Command line",
     note: "Check a whole feed; exits 0 when every item passes. --ledger also checks each declaration on Canton, which this page does not do.",
     code: cliCommands,
   },
 } satisfies Record<string, Option>;
-type OptionKey = keyof typeof OPTIONS;
+export type CodeOption = keyof typeof OPTIONS;
 
-const isOptionKey = (value: string): value is OptionKey => Object.hasOwn(OPTIONS, value);
+const isOptionKey = (value: string): value is CodeOption => Object.hasOwn(OPTIONS, value);
 
 /** The code to consume this feed yourself, one snippet at a time. */
-export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string | null }) {
-  const [option, setOption] = useState<OptionKey>("quickstart");
+export function CodePanel({
+  baseUrl,
+  feedId,
+  option,
+  onOptionChange,
+}: {
+  baseUrl: string;
+  feedId: string | null;
+  option: CodeOption;
+  onOptionChange: (option: CodeOption) => void;
+}) {
   const { label, note, code }: Option = OPTIONS[option];
   const source = code(baseUrl, feedId);
   return (
@@ -66,7 +87,7 @@ export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string
         <SegmentedControl
           value={option}
           onChange={(value) => {
-            if (isOptionKey(value)) setOption(value);
+            if (isOptionKey(value)) onOptionChange(value);
           }}
           data={Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }))}
         />

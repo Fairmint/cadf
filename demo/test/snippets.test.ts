@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import quickstartSource from "../examples/quickstart.mjs?raw";
 import {
   browserSnippet,
+  cantonLedger,
   cliCommands,
   dailyJob,
   fill,
@@ -16,7 +17,7 @@ const README = readFileSync(new URL("../../README.md", import.meta.url), "utf8")
 
 describe("snippets", () => {
   it("fills every example with the picked feed", () => {
-    for (const snippet of [quickstart, dailyJob, browserSnippet]) {
+    for (const snippet of [quickstart, dailyJob, browserSnippet, cantonLedger]) {
       const code = snippet("https://publisher.example/cadf", "its-feed");
       expect(code).toContain('"https://publisher.example/cadf";');
       expect(code).toContain('"its-feed";');
