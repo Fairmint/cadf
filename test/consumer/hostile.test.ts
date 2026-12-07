@@ -145,7 +145,7 @@ describe("items that do not verify", () => {
     expect(store.effective()).toHaveLength(5);
   });
 
-  it("a methodology URL is fetched only for an item whose signature passed (F18)", async () => {
+  it("a methodology URL is fetched only for an item whose signature passed", async () => {
     const { publisher, discovery, feed } = await setup();
     const requested: string[] = [];
     const recording: FetchLike = (url, init) => {
@@ -169,7 +169,7 @@ describe("items that do not verify", () => {
     expect(requested).toEqual([]);
   });
 
-  it("a signature re-encoded with non-zero padding bits fails (F16)", async () => {
+  it("a signature re-encoded with non-zero padding bits fails", async () => {
     const { discovery, feed } = await setup();
     const raw = exampleItems()[0] as JsonObject;
     const signature = raw.signature as JsonObject;
@@ -222,6 +222,19 @@ describe("a server that does not answer", () => {
       /no answer within 50 ms/,
     );
     expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("takes Infinity as no deadline and refuses a deadline that is not positive", async () => {
+    const publisher = fakePublisher();
+    const slow: FetchLike = async (url, init) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return publisher.fetch(url, init);
+    };
+    // A timer past 2^31 - 1 ms would fire at once.
+    for (const timeoutMs of [Number.POSITIVE_INFINITY, 2 ** 31])
+      await expect(discover(BASE, { fetch: slow, timeoutMs })).resolves.toBeDefined();
+    for (const timeoutMs of [0, -1, Number.NaN])
+      await expect(discover(BASE, { fetch: slow, timeoutMs })).rejects.toThrow(TypeError);
   });
 
   it("passes an abort signal to fetch, and stops when the caller aborts", async () => {

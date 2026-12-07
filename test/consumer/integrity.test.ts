@@ -87,7 +87,7 @@ describe("the item store", () => {
     expect(store.effective().map((c) => c.itemId)).toEqual([first().item_id]);
   });
 
-  it("a copy that fails a check never displaces the verified one (F17)", () => {
+  it("a copy that fails a check never displaces the verified one", () => {
     const store = new ItemStore();
     store.add(first(), { status: "verified" });
     const tampered = { ...first(), value: "1" };
@@ -219,7 +219,7 @@ describe("conflicts across polls", () => {
     expect(store.copiesOf(head.item_id as string)).toHaveLength(2);
   });
 
-  it("a tampered response does not remove a genuine item, now or after a restart (F17)", async () => {
+  it("a tampered response does not remove a genuine item, now or after a restart", async () => {
     const items = exampleItems();
     const store = new ItemStore();
     await sync(items, store);

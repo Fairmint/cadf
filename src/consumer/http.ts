@@ -31,11 +31,12 @@ export interface FetchOptions {
   fetch?: FetchLike;
   /** Cancels every request of the call; it then throws a `ConsumerError`. */
   signal?: AbortSignal;
-  /** Deadline of each request, body included, in milliseconds. Default 30 000. */
+  /** Deadline of each request, body included, in milliseconds. Default 30 000; `Infinity` for none. */
   timeoutMs?: number;
 }
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** A JSON object, as parsed from a CADF document. */
 export type JsonObject = { [key: string]: JsonValue };
@@ -83,18 +84,20 @@ export function throwIfAborted(options: FetchOptions | undefined, url: string): 
 async function withDeadline<T>(
   url: string,
   options: FetchOptions | undefined,
+  timeoutMs: number,
   work: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   throwIfAborted(options, url);
-  const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const deadline = new AbortController();
-  const timer = setTimeout(
-    () => deadline.abort(new Error(`no answer within ${timeoutMs} ms`)),
-    timeoutMs,
-  );
-  const signal = options?.signal
-    ? AbortSignal.any([options.signal, deadline.signal])
-    : deadline.signal;
+  const controller = new AbortController();
+  const signal = controller.signal;
+  // setTimeout fires at once past 2^31 - 1 ms; a longer (or infinite) deadline has no timer.
+  const timer =
+    timeoutMs <= MAX_TIMER_MS
+      ? setTimeout(() => controller.abort(new Error(`no answer within ${timeoutMs} ms`)), timeoutMs)
+      : undefined;
+  const callerSignal = options?.signal;
+  const forward = (): void => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener("abort", forward, { once: true });
   let onAbort = (): void => {};
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(signal.reason);
@@ -104,6 +107,7 @@ async function withDeadline<T>(
     return await Promise.race([work(signal), aborted]);
   } finally {
     clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", forward);
     signal.removeEventListener("abort", onAbort);
   }
 }
@@ -119,9 +123,12 @@ export async function getJson(
   headers: Record<string, string> = {},
 ): Promise<{ value: JsonValue; response: FetchResponse } | null> {
   const fetchImpl = fetchOf(options);
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!(timeoutMs > 0))
+    throw new TypeError(`timeoutMs must be a positive number of milliseconds, not ${timeoutMs}`);
   let got: { response: FetchResponse; text: string | null };
   try {
-    got = await withDeadline(url, options, async (signal) => {
+    got = await withDeadline(url, options, timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
         method: "GET",
         headers: { accept: "application/json", ...headers },

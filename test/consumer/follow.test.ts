@@ -155,7 +155,7 @@ describe("syncFeed results", () => {
     expect(second.noLongerEffective).toEqual([CORRECTED]);
   });
 
-  it("checks a held pending copy the poll serves again once, and lists it as upgraded (F31)", async () => {
+  it("checks a held pending copy the poll serves again once, and lists it as upgraded", async () => {
     const items = exampleItems();
     const store = new ItemStore();
     for (const raw of items) store.add(raw, { status: "pending" });
@@ -207,7 +207,7 @@ describe("series", () => {
   });
 });
 
-describe("the correction chain (SPEC.md 8, F19)", () => {
+describe("the correction chain (SPEC.md 8)", () => {
   const revision = (n: number, replaces?: string) => ({
     item_id: n === 1 ? CORRECTED : `${CORRECTED}:r${n}`,
     ...(replaces ? { replaces } : {}),

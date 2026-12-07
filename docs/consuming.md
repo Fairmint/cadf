@@ -54,8 +54,8 @@ the newest of each. A repeated value with an unchanged `value_as_of` means "not 
 
 ## Deadlines, cancelling and progress
 
-Every request has a deadline, 30 seconds by default (`timeoutMs`), body included, even with a
-`fetch` that ignores the abort signal. Pass `signal` to cancel, for example when a component
+Every request has a deadline, 30 seconds by default (`timeoutMs`; `Infinity` for none), body
+included, even with a `fetch` that ignores the abort signal. Pass `signal` to cancel, for example when a component
 unmounts:
 
 ```ts
@@ -96,7 +96,7 @@ const current = store.items(); // verified, unconflicted, corrections applied
 | --- | --- | --- |
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
 | Poll | `pollFeed(feed, state)` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304` |
-| Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, then (only once the signature passed) the methodology's hash and entry, the release block and the profile |
+| Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the release block and the profile |
 | Check a date | `verifyArchive(feed, date, { bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
 | Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
 | All of it | `syncFeed` | Poll, check, bind, store |
