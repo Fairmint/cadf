@@ -20,7 +20,7 @@ import {
   lagDaysOf,
   shorten,
 } from "../src/lib/format";
-import { buildSeries } from "../src/lib/series";
+import { buildSeries, zeroBasedDomain } from "../src/lib/series";
 import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
@@ -341,6 +341,17 @@ describe("buildSeries corrections", () => {
       const [series] = buildSeries(records, ids([r2, r4] as ItemRecord[]), methodologies);
       expect(series?.points.map((p) => p.item.item_id)).toEqual([r4?.key]);
     }
+  });
+});
+
+describe("zeroBasedDomain", () => {
+  it("keeps zero on the axis on the side the values do not reach", () => {
+    expect(zeroBasedDomain([45, 50])).toEqual([0, "auto"]);
+    expect(zeroBasedDomain([0, 0])).toEqual([0, "auto"]);
+    expect(zeroBasedDomain([])).toEqual([0, "auto"]);
+    expect(zeroBasedDomain([-100, -99])).toEqual(["auto", 0]);
+    expect(zeroBasedDomain([-1, 0])).toEqual(["auto", 0]);
+    expect(zeroBasedDomain([-1, 1])).toEqual(["auto", "auto"]);
   });
 });
 

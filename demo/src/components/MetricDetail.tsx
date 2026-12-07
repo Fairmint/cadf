@@ -26,7 +26,7 @@ import {
   heldState,
   shorten,
 } from "../lib/format";
-import { type Point, pointProblems, type Series } from "../lib/series";
+import { type Point, pointProblems, type Series, zeroBasedDomain } from "../lib/series";
 import { Breakable } from "./Breakable";
 import { InfoTip } from "./InfoTip";
 
@@ -202,13 +202,9 @@ export function MetricDetail({
               tickFormatter: (day: string) => formatDay(day),
             }}
             yAxisProps={{
-              // Zero always on the axis, so a small change in a large value looks small;
-              // "auto" on the open side keeps round ticks.
-              domain: points.every((p) => !p.effective || Number(p.item.value) <= 0)
-                ? ["auto", 0]
-                : points.some((p) => p.effective && Number(p.item.value) < 0)
-                  ? ["auto", "auto"]
-                  : [0, "auto"],
+              domain: zeroBasedDomain(
+                points.filter((p) => p.effective).map((p) => Number(p.item.value)),
+              ),
               tickFormatter: (n: number) => compactValue(n, unit),
               width: 56,
               allowDecimals: unit !== "count",

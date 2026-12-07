@@ -141,3 +141,14 @@ export function pointProblems(point: Point): string[] {
     );
   return lines;
 }
+
+/**
+ * A y-axis domain with zero on it, so a small change in a large value looks small:
+ * zero bounds the side the values do not reach, and "auto" on the other keeps round ticks.
+ */
+export function zeroBasedDomain(values: readonly number[]): [number | "auto", number | "auto"] {
+  const negative = values.some((v) => v < 0);
+  const positive = values.some((v) => v > 0);
+  if (negative && positive) return ["auto", "auto"];
+  return negative ? ["auto", 0] : [0, "auto"];
+}
