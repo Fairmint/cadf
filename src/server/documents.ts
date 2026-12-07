@@ -7,7 +7,7 @@
  * Documents are written as canonical JSON (RFC 8785), so the same state
  * always gives the same bytes and the same `ETag`.
  */
-import { canonicalize, type JsonValue } from "../core/canonical-json.js";
+import { canonicalize } from "../core/canonical-json.js";
 import {
   type ArchiveDocument,
   type ArchiveSnapshot,
@@ -39,7 +39,7 @@ export interface PublisherIdentity {
 type Urls = ReturnType<typeof feedUrls>;
 
 export function toJsonText(doc: unknown): string {
-  return canonicalize(doc as JsonValue);
+  return canonicalize(doc);
 }
 
 export function buildFeedPage(args: {
@@ -202,7 +202,7 @@ export function buildAtom(page: FeedDocument, urls: Urls): string {
       `    <category term="${xml(item.asset.asset_class)}"/>`,
       `    <category term="${xml(item.metric)}"/>`,
       `    <link rel="alternate" href="${xml(item.evidence.methodology)}"/>`,
-      `    <content type="application/json">${xml(canonicalize(item as unknown as JsonValue))}</content>`,
+      `    <content type="application/json">${xml(canonicalize(item))}</content>`,
       "  </entry>",
     ].join("\n");
   });
