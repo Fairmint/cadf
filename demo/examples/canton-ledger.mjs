@@ -35,17 +35,16 @@ const ledger = jsonApiDeclarationFetcher({ url: LEDGER_API_URL, token, readAs: [
 // Verifies every item against what the publisher serves; the ledger check below adds Canton.
 // One sync reads at most 1,000 pages, so repeat until complete.
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
-// A later sync can check an item or a date again, so keep only the latest result of each.
-const failedItems = new Map();
+// A later sync can check a date again: keep its latest result.
 const archiveByDate = new Map();
+const problemsOf = new Map(); // the latest problems reported for each copy
+let unreadable = 0; // entries that are not an item at all, so the store never holds them
 for (let done = false; !done; ) {
   const result = await feed.sync();
-  for (const { ok, problems, raw } of result.items) {
-    const id = String(raw.item_id ?? "(no id)");
-    if (ok) failedItems.delete(id);
-    else failedItems.set(id, problems);
+  for (const { problems, raw, added } of result.items) {
+    if (added.outcome === "invalid") unreadable += 1;
+    else problemsOf.set(JSON.stringify(raw), problems);
   }
-  for (const id of result.upgraded) failedItems.delete(id); // a held copy that passed this time
   for (const a of result.archives) archiveByDate.set(a.date, a);
   done = result.complete;
 }
@@ -54,10 +53,17 @@ const discovery = feed.discovery?.document;
 if (!discovery) throw new Error("discovery was not read");
 
 // An item or archive that failed the feed's own checks is a failure too: report it, don't skip it.
-let failed = 0;
-for (const [id, problems] of failedItems) {
+let failed = unreadable;
+if (unreadable > 0) console.error(`${unreadable} feed entries are not items`);
+// Judge items by where the store ended up, not by each sync: a held copy can pass a later check.
+for (const copy of [...feed.store.pending(), ...feed.store.rejected()]) {
   failed += 1;
-  console.error(`item ${id}: ${problems.join("; ")}`);
+  const problems = problemsOf.get(JSON.stringify(copy.raw)) ?? [];
+  console.error(`item ${copy.itemId} (${copy.status}): ${problems.join("; ") || "not verified"}`);
+}
+for (const id of feed.store.conflicts()) {
+  failed += 1;
+  console.error(`item ${id}: the feed served two different verified copies`);
 }
 for (const { archive, ok, date, problems } of archives) {
   if (!archive || !ok) {

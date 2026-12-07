@@ -78,9 +78,13 @@ async function fakeLedger(
   return { origin: `http://127.0.0.1:${port}`, requests };
 }
 
-async function scenario(change?: (contracts: Map<string, JsonObject>) => void) {
+async function scenario(
+  change?: (contracts: Map<string, JsonObject>) => void,
+  changeFeed?: (pub: FakePublisher) => void,
+) {
   if (!project) throw new Error("no project");
   const pub = fakePublisher();
+  changeFeed?.(pub);
   const feed = await serve(pub);
   onTestFinished(feed.close);
   const contracts = contractsOf(pub);
@@ -124,5 +128,15 @@ describe("the Canton ledger snippet", () => {
     expect(run.code).toBe(1);
     expect(run.stderr).toMatch(/r1 \(.*\): wrong root: ledger has 0{64}/);
     expect(run.stderr).toMatch(/r2 \(.*\): no such declaration on the ledger/);
+  });
+
+  it("fails an item the feed serves altered, though its archive and declaration match", async () => {
+    const { run } = await scenario(undefined, (pub) => {
+      const [item] = pub.model.items;
+      if (!item) throw new Error("the example feed has items");
+      item.value = "999999";
+    });
+    expect(run.code).toBe(1);
+    expect(run.stderr).toMatch(/item .+ \((rejected|pending)\): /);
   });
 });
