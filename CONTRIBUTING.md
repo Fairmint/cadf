@@ -45,8 +45,8 @@ Node 22 and 24), checks the generated files, and installs the packed tarball int
 - **Public surface.** `test/__snapshots__/exports.test.ts.snap` pins what each entry point exports.
   A deliberate change updates it (`bunx vitest run test/exports.test.ts -u`) and the changelog.
   `src/internal/` is shared code and never a package export.
-- **Changelog.** Add a line under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md). A breaking
-  change says how to migrate.
+- **Changelog.** Add a line under an "Unreleased" heading at the top of
+  [`CHANGELOG.md`](CHANGELOG.md). A breaking change says how to migrate.
 
 ## Generated files
 

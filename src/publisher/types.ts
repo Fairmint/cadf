@@ -139,7 +139,7 @@ export interface Contribution {
 
 /** Hash of an input the value was computed from (SPEC.md, input manifest). */
 export interface InputHash {
-  /** What was read, for example `table:portal` or `register:<id>@<version>`. */
+  /** What was read, for example `table:holdings` or `register:<id>@<version>`. */
   input: string;
   /** SHA-256, 64 lowercase hex. */
   sha256: string;

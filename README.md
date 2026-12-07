@@ -34,9 +34,10 @@ console.table(
 );
 ```
 
-Save `feed.toJSON()` and pass it back as `followFeed(url, { state })` to resume where the last
-sync stopped. Each `sync()` returns `newlyEffective`, the items that became usable: forward those
-to a database or a queue. The consumer runs in Node.js 22+, browsers and workers.
+Set `BASE_URL` to a publisher's feed; to try the consumer without one, use the
+[test feed](#test-your-integration). Save `feed.toJSON()` and pass it back as
+`followFeed(url, { state })` to resume where the last sync stopped. Each `sync()` returns
+`newlyEffective`, the items that became usable: forward those to a database or a queue. The consumer runs in Node.js 22+, browsers and workers.
 
 - [`docs/consuming.md`](docs/consuming.md): the consumer guide (reading an item, state, deadlines,
   checking on Canton).
