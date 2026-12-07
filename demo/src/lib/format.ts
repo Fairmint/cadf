@@ -110,6 +110,13 @@ export function heldState(item: CadfItem): HeldState {
   return { held: true, reason, nextRelease };
 }
 
+/** A held value's short label, "Held state unknown" when it cannot be computed, null when released. */
+export function heldLabel(item: CadfItem): string | null {
+  const { held } = heldState(item);
+  if (held === null) return "Held state unknown";
+  return held ? `Held since ${formatDate(item.release.value_as_of)}` : null;
+}
+
 export interface MetricInfo {
   readonly name: string;
   readonly description: string | null;

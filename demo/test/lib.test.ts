@@ -13,6 +13,7 @@ import {
   dimensionsLabel,
   formatDate,
   formatValue,
+  heldLabel,
   heldState,
   lagDaysOf,
   shorten,
@@ -160,8 +161,11 @@ describe("format", () => {
 
 describe("heldState with values it cannot compute", () => {
   it("renders an unknown held state for an extreme lag instead of throwing", () => {
-    const state = heldState(item({ suppression: "daily; lag_days-1000000000" }));
+    const extreme = item({ suppression: "daily; lag_days-1000000000" });
+    const state = heldState(extreme);
     expect(state.held).toBeNull();
+    expect(heldLabel(extreme)).toBe("Held state unknown");
+    expect(heldLabel(item({}))).toBeNull();
     expect(state.reason).toContain("cannot");
   });
 

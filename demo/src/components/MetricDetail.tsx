@@ -104,10 +104,11 @@ function PointDetails({ point }: { point: Point }) {
   );
 }
 
-/** A word beside a date: a held value or a corrected one. */
+/** A word beside a date: a corrected value, a held one, or one whose held state is unknown. */
 function note(point: Point): string | null {
   if (point.item.replaces) return "corrected";
-  return heldState(point.item).held ? "held" : null;
+  const { held } = heldState(point.item);
+  return held === null ? "held state unknown" : held ? "held" : null;
 }
 
 /** A metric's chart, its values by date and, for the picked date, the proof behind it. */

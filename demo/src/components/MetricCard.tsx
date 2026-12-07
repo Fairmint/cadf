@@ -1,11 +1,12 @@
 import { Sparkline } from "@mantine/charts";
 import { Card, Text } from "@mantine/core";
-import { dateOf, formatDate, formatValue, heldState } from "../lib/format";
+import { dateOf, formatDate, formatValue, heldLabel } from "../lib/format";
 import type { Series } from "../lib/series";
 
 /**
  * One metric at a glance: its latest value and its history. Click for the details.
- * The date shows only when it is not the feed's latest snapshot, or the value is held.
+ * The date shows only when it is not the feed's latest snapshot, or the value is
+ * held (or its held state cannot be computed).
  */
 export function MetricCard({
   series,
@@ -18,8 +19,8 @@ export function MetricCard({
 }) {
   const latest = series.points.at(-1)?.item;
   if (!latest) return null;
-  const held = heldState(latest).held === true;
   const stale = dateOf(latest.as_of) !== latestDate;
+  const line = heldLabel(latest) ?? (stale ? formatDate(latest.release.value_as_of) : null);
   return (
     <Card withBorder padding="lg" component="button" onClick={onOpen} style={{ textAlign: "left" }}>
       <Text size="sm" c="dimmed" lineClamp={1}>
@@ -28,11 +29,9 @@ export function MetricCard({
       <Text fz={28} fw={600} mt={4}>
         {formatValue(latest.value, latest.unit)}
       </Text>
-      {held || stale ? (
+      {line ? (
         <Text size="xs" c="dimmed">
-          {held
-            ? `Held since ${formatDate(latest.release.value_as_of)}`
-            : formatDate(latest.release.value_as_of)}
+          {line}
         </Text>
       ) : null}
       <Sparkline
