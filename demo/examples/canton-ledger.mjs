@@ -16,17 +16,19 @@ const FEED_ID = "example-equity";
 const LEDGER_API_URL = "https://YOUR-PARTICIPANT.example.com/api/json-api";
 const READ_AS_PARTY = "YOUR-OBSERVER-PARTY::1220...";
 
-// A token that can read as that party: OAuth client credentials when they are set, otherwise a
-// static token. The variables are the ones `cadf validate --ledger` reads.
+// A token that can read as that party, from the variables `cadf validate --ledger` reads: a static
+// CADF_LEDGER_TOKEN when it is set, otherwise OAuth client credentials.
 const env = process.env;
-const token = env.CADF_LEDGER_OAUTH_CLIENT_ID
-  ? clientCredentialsToken({
+const staticToken = env.CADF_LEDGER_TOKEN;
+const token = staticToken
+  ? async () => staticToken
+  : clientCredentialsToken({
       tokenUrl: env.CADF_LEDGER_OAUTH_TOKEN_URL ?? "https://YOUR-IDP.example.com/oauth/token",
-      clientId: env.CADF_LEDGER_OAUTH_CLIENT_ID,
-      clientSecret: env.CADF_LEDGER_OAUTH_CLIENT_SECRET ?? "",
+      clientId: env.CADF_LEDGER_OAUTH_CLIENT_ID ?? "YOUR-CLIENT-ID",
+      clientSecret: env.CADF_LEDGER_OAUTH_CLIENT_SECRET ?? "YOUR-CLIENT-SECRET",
       ...(env.CADF_LEDGER_OAUTH_AUDIENCE ? { audience: env.CADF_LEDGER_OAUTH_AUDIENCE } : {}),
-    })
-  : async () => env.CADF_LEDGER_TOKEN ?? null;
+      ...(env.CADF_LEDGER_OAUTH_SCOPE ? { scope: env.CADF_LEDGER_OAUTH_SCOPE } : {}),
+    });
 
 const ledger = jsonApiDeclarationFetcher({ url: LEDGER_API_URL, token, readAs: [READ_AS_PARTY] });
 
