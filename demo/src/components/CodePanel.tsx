@@ -13,14 +13,13 @@ import { browserSnippet, cliCommands, dailyJob, httpRecipe, quickstart } from ".
 
 const REPO = "https://github.com/Fairmint/cadf/blob/main";
 
-const OPTIONS: Record<
-  string,
-  {
-    readonly label: string;
-    readonly note: ReactNode;
-    readonly code: (baseUrl: string, feedId: string | null) => string;
-  }
-> = {
+interface Option {
+  readonly label: string;
+  readonly note: ReactNode;
+  readonly code: (baseUrl: string, feedId: string | null) => string;
+}
+
+const OPTIONS = {
   quickstart: {
     label: "Quickstart",
     note: "Paste into quickstart.mjs and run it with Node.js 22 or later: it prints the newest verified value of each metric.",
@@ -51,17 +50,22 @@ const OPTIONS: Record<
     note: "Check a whole feed; exits 0 when every item passes. --ledger also checks each declaration on Canton, which this page does not do.",
     code: cliCommands,
   },
-};
+} satisfies Record<string, Option>;
+type OptionKey = keyof typeof OPTIONS;
+
+const isOptionKey = (value: string): value is OptionKey => Object.hasOwn(OPTIONS, value);
 
 export function CodePanel({ baseUrl, feedId }: { baseUrl: string; feedId: string | null }) {
-  const [option, setOption] = useState("quickstart");
-  const { note, code } = OPTIONS[option] ?? OPTIONS.quickstart;
+  const [option, setOption] = useState<OptionKey>("quickstart");
+  const { note, code }: Option = OPTIONS[option];
   const source = code(baseUrl, feedId);
   return (
     <Stack gap="md">
       <SegmentedControl
         value={option}
-        onChange={setOption}
+        onChange={(value) => {
+          if (isOptionKey(value)) setOption(value);
+        }}
         data={Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }))}
         style={{ alignSelf: "flex-start" }}
       />

@@ -121,10 +121,10 @@ export interface MetricInfo {
 }
 
 /**
- * A metric key in words when its methodology has no description:
- * `example.com/companies_onboarded_count` as `Companies onboarded`.
+ * A metric key in words, for a metric whose methodology gives no name of its
+ * own: `example.com/companies_onboarded_count` as `Companies onboarded`.
  */
-function humanizeKey(metric: string): string {
+export function humanizeKey(metric: string): string {
   const name = metric
     .slice(metric.indexOf("/") + 1)
     .replace(/_count$/, "")

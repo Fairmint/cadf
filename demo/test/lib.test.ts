@@ -178,19 +178,14 @@ describe("heldState with values it cannot compute", () => {
 
 describe("buildSeries", () => {
   const METHODOLOGY = "https://feed.example.com/methodology/m";
-  const methodologies = new Map<string, MethodologyFetch>([
-    [
-      METHODOLOGY,
-      {
-        ok: true,
-        methodology: {
-          metrics: [
-            { key: "x/b_count", description: "Bees: how many." },
-            { key: "x/a_count", description: "Ants: how many." },
-          ],
-        },
-      } as unknown as MethodologyFetch,
-    ],
+  /** The methodology every test point cites, with only the fields buildSeries reads. */
+  const cited = (metrics: { key: string; description: string }[]) =>
+    new Map<string, MethodologyFetch>([
+      [METHODOLOGY, { ok: true, methodology: { metrics } } as unknown as MethodologyFetch],
+    ]);
+  const methodologies = cited([
+    { key: "x/b_count", description: "Bees: how many." },
+    { key: "x/a_count", description: "Ants: how many." },
   ]);
 
   function point(
@@ -235,6 +230,18 @@ describe("buildSeries", () => {
     );
     expect(series.map((s) => s.name).sort()).toEqual(["Ants (count)", "Ants (shares)"]);
     expect(series.every((s) => s.points.every((p) => p.item.unit === s.unit))).toBe(true);
+  });
+
+  it("names two metrics apart when their descriptions start alike", () => {
+    const alike = cited([
+      { key: "x/a_count", description: "Extension metric: ants." },
+      { key: "x/b_count", description: "Extension metric: bees." },
+    ]);
+    const series = buildSeries(
+      [point("x/a_count", "2026-12-01", "1"), point("x/b_count", "2026-12-01", "2")],
+      alike,
+    );
+    expect(series.map((s) => s.name)).toEqual(["A", "B"]);
   });
 
   it("keeps the correction for its date", () => {

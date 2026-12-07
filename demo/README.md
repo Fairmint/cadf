@@ -24,8 +24,8 @@ document lists several. Every other URL comes from the discovery document.
 
 ## Run it locally
 
-The site builds from this repository's source: Vite aliases `@fairmint/cadf/consumer` to
-`../src/consumer`, so no npm login is needed.
+The site builds from this repository's source: Vite aliases `@fairmint/cadf` and
+`@fairmint/cadf/consumer` to `../src`, so no npm login is needed.
 
 ```sh
 bun install                 # at the repository root (the consumer's dependencies; esbuild for the tests)
