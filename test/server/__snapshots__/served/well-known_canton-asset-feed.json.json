@@ -1,0 +1,39 @@
+{
+  "declaration_template": {
+    "package_id": null,
+    "package_name": "cadf-declaration",
+    "template": "Cadf.Declaration:CadfDeclaration"
+  },
+  "feeds": [
+    {
+      "anchored": true,
+      "archive_url_template": "https://feed.example/cadf/example-equity/archive/{date}",
+      "atom_url": "https://feed.example/cadf/example-equity/feed.atom",
+      "feed_id": "example-equity",
+      "feed_url": "https://feed.example/cadf/example-equity/feed.json",
+      "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
+      "mode": "root",
+      "profiles": [
+        "equity/0.1"
+      ],
+      "title": "Example Registry equity aggregates"
+    }
+  ],
+  "network": "devnet",
+  "observer_parties": [],
+  "publisher": {
+    "display_name": "Example Registry",
+    "party_id": "example-publisher::1220aaaa"
+  },
+  "signing_keys": [
+    {
+      "alg": "ed25519",
+      "key_id": "example-equity-ed25519-dbc298251c51321b",
+      "public_key": "/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hg=",
+      "status": "active",
+      "valid_from": "2027-01-03T00:31:00Z",
+      "valid_until": null
+    }
+  ],
+  "spec_version": "0.1"
+}

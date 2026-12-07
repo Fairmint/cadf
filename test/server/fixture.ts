@@ -25,6 +25,7 @@ import { daysBetween } from "../../src/rules/dates.js";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
+  createFeedHandler,
   type FeedHost,
   type FeedServerContext,
   feedUrls,
@@ -32,7 +33,6 @@ import {
   type ServingConfig,
 } from "../../src/server/index.js";
 import type { HttpClient } from "../../src/validate/index.js";
-import { routeFeedRequest } from "../fixtures/feed-router.js";
 
 export const BASE_PATH = "/cadf";
 export const ORIGIN = "https://feed.example";
@@ -87,10 +87,10 @@ export async function publishedFeed(feedId?: string): Promise<FeedFixture> {
     config: {
       network: "devnet",
       mode: "root",
-      pad_to_tree_size: 16,
-      methodology_url: urls.methodology,
+      padToTreeSize: 16,
+      methodologyUrl: urls.methodology,
       observers: [],
-      feed_start: FEED_START,
+      feedStart: FEED_START,
     },
     adapters: {
       sources: {
@@ -145,22 +145,17 @@ export interface Served {
   body: string;
 }
 
-/** A request against `context`, by absolute URL under `BASE_URL`. */
+/** A request against `context`, by absolute URL, served by the shipped `createFeedHandler`. */
 export async function request(
   context: FeedServerContext | FeedHost,
   url: string,
   headers: Record<string, string> = {},
+  method = "GET",
 ): Promise<Served> {
   const u = new URL(url);
-  if (u.origin !== ORIGIN || !u.pathname.startsWith(`${BASE_PATH}/`)) {
-    return { status: 404, headers: new Headers(), body: "" };
-  }
-  const ifNoneMatch = Object.entries(headers).find(([k]) => k.toLowerCase() === "if-none-match");
-  const res = await routeFeedRequest(
-    context,
-    u.pathname.slice(BASE_PATH.length),
-    u.searchParams,
-    ifNoneMatch?.[1],
+  if (u.origin !== ORIGIN) return { status: 404, headers: new Headers(), body: "" };
+  const res = await createFeedHandler(context, { basePath: BASE_PATH })(
+    new Request(u, { method, headers }),
   );
   return { status: res.status, headers: res.headers, body: await res.text() };
 }

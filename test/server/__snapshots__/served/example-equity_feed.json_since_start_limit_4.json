@@ -1,0 +1,272 @@
+{
+  "feed_id": "example-equity",
+  "generated_at": "2027-01-03T01:31:00Z",
+  "has_more": true,
+  "items": [
+    {
+      "as_of": "2026-12-27T23:59:59Z",
+      "asset": {
+        "asset_class": "equity",
+        "id": "example:all-registers",
+        "id_scheme": "registry-scoped"
+      },
+      "dimensions": {},
+      "evidence": {
+        "anchor": {
+          "contract_id": "00227070c7d13680285a4deaafd6e7416a4f08608f3266c91904fe7ab694d7bc34",
+          "inclusion_path": [
+            {
+              "hash": "f162b0707c2e6c9ffad1ee7b9d2c273af4ec3606838fb2ac02a6a795294ef729",
+              "side": "right"
+            },
+            {
+              "hash": "024df5754d168355464c05106c55cdbffa893ce977b06ab98baa5b23d8a15cd2",
+              "side": "right"
+            },
+            {
+              "hash": "3c490cb3586d2d5b99baf8a2096855bcf1035c67a9fe6a2c6d16cb340992959f",
+              "side": "right"
+            },
+            {
+              "hash": "f54062e21730745640b5a0c7e740804a9704a8c5065774e664bb4c51e94b88c6",
+              "side": "right"
+            }
+          ],
+          "leaf_index": "0",
+          "leaf_salt": "9677838199f12d36f5ee971d49f68abc68282968d696f9091570be6d9b730a07",
+          "merkle_root": "6d1de087fc5439f869a7bc8aa7532b1ae0b7943fa8dd80a9e9d51669899df95c",
+          "mode": "root",
+          "record_time": "2027-01-03T00:31:00Z",
+          "tree_size": "16",
+          "update_id": "1220f4d6e7fb84d548dd5712f8d79409b23d6f83a1014d27660ee42b35259d4c0729"
+        },
+        "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
+        "methodology_sha256": "ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45"
+      },
+      "feed_id": "example-equity",
+      "item_id": "example-equity:example.com/cap_tables_count:all:2026-12-27",
+      "metric": "example.com/cap_tables_count",
+      "privacy": {
+        "aggregation": "publisher",
+        "suppression": "daily; never_decrease",
+        "visibility": "public"
+      },
+      "profile": "equity/0.1",
+      "release": {
+        "next_release_not_before": "2026-12-29",
+        "released_at": "2027-01-03T00:31:00Z",
+        "schedule": "daily",
+        "value_as_of": "2026-12-27"
+      },
+      "signature": {
+        "alg": "ed25519",
+        "key_id": "example-equity-ed25519-dbc298251c51321b",
+        "sig": "AFiCwUIigyEN7DMiIl5pjoiR9nzumT4us4vSzuZFdJFovtHe/udPuzs2FBZ0SB1qkrnY6mx+bzxN3g5DuOPzBA=="
+      },
+      "trust": "declared",
+      "unit": "count",
+      "value": "37"
+    },
+    {
+      "as_of": "2026-12-27T23:59:59Z",
+      "asset": {
+        "asset_class": "equity",
+        "id": "example:all-registers",
+        "id_scheme": "registry-scoped"
+      },
+      "dimensions": {},
+      "evidence": {
+        "anchor": {
+          "contract_id": "00227070c7d13680285a4deaafd6e7416a4f08608f3266c91904fe7ab694d7bc34",
+          "inclusion_path": [
+            {
+              "hash": "2deeac3322dafcf3e7ade1d9eb099c4fa6ba0f5a1b93f9cc64d4bb0002dd7122",
+              "side": "left"
+            },
+            {
+              "hash": "024df5754d168355464c05106c55cdbffa893ce977b06ab98baa5b23d8a15cd2",
+              "side": "right"
+            },
+            {
+              "hash": "3c490cb3586d2d5b99baf8a2096855bcf1035c67a9fe6a2c6d16cb340992959f",
+              "side": "right"
+            },
+            {
+              "hash": "f54062e21730745640b5a0c7e740804a9704a8c5065774e664bb4c51e94b88c6",
+              "side": "right"
+            }
+          ],
+          "leaf_index": "1",
+          "leaf_salt": "f1726c91b8c845da8bbf8e22abc7ee893be437d5ddae7edbde5af65fae3de790",
+          "merkle_root": "6d1de087fc5439f869a7bc8aa7532b1ae0b7943fa8dd80a9e9d51669899df95c",
+          "mode": "root",
+          "record_time": "2027-01-03T00:31:00Z",
+          "tree_size": "16",
+          "update_id": "1220f4d6e7fb84d548dd5712f8d79409b23d6f83a1014d27660ee42b35259d4c0729"
+        },
+        "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
+        "methodology_sha256": "ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45"
+      },
+      "feed_id": "example-equity",
+      "item_id": "example-equity:example.com/companies_onboarded_count:all:2026-12-27",
+      "metric": "example.com/companies_onboarded_count",
+      "privacy": {
+        "aggregation": "publisher",
+        "suppression": "daily; never_decrease",
+        "visibility": "public"
+      },
+      "profile": "equity/0.1",
+      "release": {
+        "next_release_not_before": "2026-12-29",
+        "released_at": "2027-01-03T00:31:00Z",
+        "schedule": "daily",
+        "value_as_of": "2026-12-27"
+      },
+      "signature": {
+        "alg": "ed25519",
+        "key_id": "example-equity-ed25519-dbc298251c51321b",
+        "sig": "LITM0N8mUITescBeYggrPclf7RiHdHocqVRVsaJ+DdpZn6U8y6gV00PYScMYKBaDFdSkJglddoQSbY6mx88NDw=="
+      },
+      "trust": "declared",
+      "unit": "count",
+      "value": "41"
+    },
+    {
+      "as_of": "2026-12-27T23:59:59Z",
+      "asset": {
+        "asset_class": "equity",
+        "id": "example:all-registers",
+        "id_scheme": "registry-scoped"
+      },
+      "dimensions": {},
+      "evidence": {
+        "anchor": {
+          "contract_id": "00227070c7d13680285a4deaafd6e7416a4f08608f3266c91904fe7ab694d7bc34",
+          "inclusion_path": [
+            {
+              "hash": "9a153bfaefb8f7b8eab67f701a8fe6da26653ffe42f692b5b8843d15c106c3fe",
+              "side": "right"
+            },
+            {
+              "hash": "4a731ef4ec3ede0becae20d7f563396d2f6f61de15751b19615cf706a0515c27",
+              "side": "left"
+            },
+            {
+              "hash": "3c490cb3586d2d5b99baf8a2096855bcf1035c67a9fe6a2c6d16cb340992959f",
+              "side": "right"
+            },
+            {
+              "hash": "f54062e21730745640b5a0c7e740804a9704a8c5065774e664bb4c51e94b88c6",
+              "side": "right"
+            }
+          ],
+          "leaf_index": "2",
+          "leaf_salt": "134b792091e5e2cde29804f30ac5a7621d87977daadad5d2919724720f249f48",
+          "merkle_root": "6d1de087fc5439f869a7bc8aa7532b1ae0b7943fa8dd80a9e9d51669899df95c",
+          "mode": "root",
+          "record_time": "2027-01-03T00:31:00Z",
+          "tree_size": "16",
+          "update_id": "1220f4d6e7fb84d548dd5712f8d79409b23d6f83a1014d27660ee42b35259d4c0729"
+        },
+        "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
+        "methodology_sha256": "ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45"
+      },
+      "feed_id": "example-equity",
+      "item_id": "example-equity:example.com/tokenized_securities_count:all:2026-12-27",
+      "metric": "example.com/tokenized_securities_count",
+      "privacy": {
+        "aggregation": "publisher",
+        "suppression": "daily",
+        "visibility": "public"
+      },
+      "profile": "equity/0.1",
+      "release": {
+        "next_release_not_before": "2026-12-29",
+        "released_at": "2027-01-03T00:31:00Z",
+        "schedule": "daily",
+        "value_as_of": "2026-12-27"
+      },
+      "signature": {
+        "alg": "ed25519",
+        "key_id": "example-equity-ed25519-dbc298251c51321b",
+        "sig": "XWEMjG71eLyoSvfaeq5buR9g2hvSmvyDn0j3hZxDkaFv0eVl0yO2a5sauIsngp8H/xjkeOR7yQqumPGkpkfJDQ=="
+      },
+      "trust": "declared",
+      "unit": "count",
+      "value": "1"
+    },
+    {
+      "as_of": "2026-12-28T23:59:59Z",
+      "asset": {
+        "asset_class": "equity",
+        "id": "example:all-registers",
+        "id_scheme": "registry-scoped"
+      },
+      "dimensions": {},
+      "evidence": {
+        "anchor": {
+          "contract_id": "009ea737612a8206f2d44878e5f6c326ea7cd4d8bb2721ff16cec26f3cfabe8344",
+          "inclusion_path": [
+            {
+              "hash": "bd2b0ed49b0ac3f1b54af631086e6e4373f70607989673c5a3b72db359ae8927",
+              "side": "right"
+            },
+            {
+              "hash": "67c662dc080fe78fc81414fd53baeda660b4825c6014df4b794399793b01ef4b",
+              "side": "right"
+            },
+            {
+              "hash": "a9ffd8b485140be12c443c9af7f110547ff61c05cddc2d3889937c612d9a0521",
+              "side": "right"
+            },
+            {
+              "hash": "48f044720f0ba59271af1b7a29b83e7c9daef8b14a6452d5d55a3dc96fd328df",
+              "side": "right"
+            }
+          ],
+          "leaf_index": "0",
+          "leaf_salt": "a9c884ced5f4b5bd4557cb752e34e810e2932d6f3a4ecdc28ae3b2fb762adcf9",
+          "merkle_root": "830ddec71585b6d22afb93ece693b02bf420d22cf0157fe369c2ef2140b50698",
+          "mode": "root",
+          "record_time": "2027-01-03T00:31:00Z",
+          "tree_size": "16",
+          "update_id": "122064ef8ddb59b7f21afca652b9505ae2143e69c9b5d29ccaf670d0e3b9e121d67b"
+        },
+        "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
+        "methodology_sha256": "ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45"
+      },
+      "feed_id": "example-equity",
+      "item_id": "example-equity:example.com/cap_tables_count:all:2026-12-28",
+      "metric": "example.com/cap_tables_count",
+      "privacy": {
+        "aggregation": "publisher",
+        "suppression": "daily; never_decrease",
+        "visibility": "public"
+      },
+      "profile": "equity/0.1",
+      "release": {
+        "next_release_not_before": "2026-12-30",
+        "released_at": "2027-01-03T00:31:00Z",
+        "schedule": "daily",
+        "value_as_of": "2026-12-28"
+      },
+      "signature": {
+        "alg": "ed25519",
+        "key_id": "example-equity-ed25519-dbc298251c51321b",
+        "sig": "Ot757UH+J1+9elwtiBwULJhMtMmoQ9HWFs+4xwO9w/kLODBVSfbN/+m7lvm8OQqFmiNqX19WXuEeJX5uWnOaCg=="
+      },
+      "trust": "declared",
+      "unit": "count",
+      "value": "38"
+    }
+  ],
+  "network": "devnet",
+  "next": "djF8MjAyNy0wMS0wM1QwMDozMTowMFp8MjAyNi0xMi0yOHwxfDA",
+  "publisher": {
+    "display_name": "Example Registry",
+    "party_id": "example-publisher::1220aaaa",
+    "signing_key_id": "example-equity-ed25519-dbc298251c51321b"
+  },
+  "spec_version": "0.1",
+  "supersessions": []
+}

@@ -44,6 +44,11 @@ export interface ArchiveReader {
 
 const METHODOLOGY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+/** True for a name `/methodology/<name>` can serve (SPEC.md 10). */
+export function isMethodologyName(name: string): boolean {
+  return METHODOLOGY_NAME_RE.test(name);
+}
+
 /**
  * A methodology version by name: the bundled one, or the archived object
  * `<feed>/methodology/<name>.json` (the key the publisher's archive step
@@ -57,7 +62,7 @@ export async function methodologyText(args: {
   archive: ArchiveReader | null;
   publishedHashes: () => Promise<Set<string>>;
 }): Promise<string | null> {
-  if (!METHODOLOGY_NAME_RE.test(args.name)) return null;
+  if (!isMethodologyName(args.name)) return null;
   if (args.name === args.bundled.name) return args.bundled.text;
   if (!args.archive) return null;
   const text = await args.archive.get(`${args.feedId}/methodology/${args.name}.json`);

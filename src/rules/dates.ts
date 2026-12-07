@@ -42,6 +42,7 @@ export function dayCutoff(date: string): Date {
 /** The UTC date a cutoff closes (the day before the cutoff instant's date, for midnight cutoffs). */
 export function dateOfCutoff(cutoff: string | Date): string {
   const ms = typeof cutoff === "string" ? Date.parse(cutoff) : cutoff.getTime();
+  if (Number.isNaN(ms)) throw new Error(`not a cutoff time: ${String(cutoff)}`);
   return fromEpochDay(Math.ceil(ms / DAY_MS) - 1);
 }
 

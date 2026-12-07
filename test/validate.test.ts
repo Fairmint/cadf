@@ -431,11 +431,11 @@ async function publisherRunModel(
     config: {
       network: "devnet",
       mode,
-      pad_to_tree_size: 8,
-      methodology_url: (name) => `${server.base}/methodology/${name}`,
+      padToTreeSize: 8,
+      methodologyUrl: (name) => `${server.base}/methodology/${name}`,
       observers: [],
-      feed_start: "2026-12-28",
-      serve_disclosure_reference: serveDisclosureReference,
+      feedStart: "2026-12-28",
+      serveDisclosureReference: serveDisclosureReference,
     },
     adapters: {
       sources: {

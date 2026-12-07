@@ -12,7 +12,9 @@
  * arguments; a duplicate-command rejection is recovered the same way. One
  * created by this command id with other arguments, one whose update cannot be
  * read, or one with these arguments created by another command is an error,
- * never a second create.
+ * never a second create. The declarations a correction supersedes (directly
+ * or through earlier corrections) existed before its command and are never
+ * read, so a correction anchors after the participant pruned their updates.
  *
  * Each reference also records the create's template id (package-id form) and
  * synchronizer id, which a party that is not an observer needs to check the
@@ -49,6 +51,13 @@ export interface DeclarationLedgerApi {
     actAs: string[];
     transactionFormat: TransactionFormat;
   }): Promise<unknown>;
+  /**
+   * Called before every create. It must return the complete active set for
+   * the parties and template (for example from the streaming or websocket
+   * `/v2/state/active-contracts`): a list cut at the node's
+   * `http-list-max-elements-limit` would make anchoring fail or miss an
+   * existing declaration. The client asks for no created-event blobs here.
+   */
   getActiveContracts(params: {
     parties: string[];
     templateIds: string[];
@@ -268,6 +277,22 @@ export function isReplayError(error: unknown): boolean {
   return REPLAY_ERROR.test(errorText(error));
 }
 
+/** `first` and the declarations it supersedes, transitively, among `events`. */
+function ancestorsOf(
+  first: string | null,
+  events: readonly Record<string, unknown>[],
+): Set<string> {
+  const supersedes = new Map<string, string | null>();
+  for (const e of events) {
+    if (typeof e.contractId !== "string" || !isRecord(e.createArgument)) continue;
+    const s = e.createArgument.supersedes;
+    supersedes.set(e.contractId, typeof s === "string" ? s : null);
+  }
+  const out = new Set<string>();
+  for (let id = first; id !== null && !out.has(id); id = supersedes.get(id) ?? null) out.add(id);
+  return out;
+}
+
 export interface CantonLedgerOptions {
   api: DeclarationLedgerApi;
   /** The publisher party (sole signatory). Resolved from configuration, never hardcoded. */
@@ -319,7 +344,9 @@ export class CantonDeclarationLedger implements LedgerClient {
    * id names both) has its update read. One created by `commandId` with other
    * arguments is an error, so a retry past the deduplication period never
    * creates a second declaration; so is one whose update cannot be read, and
-   * one with these arguments created by another command.
+   * one with these arguments created by another command. The ancestors of
+   * `expected` (the chain its `supersedes` names) are skipped: they were
+   * active before this command, and their `supersedes` differs from it.
    */
   private async findExisting(
     expected: CreateArguments,
@@ -329,7 +356,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     const active = await this.options.api.getActiveContracts({
       parties,
       templateIds: [CADF_DECLARATION_TEMPLATE_ID],
-      includeCreatedEventBlob: true,
+      includeCreatedEventBlob: false,
     });
     const sameSnapshot = (Array.isArray(active) ? active : [])
       .map((entry) => {
@@ -348,8 +375,10 @@ export class CantonDeclarationLedger implements LedgerClient {
           sameInstant(a.asOf, expected.asOf)
         );
       });
+    const ancestors = ancestorsOf(expected.supersedes, sameSnapshot);
     let unconfirmedMatch = false;
     for (const event of sameSnapshot) {
+      if (typeof event.contractId === "string" && ancestors.has(event.contractId)) continue;
       const matches = argumentsMatch(event.createArgument, expected);
       const offset = Number(event.offset);
       const tx = Number.isSafeInteger(offset)

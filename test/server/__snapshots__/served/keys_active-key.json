@@ -1,0 +1,8 @@
+{
+  "alg": "ed25519",
+  "key_id": "example-equity-ed25519-dbc298251c51321b",
+  "public_key": "/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hg=",
+  "status": "active",
+  "valid_from": "2027-01-03T00:31:00Z",
+  "valid_until": null
+}

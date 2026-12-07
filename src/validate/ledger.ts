@@ -188,11 +188,15 @@ export function jsonApiDeclarationFetcher(
         signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
       });
       const text = await res.text();
-      if (res.status === 404) return { status: "not_found" };
       if (res.status !== 200) {
-        // The body may describe the request; it never holds the token.
-        if (/CONTRACT_EVENTS_NOT_FOUND|NOT_FOUND/.test(text)) return { status: "not_found" };
-        throw new LedgerError(`ledger JSON API returned HTTP ${res.status}`);
+        // Only the ledger's own answer for this contract means "not found": a
+        // bare 404 (a wrong URL) or another *_NOT_FOUND code (party, package)
+        // is the checker's configuration, not the publisher's declaration.
+        const code = ledgerErrorCode(text);
+        if (code === "CONTRACT_EVENTS_NOT_FOUND") return { status: "not_found" };
+        throw new LedgerError(
+          `ledger JSON API returned HTTP ${res.status}${code ? ` (${code})` : ""}`,
+        );
       }
       // Ledger responses carry numbers (offsets), so the plain parser is right here.
       const body: unknown = JSON.parse(text);
