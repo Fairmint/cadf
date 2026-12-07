@@ -399,7 +399,10 @@ items name in `evidence.methodology`.
 display name, optional CNS name), the network, every feed the base URL
 serves (its URLs, profiles, mode, whether it is anchored), every signing key ever used with
 its status and validity, the observer parties, and the declaration template
-(package name, template, package id once released). The discovery URL MAY
+(package name, template, and the package id of the release new declarations are created
+under). The pinned id does not exclude other releases: a publisher creates by package name, so
+after an upgrade its earlier declarations keep the release that created them, and a validator
+accepts any release section 15 lists as well as the pinned one. The discovery URL MAY
 also be written to the publisher's CNS entry metadata.
 
 ### 9.2 Feed pages, cursors and `ETag`
