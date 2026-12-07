@@ -624,12 +624,24 @@ describe("the ledger check through explicit disclosure", () => {
     expectFailure(
       await validateByDisclosure(model, fake),
       "ledger",
-      new RegExp(`package id ${"9".repeat(64)} is not ${PACKAGE_ID}`),
+      new RegExp(`package id ${"9".repeat(64)} is not ${PACKAGE_ID} or another released`),
     );
     // Each check still ran the released check package, not the creation package.
     for (const s of fake.seen) {
       expect(s.body.commands.packageIdSelectionPreference).toEqual([CADF_CHECK_PACKAGE_ID]);
     }
+  });
+
+  it("passes a declaration created under another released version than the one discovery pins", async () => {
+    // Discovery pins 0.1.0; after the publisher's participant vets 0.2.0 its new declarations are
+    // created under 0.2.0 (it creates by package name), and its earlier ones stay under 0.1.0.
+    const upgraded = `${CADF_CHECK_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
+    const { model, declarations, ledger } = await publisherRunModel("root", {
+      templateId: upgraded,
+    });
+    const r = await validateByDisclosure(model, disclosureLedgerFor(model, ledger));
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.counts.ledger.pass).toBe(declarations);
   });
 
   it("serves template and synchronizer ids only when the publisher opts in", async () => {

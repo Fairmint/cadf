@@ -834,9 +834,15 @@ class Validation {
         const template = rest.join(":");
         if (template !== d.declaration_template.template)
           errors.push(`template ${lookup.template_id} is not ${d.declaration_template.template}`);
+        // The pin names the release the publisher creates under now. A publisher creates by package
+        // name, so after an upgrade its earlier declarations keep the package that created them:
+        // any release this validator knows passes too, as does the pin when the validator does
+        // not know it yet.
         const expectedPkg = d.declaration_template.package_id;
-        if (expectedPkg !== null ? pkg !== expectedPkg : !known.some((p) => p.package_id === pkg)) {
-          errors.push(`package id ${pkg} is not ${expectedPkg ?? "a released cadf-declaration"}`);
+        if (pkg !== expectedPkg && !known.some((p) => p.package_id === pkg)) {
+          errors.push(
+            `package id ${pkg} is not ${expectedPkg !== null ? `${expectedPkg} or another released cadf-declaration` : "a released cadf-declaration"}`,
+          );
         }
         const servedTemplate = s.declaration.template_id;
         if (servedTemplate !== undefined && servedTemplate !== lookup.template_id)

@@ -11,7 +11,13 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
-Nothing yet.
+Fixed:
+
+- The ledger check accepts a declaration created under any released `cadf-declaration`, not only
+  the package id discovery pins. A publisher creates by package name, so once its participant vets
+  0.2.0 its new declarations are created under 0.2.0 while its earlier ones stay under 0.1.0; the
+  validator failed whichever side the pin did not name. The pin still passes when this validator
+  does not know it. SPEC 9.1 and VERIFY say so.
 
 ## 0.7.0
 
