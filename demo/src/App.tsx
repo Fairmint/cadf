@@ -14,6 +14,7 @@ import {
   Text,
   TextInput,
   Title,
+  VisuallyHidden,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { type FormEvent, useEffect, useState } from "react";
@@ -22,6 +23,7 @@ import { InfoTip } from "./components/InfoTip";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
 import { VerifyDrawer } from "./components/VerifyDrawer";
+import { declarationsOf, runFinishedLine } from "./lib/canton";
 import { formatDate, plural } from "./lib/format";
 import { buildSeries } from "./lib/series";
 import {
@@ -175,8 +177,8 @@ export function App() {
                   {feed.title}
                 </Title>
                 <InfoTip>
-                  Signed daily metrics, anchored on Canton. Your browser checks every value before
-                  showing it.
+                  Signed daily metrics, anchored on Canton. Your browser checks every value against
+                  what the publisher serves before showing it. It does not read the ledger.
                 </InfoTip>
               </Group>
             ) : null}
@@ -281,8 +283,12 @@ export function App() {
         </Group>
       </Stack>
 
+      <VisuallyHidden aria-live="polite">
+        {lastRun && !busy ? runFinishedLine(lastRun.run, lastRun.outcome) : ""}
+      </VisuallyHidden>
       <MetricDetail
         series={series.find((s) => s.key === openSeries) ?? null}
+        declarations={declarationsOf(session?.archives.values() ?? [])}
         onClose={() => setOpenSeries(null)}
       />
       <VerifyDrawer

@@ -62,7 +62,10 @@ export interface SyncResult {
   /**
    * This poll's page supersessions that no verified correction in the store
    * confirms with a signed `replaces` (`ItemStore.unconfirmedSupersessions`).
-   * They retire nothing; one that stays here is worth a warning.
+   * They retire nothing; one that stays here is worth a warning. Only this
+   * poll's pages: an earlier poll's entry still unconfirmed is listed by
+   * `store.unconfirmedSupersessions()`, which is what a recurring consumer
+   * warns from, so an idle run keeps warning.
    */
   readonly unconfirmedSupersessions: readonly Supersession[];
 }

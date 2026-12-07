@@ -132,7 +132,9 @@ async function main() {
     console.error(`CONFLICT ${id}: served with two different contents; no copy is used`);
   // A page's supersessions are not signed: they retire nothing on their own.
   // Only a verified correction whose signed `replaces` names the item does.
-  for (const s of result.unconfirmedSupersessions)
+  // Every one the store holds is reported, from this poll or an earlier one
+  // (`result.unconfirmedSupersessions` covers only the pages this poll read).
+  for (const s of store.unconfirmedSupersessions())
     console.error(
       `UNCONFIRMED SUPERSESSION ${s.item_id} -> ${s.replaced_by}: no verified correction signs it; ${s.item_id} stays effective`,
     );

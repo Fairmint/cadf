@@ -1,6 +1,8 @@
+import type { ArchiveDocument } from "@fairmint/cadf/consumer";
 import { AreaChart } from "@mantine/charts";
 import {
   Accordion,
+  Anchor,
   Code,
   Modal,
   ScrollArea,
@@ -11,9 +13,11 @@ import {
 } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { type ReactNode, useState } from "react";
+import { ANCHOR_AS_SERVED, LEDGER_CHECK_URL, whoCanCheck } from "../lib/canton";
 import {
   compactValue,
   dateOf,
+  dimensionsLabel,
   formatDate,
   formatDay,
   formatTimestamp,
@@ -22,7 +26,10 @@ import {
   shorten,
 } from "../lib/format";
 import { type Point, pointProblems, type Series } from "../lib/series";
+import { Breakable } from "./Breakable";
 import { InfoTip } from "./InfoTip";
+
+type Declaration = ArchiveDocument["snapshots"][number]["declaration"];
 
 /** Label and value rows; a row whose value is null is left out. */
 function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
@@ -45,10 +52,18 @@ function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
 }
 
 /** Everything about one value: its release and checks, its anchor and the item as served. */
-function PointDetails({ point }: { point: Point }) {
+function PointDetails({
+  point,
+  declarations,
+}: {
+  point: Point;
+  declarations: ReadonlyMap<string, Declaration>;
+}) {
   const { item } = point;
   const held = heldState(item);
   const anchor = item.evidence.anchor;
+  const declaration = anchor ? declarations.get(anchor.contract_id) : undefined;
+  const dims = dimensionsLabel(item.dimensions);
   return (
     <Accordion variant="contained">
       <Accordion.Item value="release">
@@ -57,6 +72,12 @@ function PointDetails({ point }: { point: Point }) {
           <Facts
             rows={[
               ["Checks", pointProblems(point).join("\n") || "All pass"],
+              [
+                "Metric",
+                <Code key="metric" style={{ boxDecorationBreak: "clone" }}>
+                  <Breakable value={dims === "all" ? item.metric : `${item.metric} · ${dims}`} />
+                </Code>,
+              ],
               [
                 "Snapshot",
                 dateOf(item.as_of) === item.release.value_as_of ? null : formatDate(item.as_of),
@@ -72,6 +93,9 @@ function PointDetails({ point }: { point: Point }) {
         <Accordion.Item value="anchor">
           <Accordion.Control>Anchor on Canton</Accordion.Control>
           <Accordion.Panel>
+            <Text size="sm" c="dimmed" mb="xs">
+              {ANCHOR_AS_SERVED}
+            </Text>
             <Facts
               rows={[
                 ["Record time", formatTimestamp(anchor.record_time)],
@@ -79,8 +103,12 @@ function PointDetails({ point }: { point: Point }) {
                 ["Leaf", `${anchor.leaf_index} of ${anchor.tree_size}`],
                 ["Contract", <Code key="contract">{shorten(anchor.contract_id)}</Code>],
                 ["Update", <Code key="update">{shorten(anchor.update_id)}</Code>],
+                ["Can check", declaration ? whoCanCheck(declaration) : null],
               ]}
             />
+            <Anchor href={LEDGER_CHECK_URL} size="sm" mt="xs" display="inline-block">
+              How to check on Canton
+            </Anchor>
           </Accordion.Panel>
         </Accordion.Item>
       ) : null}
@@ -106,7 +134,15 @@ function PointDetails({ point }: { point: Point }) {
 }
 
 /** A metric's chart, its values by date and, for the picked date, the proof behind it. */
-export function MetricDetail({ series, onClose }: { series: Series | null; onClose: () => void }) {
+export function MetricDetail({
+  series,
+  declarations,
+  onClose,
+}: {
+  series: Series | null;
+  declarations: ReadonlyMap<string, Declaration>;
+  onClose: () => void;
+}) {
   const [picked, setPicked] = useState<string | null>(null);
   const phone = useMediaQuery("(max-width: 36em)");
   const points = series?.points ?? [];
@@ -199,7 +235,7 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
             <Text size="sm" fw={500} mb="xs">
               {formatDate(point.item.release.value_as_of)}
             </Text>
-            <PointDetails point={point} />
+            <PointDetails point={point} declarations={declarations} />
           </div>
         ) : null}
       </Stack>

@@ -94,6 +94,13 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                     },
                   ],
                 },
+                template_id: {
+                  type: "string",
+                  pattern: "^[0-9a-f]{64}:Cadf\\.Declaration:CadfDeclaration$",
+                },
+                synchronizer_id: {
+                  $ref: "common.schema.json#/$defs/nonEmpty",
+                },
                 supersedes: {
                   anyOf: [
                     {

@@ -1,5 +1,13 @@
-import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import type { ArchiveVerification, CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
+import {
+  ANCHOR_AS_SERVED,
+  declarationsOf,
+  LEDGER_CHECK_URL,
+  NO_CANTON_TEXT,
+  runFinishedLine,
+  whoCanCheck,
+} from "../src/lib/canton";
 import {
   compactValue,
   describeMetric,
@@ -278,5 +286,56 @@ describe("tabs", () => {
     expect(tabFromHash("#code")).toBe("code");
     expect(tabFromHash("#reports")).toBeNull();
     expect(tabFromHash("")).toBeNull();
+  });
+});
+
+describe("canton wording", () => {
+  it("qualifies a finished run so it never reads as an on-ledger check", () => {
+    expect(runFinishedLine(1, "ok")).toBe(
+      "Run 1 finished: ok (verified from the served data; not checked on Canton).",
+    );
+    expect(runFinishedLine(2, "warn")).toBe(
+      "Run 2 finished: warn (some items did not pass or need attention; not checked on Canton).",
+    );
+    expect(runFinishedLine(2, "warn")).not.toContain("verified");
+    expect(runFinishedLine(3, "fail")).toBe(
+      "Run 3 finished: fail (the run stopped; see the failed step).",
+    );
+    expect(runFinishedLine(1, "pick-feed")).not.toContain("verified");
+  });
+
+  it("says who can check a declaration from what its archive serves", () => {
+    const declaration = {
+      contract_id: "00c1",
+      update_id: "1220",
+      record_time: "2026-12-07T00:30:54Z",
+      mode: "root" as const,
+      merkle_root: "3a5d",
+      tree_size: "7",
+      created_event_blob: null as string | null,
+      supersedes: null,
+    };
+    expect(whoCanCheck(declaration)).toBe("Publisher and observers only");
+    const blob = { ...declaration, created_event_blob: "CgMy" };
+    expect(whoCanCheck(blob)).toBe(
+      "Publisher and observers only (no template id served for others)",
+    );
+    expect(whoCanCheck({ ...blob, template_id: "f574:Cadf.Declaration:CadfDeclaration" })).toBe(
+      "Publisher, observers, and other parties through explicit disclosure",
+    );
+    const byContract = declarationsOf(
+      [{ archive: { snapshots: [{ declaration: blob }] } }, { archive: null }].map(
+        (a) => a as unknown as ArchiveVerification,
+      ),
+    );
+    expect([...byContract.keys()]).toEqual(["00c1"]);
+  });
+
+  it("says the page does not check Canton and the anchor is as served", () => {
+    expect(NO_CANTON_TEXT).toContain("on the ledger and still active");
+    expect(ANCHOR_AS_SERVED).toContain("did not check them against the ledger");
+    expect(LEDGER_CHECK_URL).toBe(
+      "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton",
+    );
   });
 });

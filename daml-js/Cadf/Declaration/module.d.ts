@@ -7,6 +7,16 @@ import * as damlTypes from '@daml/types';
 
 import * as pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69 from '../../deps/ghc-stdlib-DA-Internal-Template-1.0.0';
 
+export declare type CadfDeclaration_Check = {
+  checker: damlTypes.Party;
+};
+
+export declare const CadfDeclaration_Check:
+  damlTypes.Serializable<CadfDeclaration_Check> & {
+  }
+;
+
+
 export declare type CadfDeclaration = {
   publisher: damlTypes.Party;
   observers: damlTypes.Party[];
@@ -24,6 +34,7 @@ export declare type CadfDeclaration = {
 
 export declare interface CadfDeclarationInterface {
   Archive: damlTypes.Choice<CadfDeclaration, pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive, {}, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
+  CadfDeclaration_Check: damlTypes.Choice<CadfDeclaration, CadfDeclaration_Check, CadfDeclaration, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
 }
 export declare const CadfDeclaration:
   damlTypes.Template<CadfDeclaration, undefined, '#cadf-declaration:Cadf.Declaration:CadfDeclaration'> &

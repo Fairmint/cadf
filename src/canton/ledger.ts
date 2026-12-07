@@ -14,6 +14,10 @@
  * read, or one with these arguments created by another command is an error,
  * never a second create.
  *
+ * Each reference also records the create's template id (package-id form) and
+ * synchronizer id, which a party that is not an observer needs to check the
+ * declaration through explicit disclosure.
+ *
  * Offers no archive: nothing here exercises a choice.
  */
 import { randomUUID } from "node:crypto";
@@ -22,6 +26,7 @@ import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../publisher
 /** Template id by package name: resolves to whichever vetted version of `cadf-declaration`. */
 export const CADF_DECLARATION_TEMPLATE_ID = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
 const TEMPLATE_SUFFIX = ":Cadf.Declaration:CadfDeclaration";
+const PACKAGE_ID_TEMPLATE = /^[0-9a-f]{64}:Cadf\.Declaration:CadfDeclaration$/;
 
 /**
  * The three Ledger JSON API v2 calls the client makes, as a structural type:
@@ -171,6 +176,7 @@ interface Transaction {
   updateId: string;
   commandId: string | null;
   recordTime: string;
+  synchronizerId: string | null;
   events: unknown[];
 }
 
@@ -179,7 +185,13 @@ function transactionOf(value: unknown): Transaction | null {
   const updateId = str(value.updateId);
   const recordTime = str(value.recordTime);
   if (!updateId || !recordTime || !Array.isArray(value.events)) return null;
-  return { updateId, commandId: str(value.commandId), recordTime, events: value.events };
+  return {
+    updateId,
+    commandId: str(value.commandId),
+    recordTime,
+    synchronizerId: str(value.synchronizerId),
+    events: value.events,
+  };
 }
 
 /** `{ transaction }` from submit-and-wait, or `{ update: { Transaction: { value } } }` from an update read. */
@@ -226,11 +238,15 @@ function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
       `transaction ${tx.updateId} carries no created-event blob; the submit must request it`,
     );
   }
+  // Package-id form only: a template id by package name (`#name:...`) names no exact package.
+  const templateId = str(event.templateId);
   return {
     contract_id: contractId,
     update_id: tx.updateId,
     record_time: normalizeRecordTime(tx.recordTime),
     created_event_blob: blob,
+    ...(templateId && PACKAGE_ID_TEMPLATE.test(templateId) ? { template_id: templateId } : {}),
+    ...(tx.synchronizerId ? { synchronizer_id: tx.synchronizerId } : {}),
   };
 }
 

@@ -76,6 +76,12 @@ export const KNOWN_DECLARATION_PACKAGES: ReadonlyArray<{
     template: "Cadf.Declaration:CadfDeclaration",
     package_id: "16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d",
   },
+  {
+    version: "0.2.0",
+    package_name: "cadf-declaration",
+    template: "Cadf.Declaration:CadfDeclaration",
+    package_id: "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
+  },
 ];
 
 export const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
@@ -773,7 +779,10 @@ class Validation {
       const s = entry.snapshot;
       let lookup: DeclarationLookup;
       try {
-        lookup = await fetcher.fetchDeclaration(cid, { publisher_party: d.publisher.party_id });
+        lookup = await fetcher.fetchDeclaration(cid, {
+          publisher_party: d.publisher.party_id,
+          declaration: s.declaration,
+        });
       } catch (e) {
         this.r.fail("ledger", cid, `ledger lookup failed: ${errorText(e)}`);
         continue;
@@ -794,14 +803,44 @@ class Validation {
         );
         continue;
       }
+      if (lookup.status === "rejected") {
+        this.r.fail(
+          "ledger",
+          cid,
+          `declaration for ${entry.date} r${s.revision}: ${lookup.reason}`,
+        );
+        continue;
+      }
+      if (lookup.status === "uncheckable") {
+        this.r.skip(
+          "ledger",
+          cid,
+          `declaration for ${entry.date} r${s.revision}: ${lookup.reason}`,
+        );
+        continue;
+      }
+      for (const w of lookup.warnings ?? []) this.r.warn("ledger", cid, w);
       const errors: string[] = [];
-      const [pkg, ...rest] = lookup.template_id.split(":");
-      const template = rest.join(":");
-      if (template !== d.declaration_template.template)
-        errors.push(`template ${lookup.template_id} is not ${d.declaration_template.template}`);
-      const expectedPkg = d.declaration_template.package_id;
-      if (expectedPkg !== null ? pkg !== expectedPkg : !known.some((p) => p.package_id === pkg)) {
-        errors.push(`package id ${pkg} is not ${expectedPkg ?? "a released cadf-declaration"}`);
+      if (lookup.template_id === null) {
+        // A disclosure check runs a released package's choice, which says nothing of the
+        // package that created the declaration: only a served template_id, sent with the
+        // disclosed contract, has the ledger confirm that.
+        const expectedPkg = d.declaration_template.package_id;
+        errors.push(
+          `the declaration's package is not confirmed (${expectedPkg !== null ? `discovery pins ${expectedPkg}` : "it must be a released cadf-declaration"}): the archive serves no template_id, so the disclosure check does not confirm which package created it; read the declaration as the publisher or an observer instead`,
+        );
+      } else {
+        const [pkg, ...rest] = lookup.template_id.split(":");
+        const template = rest.join(":");
+        if (template !== d.declaration_template.template)
+          errors.push(`template ${lookup.template_id} is not ${d.declaration_template.template}`);
+        const expectedPkg = d.declaration_template.package_id;
+        if (expectedPkg !== null ? pkg !== expectedPkg : !known.some((p) => p.package_id === pkg)) {
+          errors.push(`package id ${pkg} is not ${expectedPkg ?? "a released cadf-declaration"}`);
+        }
+        const servedTemplate = s.declaration.template_id;
+        if (servedTemplate !== undefined && servedTemplate !== lookup.template_id)
+          errors.push(`template_id ${servedTemplate} is not the ledger's ${lookup.template_id}`);
       }
       const x = lookup.declaration;
       if (x.publisher !== d.publisher.party_id)

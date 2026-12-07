@@ -26,11 +26,11 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(lookupTemplate(`${bindings.packageId}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
   });
 
-  it("has Archive as its only choice", () => {
+  it("has Archive and the nonconsuming check as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
     );
-    expect(choices).toEqual(["Archive"]);
+    expect(choices.sort()).toEqual(["Archive", "CadfDeclaration_Check"]);
   });
 
   it("decodes a declaration's create arguments", () => {
