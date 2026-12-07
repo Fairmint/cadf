@@ -1,24 +1,69 @@
 /**
  * One consumer step for one feed: poll from the stored state, verify every
  * new item (and, by default, bind it to its archived snapshot), and add it
- * to the store. The caller keeps `state` and the store between calls.
+ * to the store. The caller keeps `state` and the store between calls, or
+ * lets `followFeed` keep both.
  */
-import type { DiscoveryFeed, Supersession } from "../core/types.js";
+import type { CadfItem, DiscoveryFeed, Supersession } from "../core/types.js";
 import type { Discovery } from "./discovery.js";
-import type { FetchOptions, JsonObject } from "./http.js";
-import { type PollState, pollFeed } from "./poll.js";
-import type { AddResult, ItemStore } from "./store.js";
+import {
+  ConsumerError,
+  type FetchLike,
+  type FetchOptions,
+  fetchOf,
+  type JsonObject,
+  throwIfAborted,
+} from "./http.js";
+import { type FeedPoll, type PollState, pollFeed } from "./poll.js";
+import type { AddResult, CopyStatus, ItemStore } from "./store.js";
 import {
   type ArchiveVerification,
   type ItemVerification,
   MethodologyCache,
+  problemsOf,
   type VerifyContext,
   verifyArchive,
   verifyItem,
 } from "./verify.js";
 
+/**
+ * One step of a sync, in the order it happens, for a caller that shows its
+ * progress. `request` and `response` are every HTTP request the sync makes
+ * through its own `fetch` (a `methodologies` cache passed in fetches with its
+ * own).
+ */
+export type SyncEvent =
+  | { readonly type: "request"; readonly url: string; readonly conditional: boolean }
+  | {
+      readonly type: "response";
+      readonly url: string;
+      /** The HTTP status, or null when the request failed. */
+      readonly status: number | null;
+      readonly error: string | null;
+    }
+  | { readonly type: "polled"; readonly poll: FeedPoll }
+  | {
+      /** An item checked: `recheck` is true for a held pending copy checked again. */
+      readonly type: "verified";
+      readonly raw: JsonObject;
+      readonly verification: ItemVerification;
+      readonly recheck: boolean;
+    }
+  | { readonly type: "archive"; readonly archive: ArchiveVerification }
+  | {
+      /** An item added to the store: a polled one (`recheck` false) or a held copy checked again. */
+      readonly type: "stored";
+      readonly item: SyncedItem;
+      readonly recheck: boolean;
+    };
+
 export interface SyncOptions extends FetchOptions {
+  /**
+   * The publisher's discovery document. Read it again (`discover`) before
+   * every sync: an item signed with a key added since it was read fails.
+   */
   discovery: Discovery;
+  /** The feed of `discovery` to sync (`selectFeed`). */
   feed: DiscoveryFeed;
   store: ItemStore;
   /** The state the last sync returned; null for the first. */
@@ -30,13 +75,16 @@ export interface SyncOptions extends FetchOptions {
   profiles?: VerifyContext["profiles"];
   maxPages?: number;
   /**
-   * Check again the held copies that are not verified, so an item that failed
-   * only because its archive or methodology could not be fetched is verified
-   * on a later sync and becomes effective. Default true. Each sync then
-   * fetches the archive of every date that still has an unverified copy (an
-   * item that really fails is checked again every time); pass false to skip.
+   * Check again the held `pending` copies (`store.pending()`): a copy that
+   * failed only because its archive or methodology could not be fetched, or
+   * its key was not in discovery yet, is verified on a later sync and becomes
+   * effective. Each sync then fetches the archive of every date that still
+   * has a pending copy. Copies whose own bytes failed are `rejected` and never
+   * checked again. Default true.
    */
   reverify?: boolean;
+  /** Called at each step, for progress display. A throw from it fails the sync. */
+  onEvent?: (event: SyncEvent) => void;
 }
 
 export interface SyncedItem {
@@ -44,6 +92,12 @@ export interface SyncedItem {
   readonly verification: ItemVerification;
   /** Problems binding it to its archived snapshot; empty when it bound or the archive was not checked. */
   readonly archiveProblems: readonly string[];
+  /** True when every check passed and it bound to its archive: it was stored as verified. */
+  readonly ok: boolean;
+  /** Every problem, one string each: `<check>: ...` and `archive: ...` (see `problemsOf`). */
+  readonly problems: readonly string[];
+  /** The status it was stored with. */
+  readonly status: CopyStatus;
   readonly added: AddResult;
 }
 
@@ -51,48 +105,104 @@ export interface SyncResult {
   /** The state to store for the next sync. */
   readonly state: PollState;
   readonly notModified: boolean;
+  /** False when `maxPages` stopped the poll early: sync again to read the rest. */
   readonly complete: boolean;
   /** Every item received, in order, with what happened to it. */
   readonly items: readonly SyncedItem[];
+  /**
+   * The items that became effective in this sync (`store.effective()` after,
+   * minus before): new verified items, held copies that passed a check
+   * again, and corrections. What to forward to a database or a queue.
+   */
+  readonly newlyEffective: readonly CadfItem[];
+  /** Ids that were effective before this sync and are not now (replaced by a correction, or conflicted). */
+  readonly noLongerEffective: readonly string[];
   readonly archives: readonly ArchiveVerification[];
-  /** Ids this sync flagged as conflicts for the first time. */
+  /** Ids this sync made conflicted: two verified copies with different bytes. */
   readonly newlyConflicted: readonly string[];
-  /** Ids of held copies that were unverified and passed this sync's re-check. */
+  /** Ids of held copies that were not verified and passed in this sync. */
   readonly upgraded: readonly string[];
   /**
    * This poll's page supersessions that no verified correction in the store
    * confirms with a signed `replaces` (`ItemStore.unconfirmedSupersessions`).
    * They retire nothing; one that stays here is worth a warning. Only this
-   * poll's pages: an earlier poll's entry still unconfirmed is listed by
-   * `store.unconfirmedSupersessions()`, which is what a recurring consumer
-   * warns from, so an idle run keeps warning.
+   * poll's pages: `store.unconfirmedSupersessions()` lists every one held.
    */
   readonly unconfirmedSupersessions: readonly Supersession[];
 }
 
+function statusOf(verification: ItemVerification, archiveProblems: readonly string[]): CopyStatus {
+  if (verification.ok) return archiveProblems.length === 0 ? "verified" : "pending";
+  return verification.retryable ? "pending" : "rejected";
+}
+
+/** `fetch` that reports each request and its response to `onEvent`. */
+export function observed(fetchImpl: FetchLike, onEvent: (event: SyncEvent) => void): FetchLike {
+  return async (url, init) => {
+    onEvent({ type: "request", url, conditional: "if-none-match" in init.headers });
+    try {
+      const response = await fetchImpl(url, init);
+      onEvent({ type: "response", url, status: response.status, error: null });
+      return response;
+    } catch (e) {
+      onEvent({
+        type: "response",
+        url,
+        status: null,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      throw e;
+    }
+  };
+}
+
 /**
  * Polls `feed`, verifies what it received, and adds it to `store`. An item
- * is added as verified only when `verifyItem` passed and, with
+ * is stored as verified only when `verifyItem` passed and, with
  * `checkArchive`, its archive binding did too. Throws `ConsumerError` when a
- * page cannot be read; nothing is added then, and the old state still holds.
+ * page cannot be read or `signal` aborts; nothing is added then, and the old
+ * state still holds.
  */
 export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
-  const fetchOptions: FetchOptions = options.fetch ? { fetch: options.fetch } : {};
-  const poll = await pollFeed(options.feed, options.state, {
+  const emit = options.onEvent ?? (() => {});
+  const fetchOptions: FetchOptions = {
+    fetch: options.onEvent ? observed(fetchOf(options), emit) : fetchOf(options),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+  };
+  const { store, feed } = options;
+  const poll = await pollFeed(feed, options.state, {
     ...fetchOptions,
     ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
   });
+  emit({ type: "polled", poll });
+
   const methodologies = options.methodologies ?? new MethodologyCache(fetchOptions);
   const context: VerifyContext = {
     discovery: options.discovery,
-    feed: options.feed,
+    feed,
     methodologies,
     ...(options.profiles ? { profiles: options.profiles } : {}),
   };
+  const polled = await Promise.all(poll.items.map((raw) => verifyItem(raw, context)));
+  // A held copy this poll served again is checked once, as a polled item.
+  const polledCanonical = new Set(
+    polled.flatMap((v) => (v.canonical === null ? [] : [v.canonical])),
+  );
   const recheck: JsonObject[] =
-    options.reverify === false ? [] : options.store.unverified().map((c) => c.raw);
+    options.reverify === false
+      ? []
+      : store
+          .pending()
+          .filter((c) => c.canonical === null || !polledCanonical.has(c.canonical))
+          .map((c) => c.raw);
+  const rechecked = await Promise.all(recheck.map((raw) => verifyItem(raw, context)));
   const raws = [...poll.items, ...recheck];
-  const verifications = await Promise.all(raws.map((raw) => verifyItem(raw, context)));
+  const verifications = [...polled, ...rechecked];
+  for (const [i, verification] of verifications.entries()) {
+    const raw = raws[i];
+    if (raw) emit({ type: "verified", raw, verification, recheck: i >= poll.items.length });
+  }
 
   const archiveProblems: string[][] = raws.map(() => []);
   const archives: ArchiveVerification[] = [];
@@ -106,47 +216,62 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       else byDate.set(date, [i]);
     }
     for (const [date, indexes] of [...byDate].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      const archive = await verifyArchive(options.feed, date, {
+      throwIfAborted(fetchOptions, feed.feed_url);
+      const archive = await verifyArchive(feed, date, {
         ...fetchOptions,
         discovery: options.discovery,
         methodologies,
         ...(options.profiles ? { profiles: options.profiles } : {}),
-        bind: indexes.map((i) => raws[i] as JsonObject),
+        bind: indexes.map((i) => raws[i]),
       });
       archives.push(archive);
+      emit({ type: "archive", archive });
       for (const [k, i] of indexes.entries())
         archiveProblems[i]?.push(...(archive.bindings[k]?.problems ?? ["not bound"]));
     }
   }
+  // An abort mid-sync failed fetches: storing those copies as pending would be noise.
+  if (options.signal?.aborted) throw new ConsumerError("sync aborted", feed.feed_url);
 
-  options.store.addSupersessions(poll.supersessions);
+  const before = new Set(store.effective().map((c) => c.itemId));
+  store.addSupersessions(poll.supersessions);
   const newlyConflicted: string[] = [];
-  const items = poll.items.map((raw, i): SyncedItem => {
+  const upgraded: string[] = [];
+  const synced = raws.map((raw, i): SyncedItem => {
     const verification = verifications[i] as ItemVerification;
     const problems = archiveProblems[i] ?? [];
-    const added = options.store.add(raw, { verified: verification.ok && problems.length === 0 });
-    if (added.newlyConflicted && added.item_id !== null) newlyConflicted.push(added.item_id);
-    return { raw, verification, archiveProblems: problems, added };
+    const status = statusOf(verification, problems);
+    const added = store.add(raw, { status });
+    if (added.newlyConflicted && added.itemId !== null) newlyConflicted.push(added.itemId);
+    if (added.upgraded && added.itemId !== null) upgraded.push(added.itemId);
+    const item: SyncedItem = {
+      raw,
+      verification,
+      archiveProblems: problems,
+      ok: status === "verified",
+      problems: problemsOf(verification, problems),
+      status,
+      added,
+    };
+    emit({ type: "stored", item, recheck: i >= poll.items.length });
+    return item;
   });
-  const upgraded: string[] = [];
-  for (const [k, raw] of recheck.entries()) {
-    const i = poll.items.length + k;
-    if (!(verifications[i]?.ok && archiveProblems[i]?.length === 0)) continue;
-    const added = options.store.add(raw, { verified: true });
-    if (added.upgraded && added.item_id !== null) upgraded.push(added.item_id);
-  }
-  const unconfirmed = options.store.unconfirmedSupersessions();
-  const unconfirmedSupersessions = poll.supersessions.filter((s) =>
-    unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by),
-  );
+
+  const after = store.effective();
+  const afterIds = new Set(after.map((c) => c.itemId));
+  const unconfirmed = store.unconfirmedSupersessions();
   return {
     state: poll.state,
     notModified: poll.notModified,
     complete: poll.complete,
-    items,
+    items: synced.slice(0, poll.items.length),
+    newlyEffective: after.filter((c) => !before.has(c.itemId)).map((c) => c.item),
+    noLongerEffective: [...before].filter((id) => !afterIds.has(id)),
     archives,
     newlyConflicted,
     upgraded,
-    unconfirmedSupersessions,
+    unconfirmedSupersessions: poll.supersessions.filter((s) =>
+      unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by),
+    ),
   };
 }

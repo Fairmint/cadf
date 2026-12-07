@@ -12,7 +12,6 @@ import type { DiscoveryFeed, Supersession } from "../core/types.js";
 import {
   ConsumerError,
   type FetchOptions,
-  fetchOf,
   getJson,
   isJsonObject,
   type JsonObject,
@@ -103,7 +102,6 @@ export async function pollFeed(
   state: PollState | null,
   options?: PollOptions,
 ): Promise<FeedPoll> {
-  const fetchImpl = fetchOf(options);
   const from = state ?? initialPollState();
   if (!CURSOR_RE.test(from.cursor))
     throw new ConsumerError("stored cursor is not a cursor", feed.feed_url);
@@ -115,7 +113,7 @@ export async function pollFeed(
   for (;;) {
     const url = pageUrl(feed.feed_url, cursor);
     const conditional = pages === 0 && from.etag !== null ? { "if-none-match": from.etag } : {};
-    const got = await getJson(fetchImpl, url, conditional);
+    const got = await getJson(url, options, conditional);
     pages++;
     if (!got) {
       if (pages === 1 && from.etag !== null)

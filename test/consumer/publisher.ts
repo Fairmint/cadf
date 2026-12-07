@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import type { FetchLike, FetchResponse, JsonObject } from "../../src/consumer/index.js";
 import { sha256Hex, utf8 } from "../../src/core/bytes.js";
 import { canonicalize, type JsonValue, parseStrictJson } from "../../src/core/canonical-json.js";
-import { signItem } from "../../src/core/item.js";
+import { itemLeafHash, signItem } from "../../src/core/item.js";
 import { ed25519SeedSigner } from "../../src/core/signing.js";
 import type { CadfItem } from "../../src/core/types.js";
 
@@ -43,6 +43,21 @@ export async function resign(item: JsonObject): Promise<JsonObject> {
   );
   const signer = ed25519SeedSigner(key.key_id as string, seed);
   return (await signItem(item as unknown as CadfItem, signer)) as unknown as JsonObject;
+}
+
+/**
+ * A second item under `item`'s id with another value that passes every check
+ * of its own (a one-leaf tree under the same declaration id, re-signed): what
+ * a publisher that signs two items under one id serves. Only the archive
+ * tells it from the real one.
+ */
+export async function equivocate(item: JsonObject, value: string): Promise<JsonObject> {
+  const evidence = item.evidence as JsonObject;
+  const anchor = evidence.anchor as JsonObject;
+  const oneLeaf = { ...anchor, tree_size: "1", leaf_index: "0", inclusion_path: [] };
+  const draft = { ...item, value, evidence: { ...evidence, anchor: oneLeaf } };
+  const root = itemLeafHash(draft as unknown as CadfItem, anchor.leaf_salt as string);
+  return resign({ ...draft, evidence: { ...evidence, anchor: { ...oneLeaf, merkle_root: root } } });
 }
 
 export interface FakePublisher {

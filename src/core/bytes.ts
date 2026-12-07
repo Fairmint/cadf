@@ -65,7 +65,8 @@ export function fromBase64(text: string): Uint8Array {
     if (o < out.length) out[o++] = (n >> 8) & 255;
     if (o < out.length) out[o++] = n & 255;
   }
-  if (toBase64(out) !== text) throw new Error("non-canonical base64: the padding bits must be zero");
+  if (toBase64(out) !== text)
+    throw new Error("non-canonical base64: the padding bits must be zero");
   return out;
 }
 

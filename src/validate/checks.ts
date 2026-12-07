@@ -276,6 +276,40 @@ export function snapshotChainErrors(
 }
 
 /**
+ * VERIFY "Check a snapshot" step 4, the correction chain (SPEC 8): each item
+ * of a revision 2 or later snapshot `replaces` the latest earlier revision's
+ * id for the same metric and dimensions, an id that one of `previous` (the
+ * date's earlier snapshots, in revision order) holds. Without this, a
+ * correction that skips a revision leaves two revisions of one value
+ * effective at once.
+ */
+export function snapshotCorrectionErrors(
+  s: ArchiveSnapshot,
+  previous: readonly ArchiveSnapshot[],
+): string[] {
+  if (previous.length === 0) return [];
+  const latest = new Map<string, string>();
+  for (const p of previous)
+    for (const item of p.items) {
+      const rev = parseRevision(item.item_id);
+      if (rev) latest.set(rev.base, item.item_id);
+    }
+  const errors: string[] = [];
+  for (const item of s.items) {
+    const rev = parseRevision(item.item_id);
+    if (!rev) continue;
+    const expected = latest.get(rev.base);
+    if (expected === undefined)
+      errors.push(`${item.item_id} corrects an item that no earlier snapshot of the date holds`);
+    else if (item.replaces !== expected)
+      errors.push(
+        `${item.item_id} replaces ${item.replaces ?? "nothing"}; the latest earlier revision is ${expected}`,
+      );
+  }
+  return errors;
+}
+
+/**
  * Binds a served item to the archived snapshot its anchor names: the anchor
  * carries the declaration's root, tree size, update id, record time and mode,
  * the snapshot is archived under the item's date, and the archive holds an

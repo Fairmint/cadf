@@ -128,7 +128,7 @@ describe("pollFeed", () => {
   it("starts at start, follows next while has_more, and returns the cursor to store", async () => {
     const { publisher, feed } = await setup();
     const first = await pollFeed(feed, null, { fetch: publisher.fetch });
-    expect(first.items.map((i) => i.item_id)).toEqual(exampleItems().map((i) => i.item_id));
+    expect(first.items.map((i) => i.itemId)).toEqual(exampleItems().map((i) => i.itemId));
     expect(first.pages).toBe(3);
     expect(first.state).toEqual({ cursor: "i6", etag: null });
     expect(first.supersessions).toHaveLength(1);
@@ -279,7 +279,10 @@ describe("verifyItem", () => {
     expect(v.checks.methodology.problems.join()).toMatch(/does not resolve/);
 
     const ok = await setup();
-    const unit = await verifyItem({ ...item(exampleItems(), 0), unit: "usd" }, ok.context);
+    const unit = await verifyItem(
+      await resign({ ...item(exampleItems(), 0), unit: "usd" }),
+      ok.context,
+    );
     expect(unit.checks.methodology.problems.join()).toMatch(/unit usd/);
   });
 
@@ -419,7 +422,7 @@ describe("syncFeed", () => {
     expect(run.items.every((i) => i.verification.ok && i.archiveProblems.length === 0)).toBe(true);
     expect(run.items.map((i) => i.added.outcome)).toEqual(Array(6).fill("added"));
     expect(run.unconfirmedSupersessions).toEqual([]);
-    const effective = store.effective().map((i) => i.item_id);
+    const effective = store.effective().map((i) => i.itemId);
     const replaced = "example-equity:example.com/companies_onboarded_count:all:2026-12-31";
     expect(effective).toHaveLength(5);
     expect(effective).not.toContain(replaced);
@@ -462,7 +465,7 @@ describe("syncFeed after a network failure", () => {
     const first = await syncFeed({ discovery, feed, store, state: null, fetch: flaky });
     expect(first.items.every((i) => i.archiveProblems.length > 0)).toBe(true);
     expect(store.effective()).toEqual([]);
-    expect(store.unverified()).toHaveLength(6);
+    expect(store.pending()).toHaveLength(6);
 
     // Still down: nothing changes, and nothing is lost.
     const stillDown = await syncFeed({ discovery, feed, store, state: first.state, fetch: flaky });
@@ -472,14 +475,14 @@ describe("syncFeed after a network failure", () => {
     const later = await syncFeed({ discovery, feed, store, state: stillDown.state, fetch: flaky });
     expect(later.items).toEqual([]);
     expect(later.upgraded).toHaveLength(6);
-    expect(store.unverified()).toEqual([]);
+    expect(store.pending()).toEqual([]);
     expect(store.effective()).toHaveLength(5);
   });
 
   it("reverify: false leaves unverified copies alone", async () => {
     const { publisher, discovery, feed } = await setup();
     const store = new ItemStore();
-    for (const raw of exampleItems()) store.add(raw, { verified: false });
+    for (const raw of exampleItems()) store.add(raw, { status: "pending" });
     const run = await syncFeed({
       discovery,
       feed,
@@ -495,7 +498,7 @@ describe("syncFeed after a network failure", () => {
       feed,
       store: (() => {
         const s = new ItemStore();
-        for (const raw of exampleItems()) s.add(raw, { verified: false });
+        for (const raw of exampleItems()) s.add(raw, { status: "pending" });
         return s;
       })(),
       state: run.state,
@@ -516,29 +519,29 @@ describe("ItemStore unverified corrections", () => {
 
   it("an unverified correction does not retire a verified item", () => {
     const store = new ItemStore();
-    store.add(original(), { verified: true });
-    store.add(correction(), { verified: false });
+    store.add(original(), { status: "verified" });
+    store.add(correction(), { status: "pending" });
     expect(store.replacementsOf(original().item_id as string)).toEqual([]);
-    expect(store.effective().map((i) => i.item_id)).toEqual([original().item_id]);
+    expect(store.effective().map((i) => i.itemId)).toEqual([original().item_id]);
   });
 
   it("a supersession naming an unverified held item retires nothing, until it verifies", () => {
     const store = new ItemStore();
     const id = original().item_id as string;
-    store.add(original(), { verified: true });
-    store.add(correction(), { verified: false });
+    store.add(original(), { status: "verified" });
+    store.add(correction(), { status: "pending" });
     store.addSupersessions([{ item_id: id, replaced_by: `${id}:r2` }]);
-    expect(store.effective().map((i) => i.item_id)).toEqual([id]);
-    expect(store.add(correction(), { verified: true }).upgraded).toBe(true);
-    expect(store.effective().map((i) => i.item_id)).toEqual([`${id}:r2`]);
+    expect(store.effective().map((i) => i.itemId)).toEqual([id]);
+    expect(store.add(correction(), { status: "verified" }).upgraded).toBe(true);
+    expect(store.effective().map((i) => i.itemId)).toEqual([`${id}:r2`]);
   });
 
   it("a replay upgrades an unverified copy but never downgrades a verified one", () => {
     const store = new ItemStore();
-    store.add(original(), { verified: false });
-    expect(store.add(original(), { verified: true }).upgraded).toBe(true);
-    expect(store.add(original(), { verified: false }).upgraded).toBe(false);
-    expect(store.copiesOf(original().item_id as string)[0]?.verified).toBe(true);
+    store.add(original(), { status: "pending" });
+    expect(store.add(original(), { status: "verified" }).upgraded).toBe(true);
+    expect(store.add(original(), { status: "pending" }).upgraded).toBe(false);
+    expect(store.copiesOf(original().item_id as string)[0]?.status).toBe("verified");
   });
 });
 
@@ -549,7 +552,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
     const raw = first();
     const value = raw.value;
     const store = new ItemStore();
-    store.add(raw, { verified: true });
+    store.add(raw, { status: "verified" });
     const [held] = store.effective();
     const canonical = held?.canonical;
     raw.value = "999";
@@ -557,16 +560,16 @@ describe("ItemStore holds its own frozen snapshot", () => {
     (raw.dimensions as JsonObject).changed = "x";
     const [after] = store.effective();
     expect(after?.raw.value).toEqual(value);
-    expect(after?.item_id).toBe(first().item_id);
+    expect(after?.itemId).toBe(first().item_id);
     expect(after?.raw.dimensions).toEqual(first().dimensions);
     expect(after?.canonical).toBe(canonical);
     // The original bytes are still a replay, not a conflict.
-    expect(store.add(first(), { verified: true }).outcome).toBe("replay");
+    expect(store.add(first(), { status: "verified" }).outcome).toBe("replay");
   });
 
   it("what a read returns cannot change the store", () => {
     const store = new ItemStore();
-    store.add(first(), { verified: false });
+    store.add(first(), { status: "pending" });
     const id = first().item_id as string;
     const [copyHeld] = store.copiesOf(id);
     if (!copyHeld) throw new Error("not held");
@@ -577,13 +580,13 @@ describe("ItemStore holds its own frozen snapshot", () => {
       (copyHeld.raw as JsonObject).value = "999";
     }).toThrow(TypeError);
     expect(() => {
-      (copyHeld as { verified: boolean }).verified = true;
+      (copyHeld as { status: string }).status = "verified";
     }).toThrow(TypeError);
     (store.copiesOf(id) as unknown as unknown[]).length = 0;
-    (store.unverified() as unknown[]).length = 0;
+    (store.pending() as unknown[]).length = 0;
     (store.conflicts() as Set<string>).add(id);
     expect(store.copiesOf(id)).toHaveLength(1);
-    expect(store.unverified()).toHaveLength(1);
+    expect(store.pending()).toHaveLength(1);
     expect(store.conflicts().has(id)).toBe(false);
     const state = store.toJSON();
     expect(() => {
@@ -594,7 +597,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
 
   it("a store from fromJSON holds frozen snapshots too", () => {
     const store = new ItemStore();
-    store.add(first(), { verified: true });
+    store.add(first(), { status: "verified" });
     const state = JSON.parse(JSON.stringify(store.toJSON())) as ReturnType<ItemStore["toJSON"]>;
     const restored = ItemStore.fromJSON(state);
     (state.items[0]?.item as JsonObject).value = "999";
@@ -606,7 +609,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
   it("a key named __proto__ stays a plain key in the snapshot", () => {
     const raw = JSON.parse('{"item_id":"x","__proto__":{"polluted":true}}') as JsonObject;
     const store = new ItemStore();
-    store.add(raw, { verified: false });
+    store.add(raw, { status: "pending" });
     const [held] = store.copiesOf("x");
     expect(Object.getPrototypeOf(held?.raw)).toBe(Object.prototype);
     expect(Object.keys(held?.raw ?? {})).toContain("__proto__");
@@ -615,7 +618,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
   it("a cyclic object is not held", () => {
     const raw: JsonObject = { item_id: "x" };
     raw.self = raw;
-    expect(new ItemStore().add(raw, { verified: true }).outcome).toBe("invalid");
+    expect(new ItemStore().add(raw, { status: "verified" }).outcome).toBe("invalid");
   });
 
   it("a value JSON text cannot carry is not held", () => {
@@ -650,7 +653,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
     ];
     for (const [name, input] of bad) {
       const store = new ItemStore();
-      expect(store.add(input as JsonValue, { verified: true }).outcome, name).toBe("invalid");
+      expect(store.add(input as JsonValue, { status: "verified" }).outcome, name).toBe("invalid");
       expect(store.size, name).toBe(0);
     }
   });
@@ -658,7 +661,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
   it("a null-prototype object is held as a plain object", () => {
     const raw = Object.assign(Object.create(null) as JsonObject, { item_id: "x", v: "1" });
     const store = new ItemStore();
-    expect(store.add(raw, { verified: true }).outcome).toBe("added");
+    expect(store.add(raw, { status: "verified" }).outcome).toBe("added");
     expect(Object.getPrototypeOf(store.copiesOf("x")[0]?.raw)).toBe(Object.prototype);
   });
 
@@ -666,10 +669,10 @@ describe("ItemStore holds its own frozen snapshot", () => {
     const store = new ItemStore();
     // An item with a canonical form, and two with none (JSON numbers): one
     // conflicted beside a canonical copy, one alone.
-    for (const raw of exampleItems()) store.add(raw, { verified: true });
+    for (const raw of exampleItems()) store.add(raw, { status: "verified" });
     const id = first().item_id as string;
-    store.add({ ...first(), n: 1.5, zero: -0, list: [1, "a", null, true] }, { verified: false });
-    store.add({ item_id: "numbers", n: 1e21, list: [[], {}] }, { verified: false });
+    store.add({ ...first(), n: 1.5, zero: -0, list: [1, "a", null, true] }, { status: "pending" });
+    store.add({ item_id: "numbers", n: 1e21, list: [[], {}] }, { status: "pending" });
     store.addSupersessions([{ item_id: id, replaced_by: "numbers" }]);
     const text = JSON.stringify(store.toJSON());
     const restored = ItemStore.fromJSON(JSON.parse(text) as ItemStoreState);
@@ -681,13 +684,13 @@ describe("ItemStore holds its own frozen snapshot", () => {
         before.map((c) => JSON.stringify(c.raw)),
       );
       expect(after.map((c) => c.canonical)).toEqual(before.map((c) => c.canonical));
-      expect(after.map((c) => c.verified)).toEqual(before.map((c) => c.verified));
+      expect(after.map((c) => c.status)).toEqual(before.map((c) => c.status));
     }
     expect([...restored.conflicts()].sort()).toEqual([...store.conflicts()].sort());
     // Every restored copy is a replay of the bytes it was restored from.
     for (const { item } of store.toJSON().items)
       expect(
-        restored.add(JSON.parse(JSON.stringify(item)) as JsonValue, { verified: false }).outcome,
+        restored.add(JSON.parse(JSON.stringify(item)) as JsonValue, { status: "pending" }).outcome,
       ).toBe("replay");
   });
 
@@ -695,7 +698,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
     const { publisher, discovery, feed } = await setup();
     const store = new ItemStore();
     const raws = exampleItems();
-    for (const raw of raws) store.add(raw, { verified: false });
+    for (const raw of raws) store.add(raw, { status: "pending" });
     // Tampering with the caller's objects after add cannot reach the store:
     // the re-check verifies the held bytes, which are the publisher's.
     for (const raw of raws) raw.value = "999";
@@ -720,15 +723,15 @@ describe("ItemStore page supersessions", () => {
 
   it("a supersession naming a verified item that does not replace the retired one retires nothing", () => {
     const store = new ItemStore();
-    store.add(a(), { verified: true });
-    store.add(b(), { verified: true });
+    store.add(a(), { status: "verified" });
+    store.add(b(), { status: "verified" });
     const unsigned = { item_id: a().item_id as string, replaced_by: b().item_id as string };
     store.addSupersessions([unsigned]);
     expect(store.replacementsOf(a().item_id as string)).toEqual([]);
-    expect(store.effective().map((i) => i.item_id)).toContain(a().item_id);
+    expect(store.effective().map((i) => i.itemId)).toContain(a().item_id);
     expect(store.unconfirmedSupersessions()).toEqual([unsigned]);
     const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
-    expect(restored.effective().map((i) => i.item_id)).toContain(a().item_id);
+    expect(restored.effective().map((i) => i.itemId)).toContain(a().item_id);
     expect(restored.unconfirmedSupersessions()).toEqual([unsigned]);
   });
 
@@ -737,20 +740,20 @@ describe("ItemStore page supersessions", () => {
     const correction = items.find((i) => typeof i.replaces === "string");
     if (!correction) throw new Error("no correction");
     const store = new ItemStore();
-    for (const i of items) store.add(i, { verified: true });
+    for (const i of items) store.add(i, { status: "verified" });
     const other = items.find((i) => i !== correction && i.item_id !== correction.replaces);
     if (!other) throw new Error("no other item");
     store.addSupersessions([
       { item_id: other.item_id as string, replaced_by: correction.item_id as string },
     ]);
-    expect(store.effective().map((i) => i.item_id)).toContain(other.item_id);
-    expect(store.effective().map((i) => i.item_id)).not.toContain(correction.replaces);
+    expect(store.effective().map((i) => i.itemId)).toContain(other.item_id);
+    expect(store.effective().map((i) => i.itemId)).not.toContain(correction.replaces);
     expect(store.unconfirmedSupersessions()).toHaveLength(1);
   });
 
   it("a supersession the signed correction confirms is not reported", () => {
     const store = new ItemStore();
-    for (const i of exampleItems()) store.add(i, { verified: true });
+    for (const i of exampleItems()) store.add(i, { status: "verified" });
     const correction = exampleItems().find((i) => typeof i.replaces === "string");
     if (!correction) throw new Error("no correction");
     store.addSupersessions([
@@ -795,7 +798,7 @@ describe("verifyArchive checks the document and every archived item", () => {
         fetch: publisher.fetch,
       });
       expect(again.upgraded).toEqual([]);
-      expect(store.unverified()).toHaveLength(6);
+      expect(store.pending()).toHaveLength(6);
     }
   });
 
