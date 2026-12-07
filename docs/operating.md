@@ -27,7 +27,9 @@ export default { fetch: createFeedHandler(host, { basePath: "/cadf" }) };
 
 `createFeedHandler` answers GET and HEAD (405 otherwise), checks request syntax, answers 404
 `not_found` for any other path, and turns every refusal into a `{ "error", "message" }` JSON body
-with its status. A framework that falls through to its own routes calls
+with its status. With `{ cors: true }` it also lets browsers on any origin read the feed (it allows
+any origin, exposes `ETag` and answers the `OPTIONS` preflight of a conditional GET); leave it off
+when the host or a CDN sets CORS itself. A framework that falls through to its own routes calls
 `routeFeedRequest(host, { path, query, ifNoneMatch })` instead, which answers `null` for a path
 that is not a feed route. Each route is also a handler a host can call itself; the last argument is
 the request's `If-None-Match` header (`request.headers.get("if-none-match")`):

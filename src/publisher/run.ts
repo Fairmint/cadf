@@ -226,12 +226,7 @@ async function stepDecide(
         `correction of ${series}: the rule holds it (${result.decision.reason}); nothing to correct`,
       );
     }
-    if (!result.release || result.decision.published_value === null) {
-      if (key.revision > 1) {
-        throw new PublisherError(`correction of ${series}: the rule leaves it absent`);
-      }
-      continue;
-    }
+    if (!result.release || result.decision.published_value === null) continue;
     const item: HashedItem = {
       item_id: makeItemId({
         feedId: m.feed_id,

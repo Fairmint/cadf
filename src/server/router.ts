@@ -13,6 +13,7 @@
  */
 import { MAX_PAGE_SIZE } from "./config.js";
 import { type FeedHost, FeedHttpError, type FeedServerContext } from "./context.js";
+import { CURSOR_RE } from "./cursor.js";
 import {
   archiveResponse,
   discoveryResponse,
@@ -22,16 +23,10 @@ import {
   methodologyResponse,
 } from "./handlers.js";
 import { CONTENT_TYPE } from "./http.js";
+import { isMethodologyName } from "./sources.js";
 import { isCalendarDate } from "./time.js";
 
-const SINCE_RE = /^[A-Za-z0-9_-]{1,512}$/;
-const METHODOLOGY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const LIMIT_RE = /^[0-9]{1,4}$/;
-
-/** True for a name `/methodology/<name>` can serve (SPEC.md 10). */
-export function isMethodologyName(name: string): boolean {
-  return METHODOLOGY_NAME_RE.test(name);
-}
 
 /**
  * The `since` and `limit` of a feed page request, checked: `since` is at most
@@ -42,7 +37,8 @@ export function parseFeedQuery(query: URLSearchParams): { since?: string; limit?
   const out: { since?: string; limit?: number } = {};
   const since = query.get("since");
   if (since !== null) {
-    if (!SINCE_RE.test(since)) throw new FeedHttpError(400, "invalid_cursor", "since is malformed");
+    if (!CURSOR_RE.test(since))
+      throw new FeedHttpError(400, "invalid_cursor", "since is malformed");
     out.since = since;
   }
   const limit = query.get("limit");
@@ -150,12 +146,32 @@ export interface FeedHandlerOptions {
    * `https://example.com/cadf`. Default: the root.
    */
   basePath?: string;
+  /**
+   * Let a browser on any origin read the feed: every response allows any
+   * origin and exposes `ETag`, and a CORS preflight (`OPTIONS`) is answered.
+   * The feed is public and read without credentials, so `*` is safe. Default
+   * false: a host that sets CORS itself (or serves no browser) leaves it off.
+   */
+  cors?: boolean;
 }
+
+const CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-expose-headers": "ETag",
+};
+
+const PREFLIGHT_HEADERS = {
+  ...CORS_HEADERS,
+  "access-control-allow-methods": "GET, HEAD",
+  "access-control-allow-headers": "If-None-Match",
+  "access-control-max-age": "86400",
+};
 
 /**
  * A Fetch API handler for every public route of `host`: GET and HEAD only
  * (405 otherwise), 404 `not_found` for any other path, and a JSON error body
- * for a refused request.
+ * for a refused request. An error that is not a refusal (a reader that
+ * cannot reach its database) rejects, and the runtime answers 500.
  */
 export function createFeedHandler(
   host: FeedHost | FeedServerContext,
@@ -165,7 +181,8 @@ export function createFeedHandler(
   if (basePath !== "" && !basePath.startsWith("/")) {
     throw new TypeError(`basePath must start with "/": ${basePath}`);
   }
-  return async (request) => {
+  const cors = options.cors === true;
+  const serve = async (request: Request): Promise<Response> => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return errorResponse(405, "method_not_allowed", "only GET and HEAD are served", {
         allow: "GET, HEAD",
@@ -186,5 +203,14 @@ export function createFeedHandler(
       return new Response(null, { status: out.status, headers: out.headers });
     }
     return out;
+  };
+  if (!cors) return serve;
+  return async (request) => {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: PREFLIGHT_HEADERS });
+    }
+    const res = await serve(request);
+    for (const [name, value] of Object.entries(CORS_HEADERS)) res.headers.set(name, value);
+    return res;
   };
 }

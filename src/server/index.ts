@@ -70,7 +70,6 @@ export {
   type FeedHandlerOptions,
   type FeedRequest,
   feedErrorResponse,
-  isMethodologyName,
   parseFeedQuery,
   routeFeedRequest,
 } from "./router.js";
@@ -80,6 +79,7 @@ export {
   activeKeyFor,
   type BundledMethodology,
   bundledMethodologyFrom,
+  isMethodologyName,
   methodologyText,
   signingKeys,
 } from "./sources.js";

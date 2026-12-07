@@ -85,6 +85,38 @@ describe("createFeedHandler", () => {
   });
 });
 
+describe("createFeedHandler with cors", () => {
+  const url = (path: string) => `${ORIGIN}${path}`;
+
+  it("lets a browser on another origin read documents, ETags and errors", async () => {
+    const handler = createFeedHandler(context, { cors: true });
+    for (const path of [`/${FEED_ID}/feed.json`, "/nope"]) {
+      const res = await handler(new Request(url(path), { headers: { origin: "https://a.test" } }));
+      expect(res.headers.get("access-control-allow-origin"), path).toBe("*");
+      expect(res.headers.get("access-control-expose-headers"), path).toBe("ETag");
+    }
+  });
+
+  it("answers the preflight a conditional GET needs", async () => {
+    const res = await createFeedHandler(context, { cors: true })(
+      new Request(url(`/${FEED_ID}/feed.json`), {
+        method: "OPTIONS",
+        headers: { "access-control-request-headers": "if-none-match" },
+      }),
+    );
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-methods")).toBe("GET, HEAD");
+    expect(res.headers.get("access-control-allow-headers")).toBe("If-None-Match");
+  });
+
+  it("sets no CORS header and refuses OPTIONS unless asked", async () => {
+    const handler = createFeedHandler(context);
+    const res = await handler(new Request(url(`/${FEED_ID}/feed.json`)));
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    expect((await handler(new Request(url("/"), { method: "OPTIONS" }))).status).toBe(405);
+  });
+});
+
 describe("routeFeedRequest", () => {
   it("answers null for a path that is not a feed route, so a framework can fall through", async () => {
     const query = new URLSearchParams();

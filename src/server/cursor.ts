@@ -10,7 +10,7 @@ import { isCalendarDate, isUtcTimestamp } from "./time.js";
 
 export const START_CURSOR = "start";
 
-const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
+export const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
 const BODY_RE =
   /^v1\|(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|(\d{4}-\d{2}-\d{2})\|([1-9]\d{0,8})\|(-1|0|[1-9]\d{0,8})$/;
 
