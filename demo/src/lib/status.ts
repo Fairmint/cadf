@@ -1,7 +1,8 @@
 /**
  * The page's one-line verdict. It reads what the store holds now, not only
  * the last run: a later poll that brings nothing new still reports items that
- * never verified, ids in conflict and checks that did not run.
+ * never verified, unreadable items an earlier run received (the store keeps
+ * none of them), ids in conflict and checks that did not run.
  */
 import { plural } from "./format";
 import { type ConsumerSession, checkCoverage } from "./session";
@@ -18,6 +19,8 @@ export function feedStatus(session: ConsumerSession | null, busy: boolean): Feed
     return { color: "gray", label: "Verification" };
   const unverified = session.store.unverified().length;
   if (unverified > 0) return { color: "red", label: `${plural(unverified, "item")} not verified` };
+  if (session.runs.some((r) => r.counts.invalid > 0))
+    return { color: "red", label: "Unreadable items received" };
   if (lastRun.outcome === "fail" || lastRun.steps.some((s) => s.status === "fail"))
     return { color: "red", label: "Verification failed" };
   const warned =

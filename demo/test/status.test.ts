@@ -25,6 +25,23 @@ describe("feedStatus", () => {
     expect(feedStatus(session, false).color).toBe("teal");
   });
 
+  it("keeps reporting an unreadable item after a poll that brings nothing new", async () => {
+    const pub = fakePublisher();
+    const first = pub.items[0];
+    if (!first) throw new Error("no items");
+    const { item_id: _, ...noId } = first;
+    pub.items[0] = noId as typeof first;
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    expect(run.counts.invalid).toBe(1);
+    const quiet = await session.run("again");
+    expect(quiet.counts.invalid).toBe(0);
+    expect(feedStatus(session, false)).toEqual({
+      color: "red",
+      label: "Unreadable items received",
+    });
+  });
+
   it("keeps reporting a tampered copy after a poll that brings nothing new", async () => {
     const pub = fakePublisher();
     const session = new ConsumerSession(BASE, null, pub.fetch);
