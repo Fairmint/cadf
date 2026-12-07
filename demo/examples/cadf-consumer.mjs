@@ -1,36 +1,20 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * A complete CADF consumer: pull, verify and store one feed. Run it once a
- * day (cron, a scheduled job); each run reads only what was published since
- * the last one.
+ * A complete CADF consumer: pull, verify and store one feed. Run it once a day
+ * with `node cadf-consumer.mjs` (Node.js 22 or later); each run reads only what
+ * was published since the last one.
  *
- *   npm install @fairmint/cadf
- *   node cadf-consumer.mjs
+ * Optional settings: CADF_BASE_URL (the publisher), CADF_FEED_ID (may be empty
+ * when the publisher lists one feed), CADF_DATA_DIR (default ./cadf-data). That
+ * directory holds state.json (the cursor and the item store, per base URL and
+ * feed_id) and items.jsonl (one line per item once it verifies, append-only).
  *
- * Node.js 22 or later. Configuration (all optional):
- *   CADF_BASE_URL   the publisher's base URL (its discovery document is under it)
- *   CADF_FEED_ID    the feed to follow; may be empty when the publisher lists one feed
- *   CADF_DATA_DIR   where the cursor, the store and the output go (default ./cadf-data)
- *
- * What it writes, in CADF_DATA_DIR:
- *   state.json   per base URL and feed_id: the poll cursor (and ETag) and the item store
- *   items.jsonl  one line per item when it first verifies (new, or a held copy that failed
- *                earlier, say on a network error, and passed later), append-only, with
- *                item_id and replaces
- *
- * Exit code 0 when every held item is verified and no item_id is in conflict;
- * 1 when an item failed a check in this run, a held copy is still not verified
- * (each run checks those again), or an item_id was served with two different
- * contents (a conflict); 2 when the feed could not be read (the stored cursor
- * is then unchanged, so the next run retries safely).
- *
- * The store keeps every copy it received and never drops one. A copy that failed
- * on a network error passes on a later run; one that is invalid for good (a bad
- * signature, a value that does not match its archived snapshot, a tampered copy)
- * or an item_id in conflict never does, so every later run exits 1 too, naming
- * it, until the publisher's problem is resolved and this feed's entry is removed
- * from state.json (the next run then polls the feed from the start again).
+ * Exit code 0 when every held item is verified and none is in conflict; 2 when
+ * the feed could not be read (the cursor is unchanged, so a retry is safe); 1
+ * otherwise. A held copy that failed is checked again on every run; one that is
+ * invalid for good keeps every run at 1 until its feed's entry is removed from
+ * state.json, which polls the feed from the start again.
  */
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";

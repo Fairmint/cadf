@@ -6,32 +6,9 @@
 
 export type SourceKind = "devnet" | "mainnet" | "custom";
 
-export interface Preset {
-  readonly kind: Exclude<SourceKind, "custom">;
-  readonly label: string;
-  /** Null while the network has no public feed. */
-  readonly baseUrl: string | null;
-  readonly note: string;
-}
-
 export const DEVNET_BASE_URL = "https://apiv2.dev.fairmint.co/cadf";
 
-export const PRESETS: readonly Preset[] = [
-  {
-    kind: "devnet",
-    label: "DevNet",
-    baseUrl: DEVNET_BASE_URL,
-    note: "Fairmint's public DevNet feed",
-  },
-  {
-    kind: "mainnet",
-    label: "MainNet",
-    baseUrl: null,
-    note: "Not live yet",
-  },
-];
-
-/** The source the page reads: a preset, or any publisher's base URL. */
+/** The source the page reads: DevNet, MainNet, or any publisher's base URL. */
 export interface Source {
   readonly kind: SourceKind;
   /** Empty for MainNet (not live) and for a custom source with no valid URL. */

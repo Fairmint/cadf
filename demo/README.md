@@ -5,17 +5,13 @@ store it. It runs `@fairmint/cadf/consumer` in the browser against a public feed
 and each HTTP request, then gives the code to do the same. It reads only what the feed serves to
 anyone: no sign-in, no private data.
 
-Built with [Mantine](https://mantine.dev) and its charts (Recharts), with no custom CSS.
-
 | Part | What it shows |
 | --- | --- |
-| Metrics | One card per metric (and set of dimensions): the latest verified value and a sparkline. A card opens the metric's chart, its values by date and, for the picked date, the release (held state, next release), every check, the Canton anchor (as served) and the item as served. Only effective items count: verified, not in conflict, not replaced by a correction. |
-| Verification (the status button) | The consumer's steps, live: discovery, the feed and its signing keys, a poll from `start` following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`), the cursor stored, each with its HTTP requests. "Poll again" polls from the stored cursor; "Re-read from start" shows replays skipped. Each run re-checks held copies that failed earlier, as `syncFeed` does. |
-| Code | [`examples/cadf-consumer.mjs`](examples/cadf-consumer.mjs), a complete Node.js consumer (cursor and store in a file keyed by base URL and `feed_id`, JSONL output with `item_id` and `replaces`), a browser snippet, and `cadf validate`. |
+| Metrics tab | One card per metric: its latest verified value and a sparkline. A card opens the metric's chart, its values by date and, for each date, the release, the checks, the Canton anchor (as served, with who can check it on the ledger) and the item as served. A value that failed verification, failed its archive or is in conflict is marked "Not verified" and left out of the chart as a gap. |
+| Code tab | [`examples/cadf-consumer.mjs`](examples/cadf-consumer.mjs), a complete Node.js consumer (cursor and store in a file keyed by base URL and `feed_id`, JSONL output with `item_id` and `replaces`), a browser snippet (`syncFeed`), and `cadf validate` with its on-ledger checks. |
+| Status button | What the store holds (verified, with warnings, or how many items are not verified). It opens the consumer's steps: discovery, the feed and its signing keys, a poll following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), each archive date checked, the items stored (deduplicated on `item_id`) and the cursor stored, each with its HTTP requests. A held copy that did not pass is checked again on every poll, as `syncFeed` does. The last step, "Check on Canton", is not done by the page: it says who can read each declaration on the ledger (`cadf validate --ledger`, or `--ledger --disclosure` for a party that is not an observer). "Poll again" polls from the stored cursor; "Start over" starts a new consumer. |
 
-Every check uses what the publisher serves over HTTP. The page does not ask a Canton participant whether
-a snapshot's declaration is on the ledger and still active; the drawer and the footer say so, and link to
-[VERIFY: Check a declaration on Canton](../spec/VERIFY.md#check-a-declaration-on-canton).
+The page uses [Mantine](https://mantine.dev) components with their defaults and no custom CSS.
 
 The publisher is picked with `?feed=`: `devnet` (the default, `https://apiv2.dev.fairmint.co/cadf`),
 `mainnet` (not live yet) or any base URL (`http` or `https`). `?feed_id=` picks one feed when the
@@ -40,7 +36,7 @@ bun run build               # at the repository root first: the tests run the ex
 cd demo
 bun run typecheck
 bun run test
-bun run build               # dist/ (~300 kB gzip of JS); DEMO_BASE_PATH=/cadf/ for a GitHub Pages project site
+bun run build               # dist/; DEMO_BASE_PATH=/cadf/ for a GitHub Pages project site
 bun run preview             # serves dist/ on http://localhost:4173
 ```
 

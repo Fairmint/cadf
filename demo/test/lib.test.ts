@@ -1,24 +1,27 @@
-import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import type { ArchiveVerification, CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
 import {
   ANCHOR_AS_SERVED,
+  declarationsOf,
   LEDGER_CHECK_URL,
   NO_CANTON_TEXT,
-  NO_CANTON_TITLE,
   runFinishedLine,
+  whoCanCheck,
 } from "../src/lib/canton";
 import {
   compactValue,
   describeMetric,
   dimensionsLabel,
   formatDate,
+  formatDay,
+  formatTimestamp,
   formatValue,
-  heldLabel,
   heldState,
   lagDaysOf,
   shorten,
 } from "../src/lib/format";
-import { buildSeries, type Point } from "../src/lib/series";
+import { buildSeries, zeroBasedDomain } from "../src/lib/series";
+import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
   DEVNET_BASE_URL,
@@ -26,6 +29,7 @@ import {
   sourceFromParam,
   sourceToParam,
 } from "../src/lib/source";
+import { failureAdvice } from "../src/lib/status";
 import { tabFromHash } from "../src/lib/tabs";
 import { example } from "./fake-publisher";
 
@@ -131,121 +135,331 @@ describe("format", () => {
     expect(frozen.nextRelease).toContain("frozen");
   });
 
-  it("formats dates and chart axis values", () => {
-    expect(formatDate("2026-12-03")).toBe("Dec 3, 2026");
-    expect(formatDate("2026-12-31T23:59:59Z")).toBe("Dec 31, 2026");
-    expect(formatDate("not a date")).toBe("not a date");
-    expect(compactValue(1234, "count")).toBe("1.2K");
-    expect(compactValue(3_400_000, "usd")).toBe("$3.4M");
-  });
-
-  it("names metrics from the methodology", () => {
+  it("names metrics from the methodology, without repeating the name", () => {
     const methodology = {
       metrics: [
         { key: "example.com/cap_tables_count", description: "Cap tables: registers held." },
+        { key: "example.com/traffic_bytes", description: "Synchronizer traffic, in bytes." },
       ],
     } as unknown as Parameters<typeof describeMetric>[1];
     expect(describeMetric("example.com/cap_tables_count", methodology)).toEqual({
       name: "Cap tables",
-      description: "Cap tables: registers held.",
+      description: "Registers held.",
     });
-    expect(describeMetric("equity/holders_count", null).name).toBe("Holders");
-    expect(describeMetric("x.com/canton_traffic_cc_spent", null).name).toBe(
+    expect(describeMetric("example.com/traffic_bytes", methodology)).toEqual({
+      name: "Traffic bytes",
+      description: "Synchronizer traffic, in bytes.",
+    });
+    // Without a methodology entry, the key: a trailing "count" dropped, "cc" as CC.
+    expect(describeMetric("equity/holders_count", null)).toEqual({
+      name: "Holders",
+      description: null,
+    });
+    expect(describeMetric("example.com/canton_traffic_cc_spent", null).name).toBe(
       "Canton traffic CC spent",
     );
     expect(dimensionsLabel({ b: "2", a: "1" })).toBe("a=1,b=2");
     expect(dimensionsLabel({})).toBe("all");
     expect(shorten("abcdefghijklmnopqrstuvwxyz", 3)).toBe("abc…xyz");
   });
+
+  it("formats dates in UTC, long for text and short for chart labels", () => {
+    expect(formatDate("2026-12-03")).toBe("Dec 3, 2026");
+    expect(formatDate("2026-12-03T23:59:59Z")).toBe("Dec 3, 2026");
+    expect(formatDate("not scheduled (frozen)")).toBe("not scheduled (frozen)");
+    // A day that does not exist is shown as served, not rolled over to March.
+    expect(formatDate("2026-02-31")).toBe("2026-02-31");
+    expect(formatDay("2026-12-03")).toBe("Dec 3");
+    expect(formatTimestamp("2026-12-04T00:30:12Z")).toBe("Dec 4, 2026, 00:30 UTC");
+    expect(formatTimestamp("soon")).toBe("soon");
+    expect(compactValue(1234, "count")).toBe("1.2K");
+    expect(compactValue(3_400_000, "usd")).toBe("$3.4M");
+  });
+});
+
+/** A stored record of `item` for buildSeries, which reads only the item and the outcome. */
+function record(
+  over: {
+    metric?: string;
+    dimensions?: Record<string, string>;
+    as_of: string;
+    value_as_of?: string;
+    /** A correction's revision: 2 or higher appends `:r<n>` to the id and replaces the previous one. */
+    revision?: number;
+  },
+  outcome: ItemRecord["outcome"] = "added",
+): ItemRecord {
+  const base = item({
+    as_of: over.as_of,
+    release: { value_as_of: over.value_as_of ?? over.as_of.slice(0, 10) },
+  });
+  const metric = over.metric ?? "example.com/a_count";
+  const dims = over.dimensions ?? {};
+  const id = (revision: number) =>
+    `${metric} ${JSON.stringify(dims)} ${over.as_of}${revision > 1 ? `:r${revision}` : ""}`;
+  const it = {
+    ...base,
+    metric,
+    dimensions: dims,
+    item_id: id(over.revision ?? 1),
+    ...(over.revision ? { replaces: id(over.revision - 1) } : {}),
+  };
+  return {
+    key: it.item_id,
+    raw: {},
+    verification: { item: it, ok: outcome === "added" },
+    archiveProblems: [],
+    outcome,
+  } as unknown as ItemRecord;
+}
+
+describe("buildSeries", () => {
+  const url = item({}).evidence.methodology;
+  const methodologies = new Map<string, MethodologyFetch>([
+    [
+      url,
+      {
+        ok: true,
+        methodology: {
+          metrics: [
+            { key: "example.com/b_count", description: "Beta items: second." },
+            { key: "example.com/a_count", description: "Alpha items: first." },
+          ],
+        },
+      } as unknown as MethodologyFetch,
+    ],
+  ]);
+  const ids = (records: ItemRecord[]) =>
+    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+
+  it("groups by metric and dimensions, in the methodology's order", () => {
+    const records = [
+      record({ as_of: "2026-12-01T23:59:59Z" }),
+      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/b_count" }),
+      record({ as_of: "2026-12-01T23:59:59Z", dimensions: { class: "x" } }),
+    ];
+    const series = buildSeries(records, ids(records), methodologies);
+    expect(series.map((s) => s.name)).toEqual([
+      "Beta items",
+      "Alpha items",
+      "Alpha items (class=x)",
+    ]);
+    expect(series.map((s) => s.description)).toEqual(["Second.", "First.", "First."]);
+  });
+
+  it("gives one point per value_as_of, oldest first, the newest snapshot of a held value winning", () => {
+    const records = [
+      record({ as_of: "2026-12-03T23:59:59Z", value_as_of: "2026-12-01" }),
+      record({ as_of: "2026-12-01T23:59:59Z" }),
+      record({ as_of: "2026-12-02T23:59:59Z", value_as_of: "2026-12-01" }),
+      record({ as_of: "2026-11-30T23:59:59Z" }),
+    ];
+    const [series] = buildSeries(records, ids(records), methodologies);
+    expect(series?.points.map((p) => [p.item.release.value_as_of, p.item.as_of])).toEqual([
+      ["2026-11-30", "2026-11-30T23:59:59Z"],
+      ["2026-12-01", "2026-12-03T23:59:59Z"],
+    ]);
+  });
+
+  it("keeps a value that cannot be used as a point marked not effective, never dropping it", () => {
+    const ok = record({ as_of: "2026-12-01T23:59:59Z" });
+    const failed = record({ as_of: "2026-12-02T23:59:59Z" });
+    const conflict = record({ as_of: "2026-12-03T23:59:59Z" }, "conflict");
+    const records = [ok, failed, conflict];
+    // Only `ok` is effective: `failed` failed a check, `conflict` was served with other bytes.
+    const [series] = buildSeries(records, ids([ok, conflict]), methodologies);
+    expect(series?.points.map((p) => p.effective)).toEqual([true, false, false]);
+  });
+
+  it("lets a usable value stand for its date over one that is not", () => {
+    const usable = record({ as_of: "2026-12-01T23:59:59Z" });
+    const failed = record({ as_of: "2026-12-02T23:59:59Z", value_as_of: "2026-12-01" });
+    const [series] = buildSeries([usable, failed], ids([usable]), methodologies);
+    expect(series?.points.map((p) => [p.item.as_of, p.effective])).toEqual([
+      ["2026-12-01T23:59:59Z", true],
+    ]);
+  });
+
+  it("takes a series' unit from a usable copy, not from an older failed one", () => {
+    const failed = record({ as_of: "2026-12-01T23:59:59Z" });
+    const usable = record({ as_of: "2026-12-02T23:59:59Z" });
+    (failed.verification.item as { unit: string }).unit = "usd";
+    const [series] = buildSeries([failed, usable], ids([usable]), methodologies);
+    expect(series?.unit).toBe(usable.verification.item?.unit);
+  });
+
+  it("starts a new, named series when a metric's unit changes", () => {
+    const before = record({ as_of: "2026-12-01T23:59:59Z" });
+    const after = record({ as_of: "2026-12-02T23:59:59Z" });
+    (after.verification.item as { unit: string }).unit = "shares";
+    const failed = record({ as_of: "2026-12-03T23:59:59Z" });
+    (failed.verification.item as { unit: string }).unit = "usd";
+    const series = buildSeries([before, after, failed], ids([before, after]), methodologies);
+    expect(series.map((s) => [s.unit, s.points.length])).toEqual(
+      expect.arrayContaining([
+        [before.verification.item?.unit, 1],
+        // A failed copy's unit may be tampered with: it joins the latest usable series.
+        ["shares", 2],
+      ]),
+    );
+    expect(series).toHaveLength(2);
+    expect(new Set(series.map((s) => s.name)).size).toBe(2);
+    expect(new Set(series.map((s) => s.key)).size).toBe(2);
+  });
+
+  it("puts a failed copy of another unit in the series in use on its date", () => {
+    const early = record({ as_of: "2026-12-01T23:59:59Z" });
+    const late = record({ as_of: "2026-12-05T23:59:59Z" });
+    (late.verification.item as { unit: string }).unit = "shares";
+    // A newer snapshot of Dec 1 that failed, its unit tampered with.
+    const failed = record({ as_of: "2026-12-06T23:59:59Z", value_as_of: "2026-12-01" });
+    (failed.verification.item as { unit: string }).unit = "usd";
+    const series = buildSeries([early, late, failed], ids([early, late]), methodologies);
+    // It meets the usable Dec 1 value, which stands for the date.
+    expect(
+      series.map((s) => s.points.map((p) => [p.item.release.value_as_of, p.effective])),
+    ).toEqual(expect.arrayContaining([[["2026-12-01", true]], [["2026-12-05", true]]]));
+    expect(series).toHaveLength(2);
+  });
+
+  it("retires a value only along links a verified copy signed", () => {
+    // X failed on its own. A failed copy B claims to replace X; a usable C replaces B.
+    const x = record({ as_of: "2026-12-02T23:59:59Z" });
+    const b = record({ as_of: "2026-12-01T23:59:59Z" });
+    const c = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 });
+    const bItem = b.verification.item as { replaces?: string };
+    bItem.replaces = x.key;
+    (b.verification as { ok: boolean }).ok = false;
+    const [series] = buildSeries([x, b, c], ids([c]), methodologies);
+    // X stays a failure on the chart; only B, which C replaced, is retired.
+    expect(series?.points.map((p) => [p.item.item_id, p.effective])).toEqual([
+      [c.key, true],
+      [x.key, false],
+    ]);
+  });
+
+  it("never starts a series for a tampered unit when nothing is usable", () => {
+    const original = record({ as_of: "2026-12-01T23:59:59Z" });
+    const copy = record({ as_of: "2026-12-01T23:59:59Z" }, "conflict");
+    (copy.verification.item as { unit: string }).unit = "usd";
+    const series = buildSeries([original, copy], new Set(), methodologies);
+    expect(series.map((s) => [s.unit, s.points.length])).toEqual([
+      [original.verification.item?.unit, 1],
+    ]);
+  });
+
+  it("lets a correction stand for its snapshot when neither copy can be used, a usable one first", () => {
+    const original = record({ as_of: "2026-12-01T23:59:59Z" });
+    const correction = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 }, "conflict");
+    // The correction is in conflict, so neither it nor the original it replaced is effective.
+    for (const records of [
+      [original, correction],
+      [correction, original],
+    ]) {
+      const [series] = buildSeries(records, new Set(), methodologies);
+      expect(series?.points.map((p) => p.item.item_id)).toEqual([correction.key]);
+    }
+    const [series] = buildSeries([original, correction], ids([original]), methodologies);
+    expect(series?.points.map((p) => [p.item.item_id, p.effective])).toEqual([
+      [original.key, true],
+    ]);
+  });
+});
+
+describe("buildSeries corrections", () => {
+  const ids = (records: ItemRecord[]) =>
+    new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
+  const methodologies = new Map<string, MethodologyFetch>();
+
+  it("leaves out a value a usable correction replaced, even when the correction moved its date", () => {
+    const original = record({ as_of: "2026-12-31T23:59:59Z" });
+    // A held correction: same snapshot, released for the previous day.
+    const correction = record({
+      as_of: "2026-12-31T23:59:59Z",
+      value_as_of: "2026-12-30",
+      revision: 2,
+    });
+    const [series] = buildSeries([original, correction], ids([correction]), methodologies);
+    expect(
+      series?.points.map((p) => [p.item.release.value_as_of, p.item.item_id, p.effective]),
+    ).toEqual([["2026-12-30", correction.key, true]]);
+  });
+
+  it("leaves out every earlier revision of a usable correction, whatever its date", () => {
+    const at = "2026-12-31T23:59:59Z";
+    const r1 = record({ as_of: at });
+    const r2 = record({ as_of: at, value_as_of: "2026-12-30", revision: 2 });
+    const r3 = record({ as_of: at, value_as_of: "2026-12-29", revision: 3 });
+    const [series] = buildSeries([r1, r2, r3], ids([r3]), methodologies);
+    expect(series?.points.map((p) => p.item.item_id)).toEqual([r3.key]);
+  });
+
+  it("lets the newest correction stand when a link between two usable ones is unusable, in any order", () => {
+    const at = "2026-12-01T23:59:59Z";
+    const [r1, r2, r3, r4] = [1, 2, 3, 4].map((n) =>
+      record({ as_of: at, ...(n > 1 ? { revision: n } : {}) }),
+    );
+    // r3 failed a check, so the store keeps r2 usable alongside r4.
+    for (const records of [
+      [r1, r2, r3, r4],
+      [r4, r3, r2, r1],
+    ] as ItemRecord[][]) {
+      const [series] = buildSeries(records, ids([r2, r4] as ItemRecord[]), methodologies);
+      expect(series?.points.map((p) => p.item.item_id)).toEqual([r4?.key]);
+    }
+  });
+});
+
+describe("zeroBasedDomain", () => {
+  it("keeps zero on the axis on the side the values do not reach", () => {
+    expect(zeroBasedDomain([45, 50])).toEqual([0, "auto"]);
+    expect(zeroBasedDomain([0, 0])).toEqual([0, "auto"]);
+    expect(zeroBasedDomain([])).toEqual([0, "auto"]);
+    expect(zeroBasedDomain([-100, -99])).toEqual(["auto", 0]);
+    expect(zeroBasedDomain([-1, 0])).toEqual(["auto", 0]);
+    expect(zeroBasedDomain([-1, 1])).toEqual(["auto", "auto"]);
+  });
+});
+
+describe("failureAdvice", () => {
+  const step = (id: Step["id"], ...statuses: (number | null)[]): Step => ({
+    id,
+    title: "",
+    status: "fail",
+    summary: "",
+    details: [],
+    requests: statuses.map((status) => ({
+      url: "https://feed.example.com",
+      status,
+      ms: 1,
+      conditional: false,
+      error: status === null ? "Failed to fetch" : null,
+    })),
+  });
+
+  it("suggests CORS only when a custom publisher's discovery got no answer", () => {
+    expect(failureAdvice(step("discovery", null), true)).toContain("CORS");
+    expect(failureAdvice(step("discovery", null), false)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 500), true)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 200), true)).toContain("does not pass the checks");
+    expect(failureAdvice(step("discovery", 404), true)).toBe("Check the URL.");
+    expect(failureAdvice(step("poll", 403), true)).toBe("The publisher refused a request.");
+    expect(failureAdvice(step("poll", 200, null), true)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 429), true)).toContain("did not answer");
+    expect(failureAdvice(step("poll", 408), false)).toContain("did not answer");
+  });
 });
 
 describe("heldState with values it cannot compute", () => {
   it("renders an unknown held state for an extreme lag instead of throwing", () => {
-    const extreme = item({ suppression: "daily; lag_days-1000000000" });
-    const state = heldState(extreme);
+    const state = heldState(item({ suppression: "daily; lag_days-1000000000" }));
     expect(state.held).toBeNull();
-    expect(heldLabel(extreme)).toBe("Held state unknown");
-    expect(heldLabel(item({}))).toBeNull();
     expect(state.reason).toContain("cannot");
   });
 
   it("renders an unknown held state for an invalid as_of", () => {
     const state = heldState(item({ as_of: "2026-13-45T00:00:00Z" }));
     expect(state.held).toBeNull();
-  });
-});
-
-describe("buildSeries", () => {
-  const METHODOLOGY = "https://feed.example.com/methodology/m";
-  const methodologies = new Map<string, MethodologyFetch>([
-    [
-      METHODOLOGY,
-      {
-        ok: true,
-        methodology: {
-          metrics: [
-            { key: "x/b_count", description: "Bees: how many." },
-            { key: "x/a_count", description: "Ants: how many." },
-          ],
-        },
-      } as unknown as MethodologyFetch,
-    ],
-  ]);
-
-  function point(
-    metric: string,
-    date: string,
-    value: string,
-    extra: Partial<CadfItem> = {},
-  ): Point {
-    const base = item({ as_of: `${date}T23:59:59Z` });
-    const it: CadfItem = {
-      ...base,
-      metric,
-      value,
-      evidence: { ...base.evidence, methodology: METHODOLOGY },
-      item_id: `f:${metric}:${date}${extra.replaces ? ":r2" : ""}`,
-      ...extra,
-    };
-    return { key: it.item_id, item: it } as unknown as Point;
-  }
-
-  it("groups by metric and dimensions, one point per date, oldest first, in methodology order", () => {
-    const series = buildSeries(
-      [
-        point("x/a_count", "2026-12-02", "2"),
-        point("x/a_count", "2026-12-01", "1"),
-        point("x/b_count", "2026-12-01", "5"),
-        point("x/b_count", "2026-12-01", "6", { dimensions: { class: "common" } }),
-      ],
-      methodologies,
-    );
-    expect(series.map((s) => s.name)).toEqual(["Bees", "Bees (class=common)", "Ants"]);
-    expect(series[2]?.points.map((p) => p.item.value)).toEqual(["1", "2"]);
-  });
-
-  it("never mixes units in one series", () => {
-    const series = buildSeries(
-      [
-        point("x/a_count", "2026-12-01", "1"),
-        point("x/a_count", "2026-12-02", "2", { unit: "shares" }),
-      ],
-      methodologies,
-    );
-    expect(series.map((s) => s.name).sort()).toEqual(["Ants (count)", "Ants (shares)"]);
-    expect(series.every((s) => s.points.every((p) => p.item.unit === s.unit))).toBe(true);
-  });
-
-  it("keeps the correction for its date", () => {
-    for (const order of [1, -1]) {
-      const points = [
-        point("x/a_count", "2026-12-01", "1"),
-        point("x/a_count", "2026-12-01", "9", { replaces: "f:x/a_count:2026-12-01" }),
-      ];
-      if (order === -1) points.reverse();
-      const [series] = buildSeries(points, methodologies);
-      expect(series?.points.map((p) => p.item.value)).toEqual(["9"]);
-    }
   });
 });
 
@@ -273,8 +487,34 @@ describe("canton wording", () => {
     expect(runFinishedLine(1, "pick-feed")).not.toContain("verified");
   });
 
+  it("says who can check a declaration from what its archive serves", () => {
+    const declaration = {
+      contract_id: "00c1",
+      update_id: "1220",
+      record_time: "2026-12-07T00:30:54Z",
+      mode: "root" as const,
+      merkle_root: "3a5d",
+      tree_size: "7",
+      created_event_blob: null as string | null,
+      supersedes: null,
+    };
+    expect(whoCanCheck(declaration)).toBe("Publisher and observers only");
+    const blob = { ...declaration, created_event_blob: "CgMy" };
+    expect(whoCanCheck(blob)).toBe(
+      "Publisher and observers only (no template id served for others)",
+    );
+    expect(whoCanCheck({ ...blob, template_id: "f574:Cadf.Declaration:CadfDeclaration" })).toBe(
+      "Publisher, observers, and other parties through explicit disclosure",
+    );
+    const byContract = declarationsOf(
+      [{ archive: { snapshots: [{ declaration: blob }] } }, { archive: null }].map(
+        (a) => a as unknown as ArchiveVerification,
+      ),
+    );
+    expect([...byContract.keys()]).toEqual(["00c1"]);
+  });
+
   it("says the page does not check Canton and the anchor is as served", () => {
-    expect(NO_CANTON_TITLE).toBe("This page does not check Canton");
     expect(NO_CANTON_TEXT).toContain("on the ledger and still active");
     expect(ANCHOR_AS_SERVED).toContain("did not check them against the ledger");
     expect(LEDGER_CHECK_URL).toBe(

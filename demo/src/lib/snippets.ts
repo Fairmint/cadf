@@ -1,5 +1,5 @@
 /**
- * The code the Integrate tab shows, filled in with the feed the reader
+ * The code the Code tab shows, filled in with the feed the reader
  * picked. The Node script is `examples/cadf-consumer.mjs`, checked in, type
  * checked and run by the tests; only its two defaults change here.
  */
@@ -86,6 +86,13 @@ CADF_LEDGER_JSON_API_URL=https://ledger.example.com \\
 CADF_LEDGER_TOKEN="$LEDGER_TOKEN" \\
 CADF_LEDGER_READ_AS="$YOUR_PARTY_ID" \\
 npx @fairmint/cadf validate ${baseUrl}${feed} --since start --ledger
+
+# Or as any party on Canton, through explicit disclosure (not released yet): needs a
+# token that acts as your party, and the archive to serve each declaration's template id
+CADF_LEDGER_JSON_API_URL=https://ledger.example.com \\
+CADF_LEDGER_TOKEN="$LEDGER_TOKEN" \\
+CADF_LEDGER_ACT_AS="$YOUR_PARTY_ID" \\
+npx @fairmint/cadf validate ${baseUrl}${feed} --since start --ledger --disclosure
 
 # As JSON, to keep the report
 npx @fairmint/cadf validate ${baseUrl}${feed} --since start --json > cadf-report.json`;

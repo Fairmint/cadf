@@ -22,7 +22,6 @@
 import {
   type AddOutcome,
   type ArchiveVerification,
-  type CadfItem,
   ConsumerError,
   type Discovery,
   type DiscoveryFeed,
@@ -172,6 +171,13 @@ export function passSummary(verifications: readonly ItemVerification[]): {
     : { status: "ok", summary: `All ${items} pass: ${CHECK_NAMES.join(", ")}` };
 }
 
+const NETWORK_NAMES: Readonly<Record<string, string>> = {
+  mainnet: "MainNet",
+  devnet: "DevNet",
+  testnet: "TestNet",
+  localnet: "LocalNet",
+};
+
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -198,6 +204,8 @@ export class ConsumerSession {
   /** Methodologies the items cited, by URL. */
   readonly methodologyDocs = new Map<string, MethodologyFetch>();
   readonly runs: RunSummary[] = [];
+  /** Items the store could not take (no string item_id), by their JSON: never records, kept across polls. */
+  readonly rejected = new Map<string, ItemVerification>();
   private readonly methodologies: MethodologyCache;
   private readonly fetchImpl: FetchLike;
   private requests: RequestLog[] = [];
@@ -240,15 +248,6 @@ export class ConsumerSession {
   /** Copies of items held, by `item_id`, that `effective()` returns. */
   effectiveIds(): ReadonlySet<string> {
     return new Set(this.store.effective().map((s) => s.item_id));
-  }
-
-  /** The records of the effective items: what a consumer uses. */
-  effectiveRecords(): (ItemRecord & { readonly item: CadfItem })[] {
-    const ids = this.effectiveIds();
-    return this.records.flatMap((r) => {
-      const item = r.verification.item;
-      return item && r.outcome === "added" && ids.has(item.item_id) ? [{ ...r, item }] : [];
-    });
   }
 
   /**
@@ -297,7 +296,8 @@ export class ConsumerSession {
     const finish = (outcome: RunOutcome): RunSummary => {
       for (const id of STEP_ORDER) {
         const s = steps.get(id) as Step;
-        if (s.status === "pending") steps.set(id, { ...s, status: "skipped" });
+        if (s.status === "pending")
+          steps.set(id, { ...s, status: "skipped", summary: "Not run: an earlier step stopped." });
       }
       const summary: RunSummary = { run: runNumber, mode, outcome, steps: list(), counts };
       this.runs.push(summary);
@@ -319,7 +319,7 @@ export class ConsumerSession {
     end(
       "discovery",
       "ok",
-      `${doc.publisher.display_name} on ${doc.network}: ${plural(doc.feeds.length, "feed")}, ${plural(doc.signing_keys.length, "signing key")}, CADF ${doc.spec_version}`,
+      `${doc.publisher.display_name} on ${NETWORK_NAMES[doc.network] ?? doc.network}: ${plural(doc.feeds.length, "feed")}, ${plural(doc.signing_keys.length, "signing key")}, CADF ${doc.spec_version}`,
       [
         "Parsed strictly (a duplicate member or a JSON number rejects it) and checked against discovery.schema.json; feed ids and key ids are each listed once.",
         ...doc.feeds.map(
@@ -437,7 +437,7 @@ export class ConsumerSession {
       const skipped = verifications.length - pass - fail;
       return `${name}: ${pass} pass${fail ? `, ${fail} FAIL` : ""}${skipped ? `, ${skipped} not checked` : ""}`;
     });
-    const firstProblems = failedItems.slice(0, 5).map((v) => {
+    const failures = failedItems.map((v) => {
       const failed = CHECK_NAMES.find((n) => v.checks[n].status === "fail");
       return `${v.item_id ?? "(no item_id)"}: ${failed ? `${failed}: ${v.checks[failed].problems[0] ?? ""}` : "failed"}`;
     });
@@ -464,7 +464,7 @@ export class ConsumerSession {
                 ]
               : []),
             "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
-            ...firstProblems,
+            ...failures,
           ],
     );
 
@@ -547,6 +547,7 @@ export class ConsumerSession {
       }
       if (result.outcome === "invalid") {
         invalid++;
+        this.rejected.set(JSON.stringify(raw), verification);
         continue;
       }
       if (result.outcome === "added") added++;
@@ -629,8 +630,8 @@ export class ConsumerSession {
   }
 
   /**
-   * After a held copy is checked again, the record the Run and Reports tabs
-   * render shows that latest check, not the failure it replaces. Matched on
+   * After a held copy is checked again, the record the page renders shows
+   * that latest check, not the failure it replaces. Matched on
    * canonical JSON, as the store recognizes the same copy: member order does
    * not matter. Only a record that has not fully passed is replaced.
    */

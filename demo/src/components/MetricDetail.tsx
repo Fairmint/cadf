@@ -1,166 +1,216 @@
+import type { ArchiveDocument } from "@fairmint/cadf/consumer";
 import { AreaChart } from "@mantine/charts";
 import {
   Accordion,
+  Anchor,
   Code,
   Modal,
   Paper,
   ScrollArea,
-  Spoiler,
   Stack,
   Table,
   Text,
   UnstyledButton,
 } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { type ReactNode, useState } from "react";
-import { ANCHOR_AS_SERVED } from "../lib/canton";
-import { compactValue, formatDate, formatTimestamp, formatValue, heldState } from "../lib/format";
-import type { Point, Series } from "../lib/series";
-import { CHECK_NAMES } from "../lib/session";
+import { ANCHOR_AS_SERVED, LEDGER_CHECK_URL, whoCanCheck } from "../lib/canton";
+import {
+  compactValue,
+  dateOf,
+  dimensionsLabel,
+  formatDate,
+  formatDay,
+  formatTimestamp,
+  formatValue,
+  heldState,
+  shorten,
+} from "../lib/format";
+import { type Point, pointProblems, type Series, zeroBasedDomain } from "../lib/series";
+import { Breakable } from "./Breakable";
+import { InfoTip } from "./InfoTip";
 
-const CHECK_WORD = { pass: "Pass", fail: "Fail", skipped: "Not checked" } as const;
+type Declaration = ArchiveDocument["snapshots"][number]["declaration"];
 
-/** Label and value rows. */
+/** Label and value rows; a row whose value is null is left out. */
 function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
   return (
     <Table variant="vertical" layout="fixed" fz="sm">
       <Table.Tbody>
-        {rows.map(([label, value]) => (
-          <Table.Tr key={label}>
-            <Table.Th w={150}>{label}</Table.Th>
-            <Table.Td style={{ overflowWrap: "anywhere" }}>{value}</Table.Td>
-          </Table.Tr>
-        ))}
+        {rows
+          .filter(([, value]) => value !== null)
+          .map(([label, value]) => (
+            <Table.Tr key={label}>
+              <Table.Th w={120}>{label}</Table.Th>
+              <Table.Td style={{ overflowWrap: "anywhere", whiteSpace: "pre-line" }}>
+                {value}
+              </Table.Td>
+            </Table.Tr>
+          ))}
       </Table.Tbody>
     </Table>
   );
 }
 
-/** Everything about one value: its release, its checks, its anchor and the item as served. */
-function PointDetails({ point }: { point: Point }) {
-  const { item, verification } = point;
+/** Everything about one value: its release and checks, its anchor and the item as served. */
+function PointDetails({
+  point,
+  declarations,
+}: {
+  point: Point;
+  declarations: ReadonlyMap<string, Declaration>;
+}) {
+  const { item } = point;
   const held = heldState(item);
   const anchor = item.evidence.anchor;
-  const archive = !point.archiveChecked
-    ? "skipped"
-    : point.archiveProblems.length === 0
-      ? "pass"
-      : "fail";
+  const declaration = anchor ? declarations.get(anchor.contract_id) : undefined;
+  const dims = dimensionsLabel(item.dimensions);
   return (
-    <Accordion variant="contained" mt="md">
+    <Accordion variant="contained">
       <Accordion.Item value="release">
-        <Accordion.Control>Release</Accordion.Control>
+        <Accordion.Control>Release and checks</Accordion.Control>
         <Accordion.Panel>
           <Facts
             rows={[
-              ["Value as of", formatDate(item.release.value_as_of)],
+              ["Checks", pointProblems(point).join("\n") || "All pass"],
+              [
+                "Metric",
+                <Code key="metric" style={{ boxDecorationBreak: "clone" }}>
+                  <Breakable value={dims === "all" ? item.metric : `${item.metric} · ${dims}`} />
+                </Code>,
+              ],
+              [
+                "Snapshot",
+                dateOf(item.as_of) === item.release.value_as_of ? null : formatDate(item.as_of),
+              ],
               ["Released", formatTimestamp(item.release.released_at)],
-              ["Next release", held.nextRelease],
-              ...(held.reason ? [["Held", held.reason] as [string, ReactNode]] : []),
-              ["Rules", item.privacy.suppression],
-            ]}
-          />
-        </Accordion.Panel>
-      </Accordion.Item>
-      <Accordion.Item value="checks">
-        <Accordion.Control>Checks</Accordion.Control>
-        <Accordion.Panel>
-          <Facts
-            rows={[
-              ...CHECK_NAMES.map((name): [string, ReactNode] => [
-                name,
-                CHECK_WORD[verification.checks[name].status],
-              ]),
-              ["archive", CHECK_WORD[archive]],
+              ["Next release", formatDate(held.nextRelease)],
+              ["Held", held.reason ?? "No"],
             ]}
           />
         </Accordion.Panel>
       </Accordion.Item>
       {anchor ? (
         <Accordion.Item value="anchor">
-          <Accordion.Control>Anchor</Accordion.Control>
+          <Accordion.Control>Anchor on Canton</Accordion.Control>
           <Accordion.Panel>
-            <Text size="xs" c="dimmed" mb="xs">
+            <Text size="sm" c="dimmed" mb="xs">
               {ANCHOR_AS_SERVED}
             </Text>
             <Facts
               rows={[
                 ["Record time", formatTimestamp(anchor.record_time)],
-                ["Merkle root", <Code key="root">{anchor.merkle_root}</Code>],
+                ["Merkle root", <Code key="root">{shorten(anchor.merkle_root)}</Code>],
                 ["Leaf", `${anchor.leaf_index} of ${anchor.tree_size}`],
-                ["Contract", <Code key="contract">{anchor.contract_id}</Code>],
-                ["Update", <Code key="update">{anchor.update_id}</Code>],
+                ["Contract", <Code key="contract">{shorten(anchor.contract_id)}</Code>],
+                ["Update", <Code key="update">{shorten(anchor.update_id)}</Code>],
+                ["Can check", declaration ? whoCanCheck(declaration) : null],
               ]}
             />
+            <Anchor href={LEDGER_CHECK_URL} size="sm" mt="xs" display="inline-block">
+              How to check on Canton
+            </Anchor>
           </Accordion.Panel>
         </Accordion.Item>
       ) : null}
       <Accordion.Item value="raw">
-        <Accordion.Control>Item as served</Accordion.Control>
+        <Accordion.Control>
+          {point.copies.length > 1 ? "Copies as served" : "Item as served"}
+        </Accordion.Control>
         <Accordion.Panel>
-          <Code block>{JSON.stringify(point.raw, null, 2)}</Code>
+          <Stack gap="xs">
+            {point.copies.map((raw) => {
+              const json = JSON.stringify(raw, null, 2);
+              return (
+                <Code key={json} block>
+                  {json}
+                </Code>
+              );
+            })}
+          </Stack>
         </Accordion.Panel>
       </Accordion.Item>
     </Accordion>
   );
 }
 
-/** A word beside a date: a corrected value, a held one, or one whose held state is unknown. */
-function note(point: Point): string | null {
-  if (point.item.replaces) return "corrected";
-  const { held } = heldState(point.item);
-  return held === null ? "held state unknown" : held ? "held" : null;
-}
-
 /** A metric's chart, its values by date and, for the picked date, the proof behind it. */
-export function MetricDetail({ series, onClose }: { series: Series | null; onClose: () => void }) {
+export function MetricDetail({
+  series,
+  declarations,
+  onClose,
+}: {
+  series: Series | null;
+  declarations: ReadonlyMap<string, Declaration>;
+  onClose: () => void;
+}) {
   const [picked, setPicked] = useState<string | null>(null);
+  const phone = useMediaQuery("(max-width: 36em)");
   const points = series?.points ?? [];
-  const point = points.find((p) => p.item.item_id === picked) ?? points.at(-1);
+  const point = points.find((p) => p.key === picked) ?? points.at(-1);
   const unit = series?.unit ?? "";
-  const close = () => {
-    setPicked(null);
-    onClose();
-  };
+  const title = series ? (
+    <>
+      {series.name} {series.description ? <InfoTip>{series.description}</InfoTip> : null}
+    </>
+  ) : null;
   return (
-    <Modal opened={series !== null} onClose={close} size="xl" title={series?.name}>
+    <Modal
+      opened={series !== null}
+      onClose={() => {
+        setPicked(null);
+        onClose();
+      }}
+      size="xl"
+      fullScreen={phone}
+      title={title}
+    >
       <Stack gap="md">
-        {series?.description ? (
-          <Spoiler maxHeight={44} showLabel="More" hideLabel="Less">
-            <Text size="sm" c="dimmed">
-              {series.description}
-            </Text>
-          </Spoiler>
+        {points.length > 1 ? (
+          <AreaChart
+            h={220}
+            data={points.map((p) => ({
+              // One x value per day (the ISO date), labeled without the year.
+              date: p.item.release.value_as_of,
+              fullDate: formatDate(p.item.release.value_as_of),
+              value: p.effective ? Number(p.item.value) : null,
+              // The exact decimal for the tooltip: Number() rounds large values.
+              exact: p.item.value,
+            }))}
+            dataKey="date"
+            series={[{ name: "value", label: "Value", color: "blue.6" }]}
+            curveType="linear"
+            connectNulls={false}
+            tooltipProps={{
+              content: ({ payload }) => {
+                const row = payload?.[0]?.payload as
+                  | { fullDate: string; value: number | null; exact: string }
+                  | undefined;
+                if (!row || row.value === null) return null;
+                return (
+                  <Paper withBorder shadow="md" p="xs">
+                    <Text size="xs" c="dimmed">
+                      {row.fullDate}
+                    </Text>
+                    <Text size="sm">{formatValue(row.exact, unit)}</Text>
+                  </Paper>
+                );
+              },
+            }}
+            xAxisProps={{
+              padding: { left: 16, right: 16 },
+              tickFormatter: (day: string) => formatDay(day),
+            }}
+            yAxisProps={{
+              domain: zeroBasedDomain(
+                points.filter((p) => p.effective).map((p) => Number(p.item.value)),
+              ),
+              tickFormatter: (n: number) => compactValue(n, unit),
+              width: 56,
+              allowDecimals: unit !== "count",
+            }}
+          />
         ) : null}
-        <AreaChart
-          h={220}
-          // `value` is plotted (a float); the tooltip shows `exact`, the served decimal string.
-          data={points.map((p) => ({
-            date: formatDate(p.item.as_of),
-            value: Number(p.item.value),
-            exact: p.item.value,
-          }))}
-          dataKey="date"
-          series={[{ name: "value", label: series?.name ?? "", color: "indigo.6" }]}
-          curveType="monotone"
-          gridAxis="y"
-          xAxisProps={{ minTickGap: 24 }}
-          tooltipProps={{
-            content: ({ label, payload }) => {
-              const exact = (payload?.[0]?.payload as { exact?: string } | undefined)?.exact;
-              return exact === undefined ? null : (
-                <Paper withBorder shadow="sm" px="sm" py={6}>
-                  <Text size="xs" c="dimmed">
-                    {label}
-                  </Text>
-                  <Text size="sm" fw={500}>
-                    {formatValue(exact, unit)}
-                  </Text>
-                </Paper>
-              );
-            },
-          }}
-          yAxisProps={{ tickFormatter: (n: number) => compactValue(n, unit), width: 56 }}
-        />
         <ScrollArea.Autosize mah={220}>
           <Table highlightOnHover tabularNums>
             <Table.Thead>
@@ -173,29 +223,47 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
               {[...points].reverse().map((p) => (
                 <Table.Tr
                   key={p.key}
-                  {...(p === point ? { bg: "var(--mantine-primary-color-light)" } : {})}
+                  onClick={() => setPicked(p.key)}
+                  fw={p === point ? 600 : 400}
+                  style={{ cursor: "pointer" }}
                 >
                   <Table.Td>
                     <UnstyledButton
-                      onClick={() => setPicked(p.item.item_id)}
                       fz="sm"
+                      fw="inherit"
                       aria-pressed={p === point}
+                      onClick={() => setPicked(p.key)}
                     >
-                      {formatDate(p.item.as_of)}
+                      {formatDate(p.item.release.value_as_of)}
                     </UnstyledButton>
-                    {note(p) ? (
+                    {p.item.replaces ? (
                       <Text span size="xs" c="dimmed" ml="xs">
-                        {note(p)}
+                        corrected
                       </Text>
                     ) : null}
                   </Table.Td>
-                  <Table.Td ta="right">{formatValue(p.item.value, p.item.unit)}</Table.Td>
+                  <Table.Td ta="right">
+                    {p.effective ? (
+                      formatValue(p.item.value, p.item.unit)
+                    ) : (
+                      <Text span size="sm" c="red">
+                        Not verified
+                      </Text>
+                    )}
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
           </Table>
         </ScrollArea.Autosize>
-        {point ? <PointDetails point={point} /> : null}
+        {point ? (
+          <div>
+            <Text size="sm" fw={500} mb="xs">
+              {formatDate(point.item.release.value_as_of)}
+            </Text>
+            <PointDetails point={point} declarations={declarations} />
+          </div>
+        ) : null}
       </Stack>
     </Modal>
   );

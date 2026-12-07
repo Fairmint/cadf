@@ -29,6 +29,10 @@ describe("snippets", () => {
       "npx @fairmint/cadf validate 'https://feed.example.com' --feed 'example-equity' --since start",
     );
     expect(cli).toContain("--ledger");
+    expect(cli).toContain('CADF_LEDGER_ACT_AS="$YOUR_PARTY_ID"');
+    expect(cli).toContain(
+      "validate 'https://feed.example.com' --feed 'example-equity' --since start --ledger --disclosure",
+    );
   });
 
   it("quotes the base URL and feed id as single shell words", () => {
