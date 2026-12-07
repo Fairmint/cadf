@@ -230,6 +230,12 @@ describe("series", () => {
         ?.map((i) => i.value),
     ).toEqual(["1", "2"]);
   });
+
+  it("orders as_of below a millisecond, before the item id", () => {
+    const later = item({ item_id: "x:a", as_of: "2026-12-31T23:59:59.0000002Z", value: "new" });
+    const earlier = item({ item_id: "x:b", as_of: "2026-12-31T23:59:59.0000001Z", value: "old" });
+    expect(latestBySeries([later, earlier]).map((i) => i.value)).toEqual(["new"]);
+  });
 });
 
 describe("the correction chain (SPEC.md 8)", () => {

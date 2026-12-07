@@ -121,6 +121,10 @@ stays `0.1`.
 
 ### Fixed
 
+- Timestamps compare at full fractional precision whatever their offset: `latestBySeries` orders
+  `as_of` values below a millisecond apart, `declarationMatchErrors` and `CantonDeclarationLedger`
+  no longer accept a ledger `asOf` a microsecond off when it carries an offset, and a record time
+  with an offset keeps its fractional digits.
 - Corrections of dates older than the participant's pruning horizon can be anchored.
 - `CantonDeclarationLedger` reads only the declarations it needs, without created-event blobs, and
   reports "declaration not found" only for a real not-found error.

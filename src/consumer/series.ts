@@ -6,6 +6,7 @@
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds } from "../core/item.js";
 import type { CadfItem } from "../core/types.js";
+import { compareInstants } from "../internal/time.js";
 
 /**
  * The series an item belongs to: asset (id scheme and id), metric, dimensions
@@ -22,7 +23,10 @@ export function itemSeriesKey(item: CadfItem): string {
 }
 
 function byAsOf(a: CadfItem, b: CadfItem): number {
-  return Date.parse(a.as_of) - Date.parse(b.as_of) || compareItemIds(a.item_id, b.item_id);
+  return (
+    (compareInstants(a.as_of, b.as_of) ?? Date.parse(a.as_of) - Date.parse(b.as_of)) ||
+    compareItemIds(a.item_id, b.item_id)
+  );
 }
 
 /** Items grouped by `itemSeriesKey`, each series oldest `as_of` first. */

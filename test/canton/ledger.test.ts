@@ -7,7 +7,7 @@ import {
   type DeclarationLedgerApi,
   LedgerAnchorError,
 } from "../../src/canton/index.js";
-import { createArguments, isReplayError } from "../../src/canton/ledger.js";
+import { createArguments, isReplayError, normalizeRecordTime } from "../../src/canton/ledger.js";
 import type { DeclarationArgs } from "../../src/publisher/index.js";
 
 const PUBLISHER = "example-publisher::1220test";
@@ -370,5 +370,15 @@ describe("CantonDeclarationLedger command identity past deduplication", () => {
     const ref = await ledger.createDeclaration(ARGS, "cmd-1");
     expect(ref.created_event_blob).toBe("blob-00cid1");
     expect(fake.activeBlobRequests).toEqual([false]);
+  });
+});
+
+describe("normalizeRecordTime", () => {
+  it("writes the instant in UTC and keeps every fractional digit", () => {
+    expect(normalizeRecordTime("2026-12-01T00:31:10.123456Z")).toBe("2026-12-01T00:31:10.123456Z");
+    expect(normalizeRecordTime("2026-12-01T01:31:10.1234567+01:00")).toBe(
+      "2026-12-01T00:31:10.1234567Z",
+    );
+    expect(() => normalizeRecordTime("2026-02-30T00:00:00Z")).toThrow(/record time/);
   });
 });

@@ -170,7 +170,10 @@ export function nodeListener(
       const headers = new Headers();
       for (const [name, value] of Object.entries(req.headers))
         if (typeof value === "string") headers.set(name, value);
-      const response = await handle(new Request(`${baseUrl}${req.url}`, { headers }));
+      // Pass the method on: the handler answers GET and HEAD and refuses the rest with 405.
+      const response = await handle(
+        new Request(`${baseUrl}${req.url}`, { method: req.method ?? "GET", headers }),
+      );
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(await response.text());
     } catch (error) {

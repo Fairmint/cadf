@@ -45,11 +45,43 @@ function splitTimestamp(value: string): [string, string] {
 }
 
 /**
- * True when two RFC 3339 times name the same instant: at full precision for
- * the UTC form, else by `Date.parse` (false when either does not parse).
+ * Chronological order of two RFC 3339 times with any offset (`Z` or
+ * `±HH:MM`), at full fractional precision: negative, zero or positive, or
+ * null when either is not an RFC 3339 time. `Date.parse` alone would round
+ * both to milliseconds, so times a microsecond apart would compare equal.
  */
+export function compareInstants(a: string, b: string): number | null {
+  const x = instantOf(a);
+  const y = instantOf(b);
+  if (!x || !y) return null;
+  if (x.seconds !== y.seconds) return x.seconds < y.seconds ? -1 : 1;
+  const width = Math.max(x.fraction.length, y.fraction.length);
+  const af = x.fraction.padEnd(width, "0");
+  const bf = y.fraction.padEnd(width, "0");
+  return af < bf ? -1 : af > bf ? 1 : 0;
+}
+
+/** True when two RFC 3339 times name the same instant, at full precision. */
 export function sameInstant(a: string, b: string): boolean {
-  if (isUtcTimestamp(a) && isUtcTimestamp(b)) return compareUtcTimestamps(a, b) === 0;
-  const x = Date.parse(a);
-  return !Number.isNaN(x) && x === Date.parse(b);
+  return compareInstants(a, b) === 0;
+}
+
+/** Epoch milliseconds of the whole second, and the fractional digits without trailing zeros. */
+function instantOf(value: string): { seconds: number; fraction: string } | null {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})$/i.exec(value);
+  if (!m?.[1] || !m[3] || !isUtcTimestamp(`${m[1].toUpperCase()}Z`)) return null;
+  const seconds = Date.parse(`${m[1]}${m[3].toUpperCase()}`);
+  if (Number.isNaN(seconds)) return null;
+  return { seconds, fraction: (m[2] ?? "").replace(/0+$/, "") };
+}
+
+/**
+ * The same instant as `YYYY-MM-DDTHH:MM:SS[.f]Z`, keeping every fractional
+ * digit; null when the value is not an RFC 3339 time.
+ */
+export function toUtcTimestamp(value: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.exec(value);
+  const instant = instantOf(value);
+  if (!m || !instant) return null;
+  return `${new Date(instant.seconds).toISOString().slice(0, 19)}${m[2] ?? ""}Z`;
 }

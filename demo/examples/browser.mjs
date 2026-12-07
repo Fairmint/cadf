@@ -11,10 +11,16 @@ const feed = followFeed(BASE_URL, {
   feedId: FEED_ID,
   state: JSON.parse(localStorage.getItem(KEY) ?? "null"),
 });
-const { newlyEffective } = await feed.sync();
-localStorage.setItem(KEY, JSON.stringify(feed.toJSON()));
+// One sync reads at most 1,000 pages: repeat until complete, saving after each.
+let added = 0;
+for (let done = false; !done; ) {
+  const { complete, newlyEffective } = await feed.sync();
+  localStorage.setItem(KEY, JSON.stringify(feed.toJSON()));
+  added += newlyEffective.length;
+  done = complete;
+}
 
-console.log(`${newlyEffective.length} newly verified items`);
+console.log(`${added} newly verified items`);
 console.table(
   feed.latest().map((i) => ({ metric: i.metric, value: i.value, unit: i.unit, as_of: i.as_of })),
 );

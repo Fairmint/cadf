@@ -28,6 +28,7 @@ import {
   DECLARATION_TEMPLATE_BY_NAME,
   isDeclarationPackageTemplateId,
 } from "../internal/protocol.js";
+import { sameInstant as sameInstantOf, toUtcTimestamp } from "../internal/time.js";
 import { isRecord } from "../internal/util.js";
 import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../publisher/types.js";
 
@@ -159,7 +160,7 @@ function isDeclarationTemplate(templateId: unknown): boolean {
 
 /** Absolute timestamps compare as instants: the ledger may add fractional zeros. */
 function sameInstant(a: unknown, b: string): boolean {
-  return typeof a === "string" && Date.parse(a) === Date.parse(b);
+  return typeof a === "string" && sameInstantOf(a, b);
 }
 
 function argumentsMatch(actual: unknown, expected: CreateArguments): boolean {
@@ -221,12 +222,9 @@ function createdEvents(events: readonly unknown[]): Record<string, unknown>[] {
 
 /** Normalizes the ledger's record time to RFC 3339 UTC with a `Z` suffix. */
 export function normalizeRecordTime(value: string): string {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new LedgerAnchorError(`ledger returned record time ${value}`);
-  if (/Z$/.test(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(value)) {
-    return value;
-  }
-  return new Date(ms).toISOString();
+  const utc = toUtcTimestamp(value);
+  if (utc === null) throw new LedgerAnchorError(`ledger returned record time ${value}`);
+  return utc;
 }
 
 function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
