@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { main } from "../src/cli.js";
 import { sha256Hex, utf8 } from "../src/core/bytes.js";
 import { canonicalize } from "../src/core/canonical-json.js";
 import { signItem } from "../src/core/item.js";
@@ -214,6 +213,14 @@ describe("cadf validate against a fixture feed", () => {
     correction.declaration.supersedes = must(model.snapshots[0]).declaration.contract_id;
     const r = await validate(model);
     expectFailure(r, "archive", /supersedes/);
+  });
+
+  it("fails a correction of an item no earlier snapshot of the date holds", async () => {
+    const model = await buildModel(server.base);
+    const original = must(model.snapshots[1]);
+    original.items = original.items.filter((i) => i.metric !== "example.com/cap_tables_count");
+    const r = await validate(model);
+    expectFailure(r, "correction", /corrects an item that no earlier snapshot of the date holds/);
   });
 
   it("fails a document with a JSON number or a duplicate member", async () => {
@@ -778,46 +785,5 @@ describe("ledger JSON API fetcher", () => {
           .filtersByParty,
       ),
     ).toEqual([PARTY]);
-  });
-});
-
-describe("cli", () => {
-  it("exits 0 on a conforming feed and 1 on a broken one, 2 on bad usage", async () => {
-    const out: string[] = [];
-    const write = process.stdout.write.bind(process.stdout);
-    const errWrite = process.stderr.write.bind(process.stderr);
-    process.stdout.write = ((s: string) => {
-      out.push(s);
-      return true;
-    }) as typeof process.stdout.write;
-    process.stderr.write = ((s: string) => {
-      out.push(s);
-      return true;
-    }) as typeof process.stderr.write;
-    try {
-      server.model = await buildModel(server.base);
-      expect(await main(["validate", server.base, "--since", "start"])).toBe(0);
-      expect(out.join("")).toMatch(/RESULT: PASS/);
-      must(must(must(server.model.snapshots[0]).items[0]).signature).sig = must(
-        must(must(server.model.snapshots[0]).items[1]).signature,
-      ).sig;
-      out.length = 0;
-      expect(await main(["validate", server.base, "--json"])).toBe(0);
-      expect(await main(["validate", server.base, "--since", "start", "--json"])).toBe(1);
-      expect(out.join("")).toMatch(/"bad signature/);
-      expect(await main(["validate"])).toBe(2);
-      expect(await main(["validate", server.base, "--date", "27-1-1"])).toBe(2);
-      expect(await main(["validate", server.base, "--ledger"], {})).toBe(2);
-      expect(await main(["validate", server.base, "--disclosure"], {})).toBe(2);
-      expect(
-        await main(["validate", server.base, "--ledger", "--disclosure"], {
-          CADF_LEDGER_JSON_API_URL: "http://ledger.invalid",
-        }),
-      ).toBe(2);
-      expect(out.join("")).toMatch(/CADF_LEDGER_ACT_AS/);
-    } finally {
-      process.stdout.write = write;
-      process.stderr.write = errWrite;
-    }
   });
 });

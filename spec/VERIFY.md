@@ -29,8 +29,8 @@ cadf validate <base URL> --ledger --disclosure    # the same as any party, throu
 `--ledger` reads the Ledger JSON API URL and credentials from
 `CADF_LEDGER_*` environment variables (`cadf validate --help` lists them);
 `--disclosure` also needs `CADF_LEDGER_ACT_AS`, the checking party.
-The exit code is 0 when every check passes and 1 when any fails; every
-problem is reported, not only the first.
+The exit code is 0 when every check passes, 1 when any fails and 2 on a
+usage error; every problem is reported, not only the first.
 
 The rest of this page states each check precisely, so that it can be done
 without the reference tool.

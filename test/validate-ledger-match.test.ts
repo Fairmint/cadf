@@ -1,0 +1,89 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import type { ArchiveSnapshot } from "../src/core/types.js";
+import {
+  type ActiveDeclaration,
+  declarationMatchErrors,
+  type LedgerDeclaration,
+} from "../src/validate/index.js";
+import {
+  buildModel,
+  type FeedModel,
+  must,
+  PACKAGE_ID,
+  TEMPLATE_ID,
+} from "./fixtures/feed-server.js";
+
+let model: FeedModel;
+let snapshot: ArchiveSnapshot;
+let found: ActiveDeclaration;
+
+beforeAll(async () => {
+  model = await buildModel("https://feed.example");
+  // Revision 2 of 2027-01-02: it supersedes revision 1.
+  snapshot = must(model.snapshots[2]);
+  const entry = must(model.ledger.get(snapshot.declaration.contract_id));
+  if (entry.status !== "active") throw new Error("fixture");
+  found = entry;
+});
+
+const errorsWith = (declaration: Partial<LedgerDeclaration>, templateId?: string | null) =>
+  declarationMatchErrors(
+    {
+      template_id: templateId === undefined ? found.template_id : templateId,
+      declaration: { ...found.declaration, ...declaration },
+    },
+    snapshot,
+    model.discovery,
+  );
+
+describe("declarationMatchErrors", () => {
+  it("accepts the declaration the snapshot was anchored with", () => {
+    expect(errorsWith({})).toEqual([]);
+    // The ledger may write the same instant with more fractional digits.
+    expect(errorsWith({ asOf: snapshot.as_of.replace("Z", ".000000Z") })).toEqual([]);
+  });
+
+  it.each<[string, Partial<LedgerDeclaration>, RegExp]>([
+    ["publisher", { publisher: "someone-else::1220" }, /publisher is not the discovery/],
+    ["feed", { feedId: "other-feed" }, /feedId other-feed differs/],
+    ["as_of", { asOf: "2027-01-02T00:00:00.000001Z" }, /asOf .* is not/],
+    ["root", { merkleRoot: "0".repeat(64) }, /wrong root: ledger has 0{64}/],
+    ["methodology hash", { methodologyHash: "1".repeat(64) }, /methodologyHash differs/],
+    ["signing key", { signingKeyId: "other-key" }, /signingKeyId other-key is not/],
+    ["mode", { mode: "Full" }, /mode Full is not root/],
+    ["supersedes", { supersedes: null }, /supersedes nothing is not/],
+    ["root-mode items", { items: ["x"] }, /a root-mode declaration carries items/],
+  ])("reports another %s", (_, change, message) => {
+    expect(errorsWith(change)).toContainEqual(expect.stringMatching(message));
+  });
+
+  it("reports a template or package discovery does not name", () => {
+    expect(errorsWith({}, `${PACKAGE_ID}:Other:Template`)).toContainEqual(
+      expect.stringMatching(/template .* is not Cadf.Declaration:CadfDeclaration/),
+    );
+    expect(errorsWith({}, `${"0".repeat(64)}:Cadf.Declaration:CadfDeclaration`)).toContainEqual(
+      expect.stringMatching(/package id 0{64} is not/),
+    );
+  });
+
+  it("reports an unconfirmed package when the lookup names no template", () => {
+    expect(errorsWith({}, null)).toEqual([
+      expect.stringMatching(/the declaration's package is not confirmed/),
+    ]);
+  });
+
+  it("reports a served template_id the ledger contradicts", () => {
+    const served = {
+      ...snapshot,
+      declaration: { ...snapshot.declaration, template_id: TEMPLATE_ID },
+    };
+    const other = `${"f".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
+    const discovery = {
+      ...model.discovery,
+      declaration_template: { ...model.discovery.declaration_template, package_id: null },
+    };
+    expect(
+      declarationMatchErrors({ ...found, template_id: other }, served, discovery),
+    ).toContainEqual(expect.stringMatching(/template_id .* is not the ledger's/));
+  });
+});
