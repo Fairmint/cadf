@@ -3,10 +3,19 @@
 Changes to the `@fairmint/cadf` npm package. The Daml package (`cadf-declaration`) is versioned
 separately: see [`daml/README.md`](daml/README.md).
 
+Merges to `main` publish releases. A pull request that bumps `version` in `package.json` releases
+that version and moves the notes under "Unreleased" to a heading for it. Any other merge that
+changes what ships releases the next patch, and its notes stay under "Unreleased" until the next
+bump; a merge of docs, the demo or tests alone releases nothing. The
+`ts-v<version>` tag on a merge commit says which version shipped it.
+
 ## Unreleased
 
-Not backward compatible: the next release is a minor version (0.x), not a patch. `spec_version`
-stays `0.1`.
+Nothing yet.
+
+## 0.7.0
+
+Not backward compatible: a minor version (0.x), not a patch. `spec_version` stays `0.1`.
 
 Breaking (archive readers): the archive's declaration reference gains two optional members,
 `template_id` and `synchronizer_id` (SPEC 9.4). The 0.1 archive schema allows no other declaration
