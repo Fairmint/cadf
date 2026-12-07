@@ -19,8 +19,6 @@ import {
   type JsonObject,
 } from "./http.js";
 
-/** @deprecated Use `START_CURSOR`, the same value. */
-export const START: typeof START_CURSOR = START_CURSOR;
 const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
 
 /** What a consumer stores between polls of one feed. */

@@ -30,7 +30,7 @@ import {
   MethodologyCache,
   type MethodologyFetch,
   type PollState,
-  START,
+  START_CURSOR,
   type SyncedItem,
   type SyncResult,
   selectFeed,
@@ -549,9 +549,9 @@ function keysStep(discovery: Discovery, feed: DiscoveryFeed): StepResult {
 }
 
 function pollStep(poll: FeedPoll, from: PollState | null): StepResult {
-  const fromCursor = from?.cursor ?? START;
+  const fromCursor = from?.cursor ?? START_CURSOR;
   const details = [
-    `since=${fromCursor === START ? START : shorten(fromCursor, 12)}${from?.etag ? " with If-None-Match" : ""}`,
+    `since=${fromCursor === START_CURSOR ? START_CURSOR : shorten(fromCursor, 12)}${from?.etag ? " with If-None-Match" : ""}`,
     `${plural(poll.pages, "page")}, ${plural(poll.items.length, "item")}, ${plural(poll.supersessions.length, "supersession")}; followed next while has_more was true`,
     `next cursor ${shorten(poll.state.cursor, 12)}`,
   ];

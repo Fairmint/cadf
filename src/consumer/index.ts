@@ -69,7 +69,6 @@ export {
   type PollOptions,
   type PollState,
   pollFeed,
-  START,
 } from "./poll.js";
 export { latestBySeries, seriesKey, seriesOf } from "./series.js";
 export {
