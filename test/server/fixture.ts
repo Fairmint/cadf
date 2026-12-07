@@ -4,7 +4,6 @@
  * correction published an hour later, served by `src/server` over
  * `MemoryFeedReader.fromStore`.
  */
-import { readFileSync } from "node:fs";
 import { sha256Hex, utf8 } from "../../src/core/bytes.js";
 import { canonicalize } from "../../src/core/canonical-json.js";
 import { ed25519SeedSigner } from "../../src/core/signing.js";
@@ -17,7 +16,6 @@ import {
   MemoryStore,
   type Methodology,
   type PublisherContext,
-  parseMethodology,
   runCorrection,
   runThrough,
 } from "../../src/publisher/index.js";
@@ -32,6 +30,7 @@ import {
   MemoryFeedReader,
   type ServingConfig,
 } from "../../src/server/index.js";
+import { exampleMethodology } from "../../src/testing/index.js";
 import type { HttpClient } from "../../src/validate/index.js";
 
 export const BASE_PATH = "/cadf";
@@ -44,12 +43,6 @@ export const FEED_START = "2026-12-27";
 export const THROUGH = "2027-01-02";
 /** A made-up party id for tests only. */
 export const PUBLISHER_PARTY = "example-publisher::1220aaaa";
-
-export function exampleMethodology(): Methodology {
-  return parseMethodology(
-    readFileSync(new URL("../../spec/examples/methodology.json", import.meta.url), "utf8"),
-  );
-}
 
 export interface FeedFixture {
   ctx: PublisherContext;

@@ -1,5 +1,6 @@
 /**
- * `@fairmint/cadf/consumer` and `@fairmint/cadf/core` bundle for a browser:
+ * `@fairmint/cadf/consumer`, `@fairmint/cadf/core` and `@fairmint/cadf/testing`
+ * bundle for a browser:
  * esbuild with `platform: "browser"` cannot resolve a Node.js built-in, so
  * any `node:` import (direct or through a dependency) fails this test, and
  * the bundle must not lean on Node globals either.
@@ -12,9 +13,13 @@ import { describe, expect, it } from "vitest";
 const entry = (path: string) => fileURLToPath(new URL(`../../src/${path}`, import.meta.url));
 
 describe("browser bundle", () => {
-  it("bundles the consumer and core for the browser with no Node.js built-in", async () => {
+  it("bundles the consumer, core and the test feed for the browser with no Node.js built-in", async () => {
     const result = await build({
-      entryPoints: { consumer: entry("consumer/index.ts"), core: entry("core/index.ts") },
+      entryPoints: {
+        consumer: entry("consumer/index.ts"),
+        core: entry("core/index.ts"),
+        testing: entry("testing/index.ts"),
+      },
       bundle: true,
       platform: "browser",
       format: "esm",

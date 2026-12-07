@@ -68,6 +68,13 @@ Added:
   `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85`), and in the observer check also
   compares a served `template_id` with the ledger's.
 - `@fairmint/cadf/daml-js` is regenerated from cadf-declaration 0.2.0 and includes the check choice.
+- `@fairmint/cadf/testing`: `createTestFeed` publishes the spec's example feed in memory and serves
+  it, so a consumer can test an integration offline: pass its `fetch` to the consumer (no port, works
+  in a browser) or set `listen` for a local HTTP server in Node.js. `publishDay`, `correct` and
+  `tamper` add a day, publish a correction and serve an altered item.
+- [`examples/publish-and-serve.ts`](examples/publish-and-serve.ts): a runnable publisher quickstart
+  (one metric, its `MetricSource`, a week of snapshots, served on `node:http` and read back by the
+  consumer). CI runs it.
 
 Daml package (versioned separately, [`daml/README.md`](daml/README.md)): **cadf-declaration 0.2.0**
 adds the nonconsuming choice `CadfDeclaration_Check` (controller: any `checker` party; returns the

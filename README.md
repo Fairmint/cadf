@@ -50,6 +50,7 @@ npm install @fairmint/cadf
 | `@fairmint/cadf/validate` | A small JSON Schema validator, the document schemas, the item and snapshot checks (`itemSignatureErrors`, `snapshotRootErrors`, ...) and `validateFeed` |
 | `@fairmint/cadf/server` | The public routes (SPEC 9) as framework-free handlers that return `Response`s, for one or several feeds under one base URL: discovery, paged feed with cursors, Atom, archive, methodology and keys, with strong `ETag`s and `304`; the `PublicFeedReader` interface and `MemoryFeedReader` |
 | `@fairmint/cadf/canton` | `CantonDeclarationLedger`: the publisher's `LedgerClient` on Canton, creating `CadfDeclaration` contracts through any Ledger JSON API v2 client, idempotent by command id |
+| `@fairmint/cadf/testing` | `createTestFeed`: the spec's example feed, published and served in memory, for testing a consumer offline, with corrections and tampered items on request. Browser-safe (its optional local server needs Node.js) |
 | `@fairmint/cadf/runtime` | The feed job (`runJob`: catch-up of missed days, the quarter-end preview, one queued correction), the `AlertSink` it reports to, operator freezes over a `FreezeStore`, and the correction-request check |
 | `@fairmint/cadf/daml-js` | The `cadf-declaration` DAR's Daml JS bindings (CommonJS, from `dpm codegen-js`): importing it registers `Cadf.Declaration:CadfDeclaration` with `@daml/types`, for tools that read contracts through it, such as Canton Ops. It needs `@daml/types` and `@mojotech/json-type-validation`, optional peer dependencies, so it shares the consumer's template registry |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |
@@ -64,6 +65,10 @@ metric changes only that file; a new kind of input needs at most a new `MetricSo
 its `source_key`.
 
 ### Serve a feed
+
+[`examples/publish-and-serve.ts`](examples/publish-and-serve.ts) is the whole loop in one runnable
+file: a methodology, a metric source, a week of snapshots over the in-memory adapters, the feed served
+on `node:http` and read back by the consumer.
 
 `@fairmint/cadf/server` holds no storage and no web framework. A host implements `PublicFeedReader`
 over the snapshots its publisher stored (`MemoryFeedReader.fromStore` does it for `MemoryStore`),
@@ -136,6 +141,20 @@ const { state, items } = await syncFeed({ discovery, feed, store, state: null })
 const current = store.effective(); // verified, deduplicated, corrections applied
 ```
 
+To test an integration without a live feed, `@fairmint/cadf/testing` publishes and serves one in
+memory:
+
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { createTestFeed } from "@fairmint/cadf/testing";
+
+const testFeed = await createTestFeed({ days: 3 });
+const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
+await feed.sync(); // every item verifies
+await testFeed.correct("2026-12-31", "example.com/companies_onboarded_count", "45");
+const { newlyEffective } = await feed.sync(); // the correction
+```
+
 ### Demo site
 
 [`demo/`](demo/README.md) is a public site that runs this consumer in the browser against a live feed
@@ -159,6 +178,9 @@ job what a failure means:
 - `SourceInputMissingError`: the inputs will never be there. The run fails and alerts.
 
 Extend either for a source's own cases.
+
+The publisher quickstart, [`examples/publish-and-serve.ts`](examples/publish-and-serve.ts), has a
+complete source in about 15 lines.
 
 ### Anchor on Canton
 

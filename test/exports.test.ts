@@ -13,6 +13,7 @@ const ENTRIES: Record<string, () => Promise<object>> = {
   "./rules": () => import("../src/rules/index.js"),
   "./runtime": () => import("../src/runtime/index.js"),
   "./server": () => import("../src/server/index.js"),
+  "./testing": () => import("../src/testing/index.js"),
   "./validate": () => import("../src/validate/index.js"),
   "./canton": () => import("../src/canton/index.js"),
 };

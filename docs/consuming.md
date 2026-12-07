@@ -42,6 +42,30 @@ Discovery is read again on every sync, which costs one request: a publisher adds
 rotates, and items signed with the new key fail against a discovery document read before. If you
 call the parts below yourself, call `discover()` at the start of every sync too.
 
+## Testing your integration
+
+`@fairmint/cadf/testing` publishes the spec's example feed in memory and serves it, with real
+signatures and anchors, so the consumer verifies it as it would a live feed. Its `fetch` answers
+in process: pass it to the consumer, and no port or network is used.
+
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { createTestFeed } from "@fairmint/cadf/testing";
+
+const testFeed = await createTestFeed({ days: 3 });
+const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
+await feed.sync();
+
+await testFeed.publishDay(); // the next day's items
+await testFeed.correct("2026-12-31", "example.com/companies_onboarded_count", "45");
+testFeed.tamper(testFeed.items()[0].item_id); // served altered from now on
+const { newlyEffective, noLongerEffective } = await feed.sync();
+```
+
+For code that fetches by URL and takes no `fetch`, `createTestFeed({ listen: true })` serves the
+feed on a local port in Node.js (call `close()` when done). The values are synthetic and the signing
+key is public: never trust them outside tests.
+
 ## Reading an item
 
 Use the items `latest()`, `items()` or `newlyEffective` return: they are verified, not in conflict,

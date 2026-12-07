@@ -254,6 +254,13 @@ exports[`package entries > ./server exports its documented names 1`] = `
 ]
 `;
 
+exports[`package entries > ./testing exports its documented names 1`] = `
+[
+  "createTestFeed",
+  "exampleMethodology",
+]
+`;
+
 exports[`package entries > ./validate exports its documented names 1`] = `
 [
   "CADF_CHECK_CHOICE",

@@ -69,6 +69,11 @@
       "import": "./dist/runtime/index.js",
       "default": "./dist/runtime/index.js"
     },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js",
+      "default": "./dist/testing/index.js"
+    },
     "./daml-js": {
       "types": "./daml-js/index.d.ts",
       "default": "./daml-js/index.js"
@@ -123,7 +128,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "spec": "bun scripts/embed-spec.ts && biome format --write src/validate/spec.generated.ts",
+    "spec": "bun scripts/embed-spec.ts && biome format --write src/validate/spec.generated.ts src/testing/methodology.generated.ts",
     "vectors": "bun scripts/generate-vectors.ts && biome format --write vectors spec/examples",
     "prepack": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
     "daml-js": "bun scripts/codegen-daml-js.ts"

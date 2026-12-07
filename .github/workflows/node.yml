@@ -56,7 +56,7 @@ jobs:
       - name: Embedded spec is up to date
         run: |
           bun run spec
-          git diff --exit-code || { echo "::error::src/validate/spec.generated.ts is stale: run bun run spec and commit"; exit 1; }
+          git diff --exit-code || { echo "::error::an embedded spec file (src/*/*.generated.ts) is stale: run bun run spec and commit"; exit 1; }
 
       - name: Test vectors are up to date
         run: |
@@ -74,7 +74,7 @@ jobs:
           for f in package.json README.md LICENSE CHANGELOG.md dist/cli.js dist/index.js dist/index.d.ts \
                    dist/core/index.d.ts dist/consumer/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
                    dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
-                   dist/runtime/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
+                   dist/runtime/index.d.ts dist/testing/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
                    spec/SPEC.md vectors/merkle.json; do
             grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
           done
@@ -101,6 +101,7 @@ jobs:
             import { normalizeDecimal } from "@fairmint/cadf/rules";
             import { runJob } from "@fairmint/cadf/runtime";
             import { feedJsonResponse } from "@fairmint/cadf/server";
+            import { createTestFeed } from "@fairmint/cadf/testing";
             import { validateFeed } from "@fairmint/cadf/validate";
             const require = createRequire(import.meta.url);
             require.resolve("@fairmint/cadf/spec/examples/methodology.json");
@@ -111,13 +112,22 @@ jobs:
               if (typeof f !== "function") throw new Error("missing export");
             }
             console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
+            // The test feed, served on a local port, verifies end to end as installed.
+            const testFeed = await createTestFeed({ days: 2, listen: true });
+            const { items } = await root.followFeed(testFeed.baseUrl).sync();
+            await testFeed.close();
+            if (items.length === 0 || !items.every((i) => i.ok)) throw new Error("test feed does not verify");
+            console.log(`@fairmint/cadf/testing: ${items.length} items verified`);
           '
-          # The consumer, as installed, bundles for a browser: no Node.js built-in anywhere in its graph.
+          # The publisher quickstart runs as installed (.mts: this project is CommonJS by default).
+          cp "$GITHUB_WORKSPACE/examples/publish-and-serve.ts" publish-and-serve.mts
+          node publish-and-serve.mts
+          # The consumer and the test feed, as installed, bundle for a browser: no Node.js built-in anywhere in their graph.
           npm install --no-audit --no-fund esbuild@0.28.2
           node --input-type=module -e '
             import { build } from "esbuild";
             const r = await build({
-              stdin: { contents: "export * from \"@fairmint/cadf/consumer\"; export * from \"@fairmint/cadf/core\";", resolveDir: "." },
+              stdin: { contents: "export * from \"@fairmint/cadf/consumer\"; export * from \"@fairmint/cadf/core\"; export * from \"@fairmint/cadf/testing\";", resolveDir: "." },
               bundle: true, platform: "browser", format: "esm", write: false, logLevel: "error",
             });
             console.log(`@fairmint/cadf/consumer: browser bundle ${r.outputFiles[0].contents.length} bytes`);

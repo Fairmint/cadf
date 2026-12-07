@@ -5,7 +5,7 @@
  * files. A publisher's database, cloud or SDK code never moves in here (the
  * canton anchor takes a structural ledger API, and the runtime takes stores
  * and sinks as interfaces). The consumer and everything it imports use no
- * Node built-in at all.
+ * Node built-in at all, nor does the test feed.
  */
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -28,6 +28,7 @@ describe("imports", () => {
       "rules",
       "runtime",
       "server",
+      "testing",
       "validate",
       "internal",
     ]) {
@@ -51,7 +52,8 @@ describe("imports", () => {
     expect(outside).toEqual([]);
   });
 
-  it("the consumer and core reach no node built-in, through any relative import", () => {
+  /** The files `entry` reaches through relative imports, and the node built-ins they import. */
+  const reach = (entry: string): { seen: Set<string>; builtins: string[] } => {
     const seen = new Set<string>();
     const builtins: string[] = [];
     const visit = (file: string): void => {
@@ -63,10 +65,16 @@ describe("imports", () => {
           visit(resolve(dirname(file), s.replace(/\.js$/, ".ts")));
       }
     };
-    visit(resolve(SRC, "consumer/index.ts"));
-    visit(resolve(SRC, "core/index.ts"));
-    expect(seen.size).toBeGreaterThan(10);
-    expect(builtins).toEqual([]);
+    visit(resolve(SRC, entry));
+    return { seen, builtins };
+  };
+
+  it("the consumer, core and the test feed reach no node built-in, through any relative import", () => {
+    for (const entry of ["consumer/index.ts", "core/index.ts", "testing/index.ts"]) {
+      const { seen, builtins } = reach(entry);
+      expect(seen.size).toBeGreaterThan(5);
+      expect(builtins, entry).toEqual([]);
+    }
   });
 
   it("declare only @noble/hashes and @noble/curves, pinned, and only the optional peers of the Daml JS bindings", () => {
