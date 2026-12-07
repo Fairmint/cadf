@@ -1,74 +1,133 @@
 # Consuming a CADF feed
 
 This page is informative. It shows how a reader follows a CADF feed and checks what it receives
-with `@fairmint/cadf/consumer`, which runs in a browser, a worker or Node.js 22+. The rules are in
-[`spec/SPEC.md`](../spec/SPEC.md) and [`spec/VERIFY.md`](../spec/VERIFY.md); where this page and
-the specification differ, the specification wins.
+with `@fairmint/cadf` (the consumer; also at `@fairmint/cadf/consumer`), which runs in a browser, a
+worker or Node.js 22+. The rules are in [`spec/SPEC.md`](../spec/SPEC.md) and
+[`spec/VERIFY.md`](../spec/VERIFY.md); where this page and the specification differ, the
+specification wins.
 
-## Start from discovery
+## Quickstart
 
-A publisher serves one discovery document per base URL, and it lists every feed served there
-([SPEC 9](../spec/SPEC.md#9-documents-and-routes)). A consumer stores the base URL and the feed id it
-follows, and nothing else about the layout: each feed's page, Atom and archive URLs come from the
-discovery document, and a methodology's URL comes from the items that cite it.
+`followFeed` is the whole consumer: each `sync()` reads discovery, polls the feed from where the
+last sync stopped, verifies every new item and adds it to a store; `latest()` is the newest verified
+value of each series, and `toJSON()` is the one state to save.
 
 ```ts
-import { discover, ItemStore, type PollState, selectFeed, syncFeed } from "@fairmint/cadf/consumer";
+import { followFeed } from "@fairmint/cadf";
 
-const discovery = await discover("https://feed.example.com"); // or the discovery URL itself
-const feed = selectFeed(discovery, "example-equity"); // omit the id when there is one feed
+const feed = followFeed("https://feed.example.com", { state: load() }); // load(): the saved JSON, or null
+const { newlyEffective } = await feed.sync();
+console.table(feed.latest().map((i) => ({ metric: i.metric, value: i.value, as_of: i.as_of })));
+save(feed.toJSON());
 ```
 
-## Poll, verify, store
+Pass `feedId` when the publisher serves several feeds (with one, it is picked for you).
+`newlyEffective` holds the items that became usable in this sync: forward those to a database or a
+queue. A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so
+retrying is safe. Overlapping `sync()` calls run one after another.
 
-`syncFeed` is one consumer step: it polls from the stored state, verifies each item it received,
-checks each new date against the archive, and adds each item to the store. Keep `state` and the
-store between steps (`store.toJSON()` and `ItemStore.fromJSON` serialize it).
+Discovery is read again on every sync, which costs one request: a publisher adds a key when it
+rotates, and items signed with the new key fail against a discovery document read before. If you
+call the parts below yourself, call `discover()` at the start of every sync too.
+
+## Reading an item
+
+Use the items `latest()`, `items()` or `newlyEffective` return: they are verified, not in conflict,
+and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.md#3-items),
+[SPEC 4](../spec/SPEC.md#4-release-and-held-values)):
+
+| Field | Meaning |
+| --- | --- |
+| `asset.id`, `metric` | What is measured |
+| `dimensions` | How the metric is broken down (`{}` when it is not) |
+| `value` | A decimal string such as `"1600000000"` or `"-12.5"`. Keep it a string, or parse it with a decimal library: `parseFloat` loses precision on amounts and share counts |
+| `unit` | The value's unit |
+| `as_of` | The snapshot instant |
+| `release.value_as_of` | The date of the data. It can be earlier than `as_of` when the value has a lag or is held under its release rule |
+| `release.next_release_not_before` | The earliest date the value can change, or null when it is frozen |
+| `replaces` | Set on a correction: the item it replaces, which is no longer effective |
+
+A **series** is one asset's metric with one set of dimensions in one unit: `seriesKey(item)` returns
+that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
+the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
+([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
+
+## Deadlines, cancelling and progress
+
+Every request has a deadline, 30 seconds by default (`timeoutMs`), body included, even with a
+`fetch` that ignores the abort signal. Pass `signal` to cancel, for example when a component
+unmounts:
 
 ```ts
-const store = new ItemStore();
+const controller = new AbortController();
+const feed = followFeed(url, { state });
+feed.sync({ signal: controller.signal }).catch(() => {}); // ConsumerError once aborted
+// later: controller.abort();
+```
+
+Every function also takes `fetch` (default `globalThis.fetch`), for a proxy, a retry policy, a host
+allowlist or a test. A server-side consumer fetches only URLs from discovery, from the feed's own
+pages and archive, and the methodology URL of an item whose signature verified; a `fetch` that
+refuses private address ranges closes off the rest.
+
+`onEvent` reports each step as it happens, for a progress display: every HTTP `request` and its
+`response`, `discovered`, `polled`, each item `verified`, each `archive` checked, and each item
+`stored`.
+
+## The parts
+
+`followFeed` is built from these, for a caller that keeps its own state:
+
+```ts
+import { discover, ItemStore, type PollState, selectFeed, syncFeed } from "@fairmint/cadf";
+
+const store = new ItemStore(); // or ItemStore.fromJSON(saved)
 let state: PollState | null = null; // the first sync starts at the reserved cursor `start`
 
+const discovery = await discover("https://feed.example.com"); // every sync: keys rotate
+const feed = selectFeed(discovery, "example-equity"); // omit the id when there is one feed
 const result = await syncFeed({ discovery, feed, store, state });
-state = result.state; // { cursor, etag }: store it with the items
-for (const { verification, archiveProblems } of result.items) {
-  if (!verification.ok || archiveProblems.length > 0) {
-    // Report it: the item is held but never effective.
-  }
-}
-const current = store.effective(); // verified, unconflicted, corrections applied
+state = result.state; // { cursor, etag }: save it with store.toJSON()
+for (const item of result.items) if (!item.ok) console.warn(item.raw.item_id, item.problems);
+const current = store.items(); // verified, unconflicted, corrections applied
 ```
 
 | Step | Function | What it does |
 | --- | --- | --- |
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
 | Poll | `pollFeed(feed, state)` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304` |
-| Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry, the release block and the profile |
-| Check a date | `verifyArchive(feed, date, { bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
-| Keep items | `ItemStore` | Deduplicates on `item_id`; applies corrections |
+| Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, then (only once the signature passed) the methodology's hash and entry, the release block and the profile |
+| Check a date | `verifyArchive(feed, date, { bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
+| Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
 | All of it | `syncFeed` | Poll, check, bind, store |
 
-Every network call takes an optional `fetch` (default `globalThis.fetch`), for a proxy, a retry
-policy or a test. A page the consumer cannot read throws `ConsumerError` and leaves the stored state
-as it was, so retrying is safe.
-
-## Item ids
+## Item ids and copy status
 
 Consumers dedupe on `item_id`, and a publisher never serves two different items under one id
-([SPEC 3.1](../spec/SPEC.md#31-item-ids)). The store holds to both:
+([SPEC 3.1](../spec/SPEC.md#31-item-ids)). The store keeps every copy it receives with a status:
+
+| Status | When | Checked again |
+| --- | --- | --- |
+| `verified` | Every check passed and the item is bound to its archived snapshot | No |
+| `pending` | A check failed that can pass later: the archive or methodology could not be fetched, the signing key is not in discovery yet, or the archive does not hold the item yet | On every sync (`store.pending()`) |
+| `rejected` | The copy's own bytes fail: schema, id, signature, inclusion, release block or profile. An item with no canonical form (a JSON number) is always rejected | Never (`store.rejected()`) |
 
 | Received | Outcome |
 | --- | --- |
-| A new id | `added` |
-| A held id with the same canonical JSON as a held copy | `replay`: skipped |
-| A held id with other bytes | `conflict`: the copy is kept beside the others, nothing is replaced, and the id is flagged for good |
-| An item with no canonical form (a JSON number, an unpaired surrogate) | `conflict`: it can never be compared, so its id is flagged, and any later copy under it stays conflicted |
+| Bytes not held under this id | `added`, with its status |
+| The same bytes as a held copy | `replay`: nothing added, but a passing check upgrades the held copy to `verified` |
+| A verified copy whose bytes differ from another verified copy | `conflict`: the publisher signed two items under one id, and no copy of it is effective again |
 
-A flagged id is never effective: which copy is the publisher's is unknown. A correction retires the
-item its signed `replaces` names once a verified copy of it is held
-([SPEC 8](../spec/SPEC.md#8-corrections)). A page's `supersessions` are not signed and retire nothing
-on their own: one no verified correction confirms is listed by `store.unconfirmedSupersessions()`
-(and, for the pages a sync read, `SyncResult.unconfirmedSupersessions`), worth a warning.
+Only verified copies conflict. A copy that fails its checks proves nothing about the publisher
+(anyone on the network path can serve one), so it never displaces the verified copy. A correction
+retires the item its signed `replaces` names once a verified copy of it is held, and a verified later
+revision of a metric and date retires every earlier one ([SPEC 8](../spec/SPEC.md#8-corrections)).
+A page's `supersessions` are not signed and retire nothing on their own: one no verified correction
+confirms is listed by `store.unconfirmedSupersessions()` (and, for the pages a sync read,
+`SyncResult.unconfirmedSupersessions`), worth a warning.
+
+The saved state is versioned. `ItemStore.fromJSON` and `followFeed` read every earlier version, so
+an upgrade keeps a consumer's history.
 
 ## What verification proves
 
