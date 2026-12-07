@@ -176,7 +176,11 @@ export function MetricDetail({ series, onClose }: { series: Series | null; onClo
                   {...(p === point ? { bg: "var(--mantine-primary-color-light)" } : {})}
                 >
                   <Table.Td>
-                    <UnstyledButton onClick={() => setPicked(p.item.item_id)} fz="sm">
+                    <UnstyledButton
+                      onClick={() => setPicked(p.item.item_id)}
+                      fz="sm"
+                      aria-pressed={p === point}
+                    >
                       {formatDate(p.item.as_of)}
                     </UnstyledButton>
                     {note(p) ? (
