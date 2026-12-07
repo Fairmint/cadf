@@ -89,8 +89,8 @@ and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.m
 | `release.next_release_not_before` | The earliest date the value can change, or null when it is frozen |
 | `replaces` | Set on a correction: the item it replaces, which is no longer effective |
 
-A **series** is one asset's metric with one set of dimensions in one unit: `itemSeriesKey(item)` returns
-that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
+A **series** is one asset's metric with one set of dimensions in one unit, where the asset is its
+`id_scheme` and `id` together: `itemSeriesKey(item)` returns that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
 the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
 ([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
 

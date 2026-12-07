@@ -126,10 +126,16 @@ export function releaseProblems(item: CadfItem): { errors: string[]; warnings: s
   if (item.release.value_as_of > date)
     errors.push(`value_as_of ${item.release.value_as_of} is after the snapshot date ${date}`);
   const recordTime = item.evidence.anchor?.record_time;
+  // The schema's pattern admits impossible instants (February 30), which no
+  // comparison can order.
+  const invalid = Object.entries({
+    released_at: item.release.released_at,
+    ...(recordTime === undefined ? {} : { record_time: recordTime }),
+  }).filter(([, t]) => !isUtcTimestamp(t));
+  for (const [name, t] of invalid) errors.push(`${name} ${t} is not an RFC 3339 UTC timestamp`);
   if (
+    invalid.length === 0 &&
     recordTime !== undefined &&
-    isUtcTimestamp(recordTime) &&
-    isUtcTimestamp(item.release.released_at) &&
     compareUtcTimestamps(item.release.released_at, recordTime) > 0
   ) {
     errors.push(

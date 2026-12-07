@@ -134,13 +134,17 @@ it once a day after the cutoff and as an hourly sweep; both calls do the same th
    alerts.
 3. Some days before a quarter ends (`previewDays`, default 7), send a restricted preview of what
    the quarter-start release would publish to the publisher's `AlertSink`. The preview holds true
-   values and contributors, so a sink forwards only its safe lines (`previewLines`), as it does
+   values, contributors and values not yet released, so a sink forwards only its safe lines
+   (`previewLines`: metric, release date, action and outcomes, no value), as it does
    `report.summary` for a snapshot.
 4. Run at most one queued correction.
 
 `logAlertSink(log)` is a ready-made `AlertSink` over a structured logger (`console` works): it
-logs `report.summary`, `previewLines` and error messages, never the restricted objects. A sink of
-your own can wrap it.
+logs `report.summary`, `previewLines` and the name of a failure's error, never the restricted
+objects. Error messages and waiting reasons can quote private inputs (a contributor id, a source's
+answer), so it leaves them out too. To see them, or a preview's values
+(`previews[i].decision.published_value`), write a sink for a restricted channel that wraps
+`logAlertSink` and logs them there.
 
 Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`. A
 durable `Store` must also make each `saveStep` an atomic insert-if-absent followed by a compare (one

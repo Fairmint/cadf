@@ -25,7 +25,8 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   const correction = correctionErrors(item);
   if (correction) s.r.expect("correction", id, correction);
 
-  s.r.expect("item.signature", id, itemSignatureErrors(item, s.publishedKeys));
+  const signature = itemSignatureErrors(item, s.publishedKeys);
+  s.r.expect("item.signature", id, signature);
 
   const inclusion = verifyItemAnchor(item);
   s.r.expect("item.anchor", id, inclusion.ok ? [] : [`wrong root: ${inclusion.reason}`]);
@@ -48,8 +49,14 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   for (const w of release.warnings) s.r.warn("item.release", id, w);
   s.r.expect("item.release", id, release.errors);
 
-  const m = await loadMethodology(s, item.evidence.methodology, feed.feed_id);
-  if (!m.methodology || !m.sha256) {
+  // An unsigned item could otherwise make the validator request any URL.
+  const m =
+    signature.length === 0
+      ? await loadMethodology(s, item.evidence.methodology, feed.feed_id)
+      : null;
+  if (!m) {
+    s.r.skip("item.methodology", id, "not read: the item's signature does not verify");
+  } else if (!m.methodology || !m.sha256) {
     s.r.skip("item.methodology", id, `methodology ${item.evidence.methodology} could not be read`);
   } else {
     const hash = methodologyHashErrors(item, m.sha256);

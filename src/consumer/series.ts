@@ -7,9 +7,18 @@ import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds } from "../core/item.js";
 import type { CadfItem } from "../core/types.js";
 
-/** The series an item belongs to: asset id, metric, dimensions and unit, as one string. */
+/**
+ * The series an item belongs to: asset (id scheme and id), metric, dimensions
+ * and unit, as one string. An id is only unique within its scheme.
+ */
 export function itemSeriesKey(item: CadfItem): string {
-  return canonicalize([item.asset.id, item.metric, item.dimensions, item.unit]);
+  return canonicalize([
+    item.asset.id_scheme,
+    item.asset.id,
+    item.metric,
+    item.dimensions,
+    item.unit,
+  ]);
 }
 
 function byAsOf(a: CadfItem, b: CadfItem): number {

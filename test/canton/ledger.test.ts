@@ -310,6 +310,20 @@ describe("CantonDeclarationLedger command identity past deduplication", () => {
     expect(fake.created.length).toBe(2);
   });
 
+  it("refuses a correction under the command id of the declaration it supersedes", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const r1 = await ledger.createDeclaration(ARGS, "cmd-1");
+    fake.dedupExpired = true;
+    await expect(
+      ledger.createDeclaration(
+        { ...ARGS, merkle_root: "c".repeat(64), supersedes: r1.contract_id },
+        "cmd-1",
+      ),
+    ).rejects.toThrow(/command cmd-1 already created declaration 00cid1, which these arguments/);
+    expect(fake.created.length).toBe(1);
+  });
+
   it("refuses when a same-snapshot declaration's update cannot be read", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });

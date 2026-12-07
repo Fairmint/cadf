@@ -35,6 +35,14 @@ describe("timestamps at full precision", () => {
     expect(at(shifted(1))).toEqual([expect.stringMatching(/released_at .* is after/)]);
   });
 
+  it("fails a released_at that is not a calendar instant", () => {
+    const errors = releaseProblems({
+      ...item,
+      release: { ...item.release, released_at: "2027-02-30T00:31:00Z" },
+    }).errors;
+    expect(errors).toEqual(["released_at 2027-02-30T00:31:00Z is not an RFC 3339 UTC timestamp"]);
+  });
+
   it("fails a key that becomes valid one microsecond after the record time", () => {
     const keys = (valid_from: string) => new Map([[key.key_id, { ...key, valid_from }]]);
     expect(itemSignatureErrors(item, keys(shifted(0)))).toEqual([]);

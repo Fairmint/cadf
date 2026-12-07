@@ -69,7 +69,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
    the unused bits of the last character are zero): reject any other
    encoding, or changing that last character makes a second copy of the
    item that still verifies.
-7. **Check the methodology** (section 10). Fetch `evidence.methodology`;
+7. **Check the methodology** (section 10). Only for an item whose signature
+   verified, so an unsigned item cannot make a verifier request an arbitrary
+   URL: fetch `evidence.methodology`;
    `SHA-256(canonical(methodology))` must equal
    `evidence.methodology_sha256`, and the methodology must list the item's
    `metric` with the item's `unit` and `profile`.

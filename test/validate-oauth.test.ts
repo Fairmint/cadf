@@ -22,6 +22,22 @@ afterEach(() => {
 });
 
 describe("clientCredentialsToken", () => {
+  it("fails a token request that gets no answer within timeoutMs, or when signal aborts", async () => {
+    // A token endpoint that never answers, until its request is aborted.
+    const fetchImpl = ((_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      })) as typeof fetch;
+    const args = { tokenUrl: TOKEN_URL, clientId: "validator", clientSecret: "s3cret", fetchImpl };
+    await expect(clientCredentialsToken({ ...args, timeoutMs: 20 })()).rejects.toThrow(
+      /token endpoint request failed/,
+    );
+    const controller = new AbortController();
+    const pending = clientCredentialsToken({ ...args, signal: controller.signal })();
+    controller.abort(new Error("cancelled"));
+    await expect(pending).rejects.toThrow(/token endpoint request failed: cancelled/);
+  });
+
   it("posts the client credentials and reuses the token until 30 seconds before it expires", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));

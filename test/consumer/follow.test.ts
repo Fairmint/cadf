@@ -204,7 +204,7 @@ describe("series", () => {
     return { ...base, ...over };
   };
 
-  it("a series is asset, metric, dimensions and unit", () => {
+  it("a series is asset (scheme and id), metric, dimensions and unit", () => {
     const a = item({});
     expect(itemSeriesKey(a)).toBe(
       itemSeriesKey(item({ value: "9", as_of: "2027-01-01T23:59:59Z" })),
@@ -212,6 +212,9 @@ describe("series", () => {
     expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ unit: "usd" })));
     expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ dimensions: { class: "a" } })));
     expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ asset: { ...a.asset, id: "other" } })));
+    expect(itemSeriesKey(a)).not.toBe(
+      itemSeriesKey(item({ asset: { ...a.asset, id_scheme: "isin" } })),
+    );
   });
 
   it("latestBySeries keeps the newest as_of of each series", () => {

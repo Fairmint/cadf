@@ -48,6 +48,10 @@ stays `0.1`.
 - A correction must replace the latest earlier revision of its date. The consumer and the
   validator reject one that skips a revision, and `effective()` never holds two revisions of one
   metric and date.
+- `cadf validate` no longer fetches the methodology URL of an item whose signature failed.
+- `previewLines` no longer holds a value the quarter-start release has not published, and
+  `logAlertSink` logs a failure's error name only, not its message or a waiting reason, which can
+  quote private inputs. A sink for a restricted channel reads them from the objects it is given.
 
 ### Added
 
@@ -106,6 +110,7 @@ stays `0.1`.
 | Runtime | `JobDeps.store`, `JobDeps.feedStart` | Read from `deps.context()`: set `config.feedStart` there. Missing, it throws |
 | Runtime | `JobResult.correction.status`: `done` or `failed` | Also `retrying` |
 | Runtime | Any correction error failed the request | Only a `PublisherError` calls `CorrectionQueue.fail`; others are retried next run |
+| Runtime | `previewLines` included each metric's projected value | No value. A restricted sink reads `preview.decision.published_value` |
 | Canton | `createArguments`, `isReplayError`, `normalizeRecordTime` | Removed |
 | Validate | `LEDGER_ENV`, `declarationFetcherFromEnv`, `disclosureFetcherFromEnv` | Build `jsonApiDeclarationFetcher` or `disclosureDeclarationFetcher` with options; `clientCredentialsToken` for OAuth |
 | Validate | `CADF_DECLARATION_BY_NAME`; `DISCOVERY_PATH` | `CADF_DECLARATION_TEMPLATE_ID` from `/canton`; `DISCOVERY_PATH` from the root or `/consumer` |
@@ -124,6 +129,12 @@ stays `0.1`.
 - A job run no longer re-reads every snapshot since the feed's start, and overlapping runs cannot
   mix two methodologies in one snapshot.
 - The validator reports a correction that does not replace the latest earlier revision.
+- The validator fails a `released_at` or `record_time` that is not a real instant (February 30),
+  which it used to skip.
+- `clientCredentialsToken` requests time out (`timeoutMs`, default 30 s) and take a `signal`, so a
+  stalled token endpoint no longer hangs `cadf validate --ledger`.
+- `CantonDeclarationLedger` refuses a declaration whose command id created one it supersedes,
+  instead of creating a second one under that id.
 - The default User-Agent no longer names a stale version.
 
 ### Demo

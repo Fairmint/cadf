@@ -208,6 +208,14 @@ describe("feed job", () => {
     expect(lines.every((l) => l.includes("on 2026-06-30"))).toBe(true);
     // No contributor id reaches a preview line.
     expect(JSON.stringify(lines)).not.toMatch(/co-\d/);
+    // Nor does a value the quarter-start release has not published yet.
+    for (const p of previews()[0]?.previews ?? []) {
+      const value = p.decision.published_value;
+      if (value !== null && value !== undefined) {
+        expect(lines.find((l) => l.startsWith(`${p.metricKey} `))).not.toContain(` ${value} `);
+      }
+    }
+    expect(lines.some((l) => /: (hold|release) \[/.test(l))).toBe(true);
     // The day is done, so neither a later sweep nor the next day's run sends it again.
     const sweep = await runJob(h.deps, new Date("2026-06-24T01:30:00Z"));
     expect(sweep.preview).toBeNull();
@@ -674,8 +682,8 @@ describe("logAlertSink", () => {
     const h = harness();
     h.deps.alerts = logAlertSink(log);
     await runJob(h.deps, new Date("2026-06-24T00:30:00Z"));
-    h.deps.alerts.failed("snapshot 2026-06-24", new Error("boom"));
-    h.deps.alerts.waiting("2026-06-24", "not ingested yet");
+    h.deps.alerts.failed("snapshot 2026-06-24", new TypeError("duplicate contributor co-1"));
+    h.deps.alerts.waiting("2026-06-24", "contributor co-2 not ingested yet");
 
     const text = JSON.stringify(lines);
     expect(text).not.toMatch(/co-\d|true_value|counted|held_out"|contributor/);
@@ -691,8 +699,12 @@ describe("logAlertSink", () => {
     expect(lines.at(-2)).toEqual({
       level: "error",
       message: "cadf snapshot 2026-06-24 failed",
-      data: { what: "snapshot 2026-06-24", error: "boom" },
+      data: { what: "snapshot 2026-06-24", error: "TypeError" },
     });
-    expect(lines.at(-1)?.level).toBe("info");
+    expect(lines.at(-1)).toEqual({
+      level: "info",
+      message: "cadf inputs not ready",
+      data: { date: "2026-06-24" },
+    });
   }, 60_000);
 });

@@ -11,7 +11,7 @@
  * own (`CantonDeclarationLedger` from `@fairmint/cadf/canton` anchors on
  * Canton) and keeps its signing seed secret.
  */
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { followFeed } from "@fairmint/cadf";
 import { ed25519SeedSigner, signingKeyIdFor } from "@fairmint/cadf/core";
 import {
@@ -147,14 +147,7 @@ const handle = createFeedHandler({
   feedStart: addDays(today, -7),
   now: () => new Date(),
 });
-server.on("request", async (req, res) => {
-  const headers = new Headers();
-  for (const [name, value] of Object.entries(req.headers))
-    if (typeof value === "string") headers.set(name, value);
-  const response = await handle(new Request(`${baseUrl}${req.url}`, { headers }));
-  res.writeHead(response.status, Object.fromEntries(response.headers));
-  res.end(await response.text());
-});
+server.on("request", nodeListener(handle, baseUrl));
 
 // 6. Read it back as any consumer would: every item is verified.
 const feed = followFeed(baseUrl);
@@ -162,3 +155,28 @@ const { items } = await feed.sync();
 console.log(`${items.filter((i) => i.ok).length} of ${items.length} items verified`);
 console.table(feed.latest().map((i) => ({ metric: i.metric, value: i.value, as_of: i.as_of })));
 server.close();
+
+/**
+ * Serves a Fetch API handler on `node:http`. The handler rejects when the host
+ * fails (a reader that cannot reach its database); node:http would leave that
+ * request hanging, so it is answered 500 here.
+ */
+export function nodeListener(
+  handle: (request: Request) => Promise<Response>,
+  baseUrl: string,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    try {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(req.headers))
+        if (typeof value === "string") headers.set(name, value);
+      const response = await handle(new Request(`${baseUrl}${req.url}`, { headers }));
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(await response.text());
+    } catch (error) {
+      console.error(error);
+      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+      res.end("internal error");
+    }
+  };
+}

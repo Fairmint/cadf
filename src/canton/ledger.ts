@@ -347,8 +347,9 @@ export class CantonDeclarationLedger implements LedgerClient {
    * arguments is an error, so a retry past the deduplication period never
    * creates a second declaration; so is one whose update cannot be read, and
    * one with these arguments created by another command. The ancestors of
-   * `expected` (the chain its `supersedes` names) are skipped: they were
-   * active before this command, and their `supersedes` differs from it.
+   * `expected` (the chain its `supersedes` names) were active before this
+   * command and may have been pruned, so they are skipped unless their update
+   * can be read and shows this same command id, which is an error.
    */
   private async findExisting(
     expected: CreateArguments,
@@ -380,17 +381,29 @@ export class CantonDeclarationLedger implements LedgerClient {
     const ancestors = ancestorsOf(expected.supersedes, sameSnapshot);
     let unconfirmedMatch = false;
     for (const event of sameSnapshot) {
-      if (typeof event.contractId === "string" && ancestors.has(event.contractId)) continue;
-      const matches = argumentsMatch(event.createArgument, expected);
       const offset = Number(event.offset);
-      const tx = Number.isSafeInteger(offset)
-        ? transactionFromResponse(
-            await this.options.api.getUpdateByOffset({
-              offset,
-              updateFormat: transactionsFor(parties),
-            }),
-          )
-        : null;
+      const readUpdate = async () =>
+        Number.isSafeInteger(offset)
+          ? transactionFromResponse(
+              await this.options.api.getUpdateByOffset({
+                offset,
+                updateFormat: transactionsFor(parties),
+              }),
+            )
+          : null;
+      if (typeof event.contractId === "string" && ancestors.has(event.contractId)) {
+        // An ancestor's update may be pruned, so an unreadable one is skipped;
+        // a readable one created by this command means the command id is reused.
+        const tx = await readUpdate().catch(() => null);
+        if (tx?.commandId === commandId) {
+          throw new LedgerAnchorError(
+            `command ${commandId} already created declaration ${event.contractId}, which these arguments supersede`,
+          );
+        }
+        continue;
+      }
+      const matches = argumentsMatch(event.createArgument, expected);
+      const tx = await readUpdate();
       if (!tx) {
         throw new LedgerAnchorError(
           `declaration ${String(event.contractId)} may have been created by command ${commandId}, but its update at offset ${String(event.offset)} cannot be read`,

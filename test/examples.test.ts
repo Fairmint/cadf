@@ -2,6 +2,8 @@
  * Runs the publisher quickstart (`examples/publish-and-serve.ts`) as written,
  * against this repository's source.
  */
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, it, vi } from "vitest";
 
 it("examples/publish-and-serve.ts publishes, serves and verifies a week of a feed", async () => {
@@ -17,5 +19,25 @@ it("examples/publish-and-serve.ts publishes, serves and verifies a week of a fee
   } finally {
     log.mockRestore();
     table.mockRestore();
+  }
+});
+
+it("the quickstart's node:http listener answers 500 when the handler rejects", async () => {
+  const { nodeListener } = await import("../examples/publish-and-serve.js");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const server = createServer(
+    nodeListener(() => Promise.reject(new Error("database unreachable")), "http://x"),
+  );
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const res = await fetch(`http://127.0.0.1:${port}/.well-known/canton-asset-feed.json`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    expect(res.status).toBe(500);
+  } finally {
+    error.mockRestore();
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
   }
 });

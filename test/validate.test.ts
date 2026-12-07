@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../src/core/bytes.js";
 import { canonicalize } from "../src/core/canonical-json.js";
@@ -110,6 +112,29 @@ describe("cadf validate against a fixture feed", () => {
     item.signature = { ...must(item.signature), sig: (sig[0] === "A" ? "B" : "A") + sig.slice(1) };
     const r = await validate(model);
     expectFailure(r, "item.signature", /bad signature/);
+  });
+
+  it("does not read the methodology URL of an item whose signature fails", async () => {
+    let hits = 0;
+    const other = createServer((_req, res) => {
+      hits++;
+      res.end("{}");
+    });
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    try {
+      const { port } = other.address() as AddressInfo;
+      const model = await buildModel(server.base);
+      const item = must(must(model.snapshots[0]).items[1]);
+      item.evidence = { ...item.evidence, methodology: `http://127.0.0.1:${port}/m.json` };
+      const r = await validate(model);
+      expectFailure(r, "item.signature", /bad signature/);
+      expect(hits).toBe(0);
+      expect(r.findings.some((f) => f.check === "item.methodology" && f.status === "skip")).toBe(
+        true,
+      );
+    } finally {
+      await new Promise((done) => other.close(done));
+    }
   });
 
   it("fails an item whose bytes do not reach its root (wrong root)", async () => {
