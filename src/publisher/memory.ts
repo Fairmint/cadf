@@ -175,7 +175,7 @@ export class MemoryStore implements Store {
 }
 
 export interface MemoryDeclaration {
-  command_id: string;
+  commandId: string;
   args: DeclarationArgs;
   ref: DeclarationRef;
 }
@@ -200,7 +200,7 @@ export class MemoryLedger implements LedgerClient {
 
   async createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef> {
     this.calls++;
-    const existing = this.declarations.find((d) => d.command_id === commandId);
+    const existing = this.declarations.find((d) => d.commandId === commandId);
     if (existing) {
       if (!same(existing.args, args)) {
         throw new Error(`command ${commandId} was already submitted with different arguments`);
@@ -219,7 +219,7 @@ export class MemoryLedger implements LedgerClient {
       ...(this.options.templateId ? { template_id: this.options.templateId } : {}),
       ...(this.options.synchronizerId ? { synchronizer_id: this.options.synchronizerId } : {}),
     };
-    this.declarations.push({ command_id: commandId, args: structuredClone(args), ref });
+    this.declarations.push({ commandId, args: structuredClone(args), ref });
     return { ...ref };
   }
 }

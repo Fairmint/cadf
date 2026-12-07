@@ -188,7 +188,7 @@ describe("end-to-end snapshot (in memory)", () => {
     // One declaration with the deterministic command id and the snapshot's root.
     expect(env.ledger.declarations).toHaveLength(1);
     const decl = must(env.ledger.declarations[0]);
-    expect(decl.command_id).toBe("cadf-example-equity-2026-12-31-r1");
+    expect(decl.commandId).toBe("cadf-example-equity-2026-12-31-r1");
     expect(decl.args.merkle_root).toBe(must(r.state.commit).root);
     expect(decl.args.methodology_sha256).toBe(methodologyHash(env.ctx.methodology));
     expect(decl.args.items).toEqual([]);
@@ -481,7 +481,7 @@ describe("corrections", () => {
     expect(must(items[0]).value).toBe("999");
     await checkServed(env, items, must(r2.state.commit).root);
     expect(env.ledger.declarations).toHaveLength(2);
-    expect(must(env.ledger.declarations[1]).command_id).toBe("cadf-example-equity-2026-12-31-r2");
+    expect(must(env.ledger.declarations[1]).commandId).toBe("cadf-example-equity-2026-12-31-r2");
     expect(must(env.ledger.declarations[1]).args.supersedes).toBe(
       must(r1.state.anchor).contract_id,
     );

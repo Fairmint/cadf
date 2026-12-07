@@ -237,7 +237,7 @@ describe("job replay under a freeze", () => {
       new Date("2026-07-02T00:30:00Z"),
     );
     expect(result.correction).toEqual({ id: "req-1", status: "done", revision: 2 });
-    const decls = env.ledger.declarations.map((d) => ({ command_id: d.command_id, args: d.args }));
+    const decls = env.ledger.declarations.map((d) => ({ command_id: d.commandId, args: d.args }));
     expect(decls.map((d) => d.command_id)).toEqual([
       ...Array.from(
         { length: 31 },

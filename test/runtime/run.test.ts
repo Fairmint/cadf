@@ -528,7 +528,7 @@ describe("feed job: a correction interrupted after publication", () => {
     const now = new Date("2026-06-06T00:30:00Z");
     // The interrupted run: the correction is published but the queue never hears of it.
     await runJob(h.deps, now).catch(() => undefined);
-    const afterCrash = h.env.ledger.declarations.map((d) => d.command_id);
+    const afterCrash = h.env.ledger.declarations.map((d) => d.commandId);
     expect(afterCrash.filter((id) => id.startsWith("cadf-example-equity-2026-06-03-"))).toEqual([
       "cadf-example-equity-2026-06-03-r1",
       "cadf-example-equity-2026-06-03-r2",
@@ -536,7 +536,7 @@ describe("feed job: a correction interrupted after publication", () => {
     // The next sweep finds the request still running and finishes revision 2.
     const result = await runJob(h.deps, now);
     expect(result.correction).toEqual({ id: "req-crash", status: "done", revision: 2 });
-    expect(h.env.ledger.declarations.map((d) => d.command_id)).toEqual(afterCrash);
+    expect(h.env.ledger.declarations.map((d) => d.commandId)).toEqual(afterCrash);
     expect(
       await h.store.loadSnapshot({
         feed_id: h.deps.methodology.feed_id,

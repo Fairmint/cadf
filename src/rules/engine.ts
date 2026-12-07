@@ -176,13 +176,10 @@ export function countContributors(
   const isExempt = (r: Row) => r.disclosure !== null && exemptList.includes(r.disclosure);
   const threshold = holdout ? holdoutThreshold(holdout, thresholdByValue) : null;
 
-  // TODO(cadf-owner): the plan's step 4 tests the signed change `V - C > T`, so a
-  // large decrease passes (and `never_decrease` holds the total). Testing |V - C|
-  // instead would also hold large decreases out. Kept literal to the plan.
-  // TODO(cadf-owner): with no previous release every C is 0, so the first release
-  // holds out every contributor above the threshold until it is disclosed or the
-  // threshold grows past it. Kept literal to the plan; a launch baseline would be
-  // a methodology change.
+  // The holdout tests the signed change `V - C > T`: a large decrease passes
+  // (`never_decrease`, when configured, holds the total). With no previous
+  // release every C is 0, so the first release holds out every contributor
+  // above the threshold until it is disclosed or the threshold grows past it.
   for (const r of rows) {
     if (threshold !== null && !isExempt(r) && decCmp(decSub(r.value, r.before), threshold) > 0) {
       r.counted = r.before;
