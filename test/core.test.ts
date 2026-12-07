@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { fromHex } from "../src/core/bytes.js";
+import { compareUtf16 } from "../src/core/canonical-json.js";
 import {
   type CadfItem,
   canonicalize,
   commitItems,
-  compareUtf16,
   ed25519SeedSigner,
-  expectedSides,
   fromBase64,
-  fromHex,
   type HashedItem,
   hashedText,
   inclusionPath,
@@ -26,6 +25,7 @@ import {
   verifyItemAnchor,
   verifyItemSignature,
 } from "../src/core/index.js";
+import { expectedSides } from "../src/core/merkle.js";
 
 const salt = (s: string) => sha256Hex(utf8(s));
 

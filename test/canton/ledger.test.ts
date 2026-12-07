@@ -4,11 +4,10 @@ import {
   CADF_DECLARATION_TEMPLATE_ID,
   CantonDeclarationLedger,
   type CreateArguments,
-  createArguments,
   type DeclarationLedgerApi,
-  isReplayError,
   LedgerAnchorError,
 } from "../../src/canton/index.js";
+import { createArguments, isReplayError } from "../../src/canton/ledger.js";
 import type { DeclarationArgs } from "../../src/publisher/index.js";
 
 const PUBLISHER = "example-publisher::1220test";

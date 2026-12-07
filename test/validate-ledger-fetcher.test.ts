@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArchiveDeclaration } from "../src/core/types.js";
-import { jsonApiDeclarationFetcher, LedgerError } from "../src/validate/ledger.js";
+import { jsonApiDeclarationFetcher, LedgerError } from "../src/validate/index.js";
 
 const PARTY = `example-publisher::1220${"ab".repeat(32)}`;
 const declaration: ArchiveDeclaration = {

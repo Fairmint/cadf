@@ -4,23 +4,24 @@
  * contract. Runs against a fake Ledger JSON API (no network).
  */
 import { describe, expect, it } from "vitest";
+import { disclosureFetcherFromEnv } from "../src/cli-env.js";
 import type { ArchiveDeclaration } from "../src/core/types.js";
 import {
   CADF_CHECK_CHOICE,
   CADF_CHECK_PACKAGE_ID,
   CADF_CHECK_PACKAGES,
-  CADF_DECLARATION_BY_NAME,
-  cadfCheckTemplateId,
   type DeclarationContext,
   disclosureDeclarationFetcher,
-  disclosureFetcherFromEnv,
   KNOWN_DECLARATION_PACKAGES,
   type LedgerDeclaration,
   LedgerError,
-  ledgerErrorCode,
 } from "../src/validate/index.js";
+import { ledgerErrorCode } from "../src/validate/ledger-errors.js";
+import { cadfCheckTemplateId } from "../src/validate/packages.js";
 import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import { must, PARTY, TEMPLATE_ID } from "./fixtures/feed-server.js";
+
+const BY_NAME = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
 
 /** Placeholder parties and ids for tests only. */
 const CHECKER = `example-checker::1220${"cd".repeat(32)}`;
@@ -99,7 +100,7 @@ describe("disclosure declaration fetcher", () => {
         {
           ExerciseCommand: {
             // By package name, pinned by the package preference: the package-id form is deprecated.
-            templateId: CADF_DECLARATION_BY_NAME,
+            templateId: BY_NAME,
             contractId: CID,
             choice: CADF_CHECK_CHOICE,
             choiceArgument: { checker: CHECKER },
@@ -130,15 +131,8 @@ describe("disclosure declaration fetcher", () => {
       "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
     );
     expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
-    // Every check package is a release the validator knows, with the declaration template.
-    for (const p of CADF_CHECK_PACKAGES) {
-      expect(KNOWN_DECLARATION_PACKAGES).toContainEqual({
-        version: p.version,
-        package_name: "cadf-declaration",
-        template: "Cadf.Declaration:CadfDeclaration",
-        package_id: p.package_id,
-      });
-    }
+    // The newest release is check-capable: a check runs the latest released code by default.
+    expect(KNOWN_DECLARATION_PACKAGES.at(-1)?.package_id).toBe(CADF_CHECK_PACKAGE_ID);
     // 0.1.0 has no check choice, so it is never a check package.
     expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.1.0");
     expect(() =>
@@ -162,7 +156,7 @@ describe("disclosure declaration fetcher", () => {
     // The fetcher reports the creation package; the validator fails it against discovery.
     expect(lookup).toEqual({ status: "active", template_id: unknown, declaration: DECLARATION });
     const body = must(ledger.seen[0]).body;
-    expect(body.commands.commands[0]?.ExerciseCommand?.templateId).toBe(CADF_DECLARATION_BY_NAME);
+    expect(body.commands.commands[0]?.ExerciseCommand?.templateId).toBe(BY_NAME);
     expect(body.commands.packageIdSelectionPreference).toEqual([CADF_CHECK_PACKAGE_ID]);
     expect(body.commands.disclosedContracts?.[0]?.templateId).toBe(unknown);
   });

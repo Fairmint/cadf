@@ -1,6 +1,88 @@
-export * from "./memory.js";
-export * from "./methodology.js";
-export * from "./run.js";
-export * from "./source-helpers.js";
-export * from "./sources.js";
-export * from "./types.js";
+/**
+ * `@fairmint/cadf/publisher`: runs a snapshot through its steps (compute,
+ * decide, commit, anchor, sign, archive, publish) over the adapters a
+ * publisher supplies (store, metric sources, ledger, archive, signer,
+ * clock), with in-memory adapters for tests and the methodology document.
+ */
+export {
+  ManualClock,
+  MemoryArchive,
+  type MemoryDeclaration,
+  MemoryLedger,
+  type MemoryLedgerOptions,
+  MemoryStore,
+  StepConflictError,
+} from "./memory.js";
+export {
+  checkMethodology,
+  MethodologyError,
+  methodologyHash,
+  parseMethodology,
+} from "./methodology.js";
+export {
+  archiveSnapshotKey,
+  type CorrectionOptions,
+  isSnapshotComplete,
+  nextCorrectionRevision,
+  type PublisherContext,
+  PublisherError,
+  previewNextReleases,
+  runCorrection,
+  runSnapshot,
+  runThrough,
+  type SnapshotResult,
+  snapshotReport,
+} from "./run.js";
+export {
+  boundedIntParam,
+  cutoffIso,
+  enumParam,
+  hashInput,
+  lazySource,
+  onlyParams,
+  requiredParam,
+  SourceInputMissingError,
+  SourceNotReadyError,
+  type SourceParams,
+  stringListParam,
+} from "./source-helpers.js";
+export { datedListSource, type FixtureValue, fixtureSource } from "./sources.js";
+export {
+  type AnchorOutput,
+  type ArchiveOutput,
+  type ArchiveWriter,
+  type Clock,
+  type CommitOutput,
+  type ComputeOutput,
+  type Contribution,
+  type DecideOutput,
+  type DecisionOutcome,
+  type DeclarationArgs,
+  type DeclarationRef,
+  type Disclosure,
+  type HoldoutStep,
+  type InputHash,
+  type LargeChangeHoldout,
+  type LedgerClient,
+  METHODOLOGY_FORMAT,
+  type Methodology,
+  type MethodologyMetric,
+  type MetricDecision,
+  type MetricSource,
+  type MetricSourceRegistry,
+  type MetricValue,
+  type PreviousRelease,
+  type PublisherAdapters,
+  type PublisherConfig,
+  type PublishOutput,
+  type ReleaseRule,
+  type Schedule,
+  type Signer,
+  type SignOutput,
+  type SnapshotKey,
+  type SnapshotState,
+  STEPS,
+  type StepName,
+  type StepOutputs,
+  type Store,
+} from "./types.js";

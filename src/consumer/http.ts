@@ -7,6 +7,7 @@
  * duplicate member name or a JSON number rejects it.
  */
 import { type JsonValue, parseStrictJson } from "../core/canonical-json.js";
+import { errorText } from "../internal/util.js";
 
 /** The part of a `fetch` `Response` the consumer reads. */
 export interface FetchResponse {
@@ -65,10 +66,6 @@ export function fetchOf(options: FetchOptions | undefined): FetchLike {
   // `fetch` can throw "Illegal invocation" in browsers and workers, and a
   // fetch installed or replaced later (a polyfill, a test stub) is honored.
   return (url, init) => globalThis.fetch(url, init);
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 /** Throws a `ConsumerError` when `options.signal` was aborted. */

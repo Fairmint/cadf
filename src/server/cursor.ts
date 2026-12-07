@@ -5,10 +5,11 @@
  * is base64url of `v1|<published_at>|<date>|<revision>|<leaf index>`: the
  * last item a page served.
  */
+import { START_CURSOR } from "../internal/protocol.js";
 import type { FeedPosition } from "./reader.js";
 import { isCalendarDate, isUtcTimestamp } from "./time.js";
 
-export const START_CURSOR = "start";
+export { START_CURSOR };
 
 export const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
 const BODY_RE =

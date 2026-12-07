@@ -10,13 +10,16 @@ import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { verifyItemAnchor } from "../core/item.js";
 import type { ArchiveDocument, CadfItem, DiscoveryFeed } from "../core/types.js";
+import { errorText, itemIdOf } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
 import {
   correctionErrors,
   itemDeclarationErrors,
   itemIdErrors,
   itemSignatureErrors,
+  methodologyDocumentErrors,
   methodologyErrors,
+  methodologyHashErrors,
   releaseProblems,
   snapshotChainErrors,
   snapshotCorrectionErrors,
@@ -28,9 +31,9 @@ import {
   type ProfileDefinition,
   profileRef,
 } from "../validate/profiles.js";
+import { parseDocument } from "../validate/schemas.js";
 import { archiveUrl, type Discovery } from "./discovery.js";
-import { parseDocument } from "./documents.js";
-import { type FetchOptions, getJson, isJsonObject } from "./http.js";
+import { type FetchOptions, getJson } from "./http.js";
 
 /**
  * One check's outcome: `pass` with no problems, `fail` with at least one, or
@@ -44,10 +47,6 @@ export interface Check {
 
 function check(problems: readonly string[]): Check {
   return { status: problems.length === 0 ? "pass" : "fail", problems };
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 /** A methodology fetched from the URL items cite, with its hash (SPEC.md 10), or why it could not be read. */
@@ -175,10 +174,6 @@ function canonicalOf(raw: unknown): string | null {
   }
 }
 
-function itemIdOf(raw: unknown): string | null {
-  return isJsonObject(raw) && typeof raw.item_id === "string" ? raw.item_id : null;
-}
-
 /**
  * Every problem of a verification, one string each: `<check>: <problem>` for
  * each failed check, then `archive: <problem>` for each archive problem.
@@ -264,14 +259,10 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
 async function methodologyProblems(item: CadfItem, context: VerifyContext): Promise<string[]> {
   const m = await context.methodologies.get(item.evidence.methodology);
   if (!m.ok) return [m.problem];
-  if (m.sha256 !== item.evidence.methodology_sha256)
-    return [
-      `methodology hash does not resolve: ${item.evidence.methodology} hashes to ${m.sha256}, the item says ${item.evidence.methodology_sha256}`,
-    ];
+  const hash = methodologyHashErrors(item, m.sha256);
+  if (hash.length > 0) return hash;
   return [
-    ...(m.methodology.feed_id === context.feed.feed_id
-      ? []
-      : [`methodology feed_id ${m.methodology.feed_id} is not ${context.feed.feed_id}`]),
+    ...methodologyDocumentErrors(m.methodology, context.feed.feed_id),
     ...methodologyErrors(item, m.methodology),
   ];
 }

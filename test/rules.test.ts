@@ -5,14 +5,13 @@ import type {
   PreviousRelease,
   ReleaseRule,
 } from "../src/publisher/types.js";
+import { decAbs, decAdd } from "../src/rules/decimal.js";
 import {
   addDays,
   countContributors,
   dateOfCutoff,
   dayCutoff,
   daysBetween,
-  decAbs,
-  decAdd,
   decCmp,
   decideMetric,
   decisionReport,

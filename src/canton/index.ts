@@ -1,1 +1,14 @@
-export * from "./ledger.js";
+/**
+ * `@fairmint/cadf/canton`: the publisher's `LedgerClient` on Canton, over a
+ * structural Ledger JSON API v2 client the caller supplies.
+ */
+export {
+  CADF_DECLARATION_TEMPLATE_ID,
+  CantonDeclarationLedger,
+  type CantonLedgerOptions,
+  type CreateArguments,
+  type DeclarationLedgerApi,
+  LedgerAnchorError,
+  type TransactionFormat,
+  type UpdateFormat,
+} from "./ledger.js";

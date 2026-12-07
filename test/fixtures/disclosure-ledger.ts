@@ -19,7 +19,8 @@
  * through the selected one, and the exercised event reports that package.
  * The exercise returns the contract's create arguments.
  */
-import { CADF_CHECK_PACKAGE_ID, type LedgerDeclaration } from "../../src/validate/ledger.js";
+import type { LedgerDeclaration } from "../../src/validate/ledger.js";
+import { CADF_CHECK_PACKAGE_ID } from "../../src/validate/packages.js";
 
 const PACKAGE_ID_TEMPLATE = /^([0-9a-f]{64}):Cadf\.Declaration:CadfDeclaration$/;
 const BY_NAME = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";

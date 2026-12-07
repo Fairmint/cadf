@@ -18,14 +18,14 @@ export interface HttpClient {
 export interface FetchHttpClientOptions {
   /** Per-request timeout. Default 30 seconds. */
   timeoutMs?: number;
-  /** Sent as `User-Agent`. A generic client name, never a person's details. */
+  /** Sent as `User-Agent`. Default `cadf-validate`; a generic client name, never a person's details. */
   userAgent?: string;
 }
 
 /** An `HttpClient` over the platform `fetch` (Node 18+, Bun, browsers). */
 export function fetchHttpClient(options: FetchHttpClientOptions = {}): HttpClient {
   const timeoutMs = options.timeoutMs ?? 30_000;
-  const userAgent = options.userAgent ?? "cadf-validate/0.1";
+  const userAgent = options.userAgent ?? "cadf-validate";
   return {
     async get(url, headers = {}) {
       const res = await fetch(url, {

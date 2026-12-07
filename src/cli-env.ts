@@ -1,0 +1,102 @@
+/**
+ * The `cadf validate --ledger` configuration: builds a ledger fetcher from
+ * the CADF_LEDGER_* environment variables. A library caller passes options
+ * to `jsonApiDeclarationFetcher` or `disclosureDeclarationFetcher` instead.
+ */
+import { disclosureDeclarationFetcher } from "./validate/disclosure-fetcher.js";
+import { jsonApiDeclarationFetcher } from "./validate/json-api-fetcher.js";
+import { type DeclarationFetcher, LedgerError } from "./validate/ledger.js";
+import { clientCredentialsToken } from "./validate/oauth.js";
+
+export type Env = Readonly<Record<string, string | undefined>>;
+
+/** Environment variables read by `declarationFetcherFromEnv` and `disclosureFetcherFromEnv`. */
+export const LEDGER_ENV = {
+  url: "CADF_LEDGER_JSON_API_URL",
+  token: "CADF_LEDGER_TOKEN",
+  tokenUrl: "CADF_LEDGER_OAUTH_TOKEN_URL",
+  clientId: "CADF_LEDGER_OAUTH_CLIENT_ID",
+  clientSecret: "CADF_LEDGER_OAUTH_CLIENT_SECRET",
+  audience: "CADF_LEDGER_OAUTH_AUDIENCE",
+  scope: "CADF_LEDGER_OAUTH_SCOPE",
+  readAs: "CADF_LEDGER_READ_AS",
+  actAs: "CADF_LEDGER_ACT_AS",
+  userId: "CADF_LEDGER_USER_ID",
+} as const;
+
+/**
+ * Builds the JSON API fetcher from the environment:
+ * `CADF_LEDGER_JSON_API_URL` (required); a static `CADF_LEDGER_TOKEN`, or
+ * `CADF_LEDGER_OAUTH_TOKEN_URL` + `_CLIENT_ID` + `_CLIENT_SECRET` (optional
+ * `_AUDIENCE`, `_SCOPE`), or neither for an open local ledger;
+ * `CADF_LEDGER_READ_AS`: comma-separated parties, or `*` for any party
+ * (default: the publisher party from discovery).
+ */
+export function declarationFetcherFromEnv(env: Env): DeclarationFetcher {
+  const url = env[LEDGER_ENV.url];
+  if (!url) throw new LedgerError(`--ledger needs ${LEDGER_ENV.url}`);
+  const token = tokenFromEnv(env);
+  const readAsRaw = env[LEDGER_ENV.readAs]?.trim();
+  const readAs = !readAsRaw
+    ? undefined
+    : readAsRaw === "*"
+      ? ("any" as const)
+      : readAsRaw
+          .split(",")
+          .map((p) => p.trim())
+          .filter((p) => p !== "");
+  return jsonApiDeclarationFetcher({
+    url,
+    ...(token ? { token } : {}),
+    ...(readAs ? { readAs } : {}),
+  });
+}
+
+/**
+ * Builds the disclosure fetcher from the environment: `CADF_LEDGER_JSON_API_URL`
+ * and `CADF_LEDGER_ACT_AS` (the checker party, required), the token variables
+ * as `declarationFetcherFromEnv`, and optionally `CADF_LEDGER_USER_ID` (the
+ * participant user, for a ledger whose token names none).
+ */
+export function disclosureFetcherFromEnv(env: Env): DeclarationFetcher {
+  const url = env[LEDGER_ENV.url];
+  if (!url) throw new LedgerError(`--ledger needs ${LEDGER_ENV.url}`);
+  const checker = env[LEDGER_ENV.actAs]?.trim();
+  if (!checker)
+    throw new LedgerError(`--disclosure needs ${LEDGER_ENV.actAs} (the checking party)`);
+  const token = tokenFromEnv(env);
+  const userId = env[LEDGER_ENV.userId]?.trim();
+  return disclosureDeclarationFetcher({
+    url,
+    checker,
+    ...(token ? { token } : {}),
+    ...(userId ? { userId } : {}),
+  });
+}
+
+function tokenFromEnv(env: Env): (() => Promise<string | null>) | undefined {
+  let token: (() => Promise<string | null>) | undefined;
+  const staticToken = env[LEDGER_ENV.token];
+  const tokenUrl = env[LEDGER_ENV.tokenUrl];
+  if (staticToken) {
+    token = async () => staticToken;
+  } else if (tokenUrl) {
+    const clientId = env[LEDGER_ENV.clientId];
+    const clientSecret = env[LEDGER_ENV.clientSecret];
+    if (!clientId || !clientSecret) {
+      throw new LedgerError(
+        `${LEDGER_ENV.tokenUrl} needs ${LEDGER_ENV.clientId} and ${LEDGER_ENV.clientSecret}`,
+      );
+    }
+    const audience = env[LEDGER_ENV.audience];
+    const scope = env[LEDGER_ENV.scope];
+    token = clientCredentialsToken({
+      tokenUrl,
+      clientId,
+      clientSecret,
+      ...(audience ? { audience } : {}),
+      ...(scope ? { scope } : {}),
+    });
+  }
+  return token;
+}

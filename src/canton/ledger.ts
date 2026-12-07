@@ -23,12 +23,16 @@
  * Offers no archive: nothing here exercises a choice.
  */
 import { randomUUID } from "node:crypto";
+import {
+  DECLARATION_TEMPLATE,
+  DECLARATION_TEMPLATE_BY_NAME,
+  isDeclarationPackageTemplateId,
+} from "../internal/protocol.js";
+import { isRecord } from "../internal/util.js";
 import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../publisher/types.js";
 
 /** Template id by package name: resolves to whichever vetted version of `cadf-declaration`. */
-export const CADF_DECLARATION_TEMPLATE_ID = "#cadf-declaration:Cadf.Declaration:CadfDeclaration";
-const TEMPLATE_SUFFIX = ":Cadf.Declaration:CadfDeclaration";
-const PACKAGE_ID_TEMPLATE = /^[0-9a-f]{64}:Cadf\.Declaration:CadfDeclaration$/;
+export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
 
 /**
  * The three Ledger JSON API v2 calls the client makes, as a structural type:
@@ -145,16 +149,12 @@ function transactionsFor(parties: readonly string[]) {
   return { includeTransactions: transactionFormatFor(parties) };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function str(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
 function isDeclarationTemplate(templateId: unknown): boolean {
-  return typeof templateId === "string" && templateId.endsWith(TEMPLATE_SUFFIX);
+  return typeof templateId === "string" && templateId.endsWith(`:${DECLARATION_TEMPLATE}`);
 }
 
 /** Absolute timestamps compare as instants: the ledger may add fractional zeros. */
@@ -254,7 +254,9 @@ function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
     update_id: tx.updateId,
     record_time: normalizeRecordTime(tx.recordTime),
     created_event_blob: blob,
-    ...(templateId && PACKAGE_ID_TEMPLATE.test(templateId) ? { template_id: templateId } : {}),
+    ...(templateId && isDeclarationPackageTemplateId(templateId)
+      ? { template_id: templateId }
+      : {}),
     ...(tx.synchronizerId ? { synchronizer_id: tx.synchronizerId } : {}),
   };
 }

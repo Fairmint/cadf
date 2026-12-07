@@ -5,6 +5,7 @@ import {
   hasAtomFeedElement,
   isJsonDocumentUrl,
   trimTrailingSlashes,
+  unescapeXml,
   withoutTrailingSlash,
 } from "../src/validate/text-scan.js";
 
@@ -14,7 +15,9 @@ const refWithoutSlash = (s: string) => s.replace(/\/$/, "");
 const refIsJson = (s: string) => /\.json(\?.*)?$/.test(s);
 const refHasAtom = (s: string) => /<feed\b[^>]*xmlns="http:\/\/www\.w3\.org\/2005\/Atom"/.test(s);
 const refEntryIds = (s: string) =>
-  [...s.matchAll(/<entry\b[\s\S]*?<id>([\s\S]*?)<\/id>[\s\S]*?<\/entry>/g)].map((m) => m[1] ?? "");
+  [...s.matchAll(/<entry\b[\s\S]*?<id>([\s\S]*?)<\/id>[\s\S]*?<\/entry>/g)].map((m) =>
+    unescapeXml(m[1] ?? "").trim(),
+  );
 
 /** Deterministic pseudo-random strings built from tokens that exercise each pattern. */
 function randomStrings(tokens: readonly string[], count: number, maxTokens: number): string[] {
@@ -98,9 +101,15 @@ describe("text-scan helpers match the regexes they replace", () => {
       "<entryx><id>a</id></entry>",
       "<entry><id>a</id></entry><entry><id>b</id>",
       "<entry <id></id></entry>",
-      ...randomStrings(["<entry", "<entryx", "<id>", "</id>", "</entry>", "a", " "], 3000, 8),
+      "<entry><id> cadf:a&amp;b&lt;c </id></entry>",
+      ...randomStrings(
+        ["<entry", "<entryx", "<id>", "</id>", "</entry>", "a", " ", "&amp;"],
+        3000,
+        8,
+      ),
     ];
     for (const s of cases) expect(atomEntryIds(s), JSON.stringify(s)).toEqual(refEntryIds(s));
+    expect(atomEntryIds("<entry><id> a&amp;b&lt;c&amp;lt; </id></entry>")).toEqual(["a&b<c&lt;"]);
   });
 });
 

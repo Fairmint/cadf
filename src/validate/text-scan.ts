@@ -76,8 +76,10 @@ export function hasAtomFeedElement(body: string): boolean {
 const ENTRY_OPEN = "<entry";
 
 /**
- * The raw `<id>` text of each `<entry>`, in order (same as the first capture
- * group of `body.matchAll(/<entry\b[\s\S]*?<id>([\s\S]*?)<\/id>[\s\S]*?<\/entry>/g)`).
+ * The `<id>` of each `<entry>`, in order, XML-unescaped and trimmed: the
+ * first capture group of
+ * `body.matchAll(/<entry\b[\s\S]*?<id>([\s\S]*?)<\/id>[\s\S]*?<\/entry>/g)`,
+ * then `unescapeXml` and `trim`.
  */
 export function atomEntryIds(body: string): string[] {
   const ids: string[] = [];
@@ -97,7 +99,17 @@ export function atomEntryIds(body: string): string[] {
     if (idClose === -1) return ids;
     const entryClose = body.indexOf("</entry>", idClose + 5);
     if (entryClose === -1) return ids;
-    ids.push(body.slice(idOpen + 4, idClose));
+    ids.push(unescapeXml(body.slice(idOpen + 4, idClose)).trim());
     pos = entryClose + "</entry>".length;
   }
+}
+
+/** Replaces the five predefined XML entities; `&amp;` last, so `&amp;lt;` stays `&lt;`. */
+export function unescapeXml(text: string): string {
+  return text
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
 }

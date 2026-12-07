@@ -1,5 +1,38 @@
-export * from "./alerts.js";
-export * from "./corrections.js";
-export * from "./freeze.js";
-export * from "./previews.js";
-export * from "./run.js";
+/**
+ * `@fairmint/cadf/runtime`: the scheduled feed job around the publisher
+ * (`runJob`), with corrections, freezes, release previews and alerts behind
+ * store and sink interfaces.
+ */
+export { type AlertLog, type AlertSink, logAlertSink, previewLines } from "./alerts.js";
+export {
+  type CorrectionRequest,
+  CorrectionRequestError,
+  type CorrectionStatus,
+  checkCorrectionRequest,
+  type NewCorrectionRequest,
+} from "./corrections.js";
+export {
+  assertFreezeChange,
+  checkFreezeTarget,
+  effectiveMethodology,
+  effectiveMethodologyAt,
+  type FreezeChange,
+  FreezeConflictError,
+  type FreezeRecord,
+  type FreezeStore,
+  type FreezeTarget,
+  type FreezeTargetKind,
+  freezeStatus,
+  MemoryFreezeStore,
+  unknownFreezeTargets,
+} from "./freeze.js";
+export { MemoryPreviewLog, type PreviewLog } from "./previews.js";
+export {
+  type CorrectionQueue,
+  type CorrectionTask,
+  type JobDeps,
+  type JobResult,
+  lastFullDay,
+  nextQuarterEnd,
+  runJob,
+} from "./run.js";

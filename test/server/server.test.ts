@@ -346,13 +346,13 @@ describe("purity", () => {
   it("src/server imports only core, rules, publisher types, its own files and node:*", () => {
     const dir = new URL("../../src/server/", import.meta.url);
     const allowed =
-      /^(\.\/[a-z-]+\.js|\.\.\/core\/[a-z-]+\.js|\.\.\/rules\/[a-z-]+\.js|\.\.\/publisher\/types\.js|node:[a-z]+)$/;
+      /^(\.\/[a-z-]+\.js|\.\.\/(core|internal)\/[a-z-]+\.js|\.\.\/rules\/[a-z-]+\.js|\.\.\/publisher\/types\.js|node:[a-z]+)$/;
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(5);
     for (const f of files) {
       // No package import at all (no `@fairmint/*`, no database client): only relative files and node:*.
-      // The scan catches side-effect imports, require() and both quote styles; test/imports.test.ts
-      // checks the same for the whole package, and that package.json declares no dependencies.
+      // test/imports.test.ts checks the same for the whole package, and that package.json
+      // declares no dependencies.
       for (const s of specifiers(fileURLToPath(new URL(f, dir))))
         expect(s, `${f} imports ${s}`).toMatch(allowed);
     }

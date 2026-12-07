@@ -37,6 +37,7 @@ export type {
   SigningKey,
   Supersession,
 } from "../core/types.js";
+export { START_CURSOR } from "../internal/protocol.js";
 export type { Methodology, MethodologyMetric } from "../publisher/types.js";
 export {
   archiveUrl,

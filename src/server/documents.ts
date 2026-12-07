@@ -19,14 +19,13 @@ import {
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
+import { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE } from "../internal/protocol.js";
 import { snapshotAsOf } from "../rules/dates.js";
 
 import type { feedUrls } from "./config.js";
 import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
-/** The declaration template, by package name (SPEC.md, "Reference contract"). */
-export const DECLARATION_PACKAGE_NAME = "cadf-declaration";
-export const DECLARATION_TEMPLATE = "Cadf.Declaration:CadfDeclaration";
+export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
 
 /** `generated_at` of a feed with nothing published yet (a fixed value keeps its `ETag` stable). */
 export const EMPTY_FEED_GENERATED_AT = "1970-01-01T00:00:00Z";

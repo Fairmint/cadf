@@ -5,7 +5,6 @@ import { verifyItemAnchor, verifyItemSignature } from "../src/core/item.js";
 import { ed25519SeedSigner, type Signer } from "../src/core/signing.js";
 import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/types.js";
 import {
-  archiveMethodologyKey,
   archiveSnapshotKey,
   type Contribution,
   datedListSource,
@@ -31,6 +30,7 @@ import {
   type Store,
   snapshotReport,
 } from "../src/publisher/index.js";
+import { archiveMethodologyKey } from "../src/publisher/run.js";
 import { addDays, daysBetween, decideMetric, isQuarterEnd } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 

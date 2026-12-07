@@ -41,7 +41,7 @@
 import { canonicalize, type JsonValue } from "../core/canonical-json.js";
 import type { CadfItem, Supersession } from "../core/types.js";
 import { parseRevision } from "../validate/checks.js";
-import { parseDocument } from "./documents.js";
+import { parseDocument } from "../validate/schemas.js";
 import { isJsonObject, type JsonObject } from "./http.js";
 
 /** What a verification said about a copy; see the module comment. */

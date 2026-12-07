@@ -3,12 +3,14 @@
  * other URL (each feed's pages, Atom feed and archive, the methodology) comes
  * from it or from the items, never from the consumer's own layout.
  */
+
 import type { DiscoveryDocument, DiscoveryFeed, SigningKey } from "../core/types.js";
+import { DISCOVERY_PATH } from "../internal/protocol.js";
+import { parseDocument } from "../validate/schemas.js";
 import { isJsonDocumentUrl, trimTrailingSlashes } from "../validate/text-scan.js";
-import { parseDocument } from "./documents.js";
 import { ConsumerError, type FetchOptions, getJson } from "./http.js";
 
-export const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
+export { DISCOVERY_PATH };
 
 /** A fetched, schema-valid discovery document and its signing keys by id. */
 export interface Discovery {
