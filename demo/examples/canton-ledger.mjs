@@ -33,13 +33,19 @@ const token = staticToken
 const ledger = jsonApiDeclarationFetcher({ url: LEDGER_API_URL, token, readAs: [READ_AS_PARTY] });
 
 // Verifies every item against what the publisher serves; the ledger check below adds Canton.
-// One sync reads at most 1,000 pages, so repeat until complete and keep every batch's results.
+// One sync reads at most 1,000 pages, so repeat until complete.
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
-const items = [];
-const archiveByDate = new Map(); // a later sync can check a date again: keep its latest result
+// A later sync can check an item or a date again, so keep only the latest result of each.
+const failedItems = new Map();
+const archiveByDate = new Map();
 for (let done = false; !done; ) {
   const result = await feed.sync();
-  items.push(...result.items);
+  for (const { ok, problems, raw } of result.items) {
+    const id = String(raw.item_id ?? "(no id)");
+    if (ok) failedItems.delete(id);
+    else failedItems.set(id, problems);
+  }
+  for (const id of result.upgraded) failedItems.delete(id); // a held copy that passed this time
   for (const a of result.archives) archiveByDate.set(a.date, a);
   done = result.complete;
 }
@@ -49,10 +55,9 @@ if (!discovery) throw new Error("discovery was not read");
 
 // An item or archive that failed the feed's own checks is a failure too: report it, don't skip it.
 let failed = 0;
-for (const { ok, problems, raw } of items) {
-  if (ok) continue;
+for (const [id, problems] of failedItems) {
   failed += 1;
-  console.error(`item ${String(raw.item_id ?? "(no id)")}: ${problems.join("; ")}`);
+  console.error(`item ${id}: ${problems.join("; ")}`);
 }
 for (const { archive, ok, date, problems } of archives) {
   if (!archive || !ok) {
