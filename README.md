@@ -307,12 +307,19 @@ reproduces the released SHA-256 and package id, and that `daml-js/` regenerates 
 
 ### npm package
 
-Bump `version` in `package.json` in a pull request. When it merges,
+Every merge to `main` publishes a release.
 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) runs the same checks as CI, publishes
-the new version to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no
-token), and tags the commit `ts-v<version>`. A push to `main` whose version is already on npm
-publishes nothing, and fails if that version has no `ts-v<version>` tag: push the missing tag on the
-commit that published it.
+to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token), and tags
+the commit `ts-v<version>`. Which version:
+
+- `package.json`'s version, when it is newer than every `ts-v` tag. Bump it in the pull request for a
+  minor or major release, and move the CHANGELOG notes under it.
+- Otherwise the next patch after the newest tag. The workflow sets it in its own checkout only, so
+  `package.json` on `main` keeps the last version a pull request chose.
+
+Re-running the workflow on a commit that already has a `ts-v` tag publishes nothing. If a publish
+succeeded but its tag push failed, the next run picks the same version and npm refuses it: push the
+missing tag on the commit that published it.
 
 The package is restricted (private to the `@fairmint` npm organization) for now; installing it needs
 an npm token with read access to `@fairmint`. npm adds provenance only for a public package published
