@@ -5,6 +5,7 @@
  * is base64url of `v1|<published_at>|<date>|<revision>|<leaf index>`: the
  * last item a page served.
  */
+import { fromBase64, toBase64, utf8 } from "../core/bytes.js";
 import { START_CURSOR } from "../internal/protocol.js";
 import type { FeedPosition } from "./reader.js";
 import { isCalendarDate, isUtcTimestamp } from "./time.js";
@@ -23,14 +24,26 @@ export function encodeCursor(position: FeedPosition): string {
     String(position.revision),
     String(position.leafIndex),
   ].join("|");
-  return Buffer.from(body, "utf8").toString("base64url");
+  return toBase64(utf8(body)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** The text of base64url `cursor`, or null when it is not canonical base64url. */
+function cursorBody(cursor: string): string | null {
+  const base64 = cursor.replace(/-/g, "+").replace(/_/g, "/");
+  try {
+    return new TextDecoder().decode(
+      fromBase64(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")),
+    );
+  } catch {
+    return null;
+  }
 }
 
 /** The position a cursor names; null for `start`. Throws `CursorError` on anything else. */
 export function decodeCursor(cursor: string): FeedPosition | null {
   if (cursor === START_CURSOR) return null;
   if (!CURSOR_RE.test(cursor)) throw new CursorError();
-  const m = BODY_RE.exec(Buffer.from(cursor, "base64url").toString("utf8"));
+  const m = BODY_RE.exec(cursorBody(cursor) ?? "");
   if (!m?.[1] || !m[2] || !m[3] || !m[4]) throw new CursorError();
   // A reader may cast both fields (a database does), so an impossible date must stop here.
   if (!isUtcTimestamp(m[1]) || !isCalendarDate(m[2])) throw new CursorError();
