@@ -319,6 +319,15 @@ describe("buildSeries corrections", () => {
     ).toEqual([["2026-12-30", correction.key, true]]);
   });
 
+  it("leaves out every earlier revision of a usable correction, whatever its date", () => {
+    const at = "2026-12-31T23:59:59Z";
+    const r1 = record({ as_of: at });
+    const r2 = record({ as_of: at, value_as_of: "2026-12-30", revision: 2 });
+    const r3 = record({ as_of: at, value_as_of: "2026-12-29", revision: 3 });
+    const [series] = buildSeries([r1, r2, r3], ids([r3]), methodologies);
+    expect(series?.points.map((p) => p.item.item_id)).toEqual([r3.key]);
+  });
+
   it("lets the newest correction stand when a link between two usable ones is unusable, in any order", () => {
     const at = "2026-12-01T23:59:59Z";
     const [r1, r2, r3, r4] = [1, 2, 3, 4].map((n) =>

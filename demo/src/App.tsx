@@ -72,7 +72,12 @@ export function App() {
 
   // Follow a link or Back/Forward that changes only the #tab.
   useEffect(() => {
-    const follow = () => setTab(tabFromHash(window.location.hash) ?? "metrics");
+    // No hash is the first tab; a hash that names no tab leaves the tab open.
+    const follow = () => {
+      const { hash } = window.location;
+      const named = hash === "" || hash === "#" ? "metrics" : tabFromHash(hash);
+      if (named) setTab(named);
+    };
     window.addEventListener("hashchange", follow);
     return () => window.removeEventListener("hashchange", follow);
   }, []);

@@ -68,11 +68,16 @@ export function buildSeries(
   const replacesOf = new Map<string, string>();
   // Values a usable correction replaced: not failures, and their correction stands for them.
   const corrected = new Set<string>();
+  for (const { verification } of records) {
+    const item = verification.item;
+    if (item?.replaces !== undefined) replacesOf.set(item.item_id, item.replaces);
+  }
+  // Every earlier revision in a usable correction's chain.
   for (const { verification, outcome } of records) {
     const item = verification.item;
-    if (item?.replaces === undefined) continue;
-    replacesOf.set(item.item_id, item.replaces);
-    if (outcome === "added" && effectiveIds.has(item.item_id)) corrected.add(item.replaces);
+    if (!item || outcome !== "added" || !effectiveIds.has(item.item_id)) continue;
+    for (let id = item.replaces; id !== undefined && !corrected.has(id); id = replacesOf.get(id))
+      corrected.add(id);
   }
   const groups = new Map<string, Map<string, Point>>();
   for (const record of records) {

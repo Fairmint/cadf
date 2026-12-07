@@ -170,7 +170,8 @@ export function MetricDetail({
           <AreaChart
             h={220}
             data={points.map((p) => ({
-              date: formatDay(p.item.release.value_as_of),
+              // One x value per day (the ISO date), labeled without the year.
+              date: p.item.release.value_as_of,
               fullDate: formatDate(p.item.release.value_as_of),
               value: p.effective ? Number(p.item.value) : null,
               // The exact decimal for the tooltip: Number() rounds large values.
@@ -196,8 +197,13 @@ export function MetricDetail({
                 );
               },
             }}
-            xAxisProps={{ padding: { left: 16, right: 16 } }}
+            xAxisProps={{
+              padding: { left: 16, right: 16 },
+              tickFormatter: (day: string) => formatDay(day),
+            }}
             yAxisProps={{
+              // From zero, so a small change in a large value looks small.
+              domain: [(min: number) => Math.min(0, min), "auto"],
               tickFormatter: (n: number) => compactValue(n, unit),
               width: 56,
               allowDecimals: unit !== "count",
