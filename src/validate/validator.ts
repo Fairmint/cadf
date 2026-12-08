@@ -102,7 +102,7 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
 
   // The newest page carries at least every item of the latest snapshot.
   const last = newest?.items[newest.items.length - 1]?.evidence.anchor?.contract_id;
-  const latest = last ? s.declarations.get(last) : undefined;
+  const latest = last ? s.declaration(feed.feed_id, last) : undefined;
   if (newest && latest) {
     const ids = new Set(newest.items.map((i) => i.item_id));
     const missing = latest.snapshot.items.filter((i) => !ids.has(i.item_id)).map((i) => i.item_id);
@@ -115,7 +115,7 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   }
   // A correction is published after the snapshot it corrects.
   for (const [i, cid] of walkOrder.entries()) {
-    const sup = s.declarations.get(cid)?.snapshot.declaration.supersedes;
+    const sup = s.declaration(feed.feed_id, cid)?.snapshot.declaration.supersedes;
     const j = sup ? walkOrder.indexOf(sup) : -1;
     if (j > i)
       s.r.fail("feed.paging", cid, "a correction is served before the snapshot it corrects");

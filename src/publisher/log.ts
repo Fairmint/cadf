@@ -69,7 +69,7 @@ function anchoringOrder(a: SnapshotState, b: SnapshotState): number {
   const at = (s: SnapshotState) => s.anchor?.record_time ?? "";
   return (
     compareUtcTimestamps(at(a), at(b)) ||
-    (a.key.date < b.key.date ? -1 : a.key.date > b.key.date ? 1 : 0) ||
+    compareUtcTimestamps(snapshotAsOf(a.key.date), snapshotAsOf(b.key.date)) ||
     a.key.revision - b.key.revision
   );
 }

@@ -1,6 +1,6 @@
 import type { JsonObject } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
-import { BASE, example, fakePublisher } from "../../test/consumer/publisher";
+import { BASE, example, fakePublisher, resign } from "../../test/consumer/publisher";
 import { buildSeries, pointProblems } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { storeStatus } from "../src/lib/status";
@@ -92,6 +92,30 @@ describe("ConsumerSession", () => {
     const archive = run.steps.find((s) => s.id === "archive");
     expect(archive?.details[0]).toMatch(/^History log: ok, 2 entries rebuild to the root of head /);
     expect(session.heads.map((h) => h.size)).toEqual(["2"]);
+  });
+
+  it("says in the archive step when the log's head was not recorded", async () => {
+    const pub = fakePublisher();
+    const [first, ...rest] = pub.model.items;
+    if (!first) throw new Error("no items");
+    const evidence = first.evidence as JsonObject;
+    const anchor = evidence.anchor as JsonObject;
+    pub.model.items = [
+      await resign({
+        ...first,
+        evidence: { ...evidence, anchor: { ...anchor, contract_id: `00${"ab".repeat(32)}` } },
+      }),
+      ...rest,
+    ];
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.details[0]).toMatch(
+      new RegExp(
+        `^History log: head NOT recorded, so every item checked stays pending: ${first.item_id} did not bind to its snapshot\\. The 2 entries rebuild`,
+      ),
+    );
+    expect(session.heads).toEqual([]);
   });
 
   it("fails the archive step and holds every item when the log cannot be read", async () => {

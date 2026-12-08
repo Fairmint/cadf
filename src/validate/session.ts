@@ -1,8 +1,8 @@
 /**
  * The state one `validateFeed` run shares between its checks: the report,
  * the HTTP client, and what it has read so far (keys, methodologies, items
- * by id, declarations by contract id). Also the two HTTP checks every
- * document fetch goes through.
+ * by id, declarations by feed and contract id, archives by feed and date).
+ * Also the two HTTP checks every document fetch goes through.
  */
 import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
 import type { ArchiveSnapshot, CadfItem, DiscoveryDocument, SigningKey } from "../core/types.js";
@@ -30,6 +30,9 @@ export interface DeclarationEntry {
   inLog: boolean;
 }
 
+/** What `addItem` did with a copy: a new id, the same bytes again, other bytes under a known id, or a schema failure. */
+export type AddedItem = "new" | "same" | "conflict" | "invalid";
+
 export interface MethodologyEntry {
   methodology: Methodology | null;
   sha256: string | null;
@@ -40,7 +43,13 @@ export class Session {
   readonly http: HttpClient;
   readonly profiles: Map<string, ProfileDefinition>;
   readonly items = new Map<string, SeenItem>();
+  /**
+   * By feed id and contract id (`declarationKey`): another feed's archive
+   * serving the same snapshot cannot replace this feed's entry and skip its checks.
+   */
   readonly declarations = new Map<string, DeclarationEntry>();
+  /** The snapshots each archive read served, by feed id, then date. */
+  readonly archives = new Map<string, Map<string, readonly ArchiveSnapshot[]>>();
   readonly methodologies = new Map<string, MethodologyEntry>();
   /** Each feed's log, by feed id, once its document verified. */
   readonly logs = new Map<string, FeedLog>();
@@ -63,6 +72,17 @@ export class Session {
     this.heads = [...(opts.recordedHeads ?? [])];
     this.profiles = bundledProfiles();
     for (const p of opts.profiles ?? []) this.profiles.set(profileRef(p), p);
+  }
+
+  declaration(feedId: string, contractId: string): DeclarationEntry | undefined {
+    return this.declarations.get(declarationKey(feedId, contractId));
+  }
+
+  setDeclaration(entry: DeclarationEntry): void {
+    this.declarations.set(
+      declarationKey(entry.feedId, entry.snapshot.declaration.contract_id),
+      entry,
+    );
   }
 
   /** Keeps the feed's head from being recorded this run, for `reason`. */
@@ -154,8 +174,10 @@ export class Session {
   /**
    * Records an item served at `source`. A second copy of a known id must be
    * the same item; a new id must pass the served-item schema to be checked.
+   * Only the first copy of an id is kept: a caller that holds another copy's
+   * snapshot (`checkArchive`) checks that copy against it.
    */
-  addItem(raw: unknown, source: string): void {
+  addItem(raw: unknown, source: string): AddedItem {
     const id = itemIdOf(raw) ?? `${source}#?`;
     const canonical = canonicalize(raw);
     const seen = this.items.get(id);
@@ -168,9 +190,15 @@ export class Session {
         );
       }
       seen.sources.push(source);
-      return;
+      return seen.canonical === canonical ? "same" : "conflict";
     }
     const item = this.parsed("item.schema", id, parseDocument("servedItem", raw));
-    if (item) this.items.set(id, { item, canonical, sources: [source] });
+    if (!item) return "invalid";
+    this.items.set(id, { item, canonical, sources: [source] });
+    return "new";
   }
+}
+
+function declarationKey(feedId: string, contractId: string): string {
+  return `${feedId}\u0000${contractId}`;
 }

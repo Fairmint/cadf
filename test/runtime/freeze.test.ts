@@ -203,6 +203,18 @@ describe("MemoryFreezeStore", () => {
 });
 
 describe("methodologyWithHash", () => {
+  it("finds the methodology the newest change left in force", async () => {
+    const base = exampleMethodology();
+    let at = new Date("2026-06-15T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    await freezes.record(change());
+    at = new Date("2026-06-16T00:00:00Z");
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+    const both = effectiveMethodology(base, await freezes.load(FEED));
+    expect(both).not.toBe(base);
+    expect(await methodologyWithHash(freezes, base)(methodologyHash(both))).toEqual(both);
+  });
+
   it("finds the methodology of any point in the freeze history by its hash", async () => {
     const base = exampleMethodology();
     let at = new Date("2026-06-15T00:00:00Z");

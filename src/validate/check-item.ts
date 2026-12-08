@@ -41,7 +41,7 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
 
   const inclusion = verifyItemAnchor(item);
   own("item.anchor", inclusion.ok ? [] : [`wrong root: ${inclusion.reason}`]);
-  const decl = s.declarations.get(anchor.contract_id);
+  const decl = s.declaration(feed.feed_id, anchor.contract_id);
   // Its binding to the snapshot and the log, apart from its own checks.
   const binding = decl
     ? {

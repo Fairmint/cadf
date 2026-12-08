@@ -99,7 +99,12 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
   rejected, is a warning naming the reason; one not found is not reported. Route A
   (`DeclarationFetcher.readsArchived`) also reads each archived declaration, and the head's
   `previous`, while the participant holds it. A head archived during the run has the log read
-  again.
+  again, and every archive date already checked must serve each of the new log's entries of that
+  date. The validator keeps each feed's snapshots apart (another feed's archive serving the same
+  snapshot fails that feed and leaves this one's checks in place), fails a snapshot whose items
+  carry another feed's `feed_id`, checks every archived copy of an item against its own snapshot
+  (not only the first copy seen), and withholds the head when an archive the run was asked for
+  (`--date`) cannot be read.
 - Runtime: `methodologyWithHash(freezes, methodology)` and `JobDeps.methodologyFor`. A held
   correction finishes under the methodology it was decided with, found by its hash in the freeze
   history, whatever the freezes are now; when none reproduces it, the correction is blocked and

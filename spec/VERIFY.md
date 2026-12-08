@@ -23,15 +23,17 @@ cadf validate <base URL>                          # discovery, each feed's lates
 cadf validate <base URL> --since <cursor>         # also walk each feed from a cursor
 cadf validate <base URL> --date 2026-12-31        # also check one archive date (repeatable)
 cadf validate <base URL> --feed <feed_id>         # only one feed of the discovery document
-cadf validate <base URL> --state heads.json       # record each head seen; check the logs against earlier ones
+cadf validate <base URL> --state heads.json       # check the logs against earlier heads; record each head that passed
 cadf validate <base URL> --ledger                 # also check the head (or each declaration) on Canton, as a reader
 cadf validate <base URL> --ledger --disclosure    # the same as any party, through explicit disclosure
 ```
 
 `--state` names a JSON file of the heads (feed, size, root) the validator
-has seen. Each run checks every feed's log against the heads recorded for
-it, then adds the new head. Run it on a schedule, daily for a daily feed,
-with the same file: a head the file never recorded protects nothing.
+has recorded. Each run checks every feed's log against the heads recorded
+for it, then adds the head of every feed that passed
+[Check the log](#check-the-log), step 4; a feed that did not keeps only its
+earlier heads. Run it on a schedule, daily for a daily feed, with the same
+file: a head the file never recorded protects nothing.
 
 `--ledger` reads the Ledger JSON API URL and credentials from
 `CADF_LEDGER_*` environment variables (`cadf validate --help` lists them);
@@ -250,7 +252,9 @@ recorded before, if any.
 
    Record the current head (size, root) of a feed only when, for that feed:
    the log rebuilt (steps 1 to 3) and extends every recorded head; the
-   ledger check, if run, confirmed the head
+   ledger check, if run, confirmed the head or reported it not checkable
+   ([route B](#route-b-without-being-an-observer-through-explicit-disclosure),
+   outcome 3), and did not fail it
    ([Check a declaration on Canton](#check-a-declaration-on-canton)); the
    fork check, if the reader lists active declarations, found no fork; a
    reader that also checks each snapshot's declaration on Canton (step 5

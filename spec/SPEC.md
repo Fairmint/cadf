@@ -772,9 +772,10 @@ cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--state <f
 ```
 
 It exits 0 when every check passes, 1 when one fails and 2 on a usage error.
-`--since start` walks the whole history. `--state` names a file where it
-records every head it sees and against which it checks the next run's
-logs. `--ledger` adds step 6 as a reader of the declarations; `--ledger
+`--since start` walks the whole history. `--state` names a file of
+recorded heads: each run checks every feed's log against them, then adds
+the head of every feed that passed
+[VERIFY, Check the log, step 4](VERIFY.md#check-the-log). `--ledger` adds step 6 as a reader of the declarations; `--ledger
 --disclosure` adds it as any party, through explicit disclosure. The
 package README lists the `CADF_LEDGER_*` environment variables they read.
 

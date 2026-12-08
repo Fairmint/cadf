@@ -7,6 +7,7 @@
  * log and the archive while the participant still holds them. A feed that
  * keeps every declaration active has each one looked up and matched.
  */
+import { archiveUrl } from "../consumer/discovery.js";
 import type { DiscoveryDocument, DiscoveryFeed } from "../core/types.js";
 import { errorText } from "../internal/util.js";
 import { readLog } from "./check-log.js";
@@ -16,7 +17,7 @@ import {
   type DeclarationLookup,
   declarationMatchErrors,
 } from "./ledger.js";
-import { type FeedLog, recordedHeadErrors } from "./log.js";
+import { type FeedLog, recordedHeadErrors, unservedEntryErrors } from "./log.js";
 import type { DeclarationEntry, Session } from "./session.js";
 
 export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Promise<void> {
@@ -29,7 +30,8 @@ export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Prom
     if (s.r.failures > before)
       s.withholdHead(feedId, "the ledger check did not confirm the head, or found a fork");
   }
-  for (const [cid, entry] of s.declarations) {
+  for (const entry of s.declarations.values()) {
+    const cid = entry.snapshot.declaration.contract_id;
     const log = s.logs.get(entry.feedId);
     const head = heads.get(entry.feedId);
     if (log && head) {
@@ -44,7 +46,8 @@ export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Prom
 /**
  * Confirms the feed's head. A head archived since the log was read (the
  * publisher advanced during a long run) has the log read again once: when the
- * new log extends the old one, its head is confirmed instead.
+ * new log extends the old one, its head is confirmed instead, and every
+ * archive date already checked must serve each of its entries of that date.
  */
 async function confirmLatestHead(
   s: Session,
@@ -62,6 +65,12 @@ async function confirmLatestHead(
   if (!s.r.expect("log", feed.log_url ?? feedId, recordedHeadErrors(again, [before]), reread(feed)))
     return { log, head };
   s.logs.set(feedId, again);
+  // VERIFY "Check the log" step 3 again, for the log whose head may be recorded.
+  for (const [date, snapshots] of s.archives.get(feedId) ?? []) {
+    const unserved = unservedEntryErrors(again, date, snapshots);
+    for (const e of unserved) s.r.fail("log", archiveUrl(feed, date), e);
+    if (unserved.length > 0) s.withholdHead(feedId, `archive ${date} failed`);
+  }
   return { log: again, head: await confirmHead(fetcher, again, d) };
 }
 
@@ -115,7 +124,12 @@ async function checkPrevious(
   d: DiscoveryDocument,
 ): Promise<void> {
   const previous = log.head.history.previous;
-  if (previous === null || !fetcher.readsArchived || s.declarations.has(previous)) return;
+  if (
+    previous === null ||
+    !fetcher.readsArchived ||
+    s.declaration(log.feedId, previous) !== undefined
+  )
+    return;
   const name = `the head's previous declaration ${previous}`;
   const lookup = await lookUp(s, fetcher, previous, d);
   if (!lookup) return;

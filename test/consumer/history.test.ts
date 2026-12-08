@@ -216,6 +216,65 @@ describe("a feed with a log", () => {
     ]);
   });
 
+  it("records the head when an archived item fails its own checks and does not bind", async () => {
+    const publisher = fakePublisher();
+    const archive = publisher.model.archive as unknown as { snapshots: ArchiveSnapshot[] };
+    const snapshot = archive.snapshots[0];
+    if (!snapshot) throw new Error("no snapshot");
+    const index = snapshot.items.findIndex((i) => i.evidence.anchor !== undefined);
+    const original = snapshot.items[index] as unknown as JsonObject;
+    const evidence = original.evidence as JsonObject;
+    const anchor = evidence.anchor as JsonObject;
+    // Not signed again: a bad signature, and an anchor that is not its declaration's.
+    const unsigned = {
+      ...original,
+      evidence: { ...evidence, anchor: { ...anchor, record_time: "2027-01-01T00:31:41Z" } },
+    };
+    snapshot.items[index] = unsigned as unknown as (typeof snapshot.items)[number];
+    publisher.model.items = publisher.model.items.map((i) =>
+      i.item_id === original.item_id ? unsigned : i,
+    );
+    const discovery = await discover(BASE, { fetch: publisher.fetch });
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    const checked = result.archives[0]?.snapshots[0];
+    expect(checked?.problems).toContainEqual(
+      `${original.item_id}: anchor update_id, record_time or mode differs from the declaration`,
+    );
+    expect(checked?.snapshotProblems).toEqual([]);
+    expect(result.heads).toEqual([
+      expect.objectContaining({ root: exampleLog(publisher).head.history.root }),
+    ]);
+  });
+
+  it("records the head when an archive read only for an item that fails its own checks is missing", async () => {
+    const publisher = fakePublisher();
+    const [forged, ...rest] = publisher.model.items;
+    if (!forged) throw new Error("no items");
+    publisher.model.items = [{ ...forged, as_of: "2026-12-30T23:59:59Z" }, ...rest];
+    const discovery = await discover(BASE, { fetch: publisher.fetch });
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    const missing = result.archives.find((a) => a.date === "2026-12-30");
+    expect(missing?.archive).toBeNull();
+    expect(missing?.problems).toContainEqual(expect.stringMatching(/404/));
+    expect(result.items[0]?.verification.ok).toBe(false);
+    expect(result.items.slice(1).every((i) => i.ok)).toBe(true);
+    expect(result.heads).toEqual([
+      expect.objectContaining({ root: exampleLog(publisher).head.history.root }),
+    ]);
+  });
+
   it("holds every item pending when one whose own checks pass does not bind", async () => {
     const publisher = fakePublisher();
     const [first, ...rest] = publisher.model.items;
@@ -344,6 +403,20 @@ describe("a feed with a log", () => {
     );
     expect(forked.items.every((i) => i.status === "pending")).toBe(true);
     expect(forked.heads).toEqual([]);
+
+    const throwing = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      ledger: listing(async () => {
+        throw new Error("boom");
+      }),
+    });
+    expect(throwing.log?.ok).toBe(false);
+    expect(throwing.items.every((i) => i.status === "pending")).toBe(true);
+    expect(throwing.heads).toEqual([]);
 
     const unlisted = await verifyLog(feed, {
       discovery,
