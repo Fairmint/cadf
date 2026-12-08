@@ -8,6 +8,7 @@ import {
   ConsumerError,
   discover,
   type FetchLike,
+  followFeed,
   ItemStore,
   initialPollState,
   type JsonObject,
@@ -28,7 +29,7 @@ const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
 
 function page(over: Record<string, JsonValue>): string {
   return canonicalize({
-    spec_version: "0.1",
+    spec_version: "0.2",
     feed_id: "example-equity",
     publisher: example("feed.json").publisher as JsonValue,
     network: "devnet",
@@ -82,26 +83,117 @@ describe("a hostile discovery document", () => {
 });
 
 describe("a hostile feed page", () => {
+  it("keeps an entry that is not an object: it fails alone and the page syncs", async () => {
+    const { publisher, discovery, feed } = await setup();
+    publisher.model.raw.set(FEED_PATH, page({ items: ["x", null] }));
+    const poll = await pollFeed(feed, null, { fetch: publisher.fetch, discovery });
+    expect(poll.items).toEqual(["x", null]);
+    expect(poll.state.cursor).toBe("i1");
+  });
+
+  it("syncs the rest of a page with an entry that is not an object, and records the head", async () => {
+    const inner = fakePublisher();
+    // The first page serves `null` before its items; ETags stay the publisher's.
+    const fetch: FetchLike = async (url, init) => {
+      const res = await inner.fetch(url, init);
+      const u = new URL(url);
+      const first = (u.searchParams.get("since") ?? "start") === "start";
+      if (u.pathname !== FEED_PATH || !first || res.status !== 200) return res;
+      const body = JSON.parse(await res.text()) as { items: JsonValue[] };
+      body.items = [null, ...body.items];
+      const text = canonicalize(body);
+      return { status: 200, headers: res.headers, text: async () => text };
+    };
+    const discovery = await discover(BASE, { fetch });
+    const store = new ItemStore();
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store,
+      state: null,
+      fetch,
+    });
+    const [bad, ...rest] = result.items;
+    expect(bad?.raw).toBeNull();
+    expect(bad?.status).toBe("rejected");
+    expect(bad?.added.outcome).toBe("invalid");
+    expect(bad?.problems.join("\n")).toMatch(/^schema: /m);
+    expect(rest.length).toBe(exampleItems().length);
+    expect(rest.every((i) => i.status === "verified")).toBe(true);
+    expect(result.heads.map((h) => h.size)).toEqual(["2"]);
+  });
+
   for (const [name, over, pattern] of [
-    ["next that is not a cursor", { next: "x y" }, /next is not a cursor/],
-    ["has_more that is not a boolean", { has_more: "yes" }, /has_more is not a boolean/],
-    ["items that are not objects", { items: ["x"] }, /items is not a list of objects/],
-    ["supersessions that is not a list", { supersessions: {} }, /supersessions is not a list/],
-    ["a malformed supersession", { supersessions: [{}] }, /supersession is not/],
+    ["next that is not a cursor", { next: "x y" }, /schema: \$\.next does not match/],
+    [
+      "has_more that is not a boolean",
+      { has_more: "yes" },
+      /schema: \$\.has_more expected boolean/,
+    ],
+    [
+      "supersessions that is not a list",
+      { supersessions: {} },
+      /schema: \$\.supersessions expected array/,
+    ],
+    [
+      "a malformed supersession",
+      { supersessions: [{}] },
+      /\$\.supersessions\[0\] missing required member item_id/,
+    ],
     ["an empty page that says has_more", { has_more: true }, /empty page says has_more/],
   ] as [string, Record<string, JsonValue>, RegExp][]) {
     it(`is refused: ${name}`, async () => {
-      const { publisher, feed } = await setup();
+      const { publisher, discovery, feed } = await setup();
       publisher.model.raw.set(FEED_PATH, page(over));
-      await expect(pollFeed(feed, null, { fetch: publisher.fetch })).rejects.toThrow(pattern);
+      await expect(pollFeed(feed, null, { fetch: publisher.fetch, discovery })).rejects.toThrow(
+        pattern,
+      );
+    });
+  }
+
+  for (const [name, over] of [
+    ["another network", { network: "mainnet" }],
+    [
+      "another publisher",
+      {
+        publisher: {
+          ...(example("feed.json").publisher as JsonObject),
+          party_id: "someone-else::1220",
+        },
+      },
+    ],
+  ] as [string, Record<string, JsonValue>][]) {
+    it(`a page of ${name} fails the sync: no head recorded, no item verified`, async () => {
+      const items = exampleItems();
+      const served = (o: Record<string, JsonValue>) =>
+        page({ next: `i${items.length}`, items: items as JsonValue[], ...o });
+      // The same page with discovery's envelope records the head and verifies every item.
+      const control = fakePublisher();
+      control.model.raw.set(FEED_PATH, served({}));
+      const ok = followFeed(BASE, { fetch: control.fetch });
+      await ok.sync();
+      expect(ok.toJSON().heads).not.toEqual([]);
+      expect(ok.items()).not.toEqual([]);
+
+      const publisher = fakePublisher();
+      publisher.model.raw.set(FEED_PATH, served(over));
+      const feed = followFeed(BASE, { fetch: publisher.fetch });
+      await expect(feed.sync()).rejects.toThrow(ConsumerError);
+      expect(feed.toJSON().heads).toEqual([]);
+      expect(feed.items()).toEqual([]);
+      expect(feed.store.pending()).toEqual([]);
     });
   }
 
   it("a stored cursor that is not a cursor is refused before any request", async () => {
-    const { publisher, feed } = await setup();
+    const { publisher, discovery, feed } = await setup();
     const before = publisher.log.length;
     await expect(
-      pollFeed(feed, { ...initialPollState(), cursor: "not a cursor" }, { fetch: publisher.fetch }),
+      pollFeed(
+        feed,
+        { ...initialPollState(), cursor: "not a cursor" },
+        { fetch: publisher.fetch, discovery },
+      ),
     ).rejects.toThrow(/stored cursor is not a cursor/);
     expect(publisher.log.length).toBe(before);
   });

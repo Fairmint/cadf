@@ -46,3 +46,12 @@ it("every TypeScript sample in the docs compiles", () => {
   }
   expect(output).toBe("");
 }, 60_000);
+
+it("every syncFeed sample passes the recorded heads back in", () => {
+  // Without them a consumer never checks that the log extends what it saw before.
+  const calls = DOCS.flatMap(snippets).flatMap(({ code }) => [
+    ...code.matchAll(/syncFeed\(\{([^}]*)\}\)/g),
+  ]);
+  expect(calls.length).toBeGreaterThan(0);
+  for (const [, args] of calls) expect(args).toMatch(/\bheads\b/);
+});

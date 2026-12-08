@@ -1,39 +1,76 @@
 /**
- * The publisher's `LedgerClient` on Canton: creates one `CadfDeclaration`
- * per snapshot through the Ledger JSON API v2, by package name and template
- * name (no generated bindings), as the publisher party. The caller resolves
- * that party and its ledger credentials from its own configuration.
+ * The publisher's `LedgerClient` on Canton: writes `CadfDeclaration`s
+ * through the Ledger JSON API v2, by package name and template name (no
+ * generated bindings), as the publisher party. The caller resolves that party
+ * and its ledger credentials from its own configuration. A declaration is
+ * created plainly (a feed's first, or one that keeps every declaration
+ * active), from the current one through `CadfDeclaration_Advance` or
+ * `CadfDeclaration_Extend`, and a declaration the log has taken over is
+ * archived. Every command prefers the newest `cadf-declaration` release, the
+ * first whose template has `history` and both choices.
  *
  * Idempotent by command id, which the ledger alone cannot guarantee: command
  * deduplication lasts only for the participant's deduplication period, and a
  * reply can be lost after the contract was created. So before every submit
- * the client reads the update of every active declaration for the same feed
- * and `as_of` to find one created by this command id, whatever its
- * arguments; a duplicate-command rejection is recovered the same way. One
- * created by this command id with other arguments, one whose update cannot be
- * read, or one with these arguments created by another command is an error,
- * never a second create. The declarations a correction supersedes (directly
- * or through earlier corrections) existed before its command and are never
- * read, so a correction anchors after the participant pruned their updates.
+ * the client reads the update of every active declaration of the feed that
+ * this command could have created (same `as_of`, or, from a current
+ * declaration, naming it as `history.previous`) to find one created by this
+ * command id, whatever its arguments; a duplicate-command rejection, and an
+ * advance rejected because the current declaration is no longer active (an
+ * earlier attempt consumed it), are recovered the same way. One created by
+ * this command id with other arguments, one whose update cannot be read, or
+ * one with these arguments created by another command is an error, never a
+ * second create. The current declaration and the ones a correction
+ * supersedes (directly or through earlier corrections) existed before the
+ * command and are never read, so a declaration anchors after the participant
+ * pruned their updates.
  *
  * Each reference also records the create's template id (package-id form) and
  * synchronizer id, which a party that is not an observer needs to check the
  * declaration through explicit disclosure.
- *
- * Offers no archive: nothing here exercises a choice.
  */
 import { randomUUID } from "node:crypto";
+import type { DeclarationHistory } from "../core/types.js";
 import {
+  DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
   DECLARATION_TEMPLATE_BY_NAME,
   isDeclarationPackageTemplateId,
 } from "../internal/protocol.js";
 import { sameInstant as sameInstantOf, toUtcTimestamp } from "../internal/time.js";
 import { isRecord } from "../internal/util.js";
-import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../publisher/types.js";
+import type {
+  ActiveDeclaration,
+  DeclarationArgs,
+  DeclarationRef,
+  LedgerClient,
+} from "../publisher/types.js";
 
 /** Template id by package name: resolves to whichever vetted version of `cadf-declaration`. */
 export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
+
+/**
+ * The package every command prefers (`packageIdSelectionPreference`): the
+ * newest release. An older one has no `history` or no `CadfDeclaration_Extend`.
+ */
+export const CADF_DECLARATION_PACKAGE_ID = (
+  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as { packageId: string }
+).packageId;
+
+/** The choices the client exercises on a declaration. */
+export type DeclarationChoice = "CadfDeclaration_Advance" | "CadfDeclaration_Extend" | "Archive";
+
+/** One Ledger JSON API v2 command of the client. */
+export type DeclarationCommand =
+  | { CreateCommand: { templateId: string; createArguments: CreateArguments } }
+  | {
+      ExerciseCommand: {
+        templateId: string;
+        contractId: string;
+        choice: DeclarationChoice;
+        choiceArgument: { next: CreateArguments } | Record<string, never>;
+      };
+    };
 
 /**
  * The three Ledger JSON API v2 calls the client makes, as a structural type:
@@ -50,14 +87,15 @@ export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
  */
 export interface DeclarationLedgerApi {
   submitAndWaitForTransaction(params: {
-    commands: { CreateCommand: { templateId: string; createArguments: CreateArguments } }[];
+    commands: DeclarationCommand[];
     commandId: string;
     submissionId: string;
     actAs: string[];
+    packageIdSelectionPreference: string[];
     transactionFormat: TransactionFormat;
   }): Promise<unknown>;
   /**
-   * Called before every create. It must return the complete active set for
+   * Called before every write. It must return the complete active set for
    * the parties and template (for example from the streaming or websocket
    * `/v2/state/active-contracts`): a list cut at the node's
    * `http-list-max-elements-limit` would make anchoring fail or miss an
@@ -84,6 +122,8 @@ export type CreateArguments = {
   items: string[];
   signingKeyId: string;
   supersedes: string | null;
+  /** Daml `Optional History`; `size` is a Daml `Int`, sent as a decimal string. */
+  history: { size: string; root: string; previous: string | null } | null;
 };
 
 /**
@@ -116,6 +156,7 @@ export function createArguments(publisher: string, args: DeclarationArgs): Creat
     items: [...args.items],
     signingKeyId: args.signing_key_id,
     supersedes: args.supersedes,
+    history: args.history ? { ...args.history } : null,
   };
 }
 
@@ -163,6 +204,24 @@ function sameInstant(a: unknown, b: string): boolean {
   return typeof a === "string" && sameInstantOf(a, b);
 }
 
+/** A Daml `Optional History` as the ledger returns it, or undefined when malformed. */
+function historyOf(value: unknown): DeclarationHistory | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) return undefined;
+  const size = typeof value.size === "number" ? String(value.size) : value.size;
+  const previous = value.previous ?? null;
+  if (typeof size !== "string" || typeof value.root !== "string") return undefined;
+  if (previous !== null && typeof previous !== "string") return undefined;
+  return { size, root: value.root, previous };
+}
+
+function sameHistory(actual: unknown, expected: CreateArguments["history"]): boolean {
+  const h = historyOf(actual);
+  if (h === undefined) return false;
+  if (h === null || expected === null) return h === expected;
+  return h.size === expected.size && h.root === expected.root && h.previous === expected.previous;
+}
+
 function argumentsMatch(actual: unknown, expected: CreateArguments): boolean {
   if (!isRecord(actual)) return false;
   const list = (v: unknown): string => JSON.stringify(Array.isArray(v) ? v : null);
@@ -178,7 +237,8 @@ function argumentsMatch(actual: unknown, expected: CreateArguments): boolean {
     list(actual.items) === JSON.stringify(expected.items) &&
     list(actual.observers) === JSON.stringify(expected.observers) &&
     actual.signingKeyId === expected.signingKeyId &&
-    (actual.supersedes ?? null) === expected.supersedes
+    (actual.supersedes ?? null) === expected.supersedes &&
+    sameHistory(actual.history, expected.history)
   );
 }
 
@@ -261,6 +321,9 @@ function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
 
 const REPLAY_ERROR =
   /\b(ALREADY_EXISTS|DUPLICATE_COMMAND|DUPLICATE|DEDUPLICATION|REQUEST_ALREADY_IN_FLIGHT|SUBMISSION_ALREADY_IN_FLIGHT)\b/i;
+/** The contract a choice was exercised on is no longer active (for example consumed by an earlier attempt). */
+const INACTIVE_ERROR =
+  /\b(CONTRACT_NOT_FOUND|CONTRACT_NOT_ACTIVE|LOCAL_VERDICT_INACTIVE_CONTRACTS|INACTIVE_CONTRACTS)\b/i;
 
 function errorText(error: unknown, seen = new Set<unknown>()): string {
   if (typeof error === "string") return error;
@@ -275,6 +338,10 @@ function errorText(error: unknown, seen = new Set<unknown>()): string {
 
 export function isReplayError(error: unknown): boolean {
   return REPLAY_ERROR.test(errorText(error));
+}
+
+export function isInactiveContractError(error: unknown): boolean {
+  return INACTIVE_ERROR.test(errorText(error));
 }
 
 /** `first` and the declarations it supersedes, transitively, among `events`. */
@@ -299,32 +366,162 @@ export interface CantonLedgerOptions {
   publisherParty: string;
 }
 
+function activeEventsOf(response: unknown): Record<string, unknown>[] {
+  return (Array.isArray(response) ? response : [])
+    .map((entry) => {
+      if (!isRecord(entry) || !isRecord(entry.contractEntry)) return null;
+      const js = entry.contractEntry.JsActiveContract;
+      return isRecord(js) && isRecord(js.createdEvent) ? js.createdEvent : null;
+    })
+    .filter(
+      (e): e is Record<string, unknown> =>
+        e !== null && isDeclarationTemplate(e.templateId) && isRecord(e.createArgument),
+    );
+}
+
+/** Whether a declaration with this `history` was created before the entry `expected` appends. */
+function precedesEntry(history: unknown, expected: CreateArguments): boolean {
+  if (expected.history === null) return false;
+  const h = historyOf(history);
+  if (h === undefined) return false;
+  return h === null || Number(h.size) < Number(expected.history.size);
+}
+
+function argumentOf(event: Record<string, unknown>): Record<string, unknown> {
+  return event.createArgument as Record<string, unknown>;
+}
+
 export class CantonDeclarationLedger implements LedgerClient {
   constructor(private readonly options: CantonLedgerOptions) {}
 
+  private get parties(): string[] {
+    return [this.options.publisherParty];
+  }
+
   async createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef> {
     const expected = createArguments(this.options.publisherParty, args);
-    const existing = await this.findExisting(expected, commandId);
+    return this.write(
+      { CreateCommand: { templateId: CADF_DECLARATION_TEMPLATE_ID, createArguments: expected } },
+      expected,
+      commandId,
+      null,
+    );
+  }
+
+  async advanceDeclaration(
+    current: string,
+    next: DeclarationArgs,
+    commandId: string,
+    choice: "advance" | "extend",
+  ): Promise<DeclarationRef> {
+    const expected = createArguments(this.options.publisherParty, next);
+    if (expected.history?.previous !== current) {
+      throw new LedgerAnchorError(`command ${commandId}: next must name ${current} as previous`);
+    }
+    return this.write(
+      {
+        ExerciseCommand: {
+          templateId: CADF_DECLARATION_TEMPLATE_ID,
+          contractId: current,
+          choice: choice === "advance" ? "CadfDeclaration_Advance" : "CadfDeclaration_Extend",
+          choiceArgument: { next: expected },
+        },
+      },
+      expected,
+      commandId,
+      current,
+    );
+  }
+
+  async archiveDeclaration(contractId: string, commandId: string): Promise<void> {
+    const isActive = async () =>
+      activeEventsOf(await this.readActive()).some((e) => e.contractId === contractId);
+    if (!(await isActive())) return;
+    try {
+      await this.submit(
+        {
+          ExerciseCommand: {
+            templateId: CADF_DECLARATION_TEMPLATE_ID,
+            contractId,
+            choice: "Archive",
+            choiceArgument: {},
+          },
+        },
+        commandId,
+      );
+    } catch (error) {
+      // A lost reply or a retry: the archive is done once the declaration is gone.
+      if (await isActive()) throw error;
+    }
+  }
+
+  async activeDeclarations(feedId: string): Promise<ActiveDeclaration[]> {
+    const out: ActiveDeclaration[] = [];
+    for (const event of activeEventsOf(await this.readActive())) {
+      const a = argumentOf(event);
+      if (a.publisher !== this.options.publisherParty || a.feedId !== feedId) continue;
+      const history = historyOf(a.history);
+      const asOf = typeof a.asOf === "string" ? toUtcTimestamp(a.asOf) : null;
+      if (
+        typeof event.contractId !== "string" ||
+        history === undefined ||
+        asOf === null ||
+        typeof a.merkleRoot !== "string" ||
+        !Array.isArray(a.observers)
+      ) {
+        throw new LedgerAnchorError(`active declaration ${String(event.contractId)} is malformed`);
+      }
+      out.push({
+        contract_id: event.contractId,
+        as_of: asOf,
+        merkle_root: a.merkleRoot,
+        observers: a.observers.filter((o): o is string => typeof o === "string"),
+        history,
+      });
+    }
+    return out;
+  }
+
+  private readActive(): Promise<unknown> {
+    return this.options.api.getActiveContracts({
+      parties: this.parties,
+      templateIds: [CADF_DECLARATION_TEMPLATE_ID],
+      includeCreatedEventBlob: false,
+    });
+  }
+
+  private submit(command: DeclarationCommand, commandId: string): Promise<unknown> {
+    return this.options.api.submitAndWaitForTransaction({
+      commands: [command],
+      commandId,
+      submissionId: `${commandId}-${randomUUID()}`,
+      actAs: this.parties,
+      packageIdSelectionPreference: [CADF_DECLARATION_PACKAGE_ID],
+      transactionFormat: transactionFormatFor(this.parties),
+    });
+  }
+
+  /** Submits a command that creates the declaration `expected`, at most once per command id. */
+  private async write(
+    command: DeclarationCommand,
+    expected: CreateArguments,
+    commandId: string,
+    current: string | null,
+  ): Promise<DeclarationRef> {
+    const existing = await this.findExisting(expected, commandId, current);
     if (existing) return existing;
     let response: unknown;
     try {
-      response = await this.options.api.submitAndWaitForTransaction({
-        commands: [
-          {
-            CreateCommand: { templateId: CADF_DECLARATION_TEMPLATE_ID, createArguments: expected },
-          },
-        ],
-        commandId,
-        submissionId: `${commandId}-${randomUUID()}`,
-        actAs: [this.options.publisherParty],
-        transactionFormat: transactionFormatFor([this.options.publisherParty]),
-      });
+      response = await this.submit(command, commandId);
     } catch (error) {
-      if (!isReplayError(error)) throw error;
-      const recovered = await this.findExisting(expected, commandId);
+      const consumed = current !== null && isInactiveContractError(error);
+      if (!isReplayError(error) && !consumed) throw error;
+      const recovered = await this.findExisting(expected, commandId, current);
       if (recovered) return recovered;
       throw new LedgerAnchorError(
-        `command ${commandId} was already submitted, but no active declaration with these arguments was found`,
+        consumed
+          ? `declaration ${current} is no longer active and command ${commandId} created no declaration from it`
+          : `command ${commandId} was already submitted, but no active declaration with these arguments was found`,
         { cause: error },
       );
     }
@@ -340,62 +537,57 @@ export class CantonDeclarationLedger implements LedgerClient {
    * An active declaration created by `commandId` with these arguments, or null.
    *
    * Looks the command up independently of the arguments: every active
-   * declaration of this publisher for the same feed and `as_of` (the command
-   * id names both) has its update read. One created by `commandId` with other
-   * arguments is an error, so a retry past the deduplication period never
-   * creates a second declaration; so is one whose update cannot be read, and
-   * one with these arguments created by another command. The ancestors of
-   * `expected` (the chain its `supersedes` names) were active before this
-   * command and may have been pruned, so they are skipped unless their update
-   * can be read and shows this same command id, which is an error.
+   * declaration of this publisher for the feed that this command could have
+   * created (the same `as_of`, which the command id names, or a `history`
+   * naming `current` as previous) has its update read. One created by
+   * `commandId` with other arguments is an error, so a retry past the
+   * deduplication period never creates a second declaration; so is one whose
+   * update cannot be read, and one with these arguments created by another
+   * command. `current`, the ancestors of `expected` (the chain its
+   * `supersedes` names) and, when `expected` has a history, every declaration
+   * whose log ends before its entry existed before this command and may have
+   * been pruned,
+   * so they are skipped unless their update can be read and shows this same
+   * command id, which is an error.
    */
   private async findExisting(
     expected: CreateArguments,
     commandId: string,
+    current: string | null,
   ): Promise<DeclarationRef | null> {
-    const parties = [this.options.publisherParty];
-    const active = await this.options.api.getActiveContracts({
-      parties,
-      templateIds: [CADF_DECLARATION_TEMPLATE_ID],
-      includeCreatedEventBlob: false,
+    const candidates = activeEventsOf(await this.readActive()).filter((e) => {
+      const a = argumentOf(e);
+      if (a.publisher !== expected.publisher || a.feedId !== expected.feedId) return false;
+      const follows = current !== null && historyOf(a.history)?.previous === current;
+      return follows || sameInstant(a.asOf, expected.asOf);
     });
-    const sameSnapshot = (Array.isArray(active) ? active : [])
-      .map((entry) => {
-        if (!isRecord(entry) || !isRecord(entry.contractEntry)) return null;
-        const js = entry.contractEntry.JsActiveContract;
-        return isRecord(js) && isRecord(js.createdEvent) ? js.createdEvent : null;
-      })
-      .filter((e): e is Record<string, unknown> => {
-        if (e === null || !isDeclarationTemplate(e.templateId) || !isRecord(e.createArgument)) {
-          return false;
-        }
-        const a = e.createArgument;
-        return (
-          a.publisher === expected.publisher &&
-          a.feedId === expected.feedId &&
-          sameInstant(a.asOf, expected.asOf)
-        );
-      });
-    const ancestors = ancestorsOf(expected.supersedes, sameSnapshot);
+    const earlier = ancestorsOf(expected.supersedes, candidates);
+    if (current !== null) earlier.add(current);
+    // The supersedes chain breaks at an archived revision, so an older revision kept active
+    // (by Extend, or a legacy declaration) is recognized by its log: this command creates
+    // exactly the entry at expected.history.size, and a declaration below it is earlier.
+    for (const e of candidates)
+      if (typeof e.contractId === "string" && precedesEntry(argumentOf(e).history, expected))
+        earlier.add(e.contractId);
     let unconfirmedMatch = false;
-    for (const event of sameSnapshot) {
+    for (const event of candidates) {
       const offset = Number(event.offset);
       const readUpdate = async () =>
         Number.isSafeInteger(offset)
           ? transactionFromResponse(
               await this.options.api.getUpdateByOffset({
                 offset,
-                updateFormat: transactionsFor(parties),
+                updateFormat: transactionsFor(this.parties),
               }),
             )
           : null;
-      if (typeof event.contractId === "string" && ancestors.has(event.contractId)) {
-        // An ancestor's update may be pruned, so an unreadable one is skipped;
-        // a readable one created by this command means the command id is reused.
+      if (typeof event.contractId === "string" && earlier.has(event.contractId)) {
+        // An earlier declaration's update may be pruned, so an unreadable one is
+        // skipped; a readable one created by this command means the id is reused.
         const tx = await readUpdate().catch(() => null);
         if (tx?.commandId === commandId) {
           throw new LedgerAnchorError(
-            `command ${commandId} already created declaration ${event.contractId}, which these arguments supersede`,
+            `command ${commandId} already created declaration ${event.contractId}, which this declaration follows`,
           );
         }
         continue;

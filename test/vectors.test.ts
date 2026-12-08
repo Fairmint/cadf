@@ -10,9 +10,13 @@ import {
   canonicalize,
   fromBase64,
   hashedForm,
+  type LogEntry,
+  logEntryBytes,
   parseStrictJson,
+  verifyConsistency,
   verifyItemAnchor,
   verifyItemSignature,
+  verifyLogInclusion,
 } from "../src/core/index.js";
 import { methodologyHash } from "../src/publisher/methodology.js";
 import { validateDocument } from "../src/validate/schemas.js";
@@ -41,6 +45,14 @@ const path = (ls: string[], m: number): { hash: string; side: string }[] => {
   return m < s
     ? [...path(ls.slice(0, s), m), { hash: mth(ls.slice(s)), side: "right" }]
     : [...path(ls.slice(s), m - s), { hash: mth(ls.slice(0, s)), side: "left" }];
+};
+/** RFC 9162 2.1.4.1 SUBPROOF, written from SPEC 5.7. */
+const subproof = (m: number, ls: string[], complete: boolean): string[] => {
+  if (m === ls.length) return complete ? [] : [mth(ls)];
+  const s = k(ls.length);
+  return m <= s
+    ? [...subproof(m, ls.slice(0, s), complete), mth(ls.slice(s))]
+    : [...subproof(m - s, ls.slice(s), false), mth(ls.slice(0, s))];
 };
 const signWithSeed = (seedHex: string, msg: Buffer) =>
   sign(
@@ -187,4 +199,93 @@ describe("correction vector", () => {
     expect(verifyItemSignature(item, Buffer.from(v.key.public_key, "base64"))).toBe(true);
     expect(validateDocument("servedItem", item)).toEqual([]);
   });
+});
+
+describe("log vectors", () => {
+  const v = read("vectors/log.json");
+  type Entry = { as_of: string; revision: string; merkle_root: string; leaf_hash: string };
+  const asEntry = (e: { as_of: string; revision: string; merkle_root: string }): LogEntry => ({
+    feedId: v.feed_id,
+    asOf: e.as_of,
+    revision: e.revision,
+    merkleRoot: e.merkle_root,
+  });
+  const leaves: string[] = v.entries.map((e: Entry & { entry_bytes_utf8: string }) => {
+    // Members are plain ASCII strings, so sorted-key JSON.stringify is RFC 8785.
+    const text = JSON.stringify({
+      as_of: e.as_of,
+      feed_id: v.feed_id,
+      merkle_root: e.merkle_root,
+      revision: e.revision,
+    });
+    expect(e.entry_bytes_utf8).toBe(text);
+    expect(h(Buffer.from([0]), Buffer.from(text, "utf8"))).toBe(e.leaf_hash);
+    return e.leaf_hash;
+  });
+
+  it("roots and inclusion paths at every size", () => {
+    expect(v.logs).toHaveLength(leaves.length);
+    for (const l of v.logs) {
+      const size = Number(l.size);
+      const ls = leaves.slice(0, size);
+      expect(mth(ls)).toBe(l.root);
+      expect(l.paths).toHaveLength(size);
+      for (const p of l.paths) {
+        const i = Number(p.log_index);
+        expect(p.inclusion_path).toEqual(path(ls, i));
+        const entry = asEntry(v.entries[i]);
+        const args = { entry, logIndex: i, logSize: size, path: p.inclusion_path, root: l.root };
+        expect(verifyLogInclusion(args)).toBe(true);
+      }
+    }
+  });
+
+  it("consistency proofs for every 1 <= m <= n", () => {
+    const n = leaves.length;
+    expect(v.consistency).toHaveLength((n * (n + 1)) / 2);
+    for (const c of v.consistency) {
+      const [m, size] = [Number(c.m), Number(c.n)];
+      expect(c.first).toBe(mth(leaves.slice(0, m)));
+      expect(c.second).toBe(mth(leaves.slice(0, size)));
+      expect(c.proof).toEqual(subproof(m, leaves.slice(0, size), true));
+      expect(verifyConsistency(m, size, c.first, c.second, c.proof)).toBe(true);
+    }
+  });
+
+  it("SPEC 5.7's verifier steps reject the malformed hex a reject vector carries", () => {
+    // A verifier written from the steps alone must fail every reject vector,
+    // including the one that differs only in letter case.
+    expect(v.consistency_rejects.some((c: { name: string }) => /uppercase/.test(c.name))).toBe(
+      true,
+    );
+    const spec = readFileSync(new URL("../spec/SPEC.md", import.meta.url), "utf8");
+    const step1 = spec.slice(
+      spec.indexOf("1. Reject unless 1 <= m <= n"),
+      spec.indexOf("2. path = proof"),
+    );
+    expect(step1).toMatch(/first, second and every proof\s+element are 64 lowercase hexadecimal/);
+  });
+
+  for (const c of v.consistency_rejects) {
+    it(`rejects consistency: ${c.name}`, () => {
+      expect(verifyConsistency(Number(c.m), Number(c.n), c.first, c.second, c.proof)).toBe(false);
+    });
+  }
+  for (const c of v.inclusion_rejects) {
+    it(`rejects inclusion: ${c.name}`, () => {
+      const args = {
+        entry: asEntry(v.entries[Number(c.entry_index)]),
+        logIndex: Number(c.log_index),
+        logSize: Number(c.size),
+        path: c.inclusion_path,
+        root: c.root,
+      };
+      expect(verifyLogInclusion(args)).toBe(false);
+    });
+  }
+  for (const c of v.entry_rejects) {
+    it(`rejects entry: ${c.name}`, () => {
+      expect(() => logEntryBytes({ ...asEntry(c), feedId: c.feed_id })).toThrow();
+    });
+  }
 });

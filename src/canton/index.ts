@@ -3,10 +3,13 @@
  * structural Ledger JSON API v2 client the caller supplies.
  */
 export {
+  CADF_DECLARATION_PACKAGE_ID,
   CADF_DECLARATION_TEMPLATE_ID,
   CantonDeclarationLedger,
   type CantonLedgerOptions,
   type CreateArguments,
+  type DeclarationChoice,
+  type DeclarationCommand,
   type DeclarationLedgerApi,
   LedgerAnchorError,
   type TransactionFormat,

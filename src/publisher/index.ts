@@ -1,10 +1,17 @@
 /**
  * `@fairmint/cadf/publisher`: runs a snapshot through its steps (compute,
- * decide, commit, anchor, sign, archive, publish) over the adapters a
+ * decide, commit, log, anchor, sign, archive, publish) over the adapters a
  * publisher supplies (store, metric sources, ledger, archive, signer,
  * clock), with in-memory adapters for tests and the methodology document.
  */
 export {
+  archiveCommandId,
+  logEntryOf,
+  pendingLogEntry,
+} from "./log.js";
+export {
+  InactiveDeclarationError,
+  LogConflictError,
   ManualClock,
   MemoryArchive,
   type MemoryDeclaration,
@@ -48,6 +55,7 @@ export {
 } from "./source-helpers.js";
 export { datedListSource, type FixtureValue, fixtureSource } from "./sources.js";
 export {
+  type ActiveDeclaration,
   type AnchorOutput,
   type ArchiveOutput,
   type ArchiveWriter,
@@ -64,6 +72,9 @@ export {
   type InputHash,
   type LargeChangeHoldout,
   type LedgerClient,
+  type LogAction,
+  type LogOutput,
+  type LogRecord,
   METHODOLOGY_FORMAT,
   type Methodology,
   type MethodologyMetric,

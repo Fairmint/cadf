@@ -2,6 +2,7 @@
  * Findings of `cadf validate`. Every check has a stable id; failures and
  * warnings are listed one by one, passes are counted.
  */
+import type { RecordedHead } from "./log.js";
 
 export const CHECKS = [
   "discovery",
@@ -18,9 +19,11 @@ export const CHECKS = [
   "item.methodology",
   "item.release",
   "item.profile",
+  "item.log",
   "correction",
   "archive",
   "declaration",
+  "log",
   "ledger",
 ] as const;
 
@@ -51,6 +54,18 @@ export interface ValidationReport {
     declarations: number;
     archive_dates: number;
   };
+  /**
+   * Every head recorded so far: `ValidateOptions.recordedHeads` plus the
+   * head of each feed that passed VERIFY "Check the log" step 4 this run (its
+   * log, ledger and fork checks, the ledger and prefix check of each
+   * declaration looked up, every archive and snapshot checked, and the
+   * binding of every copy of an item the feed served whose own checks
+   * passed). An archive that cannot be read withholds it when it was asked
+   * for (`dates`) or the log has an entry of its date. Failures in other
+   * feeds and items failing only their own checks do not withhold it. Pass it back as
+   * `recordedHeads` on the next run (`cadf validate --state` does).
+   */
+  heads: RecordedHead[];
 }
 
 export class Reporter {
@@ -92,6 +107,11 @@ export class Reporter {
     }
     for (const e of errors) this.fail(check, subject, e);
     return false;
+  }
+
+  /** Failures reported so far, to tell whether a block of checks failed. */
+  get failures(): number {
+    return CHECKS.reduce((n, c) => n + this.counts[c].fail, 0);
   }
 
   get failed(): boolean {

@@ -2,7 +2,8 @@
  * `@fairmint/cadf/validate`: VERIFY.md as code. `validateFeed` checks a
  * served feed end to end (what `cadf validate` runs); the pure check
  * functions, the JSON Schemas and the profiles serve a verifier that keeps
- * its own loop; the ledger fetchers confirm declarations on Canton.
+ * its own loop; the ledger fetchers confirm declarations on Canton, and
+ * the log functions check a feed's history log.
  */
 export {
   correctionErrors,
@@ -21,6 +22,7 @@ export {
   type DisclosureDeclarationFetcherOptions,
   disclosureDeclarationFetcher,
 } from "./disclosure-fetcher.js";
+export { confirmHead, forkErrors, type HeadCheck } from "./head.js";
 export {
   type FetchHttpClientOptions,
   fetchHttpClient,
@@ -34,14 +36,35 @@ export {
 export type { SchemaError } from "./json-schema.js";
 export {
   type ActiveDeclaration,
+  type CreatedIn,
   type DeclarationContext,
   type DeclarationFetcher,
   type DeclarationLookup,
+  type DisclosureReference,
   declarationMatchErrors,
+  type FoundDeclaration,
+  headMatchErrors,
   type LedgerDeclaration,
   LedgerError,
+  type ListedDeclaration,
   parseDeclarationArgument,
 } from "./ledger.js";
+export {
+  FeedLog,
+  itemLogErrors,
+  type LogDocumentCheck,
+  type LogPageReader,
+  logConsistencyErrors,
+  logConsistencyUrl,
+  logPageUrl,
+  logProofErrors,
+  type RecordedHead,
+  readLogPages,
+  recordedHeadErrors,
+  snapshotLogErrors,
+  verifyLogDocument,
+  withRecordedHead,
+} from "./log.js";
 export { clientCredentialsToken } from "./oauth.js";
 export {
   CADF_CHECK_CHOICE,

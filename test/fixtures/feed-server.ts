@@ -27,6 +27,7 @@ import {
   type FeedServerContext,
   MemoryFeedReader,
   type PublicFeedReader,
+  type PublishedLog,
   type PublishedSnapshot,
 } from "../../src/server/index.js";
 import type {
@@ -60,6 +61,8 @@ export interface FeedModel {
   /** Snapshots in publication order (published at their record times, moved forward if needed). */
   snapshots: ArchiveSnapshot[];
   ledger: Map<string, DeclarationLookup>;
+  /** The feed's log, served when discovery's `history` is `log` (a publisher run's). */
+  log?: PublishedLog;
   pageSize: number;
   /** Served path to a raw body that replaces the route's own. */
   rawOverrides?: Map<string, string>;
@@ -116,6 +119,7 @@ function overlapping(reader: PublicFeedReader): PublicFeedReader {
     snapshotsOn: (...a) => reader.snapshotsOn(...a),
     keyFirstUse: (...a) => reader.keyFirstUse(...a),
     methodologyHashes: (...a) => reader.methodologyHashes(...a),
+    feedLog: (...a) => reader.feedLog(...a),
     async itemsAfter(feedId, after, limit, settledBefore) {
       // A cursor names the last item served (leaf index -1 is the newest-page start, not a cursor).
       if (after === null || after.leafIndex === -1) {
@@ -136,7 +140,8 @@ export function contextFor(model: FeedModel, base: string): FeedServerContext {
   const feed = must(d.feeds[0]);
   const [methodologyPath, methodologyText] = must([...model.methodologies][0]);
   const name = decodeURIComponent(methodologyPath.replace(/^\/methodology\//, ""));
-  const memory = new MemoryFeedReader(feed.feed_id, publishedSnapshots(model));
+  const log = model.log ?? null;
+  const memory = new MemoryFeedReader(feed.feed_id, publishedSnapshots(model), async () => log);
   return {
     config: {
       network: d.network,
@@ -148,7 +153,10 @@ export function contextFor(model: FeedModel, base: string): FeedServerContext {
       feedTitle: feed.title,
       mode: feed.mode,
       observers: d.observer_parties,
-      declarationPackageId: d.declaration_template.package_id,
+      ...(d.declaration_template.package_id
+        ? { declarationPackageId: d.declaration_template.package_id }
+        : {}),
+      history: feed.history,
       configuredKeys: d.signing_keys,
       pageSize: model.pageSize,
       settleSeconds: 0,
@@ -254,7 +262,7 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
     cadf_methodology: "0.1",
     name: "fixture-equity-0.1",
     feed_id: FEED_ID,
-    spec_version: "0.1",
+    spec_version: "0.2",
     description: "Validator fixture methodology.",
     asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
     freeze_tags: [],
@@ -370,7 +378,7 @@ export async function buildSnapshot(
       observers: [],
       feedId: FEED_ID,
       asOf: `${spec.date}T23:59:59Z`,
-      specVersion: "0.1",
+      specVersion: "0.2",
       profiles: ["equity/0.1"],
       methodologyHash: mHash,
       mode: "Root",
@@ -378,6 +386,7 @@ export async function buildSnapshot(
       items: [],
       signingKeyId: signer.keyId,
       supersedes,
+      history: null,
     },
   };
 }
@@ -388,7 +397,7 @@ export async function discoveryFor(
   keys: Signer[],
 ): Promise<DiscoveryDocument> {
   return {
-    spec_version: "0.1",
+    spec_version: "0.2",
     publisher: { party_id: PARTY, display_name: "Example Registry" },
     network: "devnet",
     feeds: [
@@ -402,6 +411,7 @@ export async function discoveryFor(
         methodology_url: `${base}/methodology/${methodology.name}`,
         mode: "root",
         anchored: true,
+        history: "keep-active",
       },
     ],
     signing_keys: await Promise.all(

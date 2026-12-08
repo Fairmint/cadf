@@ -128,27 +128,37 @@ item is stored, and a throw from one undoes the sync.
 `followFeed` is built from these, for a caller that keeps its own state:
 
 ```ts
-import { discover, ItemStore, type PollState, selectFeed, syncFeed } from "@fairmint/cadf";
+import {
+  discover,
+  ItemStore,
+  type PollState,
+  type RecordedHead,
+  selectFeed,
+  syncFeed,
+} from "@fairmint/cadf";
 
 const store = new ItemStore(); // or ItemStore.fromJSON(saved)
 let state: PollState | null = null; // the first sync starts at the reserved cursor `start`
+let heads: readonly RecordedHead[] = []; // the log heads earlier syncs recorded
 
 const discovery = await discover("https://feed.example.com"); // every sync: keys rotate
 const feed = selectFeed(discovery, "example-equity"); // omit the id when there is one feed
-const result = await syncFeed({ discovery, feed, store, state });
-state = result.state; // { cursor, etag }: save it with store.toJSON()
-for (const item of result.items) if (!item.ok) console.warn(item.raw.item_id, item.problems);
+const result = await syncFeed({ discovery, feed, store, state, heads });
+state = result.state; // { cursor, etag }
+heads = result.heads; // save state, heads and store.toJSON(): the next sync checks the log extends every head
+for (const item of result.items) if (!item.ok) console.warn(item.verification.itemId, item.problems);
 const current = store.items(); // verified, unconflicted, corrections applied
 ```
 
 | Step | Function | What it does |
 | --- | --- | --- |
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
-| Poll | `pollFeed(feed, state)` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304` |
+| Poll | `pollFeed(feed, state, { discovery })` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304`. Checks each page's envelope as `cadf validate` does (the feed schema without its items, and its feed, network, publisher, signing key and spec version against discovery) and throws on one that fails. Every entry of `items` is returned, one that is not an object included: it is that item's own failure in `verifyItem`, and the rest of the page syncs |
 | Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the release block and the profile |
-| Check a date | `verifyArchive(feed, date, { discovery, bind })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot, and each item in `bind` matched to the archived item under the declaration its anchor names. A document problem fails every binding |
+| Check the log | `verifyLog(feed, { discovery, heads, ledger })` | VERIFY "Check the log", in a feed with a log (discovery `history` `log`): reads `log_url`, rebuilds the log to its head's `history.root`, checks that it extends every head recorded before (`heads`, kept from `SyncResult.heads`) and, with a `ledger` fetcher, confirms the head on Canton; a route A fetcher that reads archived declarations (`readsArchived`) also checks that the head's `previous`, while the participant still holds it, is a prefix of the log (route A step 3), one that lists active declarations also runs the fork check, and a listing that fails fails the log. A feed with recorded heads whose discovery now says `keep-active` fails: a feed with a log never returns to keep active. Its `candidateHeads` add the head before any snapshot is checked: persist `SyncResult.heads` instead |
+| Check a date | `verifyArchive(feed, date, { discovery, bind, log })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot (an archived item of another feed fails its snapshot, a snapshot problem, not only that item), and each item in `bind` matched to the archived item under the declaration its anchor names. With the checked `log`, each snapshot's `log_index` entry, `log_proof` and `consistency_proof`, and every log entry of the date served (a document problem). A document problem fails every binding |
 | Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
-| All of it | `syncFeed` | Poll, check, bind, store |
+| All of it | `syncFeed` | Poll, check, read the log, bind, store. A feed page that cannot be read or fails its envelope throws `ConsumerError`, so no head is recorded and nothing is stored. `SyncResult.heads` is the `heads` passed in, plus this sync's head when (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded head, the ledger check (if any) confirmed the head, the head's `previous` (a `readsArchived` fetcher, while the participant holds it) is a prefix of its log, the fork check (a listing fetcher) found no fork, every archive read served every log entry of its date and has the feed's id and the date asked for (an archive that cannot be read serves none: it holds the head back when the log has an entry of its date, and not when it was read only for an item with a made-up date), every snapshot checked (for polled items and rechecked held copies alike) passed its log proof, consistency proof and root rebuild and holds only items of the feed, and every item whose own checks passed bound to its snapshot. An item that fails only its own checks does not hold the head back. When the head is not recorded, every item of the feed this sync checked stays pending with a `log: head not recorded: ...` problem. A feed with recorded heads whose discovery now says `keep-active` fails even with `checkArchive: false` |
 
 ## Item ids and copy status
 
@@ -187,65 +197,68 @@ an upgrade keeps a consumer's history.
 ## What verification proves
 
 A verified item was signed by a key the publisher lists, is committed in the snapshot root its
-declaration names, and follows the methodology it cites. None of that touches Canton: the consumer
-API checks what the feed serves, and does not confirm that the declaration is on the ledger or
-still active. That takes a party on Canton, in one of two ways
+declaration names, and follows the methodology it cites. In a feed with a history log (discovery
+`history` `log`), the snapshot is also an entry of the log the feed's head commits to, and that log
+extends every log the consumer saw before: `followFeed` keeps each head it verified in its state
+(`FollowState.heads`), so a publisher that rebuilt its history fails the next sync. An item whose
+log fails, or whose head this sync did not keep, stays pending. A head is kept only when its log,
+ledger and fork checks, every snapshot checked and every item binding passed; an item that fails
+only its own checks (a bad signature) is held, and does not stop the head from being kept.
+
+None of that touches Canton: by default the consumer checks what the feed serves, and does not
+confirm that the head (or, in a feed that keeps every declaration active, each declaration) is on
+the ledger and active. That takes a party on Canton, in one of two ways
 ([VERIFY, "Check a declaration on Canton"](../spec/VERIFY.md#check-a-declaration-on-canton)):
 
 | | Observer of the declarations | Any other party on Canton |
 | --- | --- | --- |
 | Who | A party the publisher lists in discovery `observer_parties` | Any party that can submit on a participant connected to the declarations' synchronizer |
-| Notified of a new snapshot by | Its own ledger stream: each declaration's create reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new date or revision is the signal |
-| Confirms a declaration by | Reading it (`/v2/events/events-by-contract-id`), route A | Exercising `CadfDeclaration_Check` with the archive's `created_event_blob` as a disclosed contract, route B |
+| Notified of a new snapshot by | Its own ledger stream: each new declaration reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new date or revision is the signal |
+| Confirms by | Reading the head (`/v2/events/events-by-contract-id`), route A. It can read an archived declaration too, until its participant prunes it | Exercising `CadfDeclaration_Check` with the head's `created_event_blob` as a disclosed contract, route B. Only an active declaration passes: in a feed with a log, the head |
 | Costs | A read | One transaction per check (traffic); the publisher's participant sees who checked |
-| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.2.0, the package the check runs (pinned by package id) |
+| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.4.0, the package the check runs (pinned by package id) |
 | Reference tool | `cadf validate --ledger` | `cadf validate --ledger --disclosure` |
 
-A non-observer checks each new snapshot's declaration once, after `syncFeed` reports the new date:
-running the check on every poll would cost a transaction each time and tell the publisher's
-participant how often the reader looks.
+In a feed with a log, one check of the head covers every snapshot: the head is active, and its log
+holds the entry of every earlier declaration, archived or not. A declaration that was advanced is
+no longer active, and that is not a failure. A non-observer checks once per new head, after a sync
+reports a new date: running the check on every poll would cost a transaction each time and tell
+the publisher's participant how often the reader looks.
 
-From code, `@fairmint/cadf/validate` looks a declaration up and compares it with the archived
-snapshot that names it. This observer reads through the Ledger JSON API v2 (route A);
-`disclosureDeclarationFetcher` is route B. Each sync returns the archives it checked:
+From code, give `followFeed` a ledger fetcher: each sync then confirms the head of the log it read.
+`jsonApiDeclarationFetcher` from `@fairmint/cadf/validate` reads through the Ledger JSON API v2
+(route A); `disclosureDeclarationFetcher` is route B:
 
 ```ts
 import { followFeed } from "@fairmint/cadf";
-import { declarationMatchErrors, jsonApiDeclarationFetcher } from "@fairmint/cadf/validate";
+import { jsonApiDeclarationFetcher } from "@fairmint/cadf/validate";
 
 const ledger = jsonApiDeclarationFetcher({
   url: "https://participant.example.com/api/json-api",
   token: async () => process.env.LEDGER_TOKEN ?? null,
   readAs: ["observer-party::1220..."],
 });
-const feed = followFeed("https://feed.example.com");
-const { archives } = await feed.sync();
-for (const { archive } of archives) {
-  for (const snapshot of archive?.snapshots ?? []) {
-    const discovery = feed.discovery?.document;
-    if (!discovery) continue;
-    const found = await ledger.fetchDeclaration(snapshot.declaration.contract_id, {
-      publisher_party: discovery.publisher.party_id,
-      declaration: snapshot.declaration,
-    });
-    const errors =
-      found.status === "active"
-        ? declarationMatchErrors(found, snapshot, discovery)
-        : [`declaration is ${found.status}`];
-    if (errors.length > 0) console.warn(snapshot.declaration.contract_id, errors);
-  }
-}
+const feed = followFeed("https://feed.example.com", { ledger });
+const { log } = await feed.sync();
+const head = log?.ledger;
+if (head?.status === "confirmed") console.log("head active on Canton", log?.log?.head.contract_id);
+else if (log && !log.ok) console.warn("log or head failed", log.problems);
+else if (head?.status === "uncheckable") console.warn("head not checkable", head.reason);
 ```
 
-Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.2.0,
+`SyncResult.log` is null when the sync checked no archive (no new or held item) or the feed keeps
+no log. For a feed that keeps every declaration active, look each snapshot's declaration up and
+compare it with the archived snapshot that names it, as
+[`demo/examples/canton-ledger.mjs`](../demo/examples/canton-ledger.mjs) does with
+`declarationMatchErrors`.
+
+Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.4.0,
 Canton's routing refuses the check before submission, with `INVALID_PRESCRIBED_SYNCHRONIZER_ID`
-(when the archive serves `synchronizer_id`) or `NO_SYNCHRONIZER_FOR_SUBMISSION`, whose cause says
+(when the feed serves `synchronizer_id`) or `NO_SYNCHRONIZER_FOR_SUBMISSION`, whose cause says
 some packages are not known to all informees: the feed cannot be checked by disclosure, only the
-publisher can change that, and `cadf validate --ledger --disclosure` reports each declaration as not
+publisher can change that, and `cadf validate --ledger --disclosure` reports the head as not
 checked rather than as a setup error. It recognizes that reason by Canton's message text; a routing
 refusal for any other reason is reported as a failed lookup. A checker whose own participant does not
-vet 0.2.0 gets the same refusal, so vet it before checking. The check also confirms the declaration's package only
-when the archive serves `template_id`. A publisher serves it (and `synchronizer_id`) only once its
-readers accept them: `@fairmint/cadf` 0.7.0 and later do, while 0.6.0 and earlier refuse such
-archives (SPEC 9.4). Without it the validator fails the package check, and route A is the way to
-check.
+vet 0.4.0 gets the same refusal, so vet it before checking. The check also confirms the
+declaration's package only when the feed serves `template_id`; without it the validator fails the
+package check, and route A is the way to check.

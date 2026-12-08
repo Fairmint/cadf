@@ -1,4 +1,11 @@
-import type { ArchiveDocument, CadfItem, DiscoveryDocument, FeedDocument } from "../core/types.js";
+import type {
+  ArchiveDocument,
+  CadfItem,
+  DiscoveryDocument,
+  FeedDocument,
+  LogConsistencyDocument,
+  LogDocument,
+} from "../core/types.js";
 import type { Methodology } from "../publisher/types.js";
 import { type SchemaError, SchemaRegistry } from "./json-schema.js";
 import { SCHEMAS } from "./spec.generated.js";
@@ -7,7 +14,7 @@ import { SCHEMAS } from "./spec.generated.js";
  * Base URI of the 0.x schemas. The demo site serves a copy of each schema at its id, but the
  * validator never fetches them: it uses the copies bundled with the package.
  */
-export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.1/";
+export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.2/";
 
 export const SCHEMA_FILES = {
   common: "common.schema.json",
@@ -15,11 +22,21 @@ export const SCHEMA_FILES = {
   feed: "feed.schema.json",
   discovery: "discovery.schema.json",
   archive: "archive.schema.json",
+  log: "log.schema.json",
   methodology: "methodology.schema.json",
   profile: "profile.schema.json",
 } as const;
 
-export type DocumentKind = Exclude<keyof typeof SCHEMA_FILES, "common"> | "servedItem";
+export type DocumentKind =
+  | Exclude<keyof typeof SCHEMA_FILES, "common">
+  | "servedItem"
+  | "logConsistency";
+
+/** Kinds defined inside another kind's schema file, by their JSON pointer there. */
+const SUB_SCHEMAS = {
+  servedItem: `${SCHEMA_FILES.item}#/$defs/served`,
+  logConsistency: `${SCHEMA_FILES.log}#/$defs/consistency`,
+} as const;
 
 let registry: SchemaRegistry | undefined;
 
@@ -38,8 +55,8 @@ export function schemaRegistry(): SchemaRegistry {
 /** Validates a parsed CADF document against its JSON Schema. */
 export function validateDocument(kind: DocumentKind, value: unknown): SchemaError[] {
   const id =
-    kind === "servedItem"
-      ? `${SCHEMA_BASE}${SCHEMA_FILES.item}#/$defs/served`
+    kind === "servedItem" || kind === "logConsistency"
+      ? `${SCHEMA_BASE}${SUB_SCHEMAS[kind]}`
       : `${SCHEMA_BASE}${SCHEMA_FILES[kind]}`;
   return schemaRegistry().validate(id, value);
 }
@@ -53,6 +70,8 @@ interface DocumentTypes {
   discovery: DiscoveryDocument;
   feed: FeedDocument;
   archive: ArchiveDocument;
+  log: LogDocument;
+  logConsistency: LogConsistencyDocument;
   methodology: Methodology;
   servedItem: CadfItem;
 }

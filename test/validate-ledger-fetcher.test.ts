@@ -44,3 +44,153 @@ describe("jsonApiDeclarationFetcher error mapping", () => {
     await expect(f.fetchDeclaration("00abc", ctx)).rejects.toThrow(`HTTP ${status} (${code})`);
   });
 });
+
+describe("jsonApiDeclarationFetcher.listActiveDeclarations", () => {
+  const argument = (feedId: string, history: unknown) => ({
+    publisher: PARTY,
+    observers: [],
+    feedId,
+    asOf: "2027-01-02T00:00:00Z",
+    specVersion: "0.2",
+    profiles: [],
+    methodologyHash: "a".repeat(64),
+    mode: "Root",
+    merkleRoot: "b".repeat(64),
+    items: [],
+    signingKeyId: "k",
+    supersedes: null,
+    history,
+  });
+  const active = (contractId: string, feedId: string, history: unknown) => ({
+    contractEntry: {
+      JsActiveContract: {
+        createdEvent: {
+          contractId,
+          templateId: "t:Cadf.Declaration:CadfDeclaration",
+          createArgument: argument(feedId, history),
+        },
+      },
+    },
+  });
+
+  it("reads the active declarations of the feed at the ledger end, as the publisher", async () => {
+    const requests: { url: string; body: unknown }[] = [];
+    const fetcher = jsonApiDeclarationFetcher({
+      url: "http://ledger.invalid/",
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        requests.push({ url, body: init.body ? JSON.parse(String(init.body)) : null });
+        if (url.endsWith("/v2/state/ledger-end")) return Response.json({ offset: 42 });
+        return Response.json([
+          active("00a", "example-equity", { size: "2", root: "c".repeat(64), previous: "00z" }),
+          active("00b", "other-feed", null),
+        ]);
+      }) as typeof fetch,
+    });
+    const listed = await fetcher.listActiveDeclarations?.({
+      publisher_party: PARTY,
+      feed_id: "example-equity",
+    });
+    expect(listed?.map((l) => [l.contract_id, l.declaration.history?.size])).toEqual([
+      ["00a", "2"],
+    ]);
+    expect(requests.map((r) => r.url)).toEqual([
+      "http://ledger.invalid/v2/state/ledger-end",
+      "http://ledger.invalid/v2/state/active-contracts",
+    ]);
+    expect(requests[1]?.body).toMatchObject({
+      activeAtOffset: 42,
+      eventFormat: {
+        filtersByParty: {
+          [PARTY]: {
+            cumulative: [
+              {
+                identifierFilter: {
+                  TemplateFilter: {
+                    value: { templateId: "#cadf-declaration:Cadf.Declaration:CadfDeclaration" },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it("throws when the ledger refuses the listing", async () => {
+    const f = fetcherAnswering(403, JSON.stringify({ code: "PERMISSION_DENIED" }));
+    await expect(
+      f.listActiveDeclarations?.({ publisher_party: PARTY, feed_id: "example-equity" }),
+    ).rejects.toThrow("HTTP 403 (PERMISSION_DENIED)");
+  });
+});
+
+describe("jsonApiDeclarationFetcher create reads", () => {
+  const ctx = { publisher_party: PARTY, declaration };
+  const argument = {
+    publisher: PARTY,
+    observers: [],
+    feedId: "example-equity",
+    asOf: "2027-01-02T00:00:00Z",
+    specVersion: "0.2",
+    profiles: [],
+    methodologyHash: "a".repeat(64),
+    mode: "Root",
+    merkleRoot: "b".repeat(64),
+    items: [],
+    signingKeyId: "k",
+    supersedes: null,
+    history: { size: "3", root: "c".repeat(64), previous: "00prev" },
+  };
+  const events = {
+    created: {
+      createdEvent: {
+        templateId: "t:Cadf.Declaration:CadfDeclaration",
+        createArgument: argument,
+        offset: 7,
+      },
+    },
+    archived: { archivedEvent: { templateId: "t:Cadf.Declaration:CadfDeclaration", offset: 9 } },
+  };
+  function ledger(update: Response) {
+    const asked: { url: string; body: unknown }[] = [];
+    const fetcher = jsonApiDeclarationFetcher({
+      url: "http://ledger.invalid",
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        asked.push({ url, body: JSON.parse(String(init.body)) });
+        return url.endsWith("/v2/updates/update-by-offset") ? update : Response.json(events);
+      }) as typeof fetch,
+    });
+    return { fetcher, asked };
+  }
+
+  it("reads an archived declaration's create and its update while the participant holds it", async () => {
+    const { fetcher, asked } = ledger(
+      Response.json({
+        update: {
+          Transaction: { value: { updateId: "1220u", recordTime: "2027-01-02T00:31:00Z" } },
+        },
+      }),
+    );
+    expect(fetcher.readsArchived).toBe(true);
+    const lookup = await fetcher.fetchDeclaration("00abc", ctx);
+    expect(lookup).toMatchObject({
+      status: "archived",
+      declaration: { history: { size: "3", previous: "00prev" } },
+      created: { update_id: "1220u", record_time: "2027-01-02T00:31:00Z" },
+    });
+    expect(asked[1]?.body).toMatchObject({ offset: 7 });
+  });
+
+  it("notes a create whose update was pruned instead of failing the lookup", async () => {
+    const { fetcher } = ledger(
+      new Response(JSON.stringify({ code: "PARTICIPANT_PRUNED_DATA_ACCESSED" }), { status: 400 }),
+    );
+    const lookup = await fetcher.fetchDeclaration("00abc", ctx);
+    expect(lookup.status).toBe("archived");
+    expect(lookup).not.toHaveProperty("created");
+    expect(lookup).toMatchObject({
+      warnings: [expect.stringMatching(/PARTICIPANT_PRUNED_DATA_ACCESSED/)],
+    });
+  });
+});

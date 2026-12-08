@@ -1,7 +1,8 @@
 /** The feed pages (schema, paging, order, supersessions) and the Atom feed. */
 import type { CadfItem, DiscoveryFeed, FeedDocument } from "../core/types.js";
-import { errorText } from "../internal/util.js";
+import { errorText, itemIdOf } from "../internal/util.js";
 import type { HttpResponse } from "./http.js";
+import { checkPageEnvelope } from "./page-envelope.js";
 import { parseDocument } from "./schemas.js";
 import type { Session } from "./session.js";
 import { atomEntryIds, hasAtomFeedElement } from "./text-scan.js";
@@ -10,37 +11,48 @@ function withQuery(url: string, key: string, value: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(value)}`;
 }
 
-/** Schema, and the page's feed, network, publisher, key and spec version against discovery. */
-function checkPage(
-  s: Session,
-  page: unknown,
-  url: string,
-  feed: DiscoveryFeed,
-): FeedDocument | null {
+/** A page whose envelope passed: its schema-valid items, and every item it served. */
+interface Page {
+  doc: FeedDocument;
+  served: unknown[];
+}
+
+/**
+ * The page envelope (`checkPageEnvelope`, as a consumer's `pollFeed` checks
+ * it). Each item is checked on its own (`addItem`, `checkItem`), so one bad
+ * item hides no other: it is reported here and as `item.schema`, and left out
+ * of `doc.items`. Null when the envelope fails its schema; an envelope that is
+ * not this feed's withholds the head.
+ */
+function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed): Page | null {
   const d = s.discovery;
   if (!d) return null;
-  const p = s.parsed("feed.schema", url, parseDocument("feed", page));
-  if (!p) return null;
-  const errors: string[] = [];
-  if (p.feed_id !== feed.feed_id) errors.push(`feed_id ${p.feed_id} is not ${feed.feed_id}`);
-  if (p.network !== d.network) errors.push(`network ${p.network} is not discovery's ${d.network}`);
-  if (p.publisher.party_id !== d.publisher.party_id)
-    errors.push("publisher party differs from discovery");
-  const key = s.keys.get(p.publisher.signing_key_id);
-  if (!key)
-    errors.push(`publisher.signing_key_id ${p.publisher.signing_key_id} is not in discovery`);
-  else if (key.key.status !== "active") {
+  const e = checkPageEnvelope(value, feed.feed_id, d);
+  for (const problem of e.schema) s.r.fail("feed.schema", url, problem);
+  if (!e.page || !e.served) return null;
+  s.r.pass("feed.schema", url, "schema valid");
+  const served = [...e.served];
+  const items: CadfItem[] = [];
+  for (const [i, raw] of served.entries()) {
+    const item = parseDocument("servedItem", raw);
+    if (item.ok) items.push(item.value);
+    else {
+      const id = itemIdOf(raw) ?? "no item_id";
+      s.r.fail("feed.schema", url, `items/${i} (${id}) is not a valid served item`);
+    }
+  }
+  const p = e.page;
+  if (s.keys.get(p.publisher.signing_key_id)?.key.status === "retired") {
     s.r.warn(
       "feed.schema",
       url,
       `publisher.signing_key_id ${p.publisher.signing_key_id} is retired`,
     );
   }
-  if (p.spec_version !== d.spec_version)
-    errors.push(`spec_version ${p.spec_version} differs from discovery`);
-  for (const e of errors) s.r.fail("feed.schema", url, e);
+  for (const problem of e.discovery) s.r.fail("feed.schema", url, problem);
+  if (e.discovery.length > 0) s.withholdHead(feed.feed_id, `feed page ${url} is not this feed's`);
   s.stats.pages++;
-  return p;
+  return { doc: { ...p, items }, served };
 }
 
 /**
@@ -138,30 +150,34 @@ async function walkFrom(
     }
     const pageUrl = withQuery(url, "since", cursor);
     const res = await s.getJson("feed.schema", pageUrl, pages === 0 ? { etag: "feed.etag" } : {});
-    if (!res) break;
-    const p = checkPage(s, res.value, pageUrl, feed);
-    if (!p) break;
-    if (promisedEnd !== null && p.items.length > 0) {
+    const page = res && checkPage(s, res.value, pageUrl, feed);
+    if (!page) {
+      s.withholdHead(feed.feed_id, `feed page ${pageUrl} could not be read`);
+      break;
+    }
+    const p = page.doc;
+    if (promisedEnd !== null && page.served.length > 0) {
       s.r.fail(
         "feed.paging",
         pageUrl,
-        `${promisedEnd} said has_more false, but polling its next returned ${p.items.length} item(s)`,
+        `${promisedEnd} said has_more false, but polling its next returned ${page.served.length} item(s)`,
       );
     }
     checkSupersessions(s, p, pageUrl);
-    for (const item of p.items) {
-      if (ids.has(item.item_id)) {
+    for (const [i, raw] of page.served.entries()) {
+      const id = itemIdOf(raw);
+      if (id !== null && ids.has(id)) {
         s.r.fail(
           "feed.paging",
           pageUrl,
-          `${item.item_id} was already served on an earlier page of this walk`,
+          `${id} was already served on an earlier page of this walk`,
         );
       }
-      ids.add(item.item_id);
-      items.push(item);
-      s.addItem(item, pageUrl);
+      if (id !== null) ids.add(id);
+      s.addItem(raw, feed.feed_id, pageUrl, i);
     }
-    if (p.items.length === 0) {
+    items.push(...p.items);
+    if (page.served.length === 0) {
       const errors: string[] = [];
       if (p.next !== cursor)
         errors.push(`an empty page must repeat the request's cursor, got next=${p.next}`);
@@ -186,21 +202,29 @@ async function walkFrom(
 /**
  * Reads the newest page (`feed_url` with no cursor), then walks the feed
  * from `opts.since` (when given) and from the newest page's `next`. Returns
- * the newest page and the declarations in the order the `since` walk served
- * them (empty without `since`).
+ * the newest page (its schema-valid items), the ids of every item it served,
+ * and the declarations in the order the `since` walk served them (empty
+ * without `since`). A page that cannot be read withholds the feed's head.
  */
 export async function walkFeed(
   s: Session,
   feed: DiscoveryFeed,
-): Promise<{ newest: FeedDocument | null; walkOrder: string[] }> {
+): Promise<{ newest: FeedDocument | null; newestIds: Set<string>; walkOrder: string[] }> {
   const url = feed.feed_url;
   const got = await s.getJson("feed.schema", url, { etag: "feed.etag" });
-  const newest = got ? checkPage(s, got.value, url, feed) : null;
-  if (newest) {
-    checkSupersessions(s, newest, url);
-    checkOrder(s, newest.items, url);
-    for (const i of newest.items) s.addItem(i, url);
-    if (newest.items.length === 0) s.r.warn("feed.paging", url, "the newest page has no items");
+  const page = got && checkPage(s, got.value, url, feed);
+  const newest = page ? page.doc : null;
+  const newestIds = new Set<string>();
+  if (!page) s.withholdHead(feed.feed_id, `feed page ${url} could not be read`);
+  else {
+    checkSupersessions(s, page.doc, url);
+    checkOrder(s, page.doc.items, url);
+    for (const [i, raw] of page.served.entries()) {
+      const id = itemIdOf(raw);
+      if (id !== null) newestIds.add(id);
+      s.addItem(raw, feed.feed_id, url, i);
+    }
+    if (page.served.length === 0) s.r.warn("feed.paging", url, "the newest page has no items");
   }
   let walkOrder: string[] = [];
   if (s.opts.since !== undefined) {
@@ -210,20 +234,23 @@ export async function walkFeed(
   if (newest) {
     // Items served after the newest page's `next` must not repeat the newest page.
     const after = await walkFrom(s, feed, newest.next);
-    const newestIds = new Set(newest.items.map((i) => i.item_id));
     for (const id of after.ids) {
       if (newestIds.has(id))
         s.r.fail("feed.paging", url, `${id} is served again after the newest page's cursor`);
     }
   }
-  return { newest, walkOrder };
+  return { newest, newestIds, walkOrder };
 }
 
-/** The Atom feed is Atom 1.0 and lists the same items as `feed.json`. */
+/**
+ * The Atom feed is Atom 1.0 and lists the same items as `feed.json`, the
+ * newest page: `newestIds` is every id it served, one that fails its schema
+ * included.
+ */
 export async function checkAtom(
   s: Session,
   feed: DiscoveryFeed,
-  newest: FeedDocument | null,
+  newestIds: ReadonlySet<string>,
 ): Promise<void> {
   let res: HttpResponse;
   try {
@@ -243,16 +270,16 @@ export async function checkAtom(
   const entryIds = atomEntryIds(res.body);
   let ok = true;
   for (const id of entryIds) {
-    if (!s.items.has(id)) {
+    if (!newestIds.has(id)) {
       ok = false;
       s.r.warn("feed.atom", feed.atom_url, `entry ${id} is not an item of feed.json`);
     }
   }
   const atomIds = new Set(entryIds);
-  for (const item of newest?.items ?? []) {
-    if (!atomIds.has(item.item_id)) {
+  for (const id of newestIds) {
+    if (!atomIds.has(id)) {
       ok = false;
-      s.r.warn("feed.atom", feed.atom_url, `newest item ${item.item_id} is not in the Atom feed`);
+      s.r.warn("feed.atom", feed.atom_url, `newest item ${id} is not in the Atom feed`);
     }
   }
   if (ok) s.r.pass("feed.atom", feed.atom_url, `${entryIds.length} entries match feed.json`);

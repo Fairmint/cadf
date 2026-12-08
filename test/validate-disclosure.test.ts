@@ -28,16 +28,16 @@ const CHECKER = `example-checker::1220${"cd".repeat(32)}`;
 const SYNCHRONIZER = `example-synchronizer::1220${"ef".repeat(32)}`;
 const CID = `00${"11".repeat(32)}`;
 const BLOB = "ZXhhbXBsZSBibG9i";
-/** The template whose choice the check runs: cadf-declaration 0.2.0, by package id. */
+/** The template whose choice the check runs: cadf-declaration 0.4.0, by package id. */
 const CHECK_TEMPLATE =
-  "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration";
+  "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a:Cadf.Declaration:CadfDeclaration";
 
 const DECLARATION: LedgerDeclaration = {
   publisher: PARTY,
   observers: [],
   feedId: "example-equity",
   asOf: "2027-01-01T23:59:59Z",
-  specVersion: "0.1",
+  specVersion: "0.2",
   profiles: ["equity/0.1"],
   methodologyHash: "a".repeat(64),
   mode: "Root",
@@ -45,6 +45,7 @@ const DECLARATION: LedgerDeclaration = {
   items: [],
   signingKeyId: "k",
   supersedes: null,
+  history: null,
 };
 
 const SERVED: ArchiveDeclaration = {
@@ -128,11 +129,13 @@ describe("disclosure declaration fetcher", () => {
 
   it("pins the exercise to a released check package, not the package name or the creation package", () => {
     expect(CADF_CHECK_PACKAGE_ID).toBe(
-      "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
+      "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a",
     );
     expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
-    // A check runs the newest check package by default; 0.3.0 is known but not yet offered.
+    // A check runs the newest check package by default. 0.3.0 is known, but superseded before
+    // vetting, so never offered for a check.
     expect(KNOWN_DECLARATION_PACKAGES.map((p) => p.version)).toContain("0.3.0");
+    expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.3.0");
     expect(CADF_CHECK_PACKAGES.at(-1)?.package_id).toBe(CADF_CHECK_PACKAGE_ID);
     // 0.1.0 has no check choice, so it is never a check package.
     expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.1.0");
@@ -166,7 +169,7 @@ describe("disclosure declaration fetcher", () => {
     const { ledger, ctx } = setup();
     ledger.reportTemplateId = `${"8".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
     await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
-      /ran under template 8{64}:.*not the pinned f574e2f3/,
+      /ran under template 8{64}:.*not the pinned b35b75fb/,
     );
   });
 
@@ -177,7 +180,7 @@ describe("disclosure declaration fetcher", () => {
     ledger.vetted.add(custom);
     ledger.selectInstead = custom;
     await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
-      /ran under template 7{64}:.*not the pinned f574e2f3/,
+      /ran under template 7{64}:.*not the pinned b35b75fb/,
     );
   });
 
@@ -292,7 +295,7 @@ describe("disclosure declaration fetcher", () => {
       expect(lookup.status).toBe("uncheckable");
       if (lookup.status === "uncheckable") {
         expect(lookup.reason).toMatch(/only the publisher can change/);
-        expect(lookup.reason).toContain("cadf-declaration 0.2.0 (f574e2f3");
+        expect(lookup.reason).toContain("cadf-declaration 0.4.0 (b35b75fb");
         expect(lookup.reason).toContain(`(${code})`);
       }
       // Not a stale synchronizer: no retry.

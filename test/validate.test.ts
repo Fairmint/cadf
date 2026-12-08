@@ -20,6 +20,7 @@ import {
   runCorrection,
   runThrough,
 } from "../src/publisher/index.js";
+import { loadMethodology } from "../src/validate/check-discovery.js";
 import {
   bundledProfiles,
   CADF_CHECK_PACKAGE_ID,
@@ -34,6 +35,7 @@ import {
   type ValidationReport,
   validateFeed,
 } from "../src/validate/index.js";
+import { Session } from "../src/validate/session.js";
 import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import {
   buildModel,
@@ -229,6 +231,25 @@ describe("cadf validate against a fixture feed", () => {
     model.methodologies.set(path, canonicalize(changed));
     const r = await validate(model);
     expectFailure(r, "item.methodology", /methodology hash does not resolve/);
+  });
+
+  it("fails each item whose methodology is another feed's, and reports it for the URL", async () => {
+    const model = await buildModel(server.base, {
+      methodology: { ...fixtureMethodology(), feed_id: "other-feed" },
+    });
+    const r = await validate(model);
+    const failed = fails(r);
+    expect(
+      failed.filter(
+        (f) => f.check === "methodology" && /feed_id other-feed is not/.test(f.message),
+      ),
+    ).toHaveLength(1);
+    const items = failed.filter((f) => f.check === "item.methodology");
+    expect(items.length).toBeGreaterThan(0);
+    expect(
+      items.every((f) => /methodology feed_id other-feed is not example-equity/.test(f.message)),
+    ).toBe(true);
+    expect(new Set(items.map((f) => f.subject)).size).toBe(items.length);
   });
 
   it("fails a correction that names no replaced item", async () => {
@@ -468,6 +489,8 @@ async function publisherRunModel(
       observers: [],
       feedStart: "2026-12-28",
       serveDisclosureReference: serveDisclosureReference,
+      // These tests check each declaration on the ledger; the log's checks are in validate-history.
+      history: "keep-active",
     },
     adapters: {
       sources: {
@@ -514,6 +537,7 @@ async function publisherRunModel(
             items: d.args.items,
             signingKeyId: d.args.signing_key_id,
             supersedes: d.args.supersedes,
+            history: d.args.history,
           },
         },
       ]),
@@ -645,7 +669,7 @@ describe("the ledger check through explicit disclosure", () => {
     expectFailure(
       await validateByDisclosure(model, disclosureLedgerFor(model, ledger)),
       "ledger",
-      /package is not confirmed .*archive serves no template_id/,
+      /package is not confirmed .*feed serves no template_id/,
     );
   });
 
@@ -665,8 +689,9 @@ describe("the ledger check through explicit disclosure", () => {
   });
 
   it("passes a declaration created under another released version than the one discovery pins", async () => {
-    // Discovery pins 0.1.0; after the publisher's participant vets 0.2.0 its new declarations are
-    // created under 0.2.0 (it creates by package name), and its earlier ones stay under 0.1.0.
+    // Discovery pins 0.1.0; after the publisher's participant vets a newer release its new
+    // declarations are created under it (it creates by package name), and its earlier ones stay
+    // under 0.1.0.
     const upgraded = `${CADF_CHECK_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
     const { model, declarations, ledger } = await publisherRunModel("root", {
       templateId: upgraded,
@@ -749,7 +774,7 @@ describe("ledger JSON API fetcher", () => {
     observers: [],
     feedId: "example-equity",
     asOf: "2027-01-01T23:59:59Z",
-    specVersion: "0.1",
+    specVersion: "0.2",
     profiles: ["equity/0.1"],
     methodologyHash: "a".repeat(64),
     mode: "Root",
@@ -788,6 +813,12 @@ describe("ledger JSON API fetcher", () => {
       missing: [404, { code: "CONTRACT_EVENTS_NOT_FOUND" }],
     };
     const fetchImpl = (async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v2/updates/update-by-offset"))
+        return Response.json({
+          update: {
+            Transaction: { value: { updateId: "1220u", recordTime: "2027-01-02T00:31:00Z" } },
+          },
+        });
       const body = JSON.parse(String(init.body)) as { contractId: string };
       seen.push({ url, auth: new Headers(init.headers).get("authorization"), body });
       const [status, payload] = must(responses[body.contractId]);
@@ -811,7 +842,10 @@ describe("ledger JSON API fetcher", () => {
     };
     const ctx = { publisher_party: PARTY, declaration };
     const active = await f.fetchDeclaration("active", ctx);
-    expect(active.status).toBe("active");
+    expect(active).toMatchObject({
+      status: "active",
+      created: { update_id: "1220u", record_time: "2027-01-02T00:31:00Z" },
+    });
     expect((await f.fetchDeclaration("archived", ctx)).status).toBe("archived");
     expect((await f.fetchDeclaration("missing", ctx)).status).toBe("not_found");
     expect(must(seen[0]).url).toBe("http://ledger.invalid/v2/events/events-by-contract-id");
@@ -822,5 +856,34 @@ describe("ledger JSON API fetcher", () => {
           .filtersByParty,
       ),
     ).toEqual([PARTY]);
+  });
+});
+
+describe("a methodology URL shared by feeds", () => {
+  it("fails each feed the methodology is not for, once, even when it was read for another", async () => {
+    const text = canonicalize(
+      JSON.parse(
+        readFileSync(new URL("../spec/examples/methodology.json", import.meta.url), "utf8"),
+      ),
+    );
+    const url = "https://feeds.example/methodology/shared";
+    const s = new Session({
+      baseUrl: "https://feeds.example",
+      http: {
+        get: async () => ({
+          status: 200,
+          header: (name) => (name.toLowerCase() === "content-type" ? "application/json" : null),
+          body: text,
+        }),
+      },
+    });
+    await loadMethodology(s, url, "example-equity");
+    expect(s.r.failures).toBe(0);
+    await loadMethodology(s, url, "other-feed");
+    await loadMethodology(s, url, "other-feed");
+    const failed = s.r.findings.filter((f) => f.status === "fail");
+    expect(failed.map((f) => [f.check, f.message])).toEqual([
+      ["methodology", "methodology feed_id example-equity is not other-feed"],
+    ]);
   });
 });

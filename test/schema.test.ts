@@ -16,6 +16,7 @@ const EXAMPLES: Record<string, DocumentKind> = {
   "feed.json": "feed",
   "discovery.json": "discovery",
   "archive.json": "archive",
+  "log.json": "log",
   "methodology.json": "methodology",
 };
 
@@ -90,6 +91,81 @@ describe("schemas reject broken documents", () => {
     delete x.evidence.anchor;
     expect(validateDocument("item", x)).toEqual([]);
     expect(validateDocument("servedItem", x).length).toBeGreaterThan(0);
+  });
+});
+
+describe("history log members", () => {
+  const H = "a".repeat(64);
+  const snapshot = (): Record<string, any> => {
+    const s = read("spec/examples/archive.json").snapshots[0];
+    for (const k of ["log_proof", "consistency_proof"]) delete s[k];
+    for (const k of ["log_index", "history"]) delete s.declaration[k];
+    return s;
+  };
+  const archive = (s: Record<string, any>) => ({
+    ...read("spec/examples/archive.json"),
+    spec_version: "0.2",
+    snapshots: [s],
+  });
+  const withLog = (s: Record<string, any>) => {
+    s.declaration.log_index = "0";
+    s.declaration.history = { size: "1", root: H, previous: null };
+    s.log_proof = { head_size: "1", head_root: H, inclusion_path: [] };
+    s.consistency_proof = null;
+    return s;
+  };
+  it("a snapshot of a feed with a log, or of one without, validates", () => {
+    expect(validateDocument("archive", archive(withLog(snapshot())))).toEqual([]);
+    expect(validateDocument("archive", archive(snapshot()))).toEqual([]);
+  });
+  const archiveCases: [string, (s: Record<string, any>) => void][] = [
+    ["log_index without log_proof", (s) => delete withLog(s).log_proof],
+    ["log_proof without log_index", (s) => delete withLog(s).declaration.log_index],
+    ["log_index without history", (s) => delete withLog(s).declaration.history],
+    ["a log of size 0", (s) => (withLog(s).declaration.history.size = "0")],
+    ["a numeric head size", (s) => (withLog(s).log_proof.head_size = 1)],
+    [
+      "a sided consistency proof",
+      (s) => (withLog(s).consistency_proof = [{ hash: H, side: "left" }]),
+    ],
+  ];
+  for (const [name, mutate] of archiveCases) {
+    it(`rejects an archive snapshot with ${name}`, () => {
+      const s = snapshot();
+      mutate(s);
+      expect(
+        validateDocument("archive", JSON.parse(JSON.stringify(archive(s)))).length,
+      ).toBeGreaterThan(0);
+    });
+  }
+  it("rejects a log document whose entries are empty or whose head has no history", () => {
+    const empty = read("spec/examples/log.json");
+    empty.entries = [];
+    expect(validateDocument("log", empty).length).toBeGreaterThan(0);
+    const noHistory = read("spec/examples/log.json");
+    delete noHistory.head.history;
+    expect(validateDocument("log", noHistory).length).toBeGreaterThan(0);
+  });
+  it("requires log_url exactly when a feed keeps a log", () => {
+    const feed = (history: string, logUrl?: string) => {
+      const d = read("spec/examples/discovery.json");
+      d.spec_version = "0.2";
+      d.feeds[0].history = history;
+      delete d.feeds[0].log_url;
+      if (logUrl) d.feeds[0].log_url = logUrl;
+      return validateDocument("discovery", d).length;
+    };
+    const url = "https://feed.example.com/example-equity/log";
+    expect(feed("log", url)).toBe(0);
+    expect(feed("keep-active")).toBe(0);
+    expect(feed("log")).toBeGreaterThan(0);
+    expect(feed("keep-active", url)).toBeGreaterThan(0);
+    expect(feed("sometimes")).toBeGreaterThan(0);
+  });
+  it("refuses any spec version but 0.2", () => {
+    const x = read("spec/examples/log.json");
+    x.spec_version = "0.1";
+    expect(validateDocument("log", x).length).toBeGreaterThan(0);
   });
 });
 

@@ -7,11 +7,17 @@
  * 3. Every item: schema, id grammar, signature against a published key,
  *    inclusion proof against its anchor's root, methodology hash and rule,
  *    release block, profile rules.
- * 4. Archive for every date seen: revisions, `supersedes` chain, corrections
- *    replacing the latest earlier revision, each root
- *    rebuilt from its items and padding leaves.
- * 5. Optionally (`ledger`), each declaration is still active on Canton and
- *    names the same root, methodology hash and signing key.
+ * 4. In a feed with a log, the log document: rebuilt to its head's root, and
+ *    extending every head recorded before (`recordedHeads`).
+ * 5. Archive for every date seen: revisions, `supersedes` chain, corrections
+ *    replacing the latest earlier revision, each root rebuilt from its items
+ *    and padding leaves, and each snapshot's entry, history and proofs
+ *    against the log.
+ * 6. Optionally (`ledger`), on Canton: in a feed with a log, the head is
+ *    active and holds the log's root and size, no other active declaration
+ *    forks the log, and each archived snapshot is covered by the head;
+ *    otherwise each declaration is still active and names the same root,
+ *    methodology hash and signing key.
  *
  * Every problem is reported; nothing stops at the first failure.
  */
@@ -21,8 +27,10 @@ import { checkDiscovery, loadMethodology } from "./check-discovery.js";
 import { checkAtom, walkFeed } from "./check-feed.js";
 import { checkItem } from "./check-item.js";
 import { checkLedger } from "./check-ledger.js";
+import { checkLog, recordVerifiedHeads } from "./check-log.js";
 import type { HttpClient } from "./http.js";
 import type { DeclarationFetcher } from "./ledger.js";
+import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { ValidationReport } from "./report.js";
 import { Session } from "./session.js";
@@ -45,6 +53,13 @@ export interface ValidateOptions {
   profiles?: readonly ProfileDefinition[];
   /** Also list every passed check. */
   verbose?: boolean;
+  /**
+   * Heads recorded on earlier runs (the report's `heads`). Each feed's log
+   * must extend every one of them, and a feed with one must still keep a log.
+   * The report adds a feed's head only when that feed passed VERIFY "Check
+   * the log" step 4 (`ValidationReport.heads`).
+   */
+  recordedHeads?: readonly RecordedHead[];
 }
 
 /** Validates the feed(s) served at `options.baseUrl`. */
@@ -52,14 +67,19 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
   const s = new Session(options);
   const d = await checkDiscovery(s);
   if (d) {
+    // A feed listed twice is checked once, as first listed (`checkDiscovery` withholds its head).
     const feeds = d.feeds.filter(
-      (f) => options.feedId === undefined || f.feed_id === options.feedId,
+      (f, i) =>
+        (options.feedId === undefined || f.feed_id === options.feedId) &&
+        d.feeds.findIndex((g) => g.feed_id === f.feed_id) === i,
     );
     if (feeds.length === 0)
       s.r.fail("discovery", options.feedId ?? "", "no such feed in discovery");
+    if (options.feedId === undefined) checkDroppedFeeds(s, d.feeds);
     for (const feed of feeds) await checkFeed(s, feed);
     if (options.ledger) await checkLedger(s, options.ledger);
     else s.r.skip("ledger", options.baseUrl, "not requested (--ledger)");
+    recordVerifiedHeads(s);
   }
   s.stats.items = s.items.size;
   s.stats.declarations = s.declarations.size;
@@ -69,25 +89,43 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     findings: s.r.findings,
     counts: s.r.counts,
     stats: s.stats,
+    heads: s.heads,
   };
 }
 
+/**
+ * A feed with recorded heads that discovery no longer lists fails: a feed
+ * with a log is never removed silently. Its heads stay in the report.
+ */
+function checkDroppedFeeds(s: Session, listed: readonly DiscoveryFeed[]): void {
+  const ids = new Set(listed.map((f) => f.feed_id));
+  for (const id of new Set(s.heads.map((h) => h.feed_id))) {
+    if (ids.has(id)) continue;
+    const n = s.heads.filter((h) => h.feed_id === id).length;
+    s.r.fail(
+      "log",
+      id,
+      `discovery no longer lists feed ${id}, but ${n} head(s) of it were recorded: a feed with a log is never removed silently`,
+    );
+  }
+}
+
 async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
-  const first = s.items.size;
   await loadMethodology(s, feed.methodology_url, feed.feed_id);
-  const { newest, walkOrder } = await walkFeed(s, feed);
-  await checkAtom(s, feed, newest);
-  const feedItems = () => [...s.items.values()].slice(first);
+  await checkLog(s, feed);
+  const { newest, newestIds, walkOrder } = await walkFeed(s, feed);
+  await checkAtom(s, feed, newestIds);
   const dates = new Set<string>(s.opts.dates ?? []);
-  for (const seen of feedItems()) dates.add(seen.item.as_of.slice(0, 10));
+  for (const seen of s.feedItems(feed.feed_id)) dates.add(seen.item.as_of.slice(0, 10));
   for (const date of [...dates].sort()) await checkArchive(s, feed, date);
 
   // The newest page carries at least every item of the latest snapshot.
   const last = newest?.items[newest.items.length - 1]?.evidence.anchor?.contract_id;
-  const latest = last ? s.declarations.get(last) : undefined;
+  const latest = last ? s.declaration(feed.feed_id, last) : undefined;
   if (newest && latest) {
-    const ids = new Set(newest.items.map((i) => i.item_id));
-    const missing = latest.snapshot.items.filter((i) => !ids.has(i.item_id)).map((i) => i.item_id);
+    const missing = latest.snapshot.items
+      .filter((i) => !newestIds.has(i.item_id))
+      .map((i) => i.item_id);
     s.r.expect(
       "feed.paging",
       feed.feed_url,
@@ -97,11 +135,11 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   }
   // A correction is published after the snapshot it corrects.
   for (const [i, cid] of walkOrder.entries()) {
-    const sup = s.declarations.get(cid)?.snapshot.declaration.supersedes;
+    const sup = s.declaration(feed.feed_id, cid)?.snapshot.declaration.supersedes;
     const j = sup ? walkOrder.indexOf(sup) : -1;
     if (j > i)
       s.r.fail("feed.paging", cid, "a correction is served before the snapshot it corrects");
   }
-  // Archives add items too: check every item this feed's walk and archives served.
-  for (const seen of feedItems()) await checkItem(s, seen, feed);
+  // Archives add items too: check every copy this feed's walk and archives served.
+  for (const seen of s.feedItems(feed.feed_id)) await checkItem(s, seen, feed);
 }

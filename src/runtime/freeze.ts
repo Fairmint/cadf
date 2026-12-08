@@ -16,6 +16,7 @@
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
+import { methodologyHash } from "../publisher/methodology.js";
 import type { Methodology } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
 
@@ -108,6 +109,33 @@ export function effectiveMethodologyAt(
   base: Methodology,
 ): (asOf: Date) => Promise<Methodology> {
   return async (asOf) => effectiveMethodology(base, await store.load(base.feed_id, { asOf }));
+}
+
+/**
+ * The job's `methodologyFor(sha256)`: the file plus the freezes the store
+ * held at some time (none, or as each change left them), whichever hashes to
+ * `sha256`; null when none does. A snapshot already decided finishes only
+ * under the methodology it was decided with, whatever the freezes are now.
+ */
+export function methodologyWithHash(
+  store: Pick<FreezeStore, "history" | "load">,
+  base: Methodology,
+): (sha256: string) => Promise<Methodology | null> {
+  return async (sha256) => {
+    if (methodologyHash(base) === sha256) return base;
+    const changes = [
+      ...new Set((await store.history(base.feed_id)).map((r) => Date.parse(r.createdAt))),
+    ].sort((a, b) => b - a);
+    for (const t of changes) {
+      // `load` excludes `asOf` itself; a millisecond later includes the change at t.
+      const m = effectiveMethodology(
+        base,
+        await store.load(base.feed_id, { asOf: new Date(t + 1) }),
+      );
+      if (methodologyHash(m) === sha256) return m;
+    }
+    return null;
+  };
 }
 
 /**

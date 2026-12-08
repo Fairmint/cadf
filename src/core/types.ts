@@ -4,7 +4,7 @@
  */
 import type { PathStep } from "./merkle.js";
 
-export const SPEC_VERSION = "0.1";
+export const SPEC_VERSION = "0.2";
 
 /** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign. */
 export const DECIMAL_RE = /^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/;
@@ -58,6 +58,7 @@ export type Visibility = "public" | "restricted";
 export type Aggregation = "publisher" | "asset" | "record";
 export type PublicationMode = "root" | "full";
 export type Network = "mainnet" | "devnet" | "testnet" | "localnet";
+export type HistoryMode = "log" | "keep-active";
 
 export interface Asset {
   id_scheme: "cip0056-instrument" | "registry-scoped" | "isin" | "cusip";
@@ -192,6 +193,10 @@ export interface DiscoveryFeed {
   methodology_url: string;
   mode: PublicationMode;
   anchored: boolean;
+  /** `log` when the feed keeps a history log (SPEC.md section 6, History). */
+  history: HistoryMode;
+  /** The feed's log document. Present exactly when `history` is `log`. */
+  log_url?: string;
 }
 
 export interface DiscoveryDocument {
@@ -230,6 +235,10 @@ export interface ArchiveDeclaration {
    */
   synchronizer_id?: string;
   supersedes: string | null;
+  /** Position of the declaration's entry in the feed's log. Feeds with a log only. */
+  log_index?: string;
+  /** The declaration's `history` as created; `null` for one created without it. Feeds with a log only. */
+  history?: DeclarationHistory | null;
 }
 
 export interface ArchiveSnapshot {
@@ -239,6 +248,13 @@ export interface ArchiveSnapshot {
   methodology_sha256: string;
   signing_key_id: string;
   declaration: ArchiveDeclaration;
+  /** Inclusion of this snapshot's entry in the head's log. Feeds with a log only. */
+  log_proof?: LogProof;
+  /**
+   * Consistency proof from the log of `history.previous` to this declaration's
+   * log; `null` when there is no such earlier log. Feeds with a log only.
+   */
+  consistency_proof?: string[] | null;
   /** Leaf hashes of padding leaves, in leaf order after the items. */
   padding_leaves: string[];
   items: CadfItem[];
@@ -249,4 +265,64 @@ export interface ArchiveDocument {
   feed_id: string;
   date: string;
   snapshots: ArchiveSnapshot[];
+}
+
+/** A declaration's `history` (SPEC.md 5.7): its log's size and root, its own entry last. */
+export interface DeclarationHistory {
+  size: string;
+  root: string;
+  /** The declaration it was created from; `null` for a feed's first declaration. */
+  previous: string | null;
+}
+
+export interface LogProof {
+  head_size: string;
+  head_root: string;
+  inclusion_path: PathStep[];
+}
+
+/** The active declaration a log document is served for (SPEC.md 9.5). */
+export interface LogHead {
+  contract_id: string;
+  update_id: string;
+  record_time: string;
+  mode: PublicationMode;
+  merkle_root: string;
+  history: DeclarationHistory;
+  created_event_blob: string | null;
+  template_id?: string;
+  synchronizer_id?: string;
+  observers?: string[];
+}
+
+export interface LogDocumentEntry {
+  log_index: string;
+  as_of: string;
+  revision: string;
+  merkle_root: string;
+  contract_id: string;
+  active: boolean;
+}
+
+export interface LogDocument {
+  spec_version: string;
+  feed_id: string;
+  publisher: Omit<PublisherInfo, "signing_key_id">;
+  network: Network;
+  generated_at: string;
+  head: LogHead;
+  /** One page of entries, oldest first (SPEC.md 9.5). */
+  entries: LogDocumentEntry[];
+  /** The `start` of the next page, present when more entries follow. */
+  next_start?: string;
+}
+
+/** `/<feed_id>/log/consistency?from=<m>` (SPEC.md 9.5): the log of size `from` is a prefix of the head's. */
+export interface LogConsistencyDocument {
+  from: string;
+  /** The head's log size. */
+  to: string;
+  head_root: string;
+  /** RFC 9162 consistency proof from size `from` to size `to` (SPEC.md 5.7). */
+  proof: string[];
 }

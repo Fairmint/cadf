@@ -18,6 +18,8 @@
  * | `/<feed id>/feed.json?since=&limit=` | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
  * | `/<feed id>/feed.atom?since=&limit=` | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
  * | `/<feed id>/archive/<date>` | `archiveResponse(host, feedId, date, ifNoneMatch)` |
+ * | `/<feed id>/log?start=&limit=` | `logResponse(host, feedId, query, ifNoneMatch)`: feeds with a log |
+ * | `/<feed id>/log/consistency?from=` | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
  *
  * A feed-scoped handler answers 404 `feed_not_found` for a feed id the host
  * does not serve. Every input a reader sees is checked here: the archive date
@@ -26,7 +28,13 @@
  * always moves forward).
  */
 import type { FeedDocument, SigningKey } from "../core/types.js";
-import { feedUrls, MAX_PAGE_SIZE, RESERVED_FEED_IDS, type ServingConfig } from "./config.js";
+import {
+  feedUrls,
+  MAX_LOG_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  RESERVED_FEED_IDS,
+  type ServingConfig,
+} from "./config.js";
 import { type FeedHost, FeedHttpError, type FeedServerContext } from "./context.js";
 import { CursorError, decodeCursor, encodeCursor, START_CURSOR } from "./cursor.js";
 import {
@@ -34,12 +42,22 @@ import {
   buildAtom,
   buildDiscovery,
   buildFeedPage,
+  DECLARATION_PACKAGE_ID,
   type DiscoveryFeedInput,
   EMPTY_FEED_GENERATED_AT,
   type PublisherIdentity,
   toJsonText,
 } from "./documents.js";
 import { CACHE_CONTROL, CONTENT_TYPE, documentResponse } from "./http.js";
+import {
+  buildLog,
+  buildLogConsistency,
+  type LogPage,
+  logMembersFinder,
+  type ServedLog,
+  servedBlob,
+  servedLog,
+} from "./log.js";
 import type { FeedPosition, PublishedItem } from "./reader.js";
 import { methodologyText, signingKeys } from "./sources.js";
 import { isCalendarDate } from "./time.js";
@@ -61,8 +79,16 @@ function misconfigured(message: string): FeedHttpError {
 
 /** The members every feed of a host must share, as comparable text. */
 function sharedPart(ctx: FeedServerContext): string {
-  const { network, publisher, observers, declarationPackageId } = ctx.config;
-  return toJsonText([ctx.baseUrl, network, publisher, observers, declarationPackageId]);
+  const { network, publisher, observers } = ctx.config;
+  return toJsonText([ctx.baseUrl, network, publisher, observers, packageIdOf(ctx)]);
+}
+
+function packageIdOf(ctx: FeedServerContext): string {
+  return ctx.config.declarationPackageId ?? DECLARATION_PACKAGE_ID;
+}
+
+function keepsLog(ctx: FeedServerContext): boolean {
+  return (ctx.config.history ?? "log") === "log";
 }
 
 /** Paging settings a feed cannot serve with (a page that never advances, or a settle time that is not a time). */
@@ -283,6 +309,7 @@ async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput
     // The methodology the newest items cite (an operator freeze has its own version), else the file's.
     methodologyUrl: latest?.methodologyUrl ?? urls.methodology(ctx.bundled.name),
     mode: ctx.config.mode,
+    history: keepsLog(ctx) ? "log" : "keep-active",
   };
 }
 
@@ -306,7 +333,7 @@ export async function discoveryResponse(
     feeds: entries,
     signingKeys: keys,
     observers: first.config.observers,
-    declarationPackageId: first.config.declarationPackageId,
+    declarationPackageId: packageIdOf(first),
   });
   return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.feed);
 }
@@ -321,17 +348,93 @@ export async function archiveResponse(
   if (!isCalendarDate(date)) {
     throw new FeedHttpError(400, "invalid_date", `${date} is not a calendar date`);
   }
-  const snapshots = await ctx.reader.snapshotsOn(ctx.bundled.feedId, date);
+  const feed = ctx.bundled.feedId;
+  const [snapshots, log] = await Promise.all([
+    ctx.reader.snapshotsOn(feed, date),
+    keepsLog(ctx) ? readLog(ctx) : Promise.resolve(null),
+  ]);
   if (snapshots.length === 0)
     throw new FeedHttpError(404, "archive_not_found", `no published snapshot for ${date}`);
   const doc = buildArchive(
-    ctx.bundled.feedId,
+    feed,
     date,
     snapshots,
-    feedUrls(ctx.baseUrl, ctx.bundled.feedId).methodology(ctx.bundled.name),
-    { disclosureReference: ctx.config.serveDisclosureReference === true },
+    feedUrls(ctx.baseUrl, feed).methodology(ctx.bundled.name),
+    {
+      disclosureReference: ctx.config.serveDisclosureReference === true,
+      ...(log ? { logMembers: logMembersFinder(log) } : {}),
+    },
   );
-  return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.document);
+  // `log_proof` follows the head, so the archive changes with every new head (SPEC.md 9.4).
+  const cache = log ? CACHE_CONTROL.feed : CACHE_CONTROL.document;
+  return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, cache);
+}
+
+async function readLog(ctx: FeedServerContext): Promise<ServedLog | null> {
+  const log = await ctx.reader.feedLog(ctx.bundled.feedId);
+  return log ? servedLog(ctx.bundled.feedId, log) : null;
+}
+
+/** The head's blob under the archive's rule: in full mode its published items decide. */
+async function headBlob(ctx: FeedServerContext, served: ServedLog): Promise<string | null> {
+  const { head, log } = served;
+  if (log.head.mode === "root") return log.head.createdEventBlob;
+  const snapshots = await ctx.reader.snapshotsOn(ctx.bundled.feedId, head.date);
+  const own = snapshots.find((s) => s.revision === head.revision) ?? null;
+  return servedBlob(log.head.mode, log.head.createdEventBlob, own?.items ?? null);
+}
+
+/** The log of a feed that keeps one, or 404 `log_not_found`. */
+async function feedLogOf(ctx: FeedServerContext, feedId: string): Promise<ServedLog> {
+  if (!keepsLog(ctx))
+    throw new FeedHttpError(
+      404,
+      "log_not_found",
+      `feed ${feedId} keeps every declaration active and has no log`,
+    );
+  const served = await readLog(ctx);
+  if (!served) throw new FeedHttpError(404, "log_not_found", `feed ${feedId} has no log head yet`);
+  return served;
+}
+
+/**
+ * The feed's log document (SPEC.md 9.5): the head and one page of entries,
+ * `query.start` (default 0) and `query.limit` (default and at most
+ * `MAX_LOG_PAGE_SIZE`). 404 `log_not_found` for a feed that keeps every
+ * declaration active, or whose log has no head yet; 400 `invalid_start` for a
+ * start past the log.
+ */
+export async function logResponse(
+  host: FeedHost | FeedServerContext,
+  feedId: string,
+  query: Partial<LogPage> = {},
+  ifNoneMatch?: string | null,
+): Promise<Response> {
+  const ctx = feedContext(host, feedId);
+  const served = await feedLogOf(ctx, feedId);
+  const doc = buildLog({
+    served,
+    publisher: publisherOf(ctx),
+    network: ctx.config.network,
+    blob: await headBlob(ctx, served),
+    page: { start: query.start ?? 0, limit: query.limit ?? MAX_LOG_PAGE_SIZE },
+  });
+  return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.feed);
+}
+
+/**
+ * The consistency proof from the log of `from` entries to the head's
+ * (SPEC.md 9.5). 400 `invalid_from` unless `from` is from 1 to the head's size.
+ */
+export async function logConsistencyResponse(
+  host: FeedHost | FeedServerContext,
+  feedId: string,
+  from: number,
+  ifNoneMatch?: string | null,
+): Promise<Response> {
+  const ctx = feedContext(host, feedId);
+  const doc = buildLogConsistency(await feedLogOf(ctx, feedId), from);
+  return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.feed);
 }
 
 /**

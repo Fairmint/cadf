@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.1/discovery.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.2/discovery.schema.json",
   "title": "CADF discovery document (/.well-known/canton-asset-feed.json)",
   "type": "object",
   "required": [
@@ -14,7 +14,7 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "type": "string", "pattern": "^0\\.[0-9]+$" },
+    "spec_version": { "const": "0.2" },
     "publisher": {
       "type": "object",
       "required": ["party_id", "display_name"],
@@ -40,9 +40,14 @@
           "archive_url_template",
           "methodology_url",
           "mode",
-          "anchored"
+          "anchored",
+          "history"
         ],
         "additionalProperties": false,
+        "$comment": "log_url is present exactly when the feed keeps a log (SPEC.md section 9.1).",
+        "if": { "properties": { "history": { "const": "log" } } },
+        "then": { "required": ["log_url"] },
+        "else": { "properties": { "log_url": false } },
         "properties": {
           "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
           "title": { "$ref": "common.schema.json#/$defs/nonEmpty" },
@@ -59,7 +64,9 @@
           },
           "methodology_url": { "$ref": "common.schema.json#/$defs/url" },
           "mode": { "$ref": "common.schema.json#/$defs/mode" },
-          "anchored": { "type": "boolean" }
+          "anchored": { "type": "boolean" },
+          "history": { "enum": ["log", "keep-active"] },
+          "log_url": { "$ref": "common.schema.json#/$defs/url" }
         }
       }
     },

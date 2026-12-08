@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.1/methodology.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.2/methodology.schema.json",
   "title": "CADF methodology file",
   "description": "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
   "type": "object",
@@ -19,7 +19,7 @@
     "cadf_methodology": { "const": "0.1" },
     "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
     "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
-    "spec_version": { "type": "string", "pattern": "^0\\.[0-9]+$" },
+    "spec_version": { "const": "0.2" },
     "description": { "type": "string" },
     "asset": { "$ref": "common.schema.json#/$defs/asset" },
     "freeze_tags": { "$ref": "#/$defs/tags" },

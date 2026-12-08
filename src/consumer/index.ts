@@ -16,12 +16,18 @@
  * 1. `discover(baseUrl)`: the publisher's discovery document, which lists
  *    every feed and signing key. Take every other URL from it, and read it
  *    again before each sync.
- * 2. `pollFeed(feed, state)`: the items published since the stored cursor
- *    (`start` the first time), following `next` while `has_more`, with
- *    `If-None-Match` on a repeat poll.
- * 3. `verifyItem(raw, context)` and `verifyArchive(feed, date, context)`:
- *    VERIFY.md's item and snapshot checks, the same functions `cadf validate`
- *    runs.
+ * 2. `pollFeed(feed, state, { discovery })`: the items published since the
+ *    stored cursor (`start` the first time), following `next` while
+ *    `has_more`, with `If-None-Match` on a repeat poll. Each page's envelope
+ *    is checked against discovery, as `cadf validate` checks it; each item,
+ *    one that is not an object included, is left to step 3.
+ * 3. `verifyItem(raw, context)`, `verifyLog(feed, context)` and
+ *    `verifyArchive(feed, date, context)`: VERIFY.md's item, log and snapshot
+ *    checks, the same functions `cadf validate` runs. In a feed with a log, a
+ *    past snapshot is committed by the head: `verifyLog` rebuilds the log,
+ *    checks it extends every head recorded before and, given a ledger
+ *    fetcher, confirms the head on Canton; `verifyArchive` checks each
+ *    snapshot's entry and proofs against it.
  * 4. `ItemStore`: deduplicates on `item_id`, keeps each copy's status, flags
  *    conflicts between verified copies and applies corrections.
  *
@@ -34,11 +40,19 @@ export type {
   DiscoveryDocument,
   DiscoveryFeed,
   FeedDocument,
+  LogDocument,
   SigningKey,
   Supersession,
 } from "../core/types.js";
 export { START_CURSOR } from "../internal/protocol.js";
 export type { Methodology, MethodologyMetric } from "../publisher/types.js";
+export type { HeadCheck } from "../validate/head.js";
+export {
+  type FeedLog,
+  logConsistencyErrors,
+  logConsistencyUrl,
+  type RecordedHead,
+} from "../validate/log.js";
 export {
   archiveUrl,
   DISCOVERY_PATH,
@@ -52,6 +66,7 @@ export {
   type FollowedFeed,
   type FollowOptions,
   type FollowState,
+  type FollowStateV1,
   followFeed,
 } from "./follow.js";
 export {
@@ -63,6 +78,7 @@ export {
   isJsonObject,
   type JsonObject,
 } from "./http.js";
+export { type LogContext, type LogVerification, verifyLog } from "./log.js";
 export {
   type FeedPoll,
   initialPollState,

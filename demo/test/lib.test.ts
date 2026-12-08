@@ -549,6 +549,7 @@ describe("canton wording", () => {
     expect(whoCanCheck({ ...blob, template_id: "f574:Cadf.Declaration:CadfDeclaration" })).toBe(
       "Publisher, observers, and other parties through explicit disclosure",
     );
+    expect(whoCanCheck({ ...blob, log_index: "0" })).toMatch(/^Through the feed's head/);
     const byContract = declarationsOf(
       [{ archive: { snapshots: [{ declaration: blob }] } }, { archive: null }].map(
         (a) => a as unknown as ArchiveVerification,
@@ -558,6 +559,7 @@ describe("canton wording", () => {
   });
 
   it("says the page does not check Canton and the anchor is as served", () => {
+    expect(NO_CANTON_TEXT).toContain("the feed's head");
     expect(NO_CANTON_TEXT).toContain("on the ledger and still active");
     expect(NO_CANTON_TEXT).toContain("no Canton participant or Ledger JSON API");
     expect(ANCHOR_AS_SERVED).toContain("did not check them against the ledger");

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.1/archive.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.2/archive.schema.json",
   "title": "CADF archive document (/archive/<date>)",
   "type": "object",
   "required": ["spec_version", "feed_id", "date", "snapshots"],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "type": "string", "pattern": "^0\\.[0-9]+$" },
+    "spec_version": { "const": "0.2" },
     "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
     "date": { "$ref": "common.schema.json#/$defs/date" },
     "snapshots": {
@@ -25,8 +25,16 @@
           "items"
         ],
         "additionalProperties": false,
+        "$comment": "A snapshot of a feed with a log carries log_index, history, log_proof and consistency_proof; a snapshot of a feed that keeps every declaration active carries none of them.",
+        "if": {
+          "properties": { "declaration": { "required": ["log_index"] } }
+        },
+        "then": { "required": ["log_proof", "consistency_proof"] },
+        "else": {
+          "properties": { "log_proof": false, "consistency_proof": false }
+        },
         "properties": {
-          "revision": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+          "revision": { "$ref": "common.schema.json#/$defs/positiveUint" },
           "as_of": { "$ref": "common.schema.json#/$defs/timestamp" },
           "methodology_url": { "$ref": "common.schema.json#/$defs/url" },
           "methodology_sha256": { "$ref": "common.schema.json#/$defs/hash" },
@@ -44,6 +52,10 @@
               "supersedes"
             ],
             "additionalProperties": false,
+            "dependentRequired": {
+              "log_index": ["history"],
+              "history": ["log_index"]
+            },
             "properties": {
               "contract_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
               "update_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
@@ -54,15 +66,35 @@
               "created_event_blob": {
                 "anyOf": [{ "$ref": "common.schema.json#/$defs/base64" }, { "type": "null" }]
               },
-              "template_id": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}:Cadf\\.Declaration:CadfDeclaration$"
-              },
+              "template_id": { "$ref": "common.schema.json#/$defs/templateId" },
               "synchronizer_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
               "supersedes": {
                 "anyOf": [{ "$ref": "common.schema.json#/$defs/nonEmpty" }, { "type": "null" }]
+              },
+              "log_index": { "$ref": "common.schema.json#/$defs/uint" },
+              "history": {
+                "anyOf": [{ "$ref": "common.schema.json#/$defs/history" }, { "type": "null" }]
               }
             }
+          },
+          "log_proof": {
+            "type": "object",
+            "required": ["head_size", "head_root", "inclusion_path"],
+            "additionalProperties": false,
+            "properties": {
+              "head_size": { "$ref": "common.schema.json#/$defs/positiveUint" },
+              "head_root": { "$ref": "common.schema.json#/$defs/hash" },
+              "inclusion_path": {
+                "type": "array",
+                "items": { "$ref": "common.schema.json#/$defs/pathStep" }
+              }
+            }
+          },
+          "consistency_proof": {
+            "anyOf": [
+              { "$ref": "common.schema.json#/$defs/consistencyProof" },
+              { "type": "null" }
+            ]
           },
           "padding_leaves": {
             "type": "array",

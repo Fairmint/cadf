@@ -11,7 +11,177 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
-Nothing yet.
+- **Consumer:** with a route A fetcher (`readsArchived`), `verifyLog` and `syncFeed` read the
+  head's `previous` while the participant holds it and fail the log, recording no head, when its
+  history is not a prefix of the head's log (VERIFY route A step 3), as `cadf validate --ledger`
+  already did. Shared as `previousCheck` in `validate/head`.
+- **Publisher:** a history-log `log` step records the publication `mode` it was planned in, and a
+  resumed run in another mode refuses to anchor it, so a root-mode Advance past a dropped observer
+  is never resumed as a full-mode one. `settleLog` keeps or archives earlier declarations by the
+  anchored mode.
+- **Validator:** a methodology URL shared by several feeds has its `feed_id` checked for each feed
+  that cites it, not only the first one read, and each item citing another feed's methodology
+  fails `item.methodology`, as the consumer's `verifyItem` fails it.
+- **CLI:** `--state` is written to `<file>.tmp` and renamed over the file, so a failed write no
+  longer truncates the saved heads; it prints the report, then exits 2 with
+  `--state <file> could not be written`.
+
+## 0.10.0
+
+Not backward compatible: **spec 0.2** and the **history log**. `spec_version` becomes `0.2`, and
+the consumer and the validator accept `0.2` only. Publishers and consumers upgrade together: see
+**Migration**.
+
+### Highlights
+
+- **History log.** A feed keeps one log of every declaration it creates, corrections included
+  (SPEC 5.7). Each declaration carries `history` (`size`, `root`, `previous`): the log root as of
+  that declaration. The next declaration advances the current one through
+  `CadfDeclaration_Advance`, which archives it in the same transaction, so a feed has one active
+  declaration, the **head**, and its log commits to every snapshot (SPEC 6, History). Before, every
+  declaration stayed active for good.
+- **cadf-declaration 0.4.0** adds `CadfDeclaration_Extend`, the non-consuming form of the advance.
+  A full-mode feed uses it only when the next declaration drops an observer, so the current one
+  stays active as that observer's last. 0.3.0 was superseded before any participant vetted it; do
+  not vet it.
+- **One check of the head covers every snapshot.** A consumer or validator rebuilds the log from
+  the new log document, checks every snapshot's entry and proofs against it, and confirms the head
+  on Canton. A snapshot whose own declaration was advanced is not a failure; a snapshot no active
+  declaration commits to is.
+- **A rebuilt history is caught.** `followFeed` and `cadf validate --state <file>` record every head
+  they verify, and a later log must extend each one. One rule, per feed, in both (VERIFY "Check the
+  log" step 4): a head is recorded only once its log rebuilt and extends the recorded heads, the
+  ledger confirmed it, the fork check found no fork, every snapshot checked passed (one holding an
+  item of another feed fails), each archive read served every log entry of its date (one that cannot
+  be read serves none), and every copy of an item the feed served whose own checks passed bound to
+  its snapshot. Neither records it from a read in which a feed page cannot be read or its envelope
+  fails (the feed schema without its items, and its feed, network, publisher, key and spec version
+  against discovery, one check for both): `cadf validate` withholds the head, and `syncFeed` throws.
+  `cadf validate` also withholds it when the ledger or prefix check of a declaration it looks up
+  fails, checks only it runs. An item that fails only its own checks (a bad signature, or an entry
+  of `items` that is not an object) does not hold the head back, nor does a failure in another
+  feed. `syncFeed` keeps such an entry as that item's own rejected failure and syncs the rest of the
+  page; it threw before. A discovery document that lists a feed or a key id twice, which `discover`
+  refuses, records no head in `cadf validate` either: no feed of that document records a head, and
+  a feed listed twice is checked as first listed. The specification (section 9.1) now says each
+  feed id and signing key id appears once and a reader MUST refuse a document that repeats one.
+  While a head is not recorded, no item of its feed is verified through it: the consumer keeps each
+  one pending with `log: head not recorded: <reason>`.
+- **A feed with a log never returns to keep active.** A feed with recorded heads whose discovery
+  says `keep-active` fails, in the consumer (even with `checkArchive: false`) and the validator. Nor
+  is it removed silently: `cadf validate` run on every feed fails a feed with recorded heads that
+  discovery no longer lists, and keeps its heads.
+
+### Added
+
+- Spec: SPEC 5.7 (the log: entry, leaf, RFC 6962 tree, inclusion path and RFC 9162 consistency
+  proof), SPEC 6 History, the log document (SPEC 9.5, `log.schema.json`), discovery
+  `feeds[].history` (`log` or `keep-active`) and `log_url`, and per archive snapshot
+  `declaration.log_index`, `declaration.history`, `log_proof` (inclusion in the current head's log,
+  computed when served, so an archive's `ETag` changes with every new head) and `consistency_proof`
+  (from the previous declaration's log). `vectors/log.json`; `spec/examples/log.json`.
+- Core: `logEntryBytes`, `logLeafHash`, `logRoot`, `logInclusionPath`, `consistencyProof`,
+  `verifyConsistency`.
+- Publisher: `PublisherConfig.history` (`"log"`, the default, or `"keep-active"`) and a `log` step
+  between commit and anchor, which reserves the snapshot's log position before anything is
+  submitted. A feed whose declarations have no history moves into a log on its next snapshot (see
+  **Migration**). `MemoryLedger` keeps an active set and applies the Daml checks.
+- Canton: `CantonDeclarationLedger` creates the first declaration, then advances or extends the
+  head, and archives legacy declarations once a log commits to them. Every command prefers
+  `CADF_DECLARATION_PACKAGE_ID` (0.4.0) through `packageIdSelectionPreference`. A reply lost after
+  an advance is recovered from the head's successor. `DeclarationChoice`, `DeclarationCommand`,
+  `isInactiveContractError`.
+- Server: the `/<feed_id>/log?start=&limit=` route, paged by up to `MAX_LOG_PAGE_SIZE` (10000)
+  entries with `next_start` (`logResponse`, `buildLog`, `parseLogQuery`, `servedLog`), and
+  `/<feed_id>/log/consistency?from=<m>`, the consistency proof from an earlier log size to the head
+  (`logConsistencyResponse`, `buildLogConsistency`; `log.schema.json` `$defs/consistency`).
+  `ServingConfig.history`, `PublicFeedReader.feedLog`, `publishedLogOf` and `LogLister`. A log
+  that does not rebuild to its head's root is never served: the log and archive routes answer 503
+  `log_unavailable`; a `keep-active` feed answers 404 `log_not_found`. The log ends at the newest
+  published snapshot, so every entry it lists is in an archive.
+- Consumer: `verifyLog`, `LogVerification` (its `candidateHeads` add the head before any snapshot is
+  checked: persist `SyncResult.heads`), `LogContext`; `SyncOptions.heads` and `.ledger` (confirm the
+  head on Canton; a route A fetcher that lists active declarations also runs the fork check, and a
+  listing that fails fails the log); `SyncResult.log` and `.heads`; a `log` event; `verifyArchive`
+  takes the checked `log`; `SnapshotVerification.snapshotProblems` (the snapshot's own checks, an
+  archived item of another feed, and its archived items' bindings, without the items' own checks, so
+  a sibling's bad signature no longer fails another item's binding); `FollowOptions.ledger`.
+  `FollowState` version 2 adds `heads` (`followFeed` still reads version 1).
+- Validate: `FeedLog`, `verifyLogDocument`, `snapshotLogErrors`, `itemLogErrors`,
+  `logProofErrors`, `recordedHeadErrors`, `withRecordedHead`, `RecordedHead`, `confirmHead`,
+  `forkErrors`, `headMatchErrors`, `readLogPages`, `logConsistencyErrors`, `logConsistencyUrl`;
+  `ValidateOptions.recordedHeads` and `ValidationReport.heads`, which gains a feed's head only when
+  that feed passed (the head rule above, plus the ledger and prefix checks of each looked-up
+  declaration, which only the validator runs; failures in other feeds and items failing only their
+  own checks do not withhold it). With `--ledger`, a feed with a log is checked through its head
+  once (its create's update id and record time included), and route A also lists the feed's active
+  declarations: one that forks the head's log fails, and an active declaration with no history
+  passes only when the head's log has an entry with its contract id that commits its root, its
+  `as_of` and its revision (revision 1 exactly when it supersedes nothing; the log leaf does not
+  hash the contract id), in the fork check and in the prefix check of each looked-up declaration. A
+  declaration the log lists as active that the ledger reports archived, or whose check the ledger
+  rejected, is a warning naming the reason; one not found is not reported. Route A
+  (`DeclarationFetcher.readsArchived`) also reads each archived declaration, and the head's
+  `previous`, while the participant holds it. A head archived during the run has the log read
+  again, and every archive date already checked must serve each of the new log's entries of that
+  date. The validator keeps each feed's items and snapshots apart (another feed serving the same
+  item id or snapshot leaves this feed's checks in place), checks every distinct copy of an item a
+  feed served, from its walk or its archives, in full (its own checks and its binding), and
+  withholds the head when an archive the run was asked for (`--date`) cannot be read.
+- Runtime: `methodologyWithHash(freezes, methodology)` and `JobDeps.methodologyFor`. A held
+  correction finishes under the methodology it was decided with, found by its hash in the freeze
+  history, whatever the freezes are now; when none reproduces it, the correction is blocked and
+  alerted as failed, naming the hash.
+- CLI: `cadf validate --state <file>`.
+
+### Breaking
+
+| Area | Before | After (migration) |
+| --- | --- | --- |
+| Spec | `spec_version` `0.1` | `0.2` in every document, item and declaration. 0.1 documents are refused |
+| Spec | Schema `$id`s under `https://fairmint.github.io/cadf/schema/0.1/` | Under `.../schema/0.2/`. Update any `$ref` to the old ids |
+| Spec | A publisher MUST NOT archive a declaration | Every anchored snapshot stays confirmable through an active declaration whose log holds it. A validator fails a snapshot no active declaration commits to |
+| Discovery | No `history`; `declaration_template.package_id` 0.2.0 or `null` | `feeds[].history` required, `log_url` with `log`; the package id is 0.4.0's |
+| Archive | Declaration references had no log members | In a feed with a log each snapshot has `log_index`, `history`, `log_proof` and `consistency_proof` |
+| Validate | Route B (`--disclosure`) ran `CadfDeclaration_Check` from 0.2.0 | Pinned to 0.4.0 (`CADF_CHECK_PACKAGE_ID`). It confirms only an active declaration: in a feed with a log, the head |
+| Publisher | `Store` had no log; `LedgerClient` only created | `Store` gains `appendLog` (an atomic write that fails unless the log still has the size the writer read), `loadLog`, `markArchived` and `anchoredSnapshots`. `LedgerClient` gains `advanceDeclaration`, `archiveDeclaration` and `activeDeclarations` |
+| Publisher | `STEPS` ended commit, anchor | `log` between commit and anchor |
+| Server | `ServingConfig.declarationPackageId: string \| null` | Optional `string`; leave it out for the newest release |
+| Server | `PublicFeedReader` had no log | `feedLog(feedId)` is required. `MemoryFeedReader.fromStore` needs a store with `loadLog`; the constructor takes the log loader as a third argument |
+| Consumer | `FollowState` version 1 | Version 2, with `heads`. Save `toJSON()` as before |
+| Consumer | `pollFeed(feed, state, options?)` checked a page's `feed_id` and paging members | `options.discovery` is required: each page's envelope is checked against it as `cadf validate` checks it, and a page of another network, publisher, key or spec version throws `ConsumerError` |
+| Consumer | `FeedPoll.items`, `SyncedItem.raw` and the `verified` event's `raw` were `JsonObject` | `JsonValue`: an entry of `items` that is not an object is kept and fails its own schema check. Read an item's id from `verification.itemId` |
+| Runtime | `JobDeps` had no `methodologyFor` | Required; pass `methodologyWithHash(freezes, methodology)` |
+
+### Migration
+
+Publishers:
+
+1. Vet cadf-declaration 0.4.0 on the publisher's participant and on every observer's participant
+   (each party in `CADF_OBSERVER_PARTIES` or discovery `observer_parties`) before the first run of
+   0.10.0. An advance has every observer as an informee, so an unvetted observer fails every
+   anchor. Do not vet 0.3.0.
+2. Implement the new `Store` methods in a durable store: `appendLog` must be one atomic write per
+   feed (one writer at a time), and each snapshot's `log_index` must be stored.
+3. Upgrade the publisher and the server together and keep `history` the same on both
+   (`PublisherConfig.history`, `ServingConfig.history`; default `"log"`).
+4. The first run moves an existing feed into a log: the log takes every earlier snapshot in
+   anchoring order (anchor record time, then `as_of`, then revision), the new declaration advances
+   the newest legacy declaration, and every other legacy declaration is then archived with command
+   id `cadf-<feed_id>-archive-<contract id prefix>`. The run is idempotent and resumes where it
+   stopped. A full-mode legacy declaration whose observers the new one lacks stays active.
+5. `"keep-active"` keeps the old behaviour (every declaration active, no `history`). It applies
+   only to a feed that has no log yet.
+
+Consumers and checkers:
+
+- Upgrade to 0.10.0 before the publisher serves spec 0.2: 0.9.0 refuses its documents, and 0.10.0
+  refuses 0.1 documents.
+- Keep the saved `followFeed` state: version 1 is read, and from then on the heads are recorded.
+- A checker by disclosure (route B) vets 0.4.0 on its own participant, and checks the head served
+  in the log document. Route A readers read the head; an archived declaration is read only until
+  the participant prunes it.
+- Schedule `cadf validate --state <file>` with a kept state file to catch a rebuilt history.
 
 ## 0.9.0
 

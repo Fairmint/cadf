@@ -9,8 +9,11 @@
  * `ItemStore`'s job (SPEC.md 3.1), so nothing is dropped here.
  */
 
+import type { JsonValue } from "../core/canonical-json.js";
 import type { DiscoveryFeed, Supersession } from "../core/types.js";
 import { START_CURSOR } from "../internal/protocol.js";
+import { checkPageEnvelope, pageEnvelopeProblems } from "../validate/page-envelope.js";
+import type { Discovery } from "./discovery.js";
 import {
   ConsumerError,
   type FetchOptions,
@@ -30,13 +33,19 @@ export interface PollState {
 }
 
 export interface PollOptions extends FetchOptions {
+  /** The publisher's discovery document: each page's envelope is checked against it. */
+  discovery: Discovery;
   /** Stop after this many pages (the state then points after the last page read). Default 1000. */
   maxPages?: number;
 }
 
 export interface FeedPoll {
-  /** Items received, in publication order, as parsed JSON (check each with `verifyItem`). */
-  readonly items: readonly JsonObject[];
+  /**
+   * Items received, in publication order, as parsed JSON (check each with
+   * `verifyItem`). An entry that is not an object is kept too: it fails its
+   * own schema check, as `cadf validate` reports it, and the page still syncs.
+   */
+  readonly items: readonly JsonValue[];
   /** Every supersession the pages listed. */
   readonly supersessions: readonly Supersession[];
   /** The state to store for the next poll. */
@@ -62,51 +71,51 @@ function pageUrl(feedUrl: string, cursor: string): string {
 interface Page {
   next: string;
   hasMore: boolean;
-  items: JsonObject[];
+  items: JsonValue[];
   supersessions: Supersession[];
 }
 
-/** The page envelope; each item is checked on its own by `verifyItem`. */
-function readPage(value: JsonObject, url: string, feed: DiscoveryFeed): Page {
+/**
+ * The page envelope, checked as `cadf validate` checks it
+ * (`checkPageEnvelope`). Each item, an entry that is not an object included,
+ * is checked on its own by `verifyItem`: it fails alone and the page syncs.
+ */
+function readPage(value: JsonObject, url: string, feed: DiscoveryFeed, discovery: Discovery): Page {
   const fail = (why: string): never => {
     throw new ConsumerError(`${url} is not a feed page of ${feed.feed_id}: ${why}`, url, 200);
   };
-  const { feed_id, next, has_more, items, supersessions } = value;
-  if (feed_id !== feed.feed_id) fail(`feed_id is ${String(feed_id)}`);
-  if (typeof next !== "string" || !CURSOR_RE.test(next)) fail("next is not a cursor");
-  if (typeof has_more !== "boolean") fail("has_more is not a boolean");
-  if (!Array.isArray(items) || !items.every(isJsonObject)) fail("items is not a list of objects");
-  if (!Array.isArray(supersessions)) fail("supersessions is not a list");
-  const pairs: Supersession[] = [];
-  for (const s of supersessions as JsonObject[]) {
-    if (!isJsonObject(s) || typeof s.item_id !== "string" || typeof s.replaced_by !== "string")
-      fail("a supersession is not { item_id, replaced_by }");
-    pairs.push({ item_id: s.item_id as string, replaced_by: s.replaced_by as string });
-  }
+  const e = checkPageEnvelope(value, feed.feed_id, discovery.document);
+  const problems = pageEnvelopeProblems(e);
+  if (problems.length > 0 || !e.page || !Array.isArray(value.items))
+    return fail(problems.join("; "));
   return {
-    next: next as string,
-    hasMore: has_more as boolean,
-    items: items as JsonObject[],
-    supersessions: pairs,
+    next: e.page.next,
+    hasMore: e.page.has_more,
+    items: value.items,
+    supersessions: e.page.supersessions.map((x) => ({
+      item_id: x.item_id,
+      replaced_by: x.replaced_by,
+    })),
   };
 }
 
 /**
  * Polls `feed` (its `feed_url` from discovery) from `state` (null: the first
- * poll, from `start`). Throws `ConsumerError` on any page it cannot read;
- * the stored state then stays as it was, and a retry is safe because the
+ * poll, from `start`). Throws `ConsumerError` on any page it cannot read or
+ * whose envelope fails (another feed, network, publisher, key or spec
+ * version than `options.discovery`'s); the stored state then stays as it was, and a retry is safe because the
  * store skips replays.
  */
 export async function pollFeed(
   feed: DiscoveryFeed,
   state: PollState | null,
-  options?: PollOptions,
+  options: PollOptions,
 ): Promise<FeedPoll> {
   const from = state ?? initialPollState();
   if (!CURSOR_RE.test(from.cursor))
     throw new ConsumerError("stored cursor is not a cursor", feed.feed_url);
-  const maxPages = options?.maxPages ?? 1000;
-  const items: JsonObject[] = [];
+  const maxPages = options.maxPages ?? 1000;
+  const items: JsonValue[] = [];
   const supersessions: Supersession[] = [];
   let cursor = from.cursor;
   let pages = 0;
@@ -122,7 +131,7 @@ export async function pollFeed(
     }
     if (!isJsonObject(got.value))
       throw new ConsumerError(`${url} is not a feed page: not an object`, url, 200);
-    const page = readPage(got.value, url, feed);
+    const page = readPage(got.value, url, feed, options.discovery);
     items.push(...page.items);
     supersessions.push(...page.supersessions);
     if (page.items.length === 0) {

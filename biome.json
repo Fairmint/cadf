@@ -91,6 +91,16 @@
       }
     },
     {
+      "includes": ["src/validate/spec.generated.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noThenProperty": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["scripts/**/*.ts", "examples/**", "demo/examples/**"],
       "linter": {
         "rules": {

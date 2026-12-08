@@ -42,7 +42,9 @@ async function main() {
 
   for (const item of result.items)
     if (!item.ok)
-      console.error(`NOT VERIFIED ${String(item.raw.item_id)}: ${item.problems.join("; ")}`);
+      console.error(
+        `NOT VERIFIED ${item.verification.itemId ?? "(no item_id)"}: ${item.problems.join("; ")}`,
+      );
   for (const id of result.newlyConflicted)
     console.error(`CONFLICT ${id}: served with two different signed contents; neither is used`);
   // Page supersessions are not signed: only a verified correction retires an item.

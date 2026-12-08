@@ -2,7 +2,7 @@
   "cadf_methodology": "0.1",
   "name": "example-equity-0.1",
   "feed_id": "example-equity",
-  "spec_version": "0.1",
+  "spec_version": "0.2",
   "description": "Illustrative methodology for an equity registry: two equity profile metrics released at quarter start, and daily extension metrics about the publisher itself under its own DNS name. Values and thresholds are examples.",
   "asset": {
     "id_scheme": "registry-scoped",

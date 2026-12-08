@@ -38,8 +38,9 @@ export type FeedHttpStatus = 400 | 404 | 503;
 
 /**
  * A request the feed refuses: 400 (a cursor it did not issue), 404 (no such
- * feed, archive date, methodology or key) or 503 (the feed is not configured
- * yet, or a host's feeds disagree on what they must share).
+ * feed, archive date, methodology, key or log) or 503 (the feed is not
+ * configured yet, a host's feeds disagree on what they must share, or the
+ * reader's log does not rebuild to its head).
  * The host maps it to its own error response; `message` is safe to show.
  */
 export class FeedHttpError extends Error {

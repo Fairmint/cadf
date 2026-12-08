@@ -57,8 +57,9 @@ describe("followFeed", () => {
     const [key] = discovery.signing_keys as object[];
     publisher.model.discovery = { ...discovery, signing_keys: [{ ...key, key_id: "older-key" }] };
     const feed = followFeed(BASE, { fetch: publisher.fetch });
-    const before = await feed.sync();
-    expect(before.items.every((i) => i.status === "pending")).toBe(true);
+    // A page naming a key discovery does not list is not this feed's page yet.
+    await expect(feed.sync()).rejects.toThrow(/signing_key_id .* is not in discovery/);
+    expect(feed.store.pending()).toEqual([]);
     publisher.model.discovery = discovery;
     const after = await feed.sync();
     expect(after.newlyEffective).toHaveLength(5);
@@ -92,6 +93,7 @@ describe("followFeed", () => {
     const types = events.map((e) => e.type);
     expect(types.slice(0, 3)).toEqual(["request", "response", "discovered"]);
     expect(types.indexOf("polled")).toBeLessThan(types.indexOf("verified"));
+    expect(types.indexOf("log")).toBeLessThan(types.indexOf("archive"));
     expect(types.indexOf("archive")).toBeLessThan(types.indexOf("stored"));
     const requests = events.flatMap((e) => (e.type === "request" ? [new URL(e.url).pathname] : []));
     expect(requests).toEqual([
@@ -100,6 +102,7 @@ describe("followFeed", () => {
       "/example-equity/feed.json",
       "/example-equity/feed.json",
       "/methodology/example-equity-0.1",
+      "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
     expect(events.filter((e) => e.type === "stored")).toHaveLength(6);

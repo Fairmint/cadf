@@ -41,7 +41,7 @@ const methodology = parseMethodology(
     cadf_methodology: "0.1",
     name: "widgets-0.1",
     feed_id: "widgets",
-    spec_version: "0.1",
+    spec_version: "0.2",
     description: "Widgets in stock at the end of each day.",
     asset: { id_scheme: "registry-scoped", id: "example:widgets", asset_class: "equity" },
     freeze_tags: [],
@@ -133,7 +133,6 @@ const handle = createFeedHandler({
     feedTitle: "Widgets",
     mode: "root",
     observers: [],
-    declarationPackageId: null,
     configuredKeys: [],
     pageSize: 500,
     // 0 only because everything was published before serving; a live feed keeps the default 120.
@@ -149,10 +148,15 @@ const handle = createFeedHandler({
 });
 server.on("request", nodeListener(handle, baseUrl));
 
-// 6. Read it back as any consumer would: every item is verified.
+// 6. Read it back as any consumer would: every item is verified. By default a feed keeps a
+// history log: each snapshot's declaration advances the one before, so one declaration stays
+// active, and its log commits to every snapshot.
 const feed = followFeed(baseUrl);
-const { items } = await feed.sync();
+const { items, log } = await feed.sync();
 console.log(`${items.filter((i) => i.ok).length} of ${items.length} items verified`);
+console.log(
+  `history log: ${log?.log?.size ?? 0} snapshots, ${log?.ok ? "verified" : "not verified"}`,
+);
 console.table(feed.latest().map((i) => ({ metric: i.metric, value: i.value, as_of: i.as_of })));
 server.close();
 

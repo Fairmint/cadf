@@ -1,6 +1,6 @@
 import type { JsonObject } from "@fairmint/cadf/consumer";
 import { describe, expect, it } from "vitest";
-import { BASE, example, fakePublisher } from "../../test/consumer/publisher";
+import { BASE, example, fakePublisher, resign } from "../../test/consumer/publisher";
 import { buildSeries, pointProblems } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { storeStatus } from "../src/lib/status";
@@ -47,6 +47,7 @@ describe("ConsumerSession", () => {
     ]);
     const archive = run.steps.find((s) => s.id === "archive");
     expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
     expect(session.state).toEqual({ cursor: "i6", etag: null });
@@ -82,6 +83,50 @@ describe("ConsumerSession", () => {
       { item_id: target, replaced_by: unsigned },
     ]);
     expect(storeStatus(session)).toEqual({ tone: "warn" });
+  });
+
+  it("checks the history log with the archive and keeps its head for the next run", async () => {
+    const pub = fakePublisher();
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.details[0]).toMatch(/^History log: ok, 2 entries rebuild to the root of head /);
+    expect(session.heads.map((h) => h.size)).toEqual(["2"]);
+  });
+
+  it("says in the archive step when the log's head was not recorded", async () => {
+    const pub = fakePublisher();
+    const [first, ...rest] = pub.model.items;
+    if (!first) throw new Error("no items");
+    const evidence = first.evidence as JsonObject;
+    const anchor = evidence.anchor as JsonObject;
+    pub.model.items = [
+      await resign({
+        ...first,
+        evidence: { ...evidence, anchor: { ...anchor, contract_id: `00${"ab".repeat(32)}` } },
+      }),
+      ...rest,
+    ];
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.details[0]).toMatch(
+      new RegExp(
+        `^History log: head NOT recorded, so every item checked stays pending: ${first.item_id} did not bind to its snapshot\\. The 2 entries rebuild`,
+      ),
+    );
+    expect(session.heads).toEqual([]);
+  });
+
+  it("fails the archive step and holds every item when the log cannot be read", async () => {
+    const pub = fakePublisher();
+    pub.model.failPaths.add("/example-equity/log");
+    const session = new ConsumerSession(BASE, null, pub.fetch);
+    const run = await session.run("first");
+    const archive = run.steps.find((s) => s.id === "archive");
+    expect(archive?.status).toBe("fail");
+    expect(archive?.summary).toMatch(/^The history log failed/);
+    expect(session.effectiveIds().size).toBe(0);
   });
 
   it("polls again from the stored cursor, then answers 304 with the stored ETag", async () => {
@@ -337,6 +382,7 @@ describe("ConsumerSession", () => {
     const archive = again.steps.find((s) => s.id === "archive");
     expect(archive?.status).toBe("ok");
     expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
+      "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
     const store = again.steps.find((s) => s.id === "store");

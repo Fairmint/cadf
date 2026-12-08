@@ -67,9 +67,19 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   }
   const feedIds = new Set<string>();
   for (const f of d.feeds) {
-    if (feedIds.has(f.feed_id)) s.r.fail("discovery", url, `feed ${f.feed_id} is listed twice`);
+    if (feedIds.has(f.feed_id)) {
+      // A consumer's `discover` refuses this document, so no feed of it may record a head.
+      // Only the first listing is checked.
+      s.r.fail("discovery", url, `feed ${f.feed_id} is listed twice`);
+      for (const g of d.feeds) {
+        s.withholdHead(g.feed_id, `feed ${f.feed_id} is listed twice in discovery`);
+      }
+      continue;
+    }
     feedIds.add(f.feed_id);
-    for (const u of [f.feed_url, f.atom_url, f.methodology_url, archiveUrl(f, "2000-01-01")]) {
+    const urls = [f.feed_url, f.atom_url, f.methodology_url, archiveUrl(f, "2000-01-01")];
+    if (f.log_url !== undefined) urls.push(f.log_url);
+    for (const u of urls) {
       try {
         if (new URL(u).origin !== new URL(url).origin) {
           s.r.warn("discovery", f.feed_id, `${u} is not on the discovery document's origin`);
@@ -88,6 +98,9 @@ async function checkKeys(s: Session, d: DiscoveryDocument, url: string): Promise
   for (const k of d.signing_keys) {
     if (s.keys.has(k.key_id)) {
       s.r.fail("keys", k.key_id, "key id listed twice in discovery");
+      // A consumer's `discover` refuses this document, so no feed of it may record a head.
+      for (const f of d.feeds)
+        s.withholdHead(f.feed_id, `key ${k.key_id} is listed twice in discovery`);
       continue;
     }
     let raw: Uint8Array | null = null;
@@ -124,6 +137,8 @@ async function checkKeys(s: Session, d: DiscoveryDocument, url: string): Promise
 /**
  * The methodology at `url`, read and checked once per run: schema, served as
  * its canonical JSON (the bytes items hash), and `methodologyDocumentErrors`.
+ * Its `feed_id` is checked once for every feed that cites the URL: feeds of
+ * one publisher may share a URL, and only one of them is its feed.
  */
 export async function loadMethodology(
   s: Session,
@@ -131,8 +146,19 @@ export async function loadMethodology(
   feedId: string,
 ): Promise<MethodologyEntry> {
   const cached = s.methodologies.get(url);
-  if (cached) return cached;
-  const entry: MethodologyEntry = { methodology: null, sha256: null };
+  if (cached) {
+    if (cached.methodology && !cached.feeds.has(feedId)) {
+      cached.feeds.add(feedId);
+      if (cached.methodology.feed_id !== feedId)
+        s.r.fail(
+          "methodology",
+          url,
+          `methodology feed_id ${cached.methodology.feed_id} is not ${feedId}`,
+        );
+    }
+    return cached;
+  }
+  const entry: MethodologyEntry = { methodology: null, sha256: null, feeds: new Set([feedId]) };
   s.methodologies.set(url, entry);
   const got = await s.getJson("methodology", url);
   if (!got) return entry;

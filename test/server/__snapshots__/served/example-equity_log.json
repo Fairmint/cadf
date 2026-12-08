@@ -1,0 +1,90 @@
+{
+  "entries": [
+    {
+      "active": false,
+      "as_of": "2026-12-27T23:59:59Z",
+      "contract_id": "00762758d700b74a845eb49684a9642d1cafc9166df780e4131428e4bd49f14477",
+      "log_index": "0",
+      "merkle_root": "344f7b89095d372161302ec5a86cdbba9e4797ec1f24178ea652f220fd17c7e4",
+      "revision": "1"
+    },
+    {
+      "active": false,
+      "as_of": "2026-12-28T23:59:59Z",
+      "contract_id": "00060e18d8927655c922d4802b25cc5dac0595c648e53a3fa934fedfdd9fa416e8",
+      "log_index": "1",
+      "merkle_root": "89a727dc648d0c6d3bf527d333ab415b066e571dee19c4e8773f252e7497c497",
+      "revision": "1"
+    },
+    {
+      "active": false,
+      "as_of": "2026-12-29T23:59:59Z",
+      "contract_id": "0064c46be76a3f99b528a4390cf88d682f007c403e8f5d7ea0923606aff8962139",
+      "log_index": "2",
+      "merkle_root": "c461462f3cb56352b943d019eab2630ba8d419860b3422d3e1f2f9af175029c1",
+      "revision": "1"
+    },
+    {
+      "active": false,
+      "as_of": "2026-12-30T23:59:59Z",
+      "contract_id": "00e37f393e66ff0abfcfb2d29dae123926af495183a549a85c07aae03b88f51e01",
+      "log_index": "3",
+      "merkle_root": "610a436b9f9939caa2a053530ccc370bfced752f243bc4769aa9060b5cc8d66e",
+      "revision": "1"
+    },
+    {
+      "active": false,
+      "as_of": "2026-12-31T23:59:59Z",
+      "contract_id": "0060943103ea3921cc3201e4576a0eff6b438bf75e821567a09ff57983a3914a5c",
+      "log_index": "4",
+      "merkle_root": "38b49f49d04fad743c76ba694f1112c75ce45bd3049b218c97421a163431cc6e",
+      "revision": "1"
+    },
+    {
+      "active": false,
+      "as_of": "2027-01-01T23:59:59Z",
+      "contract_id": "00a1858faaace6e3d90d12597c7113a6dca211ed5d3fc0b92342d9bee2547e9ecb",
+      "log_index": "5",
+      "merkle_root": "910ce8d0a7601e468fc05e49cba7b75ab2397d427bc8b239465ebc4e1f8c86bd",
+      "revision": "1"
+    },
+    {
+      "active": false,
+      "as_of": "2027-01-02T23:59:59Z",
+      "contract_id": "004a0211d56f3c89b2133cb172a5576b9fe610597a2de7173867a930214c1cb4ff",
+      "log_index": "6",
+      "merkle_root": "8feb6319beb7e44dfb91cae4a86d51d3b0f14c2910288e242fc264212123fcfd",
+      "revision": "1"
+    },
+    {
+      "active": true,
+      "as_of": "2026-12-30T23:59:59Z",
+      "contract_id": "00fb4776b6a5f028b45475c561d884a771f6a3c9b277a7d4483a04174424679fea",
+      "log_index": "7",
+      "merkle_root": "d3ab2cdbd9ca1a9a77ad60a1fdf1dcf24983e15342af6ca980d81190f7101563",
+      "revision": "2"
+    }
+  ],
+  "feed_id": "example-equity",
+  "generated_at": "2027-01-03T01:31:00Z",
+  "head": {
+    "contract_id": "00fb4776b6a5f028b45475c561d884a771f6a3c9b277a7d4483a04174424679fea",
+    "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzBUMjM6NTk6NTlaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwNGEwMjExZDU2ZjNjODliMjEzM2NiMTcyYTU1NzZiOWZlNjEwNTk3YTJkZTcxNzM4NjdhOTMwMjE0YzFjYjRmZiIsInJvb3QiOiJiYWY1YjU2NmQ4MDlkNjcyM2Y1NTNkZjAyOTIwNjA3NzllZTdiNDc3ODJlODc5MzlhMzZkYzc3M2Y5MDZkODc5Iiwic2l6ZSI6IjgifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6ImQzYWIyY2RiZDljYTFhOWE3N2FkNjBhMWZkZjFkY2YyNDk4M2UxNTM0MmFmNmNhOTgwZDgxMTkwZjcxMDE1NjMiLCJtZXRob2RvbG9neV9zaGEyNTYiOiI4YzM4MmUzNGEyMzA4ZWZlOTVmZGU3M2ZkM2JkY2EzYjJlZmY5YTY3M2QwMzU5MjdlY2VkZWE5ZTNiMTI3ZWM4IiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHkvMC4xIl0sInNpZ25pbmdfa2V5X2lkIjoiZXhhbXBsZS1lcXVpdHktZWQyNTUxOS1kYmMyOTgyNTFjNTEzMjFiIiwic3BlY192ZXJzaW9uIjoiMC4yIiwic3VwZXJzZWRlcyI6IjAwZTM3ZjM5M2U2NmZmMGFiZmNmYjJkMjlkYWUxMjM5MjZhZjQ5NTE4M2E1NDlhODVjMDdhYWUwM2I4OGY1MWUwMSJ9",
+    "history": {
+      "previous": "004a0211d56f3c89b2133cb172a5576b9fe610597a2de7173867a930214c1cb4ff",
+      "root": "baf5b566d809d6723f553df0292060779ee7b47782e87939a36dc773f906d879",
+      "size": "8"
+    },
+    "merkle_root": "d3ab2cdbd9ca1a9a77ad60a1fdf1dcf24983e15342af6ca980d81190f7101563",
+    "mode": "root",
+    "observers": [],
+    "record_time": "2027-01-03T01:31:00Z",
+    "update_id": "1220e30d3eb14a09fd977008c47580a38181d78d58e204fa027043803a961b954e9c"
+  },
+  "network": "devnet",
+  "publisher": {
+    "display_name": "Example Registry",
+    "party_id": "example-publisher::1220aaaa"
+  },
+  "spec_version": "0.2"
+}

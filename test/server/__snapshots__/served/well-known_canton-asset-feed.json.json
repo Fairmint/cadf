@@ -1,6 +1,6 @@
 {
   "declaration_template": {
-    "package_id": null,
+    "package_id": "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a",
     "package_name": "cadf-declaration",
     "template": "Cadf.Declaration:CadfDeclaration"
   },
@@ -11,6 +11,8 @@
       "atom_url": "https://feed.example/cadf/example-equity/feed.atom",
       "feed_id": "example-equity",
       "feed_url": "https://feed.example/cadf/example-equity/feed.json",
+      "history": "log",
+      "log_url": "https://feed.example/cadf/example-equity/log",
       "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
       "mode": "root",
       "profiles": [
@@ -35,5 +37,5 @@
       "valid_until": null
     }
   ],
-  "spec_version": "0.1"
+  "spec_version": "0.2"
 }

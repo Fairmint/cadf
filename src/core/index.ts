@@ -1,7 +1,7 @@
 /**
  * `@fairmint/cadf/core`: the item format and its cryptography, shared by
  * publishers and verifiers: types, canonical JSON (RFC 8785), item ids,
- * hashing, the Merkle tree, and Ed25519 signing and verification. Runs in a
+ * hashing, the Merkle tree, the history log, and Ed25519 signing and verification. Runs in a
  * browser: no Node.js built-in.
  */
 export { fromBase64, HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "./bytes.js";
@@ -35,6 +35,16 @@ export {
 } from "./item.js";
 export { ed25519RawFromSpki, signingKeyIdFor } from "./keys.js";
 export {
+  consistencyProof,
+  type LogEntry,
+  logEntryBytes,
+  logInclusionPath,
+  logLeafHash,
+  logRoot,
+  verifyConsistency,
+  verifyLogInclusion,
+} from "./log.js";
+export {
   inclusionPath,
   leafHash,
   merkleRoot,
@@ -60,6 +70,7 @@ export {
   type CadfItem,
   DATE_RE,
   DECIMAL_RE,
+  type DeclarationHistory,
   DIMENSION_TOKEN_RE,
   type DiscoveryDocument,
   type DiscoveryFeed,
@@ -68,8 +79,14 @@ export {
   FEED_ID_RE,
   type FeedDocument,
   type HashedItem,
+  type HistoryMode,
   type ItemSignature,
   isExtensionKey,
+  type LogConsistencyDocument,
+  type LogDocument,
+  type LogDocumentEntry,
+  type LogHead,
+  type LogProof,
   METRIC_KEY_RE,
   metricNamespace,
   type Network,

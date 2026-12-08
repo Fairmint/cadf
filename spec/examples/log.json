@@ -1,0 +1,44 @@
+{
+  "spec_version": "0.2",
+  "feed_id": "example-equity",
+  "publisher": {
+    "party_id": "example-publisher::1220<namespace>",
+    "display_name": "Example Registry"
+  },
+  "network": "devnet",
+  "generated_at": "2027-01-05T10:01:00Z",
+  "head": {
+    "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
+    "update_id": "12207314e13b55efe3d5b4860971c1276d3c891cdc528b5e4a19c52186d9ad4a9266",
+    "record_time": "2027-01-05T10:00:30Z",
+    "mode": "root",
+    "merkle_root": "18ab2c03b765e983550c2ddcb7cdcd7c688edbed849411ba3d6ac456543d1548",
+    "history": {
+      "size": "2",
+      "root": "f9cea19f093c71c0e0b34a9bce2109772b5088087a87e5d8a5b059d7d9a22789",
+      "previous": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42"
+    },
+    "created_event_blob": "aWxsdXN0cmF0aXZlIGNyZWF0ZWQtZXZlbnQgYmxvYiByMg==",
+    "template_id": "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a:Cadf.Declaration:CadfDeclaration",
+    "synchronizer_id": "example-synchronizer::122067989f92043ca11282c0118e8091853c24fed4f8beac261357e38c2e835ebd16",
+    "observers": []
+  },
+  "entries": [
+    {
+      "log_index": "0",
+      "as_of": "2026-12-31T23:59:59Z",
+      "revision": "1",
+      "merkle_root": "45d883b672e45cc623885c99c6823c7ac4251d26c6898b9f7eb97fdca3bcb418",
+      "contract_id": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
+      "active": false
+    },
+    {
+      "log_index": "1",
+      "as_of": "2026-12-31T23:59:59Z",
+      "revision": "2",
+      "merkle_root": "18ab2c03b765e983550c2ddcb7cdcd7c688edbed849411ba3d6ac456543d1548",
+      "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
+      "active": true
+    }
+  ]
+}

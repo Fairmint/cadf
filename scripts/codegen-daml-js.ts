@@ -48,8 +48,12 @@ const generated = mkdtempSync(join(tmpdir(), "cadf-daml-js-"));
 try {
   // From daml/, so dpm runs the SDK daml/daml.yaml pins; elsewhere it runs its default SDK, whose
   // codegen output differs.
+  // DAML_SDK_VERSION (set in CI) makes daml2js list api.github.com releases to resolve it, which
+  // fails when rate-limited; unset, it reads the SDK version from daml/daml.yaml with no network.
+  const { DAML_SDK_VERSION: _ignored, ...env } = process.env;
   execFileSync("dpm", ["codegen-js", dar, "-o", generated], {
     cwd: join(root, "daml"),
+    env,
     stdio: ["ignore", "ignore", "inherit"],
   });
 

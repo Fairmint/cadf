@@ -1,14 +1,15 @@
 /**
  * The state one `validateFeed` run shares between its checks: the report,
  * the HTTP client, and what it has read so far (keys, methodologies, items
- * by id, declarations by contract id). Also the two HTTP checks every
- * document fetch goes through.
+ * by id, declarations by feed and contract id, archives by feed and date).
+ * Also the two HTTP checks every document fetch goes through.
  */
 import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
 import type { ArchiveSnapshot, CadfItem, DiscoveryDocument, SigningKey } from "../core/types.js";
 import { errorText, itemIdOf } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
+import type { FeedLog, RecordedHead } from "./log.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
 import { type CheckId, Reporter } from "./report.js";
 import { type Parsed, parseDocument } from "./schemas.js";
@@ -17,27 +18,54 @@ import type { ValidateOptions } from "./validator.js";
 export interface SeenItem {
   item: CadfItem;
   canonical: string;
+  /**
+   * How findings name this copy: the item id for the first copy of an id in
+   * its feed, the id and where it was first served for another copy.
+   */
+  subject: string;
   /** Where it was served: page URLs and archive snapshots. */
   sources: string[];
 }
 
 export interface DeclarationEntry {
+  feedId: string;
   date: string;
   snapshot: ArchiveSnapshot;
+  /** In a feed with a log: whether the snapshot's entry, history and proofs passed against the log. */
+  inLog: boolean;
 }
 
 export interface MethodologyEntry {
   methodology: Methodology | null;
   sha256: string | null;
+  /** The feeds whose id was checked against it, so each feed is reported once. */
+  readonly feeds: Set<string>;
 }
 
 export class Session {
   readonly r: Reporter;
   readonly http: HttpClient;
   readonly profiles: Map<string, ProfileDefinition>;
-  readonly items = new Map<string, SeenItem>();
+  /**
+   * Every distinct copy each feed served, by feed id and item id
+   * (`itemKey`): a copy another feed serves under this feed's item id cannot
+   * stand in for this feed's own and skip its checks.
+   */
+  readonly items = new Map<string, SeenItem[]>();
+  /**
+   * By feed id and contract id (`declarationKey`): another feed's archive
+   * serving the same snapshot cannot replace this feed's entry and skip its checks.
+   */
   readonly declarations = new Map<string, DeclarationEntry>();
+  /** The snapshots each archive read served, by feed id, then date. */
+  readonly archives = new Map<string, Map<string, readonly ArchiveSnapshot[]>>();
   readonly methodologies = new Map<string, MethodologyEntry>();
+  /** Each feed's log, by feed id, once its document verified. */
+  readonly logs = new Map<string, FeedLog>();
+  /** The recorded heads, plus each verified head this run saw. */
+  heads: RecordedHead[];
+  /** Per feed id, why this run must not record its head (VERIFY "Check the log" step 4). */
+  readonly headWithheld = new Map<string, string[]>();
   /** Signing keys by id, with the raw public key when it is usable. */
   readonly keys = new Map<string, { key: SigningKey; raw: Uint8Array | null }>();
   /** The discovery document's keys by id, as the item checks take them. */
@@ -50,8 +78,27 @@ export class Session {
   constructor(readonly opts: ValidateOptions) {
     this.r = new Reporter(opts.verbose ?? false);
     this.http = opts.http ?? fetchHttpClient();
+    this.heads = [...(opts.recordedHeads ?? [])];
     this.profiles = bundledProfiles();
     for (const p of opts.profiles ?? []) this.profiles.set(profileRef(p), p);
+  }
+
+  declaration(feedId: string, contractId: string): DeclarationEntry | undefined {
+    return this.declarations.get(declarationKey(feedId, contractId));
+  }
+
+  setDeclaration(entry: DeclarationEntry): void {
+    this.declarations.set(
+      declarationKey(entry.feedId, entry.snapshot.declaration.contract_id),
+      entry,
+    );
+  }
+
+  /** Keeps the feed's head from being recorded this run, for `reason`. */
+  withholdHead(feedId: string, reason: string): void {
+    const reasons = this.headWithheld.get(feedId);
+    if (reasons) reasons.push(reason);
+    else this.headWithheld.set(feedId, [reason]);
   }
 
   /** GET and strict-parse a JSON document. Reports and returns null on any failure. */
@@ -134,25 +181,49 @@ export class Session {
   }
 
   /**
-   * Records an item served at `source`. A second copy of a known id must be
-   * the same item; a new id must pass the served-item schema to be checked.
+   * Records an item `feedId` served at `source`. Another copy of a known id
+   * must be the same item; each copy with other bytes is kept and checked
+   * too. A copy must pass the served-item schema to be kept. One with no
+   * `item_id` is named by its place, `<source>#items/<index>`, so two of them
+   * are not taken for one id.
    */
-  addItem(raw: unknown, source: string): void {
-    const id = itemIdOf(raw) ?? `${source}#?`;
+  addItem(raw: unknown, feedId: string, source: string, index: number): void {
+    const id = itemIdOf(raw) ?? `${source}#items/${index}`;
     const canonical = canonicalize(raw);
-    const seen = this.items.get(id);
-    if (seen) {
-      if (seen.canonical !== canonical) {
-        this.r.fail(
-          "item.id",
-          id,
-          `two different items share this id (${seen.sources[0]} and ${source})`,
-        );
-      }
-      seen.sources.push(source);
+    const copies = this.items.get(itemKey(feedId, id)) ?? [];
+    const same = copies.find((c) => c.canonical === canonical);
+    if (same) {
+      same.sources.push(source);
       return;
     }
-    const item = this.parsed("item.schema", id, parseDocument("servedItem", raw));
-    if (item) this.items.set(id, { item, canonical, sources: [source] });
+    const first = copies[0];
+    if (first)
+      this.r.fail(
+        "item.id",
+        id,
+        `two different items share this id (${first.sources[0]} and ${source})`,
+      );
+    const subject = first ? `${id} (the copy at ${source})` : id;
+    const item = this.parsed("item.schema", subject, parseDocument("servedItem", raw));
+    if (!item) return;
+    this.items.set(itemKey(feedId, id), [
+      ...copies,
+      { item, canonical, subject, sources: [source] },
+    ]);
   }
+
+  /** Every copy `feedId` served, in the order first served. */
+  feedItems(feedId: string): SeenItem[] {
+    return [...this.items.entries()]
+      .filter(([key]) => key.startsWith(itemKey(feedId, "")))
+      .flatMap(([, copies]) => copies);
+  }
+}
+
+function itemKey(feedId: string, itemId: string): string {
+  return `${feedId}\u0000${itemId}`;
+}
+
+function declarationKey(feedId: string, contractId: string): string {
+  return `${feedId}\u0000${contractId}`;
 }

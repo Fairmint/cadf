@@ -1,19 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { MemoryStore, type Methodology, runSnapshot } from "../../src/publisher/index.js";
+import {
+  MemoryStore,
+  type Methodology,
+  methodologyHash,
+  PublisherError,
+  runCorrection,
+  runSnapshot,
+} from "../../src/publisher/index.js";
 import { SourceNotReadyError } from "../../src/publisher/source-helpers.js";
 import type { DecisionReport, ReleasePreview } from "../../src/rules/index.js";
 import {
   type AlertSink,
   type CorrectionQueue,
   type CorrectionTask,
+  effectiveMethodologyAt,
   type JobDeps,
   lastFullDay,
   logAlertSink,
+  MemoryFreezeStore,
   MemoryPreviewLog,
+  methodologyWithHash,
   nextQuarterEnd,
   previewLines,
   runJob,
 } from "../../src/runtime/index.js";
+import { ledgerWith, logMethodsOf } from "../helpers/delegate.js";
 import { exampleMethodology, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
 
 function must<T>(value: T | null | undefined): T {
@@ -83,6 +94,7 @@ function harness(
       methodologies.push(asOf);
       return base;
     },
+    methodologyFor: async (sha256) => (methodologyHash(base) === sha256 ? base : null),
     context: (methodology: Methodology) => ({ ...env.ctx, methodology }),
     alerts: sink,
     ...(opts.defaultNotReady ? {} : { isNotReady: (e: unknown) => e instanceof NotReady }),
@@ -595,15 +607,15 @@ describe("feed job: a correction that hits an infrastructure error", () => {
     await runJob(h.deps, now);
     const ledger = h.env.ctx.adapters.ledger;
     let down = true;
-    h.env.ctx.adapters.ledger = {
-      createDeclaration: async (args, commandId) => {
-        if (args.supersedes !== null && down) {
+    h.env.ctx.adapters.ledger = ledgerWith(ledger, {
+      advanceDeclaration: async (current, next, commandId, choice) => {
+        if (next.supersedes !== null && down) {
           down = false;
           throw new Error("ledger timeout");
         }
-        return ledger.createDeclaration(args, commandId);
+        return ledger.advanceDeclaration(current, next, commandId, choice);
       },
-    };
+    });
     status = "pending";
     const first = await runJob(h.deps, now);
     expect(first.correction).toEqual({ id: "req-flaky", status: "retrying" });
@@ -618,6 +630,180 @@ describe("feed job: a correction that hits an infrastructure error", () => {
     expect(second.correction).toEqual({ id: "req-flaky", status: "done", revision: 2 });
     expect((await h.store.loadSnapshot(key))?.publish).toBeDefined();
     expect(failed).toEqual([]);
+  }, 60_000);
+});
+
+describe("feed job: a correction that holds the log entry", () => {
+  const SERIES = "example.com/companies_onboarded_count";
+  const now = new Date("2026-06-06T00:30:00Z");
+  const later = new Date("2026-06-08T00:30:00Z");
+
+  /** Makes the next correction's anchor fail once with `error`, after its log entry is reserved. */
+  function failCorrectionAnchorOnce(h: ReturnType<typeof harness>, error: Error): void {
+    const ledger = h.env.ctx.adapters.ledger;
+    let armed = true;
+    h.env.ctx.adapters.ledger = ledgerWith(ledger, {
+      advanceDeclaration: async (current, next, commandId, choice) => {
+        if (next.supersedes !== null && armed) {
+          armed = false;
+          throw error;
+        }
+        return ledger.advanceDeclaration(current, next, commandId, choice);
+      },
+    });
+  }
+
+  it("keeps a refused request running and resumes it before the days", async () => {
+    const task: CorrectionTask = {
+      id: "req-held",
+      date: "2026-06-03",
+      series: [SERIES],
+      requestedAt: new Date("2026-06-05T10:00:00Z"),
+    };
+    let status: "none" | "pending" | "running" | "done" = "none";
+    let assigned: number | undefined;
+    const failed: string[] = [];
+    const h = harness({
+      corrections: {
+        running: async () =>
+          status === "running"
+            ? [{ ...task, ...(assigned === undefined ? {} : { revision: assigned }) }]
+            : [],
+        claim: async () => {
+          if (status !== "pending") return null;
+          status = "running";
+          return { ...task };
+        },
+        assign: async (_id, revision) => {
+          assigned = revision;
+        },
+        complete: async () => {
+          status = "done";
+        },
+        fail: async (id) => {
+          failed.push(id);
+        },
+      },
+    });
+    await runJob(h.deps, now);
+    status = "pending";
+    failCorrectionAnchorOnce(h, new PublisherError("declaration 00x is not active"));
+    const first = await runJob(h.deps, now);
+    expect(first.correction).toEqual({ id: "req-held", status: "retrying" });
+    expect(failed).toEqual([]);
+
+    const second = await runJob(h.deps, later);
+    expect(second.correction).toEqual({ id: "req-held", status: "done", revision: 2 });
+    expect(second.snapshots.map((x) => x.date)).toEqual(["2026-06-06", "2026-06-07"]);
+    expect(status).toBe("done");
+  }, 60_000);
+
+  it("resumes it with no correction queue, and alerts while it cannot finish", async () => {
+    const h = harness();
+    await runJob(h.deps, now);
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    const ctx = h.deps.context(h.deps.methodology);
+    await expect(runCorrection(ctx, "2026-06-03", [SERIES])).rejects.toThrow(/ledger timeout/);
+
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    const blocked = await runJob(h.deps, later);
+    expect(blocked.snapshots).toEqual([]);
+    expect(blocked.waiting?.reason).toMatch(/2026-06-03 r2 holds the feed's log entry/);
+    expect(h.alerts.at(-1)).toMatchObject({
+      kind: "failed",
+      what: expect.stringMatching(/r2; every later snapshot waits/),
+    });
+
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(resumed.snapshots.map((x) => x.date)).toEqual(["2026-06-06", "2026-06-07"]);
+  }, 60_000);
+  it("finishes it under the methodology it was decided with after the freezes changed", async () => {
+    const h = harness();
+    const base = h.deps.methodology;
+    const freezes = new MemoryFreezeStore(() => new Date("2026-06-07T12:00:00Z"));
+    h.deps.effectiveMethodology = effectiveMethodologyAt(freezes, base);
+    h.deps.methodologyFor = methodologyWithHash(freezes, base);
+    await runJob(h.deps, now);
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    const ctx = h.deps.context(base);
+    await expect(runCorrection(ctx, "2026-06-03", [SERIES])).rejects.toThrow(/ledger timeout/);
+
+    // Frozen after the correction was decided: today's methodology hashes differently.
+    await freezes.record({
+      feedId: base.feed_id,
+      kind: "series",
+      target: SERIES,
+      frozen: true,
+      reason: "source under review",
+      changedBy: "ops@example.com",
+      expectedVersion: 0,
+    });
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.waiting).toBeNull();
+    expect(resumed.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(resumed.snapshots.map((x) => x.date)).toEqual(["2026-06-06", "2026-06-07"]);
+  }, 60_000);
+
+  it("finishes it under the freeze it was decided with after that freeze was lifted", async () => {
+    const h = harness();
+    const base = h.deps.methodology;
+    let at = new Date("2026-06-05T12:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    h.deps.effectiveMethodology = effectiveMethodologyAt(freezes, base);
+    h.deps.methodologyFor = methodologyWithHash(freezes, base);
+    const tag = {
+      feedId: base.feed_id,
+      kind: "tag" as const,
+      target: "customer",
+      reason: "incident review",
+      changedBy: "ops@example.com",
+    };
+    await freezes.record({ ...tag, frozen: true, expectedVersion: 0 });
+    await runJob(h.deps, now);
+    const frozen = await h.deps.effectiveMethodology(now);
+    const decided = methodologyHash(frozen);
+    expect(decided).not.toBe(methodologyHash(base));
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    await expect(runCorrection(h.deps.context(frozen), "2026-06-03", [SERIES])).rejects.toThrow(
+      /ledger timeout/,
+    );
+
+    at = new Date("2026-06-07T12:00:00Z");
+    await freezes.record({ ...tag, frozen: false, expectedVersion: 1 });
+    expect(methodologyHash(await h.deps.effectiveMethodology(later))).toBe(methodologyHash(base));
+    const found = await h.deps.methodologyFor(decided);
+    expect(found && methodologyHash(found)).toBe(decided);
+
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.correction).toMatchObject({ status: "done", revision: 2 });
+    const key = { feed_id: base.feed_id, date: "2026-06-03", revision: 2 };
+    const state = await h.store.loadSnapshot(key);
+    expect(state?.publish).toBeDefined();
+    expect(state?.compute?.methodology_sha256).toBe(decided);
+  }, 60_000);
+
+  it("blocks it, naming the hash, when the freeze history does not reproduce its methodology", async () => {
+    const h = harness();
+    await runJob(h.deps, now);
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    const ctx = h.deps.context(h.deps.methodology);
+    await expect(runCorrection(ctx, "2026-06-03", [SERIES])).rejects.toThrow(/ledger timeout/);
+    const decided = methodologyHash(h.deps.methodology);
+    const today = { ...h.deps.methodology, description: "changed since" };
+    h.deps.effectiveMethodology = async () => today;
+    h.deps.methodologyFor = async () => null;
+
+    const blocked = await runJob(h.deps, later);
+    expect(blocked.snapshots).toEqual([]);
+    expect(blocked.correction).toBeNull();
+    expect(blocked.waiting?.reason).toContain(
+      `decided under methodology ${decided}, which the freeze history does not reproduce`,
+    );
+    expect(h.alerts.at(-1)).toMatchObject({
+      kind: "failed",
+      what: expect.stringMatching(/r2; every later snapshot waits/),
+    });
   }, 60_000);
 });
 
@@ -637,6 +823,7 @@ describe("feed job over a store without incompleteDates", () => {
       loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
       discardCompute: (k) => inner.discardCompute(k),
       saveStep: (k, s, o) => inner.saveStep(k, s, o),
+      ...logMethodsOf(inner),
     };
     for (const h of [fast, slow]) h.deps.previews = new MemoryPreviewLog();
     const now = new Date("2026-06-24T00:30:00Z");

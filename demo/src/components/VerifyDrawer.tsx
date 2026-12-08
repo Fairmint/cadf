@@ -75,7 +75,7 @@ function StepDetails({ step }: { step: Step }) {
   );
 }
 
-/** The step this page leaves to the reader: reading each declaration on the ledger. */
+/** The step this page leaves to the reader: checking the feed's head on the ledger. */
 function LedgerStep({ onShowCode }: { onShowCode: () => void }) {
   return (
     <>
@@ -95,10 +95,12 @@ function LedgerStep({ onShowCode }: { onShowCode: () => void }) {
       </Group>
       <Folded>
         <Text size="xs" c="dimmed">
-          The publisher or an observer of the declarations reads them with{" "}
-          <Code>cadf validate --ledger</Code>. Any other party on Canton can check them through
-          explicit disclosure with <Code>--ledger --disclosure</Code>, when the archive serves each
-          declaration's template id.
+          In a feed with a history log one declaration stays active, the head, and its log commits
+          to every snapshot. The publisher or an observer reads it with{" "}
+          <Code>cadf validate --ledger</Code>. Any other party on Canton can check it through
+          explicit disclosure with <Code>--ledger --disclosure</Code>, when the log serves the
+          head's blob and template id. A feed that keeps every declaration active is checked one
+          declaration at a time, the same two ways.
         </Text>
       </Folded>
     </>

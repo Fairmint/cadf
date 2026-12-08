@@ -9,7 +9,7 @@
  * second), and within a snapshot in leaf order. A reader returns published
  * snapshots only, and only their public members.
  */
-import type { CadfItem, PublicationMode } from "../core/types.js";
+import type { CadfItem, DeclarationHistory, PublicationMode } from "../core/types.js";
 
 /** A point in publication order. `leafIndex` -1 is "before the snapshot's first item". */
 export interface FeedPosition {
@@ -48,6 +48,44 @@ export interface PublishedSnapshot {
   items: CadfItem[];
 }
 
+/** One entry of a feed's log (SPEC.md 5.7) with its anchored declaration. */
+export interface PublishedLogEntry {
+  logIndex: number;
+  /** The snapshot the entry is for. */
+  date: string;
+  revision: number;
+  merkleRoot: string;
+  contractId: string;
+  /** The declaration's `history` as created; null for one created before the feed had a log. */
+  history: DeclarationHistory | null;
+  /** False once the publisher advanced past the declaration or archived it. */
+  active: boolean;
+}
+
+/** The ledger details of the head (the last entry's declaration) that its entry does not hold. */
+export interface PublishedLogHead {
+  updateId: string;
+  recordTime: string;
+  mode: PublicationMode;
+  /** As for `PublishedSnapshot.createdEventBlob`; the server applies the full-mode rule. */
+  createdEventBlob: string | null;
+  templateId?: string | null;
+  synchronizerId?: string | null;
+  /** The head's observer parties, when the publisher recorded them. */
+  observers?: string[];
+}
+
+/**
+ * A feed's log through its head: the newest anchored declaration that
+ * carries a `history`. `entries` run from log index 0 to the head's, so
+ * there are `history.size` of them; an entry reserved for a snapshot whose
+ * declaration is not anchored yet is not part of it.
+ */
+export interface PublishedLog {
+  entries: PublishedLogEntry[];
+  head: PublishedLogHead;
+}
+
 export interface PublicFeedReader {
   /** Up to `limit` items after `after` (exclusive), in publication order, published no later than `settledBefore`. */
   itemsAfter(
@@ -69,4 +107,6 @@ export interface PublicFeedReader {
   keyFirstUse(feedId: string): Promise<Map<string, string>>;
   /** Methodology hashes of published snapshots. */
   methodologyHashes(feedId: string): Promise<Set<string>>;
+  /** The feed's log through its head, or null when no declaration with a `history` is anchored yet. */
+  feedLog(feedId: string): Promise<PublishedLog | null>;
 }

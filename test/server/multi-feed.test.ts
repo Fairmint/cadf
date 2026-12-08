@@ -108,10 +108,7 @@ describe("two feeds under one base URL", () => {
       http: httpClient(() => host),
     });
     if (!r.ok) throw new Error(formatReport(r));
-    // The fixture has no released package id yet: that is the only warning.
-    expect(r.findings.filter((f) => f.status === "warn").map((f) => f.check)).toEqual([
-      "discovery",
-    ]);
+    expect(r.findings.filter((f) => f.status === "warn")).toEqual([]);
     expect(r.counts["item.signature"].fail).toBe(0);
     const ids = new Set(
       [

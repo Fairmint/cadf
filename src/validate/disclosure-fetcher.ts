@@ -209,7 +209,7 @@ export function disclosureDeclarationFetcher(
         return {
           status: "rejected",
           reason:
-            "the archive serves no created_event_blob for this declaration, so it cannot be disclosed",
+            "the feed serves no created_event_blob for this declaration, so it cannot be disclosed",
         };
       }
       const command: CheckCommand = {

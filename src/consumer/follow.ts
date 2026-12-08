@@ -1,7 +1,8 @@
 /**
  * `followFeed`: the whole consumer loop behind one object. Each `sync()`
  * reads discovery again (keys rotate), polls the feed from where the last
- * sync stopped, verifies and stores what arrived; `latest()` and `items()`
+ * sync stopped, verifies and stores what arrived (in a feed with a log,
+ * through the log, which must extend every head an earlier sync saw); `latest()` and `items()`
  * read the verified values, and `toJSON()` is the one state to save.
  *
  *     const feed = followFeed(url, { state: saved });
@@ -10,6 +11,7 @@
  *     save(feed.toJSON());
  */
 import type { CadfItem, DiscoveryFeed } from "../core/types.js";
+import type { RecordedHead } from "../validate/log.js";
 import { type Discovery, discover, discoveryUrl, selectFeed } from "./discovery.js";
 import { ConsumerError, type FetchOptions, fetchOf, isJsonObject } from "./http.js";
 import type { PollState } from "./poll.js";
@@ -19,7 +21,7 @@ import { observed, type SyncEvent, type SyncOptions, type SyncResult, syncFeed }
 
 /** Everything a followed feed keeps between runs, as plain JSON (`toJSON`). */
 export interface FollowState {
-  readonly version: 1;
+  readonly version: 2;
   /** The discovery URL it follows; a state is refused for another publisher. */
   readonly discoveryUrl: string;
   /** The feed it follows; null before the first sync chose one. */
@@ -27,7 +29,12 @@ export interface FollowState {
   /** Where the next poll starts; null before the first sync. */
   readonly poll: PollState | null;
   readonly store: ItemStoreState | ItemStoreStateV1;
+  /** Every head of the feed's log seen so far; each later log must extend them (SPEC.md 6, History). */
+  readonly heads: readonly RecordedHead[];
 }
+
+/** Version 1 of the state (0.9 and earlier), which `followFeed` still reads: it recorded no heads. */
+export type FollowStateV1 = Omit<FollowState, "version" | "heads"> & { readonly version: 1 };
 
 export type FollowEvent =
   | SyncEvent
@@ -35,11 +42,11 @@ export type FollowEvent =
 
 export interface FollowOptions
   extends FetchOptions,
-    Pick<SyncOptions, "checkArchive" | "profiles" | "maxPages"> {
+    Pick<SyncOptions, "checkArchive" | "profiles" | "maxPages" | "ledger"> {
   /** The feed to follow. Default: the publisher's only feed (it throws when there are several). */
   feedId?: string;
   /** What `toJSON()` returned last time; omit or null to start from the feed's first item. */
-  state?: FollowState | null;
+  state?: FollowState | FollowStateV1 | null;
   /** Called at each step, for progress display (`SyncEvent`, plus `discovered`). */
   onEvent?: (event: FollowEvent) => void;
 }
@@ -76,11 +83,23 @@ function pollStateOf(value: unknown): PollState | null {
   throw new Error("not a follow state: poll is not { cursor, etag }");
 }
 
+const HEAD_KEYS = ["feed_id", "size", "root", "contract_id", "seen_at"] as const;
+
+function headsOf(value: unknown): RecordedHead[] {
+  if (
+    Array.isArray(value) &&
+    value.every((h) => isJsonObject(h) && HEAD_KEYS.every((k) => typeof h[k] === "string"))
+  )
+    return value as RecordedHead[];
+  throw new Error("not a follow state: heads is not a list of recorded heads");
+}
+
 class Follower implements FollowedFeed {
   feedId: string | null;
   discovery: Discovery | null = null;
   readonly store: ItemStore;
   private poll: PollState | null;
+  private heads: readonly RecordedHead[] = [];
   private readonly url: string;
   private running: Promise<unknown> = Promise.resolve();
 
@@ -97,7 +116,7 @@ class Follower implements FollowedFeed {
       return;
     }
     if (!isJsonObject(state)) throw new Error("not a follow state: not an object");
-    if (state.version !== 1)
+    if (state.version !== 1 && state.version !== 2)
       throw new Error(`unknown follow state version ${String(state.version)}`);
     if (state.discoveryUrl !== this.url)
       throw new Error(`the saved state follows ${String(state.discoveryUrl)}, not ${this.url}`);
@@ -108,6 +127,7 @@ class Follower implements FollowedFeed {
     this.feedId = options.feedId ?? state.feedId;
     this.poll = pollStateOf(state.poll);
     this.store = ItemStore.fromJSON(state.store);
+    this.heads = state.version === 1 ? [] : headsOf(state.heads);
   }
 
   sync(call: { signal?: AbortSignal } = {}): Promise<SyncResult> {
@@ -143,10 +163,13 @@ class Follower implements FollowedFeed {
       ...(options.checkArchive !== undefined ? { checkArchive: options.checkArchive } : {}),
       ...(options.profiles ? { profiles: options.profiles } : {}),
       ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
+      ...(options.ledger ? { ledger: options.ledger } : {}),
       ...(onEvent ? { onEvent } : {}),
+      heads: this.heads,
     });
     this.feedId = feed.feed_id;
     this.poll = result.state;
+    this.heads = result.heads;
     this.discovery = discovery;
     return result;
   }
@@ -161,11 +184,12 @@ class Follower implements FollowedFeed {
 
   toJSON(): FollowState {
     return {
-      version: 1,
+      version: 2,
       discoveryUrl: this.url,
       feedId: this.feedId,
       poll: this.poll,
       store: this.store.toJSON(),
+      heads: [...this.heads],
     };
   }
 }

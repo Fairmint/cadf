@@ -4,7 +4,7 @@
  * a tampered item show up as they would on a live feed.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { ConsumerError, discover, followFeed } from "../../src/consumer/index.js";
+import { ConsumerError, discover, followFeed, isJsonObject } from "../../src/consumer/index.js";
 import { createTestFeed, exampleMethodology, type TestFeed } from "../../src/testing/index.js";
 
 const ONBOARDED = "example.com/companies_onboarded_count";
@@ -82,7 +82,9 @@ describe("createTestFeed", () => {
 
     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
     const result = await followed.sync();
-    const synced = result.items.find((i) => i.raw.item_id === target.item_id);
+    const synced = result.items.find(
+      (i) => isJsonObject(i.raw) && i.raw.item_id === target.item_id,
+    );
     expect(synced?.ok).toBe(false);
     expect(synced?.problems.join("\n")).toMatch(/^signature: bad signature/m);
     expect(followed.items().map((i) => i.item_id)).not.toContain(target.item_id);
@@ -97,8 +99,10 @@ describe("createTestFeed", () => {
     if (!target) throw new Error("no item");
     feed.tamper(target.item_id, (item) => ({ ...item, unit: "usd" }));
     const result = await followFeed(feed.baseUrl, { fetch: feed.fetch }).sync();
-    const synced = result.items.find((i) => i.raw.item_id === target.item_id);
-    expect(synced?.raw.unit).toBe("usd");
+    const synced = result.items.find(
+      (i) => isJsonObject(i.raw) && i.raw.item_id === target.item_id,
+    );
+    expect(isJsonObject(synced?.raw) && synced.raw.unit).toBe("usd");
     expect(synced?.ok).toBe(false);
   });
 

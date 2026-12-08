@@ -1,5 +1,5 @@
 {
-  "spec_version": "0.1",
+  "spec_version": "0.2",
   "publisher": {
     "party_id": "example-publisher::1220<namespace>",
     "display_name": "Example Registry"
@@ -15,7 +15,9 @@
       "archive_url_template": "https://feed.example.com/example-equity/archive/{date}",
       "methodology_url": "https://feed.example.com/methodology/example-equity-0.1",
       "mode": "root",
-      "anchored": true
+      "anchored": true,
+      "history": "log",
+      "log_url": "https://feed.example.com/example-equity/log"
     }
   ],
   "signing_keys": [
@@ -32,6 +34,6 @@
   "declaration_template": {
     "package_name": "cadf-declaration",
     "template": "Cadf.Declaration:CadfDeclaration",
-    "package_id": null
+    "package_id": "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a"
   }
 }
