@@ -11,6 +11,7 @@ import {
   methodologyHashErrors,
   releaseProblems,
 } from "./checks.js";
+import { itemLogErrors } from "./log.js";
 import { checkItemProfile } from "./profiles.js";
 import type { SeenItem, Session } from "./session.js";
 
@@ -43,6 +44,7 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
       id,
       itemDeclarationErrors(item, seen.canonical, decl.snapshot, decl.date),
     );
+    if (feed.history === "log") s.r.expect("item.log", id, itemLogErrors(item, decl.snapshot));
   }
 
   const release = releaseProblems(item);

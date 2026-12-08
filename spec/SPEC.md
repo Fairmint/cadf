@@ -1,4 +1,4 @@
-# Canton Asset Data Feed (CADF) 0.1
+# Canton Asset Data Feed (CADF) 0.2
 
 Status: **draft**. Version 0.x may change incompatibly between minor
 versions. 1.0 freezes the envelope.
@@ -6,15 +6,17 @@ versions. 1.0 freezes the envelope.
 A CADF feed is a set of signed metric observations that one publisher (a
 Canton party) serves over HTTPS. Each daily snapshot of a feed is committed
 on Canton as the Merkle root of its items, so a reader can check any item
-it holds against an onchain declaration.
+it holds against an onchain declaration. Each declaration also commits an
+append-only log of every snapshot root of the feed, so one active
+declaration confirms the feed's whole history.
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 ## 1. Conventions
 
 - **No JSON numbers.** No CADF document (item, feed page, discovery,
-  archive, methodology, profile) contains a JSON number. Quantities, counts,
-  indexes and parameters are **decimal strings**: an optional `-`, digits
+  archive, log, methodology, profile) contains a JSON number. Quantities,
+  counts, indexes and parameters are **decimal strings**: an optional `-`, digits
   with no leading zero, and an optional fraction with no trailing zero, no
   exponent and no `+` (`^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$`). `1600000000`,
   `0.3` and `-12.5` are valid; `1e9`, `0.30` and `+1` are not. Booleans and
@@ -41,7 +43,9 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | Feed | One stream of items, identified by `feed_id` (`^[a-z0-9][a-z0-9._-]{0,127}$`, no colon) |
 | Item | One immutable observation of one metric at one time |
 | Snapshot | The items of one feed for one UTC day and one revision, committed by one declaration |
-| Declaration | The `CadfDeclaration` contract that commits a snapshot's Merkle root on Canton |
+| Declaration | The `CadfDeclaration` contract that commits a snapshot's Merkle root on Canton, and in a feed with a log, the log as of that snapshot |
+| Log | The feed's history log: an RFC 6962 tree over one entry per declaration, in creation order (section 5.7) |
+| Head | In a feed with a log, its newest declaration: active, and its log commits to every earlier one (section 6) |
 | Profile | A versioned vocabulary of metric keys for one asset class (`equity/0.1`) |
 | Methodology | The publisher's versioned configuration: which metrics it publishes, from what, under which release rules. Its hash is in every declaration and item |
 
@@ -266,9 +270,75 @@ leaves, so a path cannot be replayed for another position.
   (`<salt>:<canonical item>`; a padding leaf is `<salt>:`). Every observer
   of the contract can then recompute the root from the contract alone.
 
+### 5.7 History log
+
+A feed that keeps a log (section 6, History) has one log. It holds one entry
+per declaration the publisher creates for the feed, in creation order:
+every snapshot revision, corrections included, and each declaration of a
+snapshot split by audience (section 5.6, full mode). The entry of the
+declaration at `log_index` i is leaf i. A log has at least one entry.
+
+```text
+entry_bytes = UTF-8 of canonical_json({ "as_of": <as_of>, "feed_id": <feed_id>,
+                                        "merkle_root": <root>, "revision": <revision> })
+log_leaf    = SHA-256( 0x00 || entry_bytes )
+```
+
+`as_of` and `feed_id` are the snapshot's, `merkle_root` is its root
+(section 5.4), and `revision` is the snapshot revision as a decimal string
+(`"1"` for the first). The entry has no salt: every member is already
+public in the archive, and a snapshot root reveals nothing of its items.
+Binding the date and revision stops a rebuilt log from moving a root to
+another day or revision.
+
+- **Tree.** The log root over `size` entries is the tree of section 5.4 over
+  their leaf hashes: same node hash, same split, odd leaves never
+  duplicated.
+- **Inclusion path.** An entry's path to a log root has the form of section
+  5.5. A verifier checks its shape against `log_index` and the log size.
+- **Consistency proof.** The proof that the log of size m is a prefix of the
+  log of size n (1 <= m <= n) is the RFC 9162 section 2.1.4 proof (RFC 6962
+  section 2.1.2), written as a JSON array of hashes in the order RFC 9162
+  gives, with no sides. For m = n it is empty. m = 0 is invalid.
+
+A publisher computes the proof `PROOF(m, D[n])` of RFC 9162 section
+2.1.4.1, where `D[n]` is the first n leaf hashes, `D[a:b]` the leaf hashes
+from a (included) to b (excluded), and `MTH` the root of section 5.4:
+
+```text
+PROOF(m, D[n])            = SUBPROOF(m, D[n], true)
+SUBPROOF(m, D[m], true)   = []
+SUBPROOF(m, D[m], false)  = [ MTH(D[m]) ]
+for m < n, k = the largest power of two strictly smaller than n:
+  m <= k: SUBPROOF(m, D[0:k], b) followed by MTH(D[k:n])
+  m >  k: SUBPROOF(m - k, D[k:n], false) followed by MTH(D[0:k])
+```
+
+A verifier holding `first` (the root at size m) and `second` (the root at
+size n) checks `proof` with the algorithm of RFC 9162 section 2.1.4.2, where
+`node` is section 5.4's and `>>=` shifts right by one bit:
+
+```text
+1. Reject unless 1 <= m <= n, and unless first, second and every proof
+   element are 64 lowercase hexadecimal characters (section 1). If m = n:
+   accept iff proof is empty and first = second. If proof is empty: reject.
+2. path = proof, with first prepended when m is a power of two.
+3. fn = m - 1, sn = n - 1. While fn is odd: fn >>= 1, sn >>= 1.
+4. fr = sr = path[0].
+5. For each c in path[1:]:
+     if sn = 0: reject.
+     if fn is odd or fn = sn:
+       fr = node(c, fr); sr = node(c, sr)
+       if fn is even: while fn is even and fn != 0: fn >>= 1, sn >>= 1
+     else:
+       sr = node(sr, c)
+     fn >>= 1, sn >>= 1
+6. Accept iff fr = first, sr = second and sn = 0.
+```
+
 ## 6. Declaration and anchor
 
-A snapshot is committed by creating one `CadfDeclaration` contract with the
+A snapshot is committed by one `CadfDeclaration` contract with the
 publisher as signatory:
 
 | Field | Value |
@@ -277,36 +347,107 @@ publisher as signatory:
 | `observers` | Optional observer parties |
 | `feedId` | `feed_id` |
 | `asOf` | The snapshot's `as_of` |
-| `specVersion`, `profiles` | For example `0.1` and `["equity/0.1"]` |
+| `specVersion`, `profiles` | For example `0.2` and `["equity/0.1"]` |
 | `methodologyHash` | `methodology_sha256` |
 | `mode` | `Root` or `Full` |
 | `merkleRoot` | The root |
 | `items` | Full mode: the entries of section 5.6. Root mode: empty |
 | `signingKeyId` | The key that signs the items |
 | `supersedes` | The contract id of the declaration this one corrects, or none |
+| `history` | In a feed with a log: `size` (log entries, this declaration's included), `root` (the log root, section 5.7) and `previous` (the contract id of the declaration it was created from, none for the feed's first). Otherwise none |
+
+A declaration with a history is entry `size - 1` of its own log, the last
+one: its `log_index` is `size - 1`.
 
 The template is `Cadf.Declaration:CadfDeclaration` in the Daml package
-`cadf-declaration`. Version 0.1.0 has package id
-`16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d`;
-section 15 lists every released version, and a validator accepts only those
-package ids. From version 0.2.0 the template has one nonconsuming choice,
-`CadfDeclaration_Check`, with which any party can confirm a declaration on
-the ledger through explicit disclosure (section 15).
+`cadf-declaration`; section 15 lists every released version, and a
+validator accepts only those package ids. It has three choices:
+`CadfDeclaration_Check` (since 0.2.0, nonconsuming), with which any party
+can confirm a declaration on the ledger through explicit disclosure;
+`CadfDeclaration_Advance` (since 0.3.0, consuming), which archives the
+declaration and creates the next one; and `CadfDeclaration_Extend` (since
+0.4.0, nonconsuming), which creates the next one and leaves the exercised
+one active. A
+publisher creates and exercises under 0.4.0.
 
-The declaration's command id MUST be deterministic for (feed, date,
-revision), so a retried submission cannot create a second declaration. The
-reference library uses `cadf-<feed_id>-<date>-r<revision>`.
+The command that creates a declaration, directly or through either choice,
+MUST have a command id deterministic for (feed, date, revision), so a
+retried submission cannot create a second declaration. The reference
+library uses `cadf-<feed_id>-<date>-r<revision>`.
 
-The publisher MUST NOT archive a declaration. A superseded declaration stays
-active beside its correction. A validator reports a declaration that is no
-longer active.
+**History.** Every anchored snapshot MUST stay confirmable on Canton for the
+life of the feed: an active declaration of the feed is its declaration, or
+carries a log that contains its entry. A feed does this in one of two ways,
+which discovery states (`history`, section 9.1):
 
-Order of operations: compute the root; create the declaration; **stamp**
-each item's `evidence.anchor`; sign each completed item. The anchor is:
+- **Log** (`log`, RECOMMENDED). Every declaration carries `history`. The
+  feed's first declaration is created directly, with size 1 and no
+  `previous`. Every later one is created by exercising a choice on the
+  head, with `next` the new declaration, whose log is the head's log with
+  one entry more (section 5.7) and whose `previous` is the head:
+  - `CadfDeclaration_Advance` archives the head in the same transaction.
+    A consuming exercise shows `next`, items included, to the head's
+    observers, so a publisher advances only when every observer of the head
+    also observes `next`. Root mode carries no items, so a root-mode feed
+    always advances, and keeps one active declaration.
+  - When a full-mode feed drops an observer, the publisher exercises
+    `CadfDeclaration_Extend` instead and SHOULD leave the old head active, as
+    the last declaration the dropped observer observes: the one exception to
+    one active declaration per feed. The dropped observer sees nothing of
+    `next`, still confirms on Canton the snapshots it was shown, and sees no
+    later log. A publisher MAY archive the old head as a separate action of
+    the same transaction; the dropped observer then sees only the archive,
+    and once it is pruned can no longer confirm those snapshots on Canton.
+
+  Each log MUST extend the one before it. A declaration MUST NOT be
+  followed twice, and a publisher MUST NOT create a declaration with a
+  history other than the feed's first except through these choices on the
+  head: two declarations that follow one log are a fork, which a validator
+  fails. The ledger checks the link, the publisher, the feed and the size;
+  it does not check the log root, which validators rebuild (section 12).
+- **Keep active** (`keep-active`). Every declaration has no history and
+  stays active for the life of the feed, as each one's own proof.
+
+A publisher MUST NOT archive a declaration whose snapshot no active
+declaration commits to.
+
+A feed moves from keep active to a log once. Its first
+declaration with a history is created by advancing its newest declaration:
+the log holds an entry for every earlier declaration of the feed, in
+publication order (section 9.2), then the new one. Every earlier
+declaration is then committed by the head, so the publisher MAY archive
+them, and the reference publisher does, each by its own command with a
+command id deterministic for the archived contract
+(`cadf-<feed_id>-archive-<contract id prefix>`).
+
+A proof that one log extends another binds only for someone who holds the
+earlier root. Once earlier declarations are pruned, Canton alone cannot
+show that a rebuilt log did not drop or change a snapshot. Anyone who kept
+an earlier root catches it: an observer or validator that recorded the log
+roots it saw and still sees the later ones (as Certificate Transparency
+monitors do; a root-mode feed serves every head's created-event blob, so
+anyone can), or a consumer whose item's snapshot root is no longer in the
+log. A validator SHOULD record every log root it sees and check every later
+log against them; the reference validator does.
+
+Once a consumed declaration is pruned, Canton no longer holds its record
+time: its root is proven on Canton only to have existed by the head's
+record time, and the item's `anchor.record_time` becomes the publisher's
+statement, confirmable by anyone who recorded it while the declaration was
+on the ledger. In full mode, the pruned declaration's items are no longer
+readable on Canton either; the archive still serves them under the
+visibility rules. A publisher that needs any of this on the ledger for
+good, including proof on Canton alone that no snapshot was dropped, keeps
+its declarations active.
+
+Order of operations: compute the root and, in a feed with a log, the new
+log root; create the declaration (directly, or through a choice on the
+head); **stamp** each item's `evidence.anchor`; sign each completed item.
+The anchor is:
 
 | Member | Meaning |
 | --- | --- |
-| `contract_id`, `update_id`, `record_time` | Of the declaration's create |
+| `contract_id`, `update_id`, `record_time` | Of the declaration's create. In a feed with a log the declaration is later archived; the anchor still names it |
 | `mode` | `root` or `full` |
 | `merkle_root` | The root |
 | `tree_size` | Number of leaves including padding, decimal string |
@@ -351,14 +492,19 @@ Items and declarations are never changed. A correction is a **new snapshot
 revision** for the same date:
 
 - It is a new declaration whose `supersedes` names the contract id of the
-  latest earlier declaration for that date.
+  latest earlier declaration for that date. In a feed with a log it is
+  appended to the log like any declaration: its `history.previous` is the
+  head when it is created, which may be another date's declaration, while
+  `supersedes` still names the declaration it corrects, which may be
+  archived.
 - It contains only the corrected items. Each has a new `item_id`
   (`...:<date>:r<revision>`), the same `as_of`, and `replaces` set to the id
   of the item it corrects (the previous revision's id for that metric and
   dimensions).
 - The effective items for a date are the revision 1 items, each replaced by
   its latest correction. The superseded items stay served and keep
-  verifying against their own declaration.
+  verifying: against their own declaration, and in a feed with a log
+  through the head.
 - A correction passes the same release rule as any other change of the
   metric.
 - Feed pages list supersessions at document level (`supersessions`).
@@ -368,8 +514,10 @@ revision** for the same date:
 All routes are public, read-only and cacheable. A publisher serves them
 under one base URL, which can serve several feeds. The discovery document,
 the methodology versions and the signing keys are the publisher's and are
-served once, at the base URL; each feed's pages, Atom feed and archive are
-under the feed's own path. The reference layout is:
+served once, at the base URL; each feed's pages, Atom feed, archive and log
+are under the feed's own path. Discovery, feed pages, archives, logs and
+methodology files carry `spec_version` `0.2`; a reader refuses any other
+version. The reference layout is:
 
 | Route | Scope | Returns | Schema |
 | --- | --- | --- | --- |
@@ -379,6 +527,8 @@ under the feed's own path. The reference layout is:
 | `/<feed_id>/feed.json` | Feed | A feed page | [`feed.schema.json`](schema/feed.schema.json) |
 | `/<feed_id>/feed.atom` | Feed | The same items as Atom 1.0 | Section 9.3 |
 | `/<feed_id>/archive/<date>` | Feed | Every snapshot of the feed for that date | [`archive.schema.json`](schema/archive.schema.json) |
+| `/<feed_id>/log?start=&limit=` | Feed, with a log | The feed's head and a page of log entries | [`log.schema.json`](schema/log.schema.json) |
+| `/<feed_id>/log/consistency?from=` | Feed, with a log | A consistency proof from an earlier log size to the head's | [`log.schema.json`](schema/log.schema.json) `$defs/consistency` |
 
 Paths are relative to the base URL, for example
 `https://feed.example.com/example-equity/feed.json` for the feed
@@ -386,7 +536,7 @@ Paths are relative to the base URL, for example
 layout the feed ids `keys` and `methodology` are not used.
 
 A consumer starts from the discovery document and MUST take each feed's
-`feed_url`, `atom_url` and `archive_url_template` from it; it MUST NOT
+`feed_url`, `atom_url`, `archive_url_template` and `log_url` from it; it MUST NOT
 construct them from the base URL or the feed id. The layout above is the
 reference layout, which the reference server implements and a publisher
 SHOULD follow; a publisher MAY place the feed routes elsewhere, and the
@@ -399,12 +549,15 @@ items name in `evidence.methodology`.
 
 `/.well-known/canton-asset-feed.json` lists the publisher (party id,
 display name, optional CNS name), the network, every feed the base URL
-serves (its URLs, profiles, mode, whether it is anchored), every signing key ever used with
+serves (its URLs, profiles, mode, whether it is anchored, and `history`:
+`log` or `keep-active`, section 6), every signing key ever used with
 its status and validity, the observer parties, and the declaration template
 (package name, template, and the package id of the release new declarations are created
 under). The pinned id does not exclude other releases: a publisher creates by package name, so
 after an upgrade its earlier declarations keep the release that created them, and a validator
-accepts any release section 15 lists as well as the pinned one. The discovery URL MAY
+accepts any release section 15 lists as well as the pinned one. The reference publisher pins
+0.4.0. A feed with `history` `log` also has `log_url`, the URL of its log document
+(section 9.5); a feed that keeps every declaration active has none. The discovery URL MAY
 also be written to the publisher's CNS entry metadata.
 
 ### 9.2 Feed pages, cursors and `ETag`
@@ -477,16 +630,62 @@ contract is assigned now. A publisher SHOULD NOT reassign a declaration; one
 that does serves the synchronizer it is assigned to now. A checker treats the
 served value as a hint (VERIFY, route B).
 
-These members are not backward compatible for readers. A reader written
-before they were added refuses an archive that carries them, because the
-archive schema allows no other declaration member. `spec_version` stays
-`0.1` and an archive without them is valid to every reader, so a publisher
-MUST NOT serve them until the readers of its feed have upgraded. The
-reference publisher and server serve them only when configured to.
+In a feed with a log, each snapshot also carries:
+
+| Member | Meaning |
+| --- | --- |
+| `declaration.log_index` | The position of the declaration's entry in the log (section 5.7), decimal string. Never changes |
+| `declaration.history` | The declaration's `history` as created: `size`, `root`, and `previous` (a contract id or `null`). `null` for a declaration created without one and committed by a later log (section 6, moving to a log) |
+| `log_proof` | The entry's inclusion in the head's log: `head_size`, `head_root` (the head's `history.size` and `history.root` when the document was served) and `inclusion_path` (section 5.5, for `log_index` in a log of `head_size` entries) |
+| `consistency_proof` | The consistency proof (section 5.7) from the log of `history.previous` (size `history.size - 1`) to this declaration's log; `null` when the declaration has no history, no `previous`, or a `previous` without a history |
+
+A snapshot of a feed that keeps every declaration active has none of them.
+`log_proof` follows the head, so an archive changes with every new head
+even when its own snapshots do not: its `ETag` changes then too.
 
 The created-event blob of a full-mode declaration is served only when all
 its items are public, because the blob carries the items. The archive is
-part of conformance: it MUST be kept for the life of the feed.
+part of conformance: it MUST be kept for the life of the feed, and so MUST
+every entry of the log.
+
+### 9.5 Log
+
+A feed with a log serves its log document at its discovery `log_url`
+(`/<feed_id>/log` in the reference layout). It carries `spec_version`,
+`feed_id`, `publisher` (party id, display name, optional CNS name),
+`network`, `generated_at`, `head` and `entries`:
+
+| Member | Meaning |
+| --- | --- |
+| `head` | The head: `contract_id`, `update_id`, `record_time`, `mode`, `merkle_root`, `history` (`size`, `root`, `previous`), `created_event_blob`, and when known `template_id`, `synchronizer_id` and `observers` (its observer parties) |
+| `entries` | One page of log entries in order, each `{ log_index, as_of, revision, merkle_root, contract_id, active }`: the entry's members (section 5.7), its declaration's contract id, and whether that declaration is still active |
+| `next_start` | Present when more entries follow the page: the `start` of the next one |
+
+`GET <log_url>?start=<i>&limit=<n>` returns the head and the entries from
+index i, oldest first, at most n of them. `start` defaults to 0, and `limit`
+defaults to and is at most 10000, so a daily feed's log is one page for
+decades. A reader follows `next_start` until it is absent and joins the
+pages: together they hold every entry, `head.history.size` of them. Every
+page names the same head; a page with another head means a new head
+arrived, and the reader starts again. A `start` at or past the head's size
+is refused (400).
+
+From the whole log anyone rebuilds it, checks that its root is
+`head.history.root`, and computes any inclusion or consistency proof. The
+head's created-event blob is served under the archive's rule (always in
+root mode; in full mode only when all its items are public): with it, a
+Canton application can reference the feed's whole history in its own
+transactions through explicit disclosure, and any party can check the head
+(section 12). The response carries a strong `ETag`, which changes with
+every new head.
+
+`GET <log_url>/consistency?from=<m>`, for m from 1 to the head's size,
+returns `{ from, to, head_root, proof }`: `to` and `head_root` are the
+head's `history.size` and `history.root`, and `proof` is the consistency
+proof from size m to size `to` (section 5.7). A reader that recorded a head
+(m, r) checks that the current log extends it without reading the entries:
+the proof verifies from r to `head_root`. Another m is refused (400). The
+response carries a strong `ETag`.
 
 ## 10. Methodology
 
@@ -540,25 +739,38 @@ See [`profiles/TEMPLATE.md`](profiles/TEMPLATE.md).
    shape against `leaf_index` and `tree_size`.
 4. Verify `signature` with the key named by `key_id` from discovery or
    `/keys/<key_id>`.
-5. Optionally, confirm on the ledger that the declaration (`contract_id`) is
-   active and names the same root, methodology hash and signing key id:
-   with Ledger API read access as the publisher or an observer, by reading
-   it; or as any party on a participant connected to the same synchronizer,
-   by exercising `CadfDeclaration_Check` with the archive's created-event
-   blob as a disclosed contract (section 15).
+5. In a feed with a log, from the archive and the log document: the
+   entry built from the item's `feed_id`, `as_of`, revision (from its
+   `item_id`, section 3.1) and `anchor.merkle_root` is the entry at the
+   snapshot's `log_index`, and its `log_proof` path folds to the head's
+   `history.root` (section 5.7). A validator also
+   rebuilds the log from the log document, and checks that it extends every
+   log root it recorded before (section 6, History).
+6. Optionally, confirm on the ledger the declaration that commits the
+   item, by reading it with Ledger API read access as the publisher or an
+   observer, or, as any party on a participant connected to the same
+   synchronizer, by exercising `CadfDeclaration_Check` with its created-event
+   blob as a disclosed contract (section 15). In a feed with a log that
+   declaration is the head: it is active and holds the served log root and
+   size, publisher and feed. The item's own declaration being archived is
+   then not a failure; an archived declaration whose entry no active
+   declaration's log contains is. In a feed that keeps every declaration
+   active, it is the item's own declaration (`contract_id`): it is active and
+   names the same root, methodology hash and signing key id.
 
 The reference validator runs these checks, and the feed, archive and
 declaration checks, against a served feed:
 
 ```text
-cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--ledger [--disclosure]] [--json]
+cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--state <file>] [--ledger [--disclosure]] [--json]
 ```
 
 It exits 0 when every check passes, 1 when one fails and 2 on a usage error.
-`--since start` walks the whole history. `--ledger` adds step 5 as a reader
-of the declarations; `--ledger --disclosure` adds it as any party, through
-explicit disclosure. The package README lists the `CADF_LEDGER_*`
-environment variables they read.
+`--since start` walks the whole history. `--state` names a file where it
+records every head it sees and against which it checks the next run's
+logs. `--ledger` adds step 6 as a reader of the declarations; `--ledger
+--disclosure` adds it as any party, through explicit disclosure. The
+package README lists the `CADF_LEDGER_*` environment variables they read.
 
 [`VERIFY.md`](VERIFY.md) states every check in full, including the
 snapshot, declaration and release-rule checks, and how a reviewer with
@@ -573,14 +785,23 @@ access to the publisher's records recomputes a value.
 | Held values | Repeat value, `value_as_of` and `released_at` of the last release (4.2) |
 | Correction ids | Same id with `:r<revision>`, `replaces` names the corrected id (3.1, 8) |
 | Numbers | Decimal strings everywhere; no JSON numbers in any document (1) |
+| Log entry | Canonical JSON of `as_of`, `feed_id`, `merkle_root`, `revision`, unsalted, leaf prefix 0x00 (5.7) |
+| Log scope | One log per feed, one entry per declaration in creation order, corrections and audience splits included (5.7) |
+| Consistency proof | RFC 9162 2.1.4, an unsided array of hashes; empty for equal sizes; size 0 invalid (5.7) |
+| Archiving | One active declaration per feed through `CadfDeclaration_Advance` (RECOMMENDED), or every declaration kept active; never archive a declaration no active one commits to (6) |
+| Dropped observer | A full-mode feed uses `CadfDeclaration_Extend` and keeps the old head active as that observer's last declaration (6) |
+| Finding the head | Discovery `log_url`, then the log document's `head` (9.1, 9.5) |
+| Archive log proofs | Inclusion into the current head, served at request time; consistency from the previous declaration's log, fixed (9.4) |
 
 ## 14. Test vectors
 
 [`../vectors/`](../vectors/) holds canonical JSON cases, Merkle trees of 0
 to 9 leaves with every inclusion path, a padded root-mode snapshot with
 signed items under a published test key (and non-canonical base64
-encodings of its signature and key, to reject), and a correction. A
-conforming implementation reproduces all of them.
+encodings of its signature and key, to reject), a correction, and history
+logs: entry bytes and leaves, the root and every inclusion path at each
+size, every consistency proof between sizes, and logs and proofs to reject.
+A conforming implementation reproduces all of them.
 
 ## 15. Reference contract
 
@@ -588,15 +809,22 @@ The declaration of section 6 is the template `Cadf.Declaration:CadfDeclaration` 
 package `cadf-declaration` (source in [Fairmint/cadf `daml/`](https://github.com/Fairmint/cadf/tree/main/daml), Apache-2.0). It depends only on
 `daml-prim` and `daml-stdlib`. Its `ensure` clause refuses a create unless
 `feedId` is non-empty, `methodologyHash` and `merkleRoot` are each 64 lowercase hexadecimal
-characters, `items` is empty in `Root` mode and non-empty in `Full` mode.
+characters, `items` is empty in `Root` mode and non-empty in `Full` mode, and `history` is
+none or has a `size` of at least 1 and a `root` of 64 lowercase hexadecimal characters.
 
 | Version | Daml SDK | LF target | DAR | SHA-256 | Package id |
 | --- | --- | --- | --- | --- | --- |
 | 0.1.0 | 3.4.11 | 2.1 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
 | 0.2.0 | 3.4.11 | 2.1 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
+| 0.3.0 | 3.4.11 | 2.1 | `cadf-declaration-0.3.0.dar` | `190fcf59f6a62c13eb3607e4b355b381f7fe363709a2cb8de26e91007939b70b` | `61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7` |
+| 0.4.0 | 3.4.11 | 2.1 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
 
-Version 0.1.0 has no choice. Version 0.2.0 adds one and changes nothing else; it is a smart
-contract upgrade of 0.1.0, so a declaration created under 0.1.0 can be exercised through 0.2.0:
+0.3.0 was superseded by 0.4.0 before this text listed it: do not vet it. It is listed so that a
+validator recognizes a declaration created under it.
+
+Each version is a smart contract upgrade of the one before, so a declaration created under an
+earlier version can be exercised through a later one. Version 0.1.0 has no choice. Version 0.2.0
+adds the check and changes nothing else:
 
 ```daml
 nonconsuming choice CadfDeclaration_Check : CadfDeclaration
@@ -609,14 +837,16 @@ nonconsuming choice CadfDeclaration_Check : CadfDeclaration
 
 Any party can exercise it as `checker` and gets the declaration's fields back; it creates,
 archives and changes nothing. A party that is not a stakeholder can see the contract only
-through explicit disclosure: it submits the exercise with the archive's `created_event_blob`
-(and, when served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed
-contract. The exercise pins the package id of a released version with the choice (0.2.0): it
-names the template by package name and sends that package id as its package selection
+through explicit disclosure: it submits the exercise with the served `created_event_blob` (of
+the log document's head, or of the archive's declaration in a feed that keeps every declaration
+active; and, when served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed
+contract. The exercise pins the package id of the newest released version with the choice
+(0.4.0): a declaration with a history cannot be exercised through 0.2.0, which has no such field.
+It names the template by package name and sends that package id as its package selection
 preference (the package-id template id in commands is deprecated in Canton 3.x). The choice that
 runs is then the released one above, not whichever vetted package named `cadf-declaration` the
-participants prefer; under smart contract upgrades a declaration created under 0.1.0 is
-exercised through it. The checker confirms that the exercised event reports that package, which
+participants prefer; under smart contract upgrades a declaration created under any earlier
+version is exercised through it. The checker confirms that the exercised event reports that package, which
 also catches a participant that ignores the preference. The check's package says nothing of
 the package that created the declaration: only a sent `template_id` makes the ledger confirm
 that. The
@@ -625,12 +855,44 @@ publisher's participant, which confirms as the signatory's, refuses the exercise
 declaration is active. A successful check therefore shows that the declaration exists, is
 active at that point and holds the returned fields. Each check is a transaction that the
 checker's participant pays traffic for; the publisher, an informee, sees which party checked.
-The participants of the checker and of the publisher must vet a version with the choice;
-observers are not informees of a check.
+The participants of the checker and of the publisher must vet the pinned version; observers are
+not informees of a check.
+
+Version 0.3.0 adds the trailing optional field `history` (type `History`: `size : Int`,
+`root : Text`, `previous : Optional (ContractId CadfDeclaration)`), its `ensure` rule, and the
+consuming choice `CadfDeclaration_Advance`. Version 0.4.0 adds the nonconsuming choice
+`CadfDeclaration_Extend`. Both choices apply the same check:
+
+```daml
+choice CadfDeclaration_Advance : ContractId CadfDeclaration
+  with
+    next : CadfDeclaration
+  controller publisher
+  do
+    assertFollows self this next
+    create next
+
+nonconsuming choice CadfDeclaration_Extend : ContractId CadfDeclaration
+  with
+    next : CadfDeclaration
+  controller publisher
+  do
+    assertFollows self this next
+    create next
+```
+
+`assertFollows` refuses a `next` with another publisher or feed, with no history, or whose
+`history.previous` is not the declaration exercised; when that declaration has a history, `next`'s
+`size` must be one more. A declaration without a history can be followed by a log of any size,
+which is how a feed moves to a log (section 6). The ledger checks nothing else: not the log root,
+and not that a feed has one chain, since the publisher as sole signatory can create a
+declaration with a history directly. Validators check both (section 12).
 
 The build is reproducible: `dpm build` of this source with the SDK above gives these bytes. A
 validator recognizes a declaration by these package ids and the template name. A publisher
 creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
-bindings. Each participant that hosts the publisher or an observer must vet the DAR before the
-first declaration; a publisher that wants its declarations checked by disclosure vets 0.2.0, the
-package a check names.
+bindings. Each participant that hosts the publisher or an observer must vet 0.4.0 before the
+first declaration created or exercised under it: an observer is an informee of the advance that
+archives a declaration it observes and of the create of the next one. A publisher creates and
+exercises with 0.4.0 as its package selection preference, which is also the package a check
+names.

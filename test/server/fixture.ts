@@ -112,7 +112,6 @@ export async function publishedFeed(feedId?: string): Promise<FeedFixture> {
     feedTitle: "Example Registry equity aggregates",
     mode: "root",
     observers: [],
-    declarationPackageId: null,
     configuredKeys: [],
     pageSize: 500,
     settleSeconds: 120,

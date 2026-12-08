@@ -46,12 +46,16 @@ the request's `If-None-Match` header (`request.headers.get("if-none-match")`):
 | `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
 | `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
 | `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date, ifNoneMatch)` |
+| `/<feed_id>/log?start=&limit=` | One feed with a log | `logResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/log/consistency?from=` | One feed with a log | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
 
 A handler throws `FeedHttpError`; `feedErrorResponse(error)` maps it to the same JSON body. A
 malformed request is a 400: `invalid_date` (an archive date that is not a calendar date),
-`invalid_cursor`, `invalid_limit` (not an integer from 1 to `MAX_PAGE_SIZE`), or, from the router,
-`invalid_path` (a malformed percent-encoding or methodology name). `parseFeedQuery` and
-`isMethodologyName` are the router's checks, for a host that validates with its own schema.
+`invalid_cursor`, `invalid_limit` (not an integer from 1 to `MAX_PAGE_SIZE`, or to
+`MAX_LOG_PAGE_SIZE` for a log page), `invalid_start` (a log page past the log), `invalid_from` (a
+consistency size not from 1 to the head's), or, from the router, `invalid_path` (a malformed
+percent-encoding or methodology name). `parseFeedQuery`, `parseLogQuery` and `isMethodologyName`
+are the router's checks, for a host that validates with its own schema.
 
 A feed-scoped handler answers 404 `feed_not_found` for a feed id the host does not serve. Every
 feed of a host shares its base URL, network, publisher, observers and declaration package id; a
@@ -148,9 +152,11 @@ answer), so it leaves them out too. To see them, or a preview's values
 
 Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`. A
 durable `Store` must also make each `saveStep` an atomic insert-if-absent followed by a compare (one
-`INSERT ... ON CONFLICT DO NOTHING` and a read back, not a read then an insert). As a last guard,
-the publisher refuses to finish a snapshot whose decision and computed values name different
-methodologies, which only overlapping runs produce, before anything is anchored.
+`INSERT ... ON CONFLICT DO NOTHING` and a read back, not a read then an insert), and each
+`appendLog` one atomic write that fails unless the log still has the size the writer read (see
+[History log](#history-log)). As a last guard, the publisher refuses to finish a snapshot whose
+decision and computed values name different methodologies, which only overlapping runs produce,
+before anything is anchored.
 
 A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
 example as one indexed query on the step each snapshot reached. With it, a run reads only the days
@@ -195,7 +201,8 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
 - each item has a new id ending in `:r<revision>` ([SPEC 3.1](../spec/SPEC.md#31-item-ids)) and
   names the item it corrects in `replaces`;
 - its declaration names, in `supersedes`, the declaration it supersedes;
-- the original stays published in the archive and keeps verifying against its own declaration;
+- the original stays published in the archive and keeps verifying against its own declaration
+  and, in a feed with a log, its entry in the log (the correction is a later entry);
 - the corrected values pass the same release rule as any other change.
 
 In the reference library a person files a correction request naming a date and the series to
@@ -222,12 +229,52 @@ than abandoned. An unfinished correction resumes only with the same series.
 ### Anchoring on Canton
 
 `CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication
-period: before every create it lists the publisher's active declarations
+period: before every write it lists the publisher's active declarations
 (`DeclarationLedgerApi.getActiveContracts`, which must return the complete set, for example from the
 streaming active-contracts endpoint, not a list capped by the node) and reads the update of each
-one for the same feed and `as_of`. The updates of the declarations a correction supersedes are not
-read, so a correction anchors after the participant pruned them. Any other declaration of that day
-must still have a readable update, which holds within the deduplication or retry window.
+one the command could have created: one for the same feed and `as_of`, or one whose `history`
+names the declaration it advances from. So a reply lost after an advance is recovered: the current
+declaration is gone, and its successor shows the command id. The updates of the current
+declaration and of the declarations a correction supersedes are not read, so a declaration anchors
+after the participant pruned them. Any other candidate must still have a readable update, which
+holds within the deduplication or retry window. Every command prefers the newest
+`cadf-declaration` release (`CADF_DECLARATION_PACKAGE_ID`); the publisher's participant and every
+observer's must vet it.
+
+## History log
+
+By default (`PublisherConfig.history` `"log"`) a feed keeps one active declaration that commits
+to every snapshot so far ([SPEC 6, History](../spec/SPEC.md#6-declaration-and-anchor)). Each declaration's
+`history` holds the size and root of a log with one entry per declaration, corrections included,
+in the order they were anchored.
+
+- A feed's first declaration is a plain create with a log of one entry.
+- Every later declaration exercises `CadfDeclaration_Advance` on the current one, which archives it
+  and creates the next in one transaction. A full-mode feed that drops an observer exercises
+  `CadfDeclaration_Extend` instead and leaves the current declaration active, the last one that
+  observer sees.
+- A feed whose declarations predate the log (they have no `history`) moves into one on its next
+  snapshot: the log takes every earlier snapshot in publication order, the new declaration
+  advances the newest of them, and the others are then archived, each with its own command id
+  (`cadf-<feed_id>-archive-<contract id prefix>`). A full-mode one whose observers the new
+  declaration lacks stays active.
+
+The snapshot's log position is reserved in the store and saved as its `log` step before anything
+is submitted, so a resumed run sends the same command. The log has one writer per feed:
+`Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
+an earlier one holds a position it has not anchored. A correction left unfinished with its position
+reserved therefore runs before any later day.
+
+`"keep-active"` keeps every declaration active with no `history`, which the specification still
+allows. It applies only to a feed that has no log yet.
+
+The server's `ServingConfig.history` must match the publisher's (default `"log"`). A feed with a
+log lists `history` and `log_url` in discovery and serves `/<feed_id>/log`: the head and every
+entry, read from `PublicFeedReader.feedLog` (`MemoryFeedReader.fromStore` reads it from the
+store). Each archive snapshot gets its `log_index`, `history` and `consistency_proof`, and a
+`log_proof` computed against the current head when it is served, so an archive's `ETag` changes
+with every new head. A log that does not rebuild to its head's root is never served: the log and
+archive routes answer 503 `log_unavailable`. A `keep-active` feed answers 404 `log_not_found`.
 
 ## Methodology changes
 

@@ -9,6 +9,6 @@ dependencies:
   - daml-stdlib
   - daml-script
 data-dependencies:
-  - ../.daml/dist/cadf-declaration-0.3.0.dar
+  - ../.daml/dist/cadf-declaration-0.4.0.dar
 build-options:
   - --target=2.1

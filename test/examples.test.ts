@@ -12,6 +12,7 @@ it("examples/publish-and-serve.ts publishes, serves and verifies a week of a fee
   try {
     await import("../examples/publish-and-serve.js");
     expect(log).toHaveBeenCalledWith("7 of 7 items verified");
+    expect(log).toHaveBeenCalledWith("history log: 7 snapshots, verified");
     const rows = table.mock.calls[0]?.[0] as { metric: string; value: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]?.metric).toBe("example.com/widgets_count");

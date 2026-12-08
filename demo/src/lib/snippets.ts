@@ -79,7 +79,12 @@ export function cliCommands(rawBaseUrl: string, feedId: string | null): string {
   return `# Every check, from the first item ever published (exit code 0 when all pass)
 npx @fairmint/cadf validate ${baseUrl}${feed} --since start
 
-# Also check each declaration on Canton: needs a Ledger JSON API token that acts as
+# Run on a schedule with a state file: it records each log head seen, and a later log
+# that does not extend them fails (the publisher rebuilt its history)
+npx @fairmint/cadf validate ${baseUrl}${feed} --state cadf-heads.json
+
+# Also check the feed on Canton: its head, whose log commits to every snapshot (or each
+# declaration, in a feed without a log). Needs a Ledger JSON API token that acts as
 # the publisher or an observer party of the declarations
 CADF_LEDGER_JSON_API_URL=https://ledger.example.com \\
 CADF_LEDGER_TOKEN="$LEDGER_TOKEN" \\
@@ -87,7 +92,7 @@ CADF_LEDGER_READ_AS="$YOUR_PARTY_ID" \\
 npx @fairmint/cadf validate ${baseUrl}${feed} --since start --ledger
 
 # Or as any party on Canton, through explicit disclosure: needs a
-# token that acts as your party, and the archive to serve each declaration's template id
+# token that acts as your party, and the feed to serve the head's blob and template id
 CADF_LEDGER_JSON_API_URL=https://ledger.example.com \\
 CADF_LEDGER_TOKEN="$LEDGER_TOKEN" \\
 CADF_LEDGER_ACT_AS="$YOUR_PARTY_ID" \\

@@ -1,7 +1,7 @@
 /**
  * A fake publisher for the consumer tests, built from the spec's example
  * documents and the test vectors only (synthetic data, never a live feed):
- * the example discovery, methodology and archive, and a feed whose items a
+ * the example discovery, methodology, archive and log, and a feed whose items a
  * test sets, paged by `pageSize` with `next` cursors, strong `ETag`s and
  * `304 Not Modified`. Every request is logged. A test can also fail a path,
  * hide the ETag or add unsigned supersessions. The demo's tests use it too.
@@ -11,8 +11,9 @@ import type { FetchLike, FetchResponse, JsonObject } from "../../src/consumer/in
 import { sha256Hex, utf8 } from "../../src/core/bytes.js";
 import { canonicalize, type JsonValue, parseStrictJson } from "../../src/core/canonical-json.js";
 import { itemLeafHash, signItem } from "../../src/core/item.js";
+import { consistencyProof, logLeafHash } from "../../src/core/log.js";
 import { ed25519SeedSigner } from "../../src/core/signing.js";
-import type { CadfItem } from "../../src/core/types.js";
+import type { CadfItem, LogDocument } from "../../src/core/types.js";
 
 export const BASE = "https://feed.example.com";
 
@@ -69,6 +70,8 @@ export interface FakePublisher {
     discovery: JsonObject;
     methodology: JsonObject | string;
     archive: JsonObject;
+    /** The feed's log document (`/example-equity/log`). */
+    log: JsonObject;
     items: JsonObject[];
     pageSize: number;
     /** Served path to a raw body that replaces the route's own. */
@@ -104,11 +107,31 @@ function document(
   });
 }
 
+/** The consistency document of `log` from `from` entries, as the reference server builds it. */
+function consistencyOf(log: JsonObject, from: number): JsonObject {
+  const doc = log as unknown as LogDocument;
+  const leaves = doc.entries.map((e) =>
+    logLeafHash({
+      feedId: doc.feed_id,
+      asOf: e.as_of,
+      revision: e.revision,
+      merkleRoot: e.merkle_root,
+    }),
+  );
+  return {
+    from: String(from),
+    to: String(leaves.length),
+    head_root: doc.head.history.root,
+    proof: consistencyProof(leaves, from, leaves.length),
+  };
+}
+
 export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublisher {
   const model: FakePublisher["model"] = {
     discovery: example("discovery.json"),
     methodology: example("methodology.json"),
     archive: example("archive.json"),
+    log: example("log.json"),
     items,
     pageSize: 2,
     raw: new Map(),
@@ -137,13 +160,17 @@ export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublish
         );
       case "/example-equity/archive/2026-12-31":
         return serve(canonicalize(model.archive));
+      case "/example-equity/log":
+        return serve(canonicalize(model.log));
+      case "/example-equity/log/consistency":
+        return serve(canonicalize(consistencyOf(model.log, Number(u.searchParams.get("from")))));
       case "/example-equity/feed.json": {
         const since = u.searchParams.get("since") ?? "start";
         const from = since === "start" ? 0 : Number(since.replace(/^i/, ""));
         const page = model.items.slice(from, from + model.pageSize);
         const to = from + page.length;
         const body = canonicalize({
-          spec_version: "0.1",
+          spec_version: "0.2",
           feed_id: "example-equity",
           publisher: example("feed.json").publisher as JsonValue,
           network: "devnet",

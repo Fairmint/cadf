@@ -3,7 +3,8 @@
 CADF is an open standard for publishing aggregate metrics about assets on Canton (shares
 outstanding, holder counts, valuations and the like) so that anyone can check them. Each daily
 snapshot is signed by the publisher and committed on Canton as the Merkle root of its items, in a
-`CadfDeclaration` contract.
+`CadfDeclaration` contract. Each declaration also carries the root of the feed's history log, which
+holds every snapshot so far, so one active declaration per feed commits to its whole history.
 
 A **publisher** serves its feed over plain HTTPS. A **consumer** reads it and verifies every item
 without trusting the server: the Ed25519 signature, the item's inclusion in the snapshot root, and
@@ -114,10 +115,12 @@ The example has a complete source in about 15 lines.
 
 ### Anchor on Canton
 
-`CantonDeclarationLedger` (`@fairmint/cadf/canton`) creates one `CadfDeclaration` per snapshot as
-the publisher party. It takes the three Ledger JSON API v2 calls it makes as a structural type
-(`DeclarationLedgerApi`), so any client works and the package depends on no Canton SDK. A retried
-run never creates a second declaration.
+`CantonDeclarationLedger` (`@fairmint/cadf/canton`) anchors each snapshot as a `CadfDeclaration`
+as the publisher party: the feed's first declaration is created, and each later one advances the
+current one, so the feed keeps one active declaration over a log of every snapshot
+([Operating, "History log"](docs/operating.md#history-log)). It takes the three Ledger JSON API v2
+calls it makes as a structural type (`DeclarationLedgerApi`), so any client works and the package
+depends on no Canton SDK. A retried run never creates a second declaration.
 
 <!-- prelude
 import type { DeclarationLedgerApi } from "@fairmint/cadf/canton";
@@ -131,7 +134,8 @@ const ledger = new CantonDeclarationLedger({ api: ledgerJsonApi, publisherParty 
 ```
 
 The client must forward the `transactionFormat` the submit passes, which asks for the
-created-event blob.
+created-event blob, and the `packageIdSelectionPreference`, which picks the `cadf-declaration`
+release that has the history log.
 
 ### Run the feed job
 
@@ -167,12 +171,13 @@ contract are in [`docs/operating.md`](docs/operating.md#the-job).
 ## Validate a feed
 
 The `cadf validate` command checks a live feed against the spec: discovery, the newest page and a
-walk from it, the Atom feed, the archives, the methodology, every item's signature and inclusion
-proof, and the profile rules.
+walk from it, the Atom feed, the archives, the history log, the methodology, every item's signature
+and inclusion proof, and the profile rules.
 
 ```sh
-npx @fairmint/cadf validate <base-url> [--ledger [--disclosure]] [--since <cursor>] [--date <YYYY-MM-DD>]...
-    [--feed <feed_id>] [--profile <profile.json>]... [--max-pages <n>] [--json] [--verbose]
+npx @fairmint/cadf validate <base-url> [--state <file>] [--ledger [--disclosure]] [--since <cursor>]
+    [--date <YYYY-MM-DD>]... [--feed <feed_id>] [--profile <profile.json>]... [--max-pages <n>]
+    [--json] [--verbose]
 ```
 
 `<base-url>` is where the discovery document is served
@@ -181,13 +186,14 @@ when any fails, and 2 on a usage error.
 
 | Option | Effect |
 | --- | --- |
+| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing and updated with each head this run verified. Use the same file on every scheduled run |
 | `--since <cursor>` | Also walk the feed from this cursor to the end; `--since start` walks the whole history (SPEC 9.2) |
 | `--date <YYYY-MM-DD>` | Also check this archive date (repeatable) |
 | `--feed <feed_id>` | Only this feed of the discovery document |
 | `--profile <file>` | An extra `profile.json` (repeatable) |
 | `--max-pages <n>` | Page limit per walk (default 1000) |
-| `--ledger` | Also check each declaration on Canton through the Ledger JSON API v2, reading it as the publisher or an observer (VERIFY route A) |
-| `--disclosure` | With `--ledger`: check as any party instead, by exercising `CadfDeclaration_Check` with the served blob as a disclosed contract (VERIFY route B). One transaction per declaration |
+| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A). In a feed with a log: the head is active with the log's root and size, no other active declaration forks the log, and each snapshot's entry is in the head's log. In a feed that keeps every declaration active: each declaration |
+| `--disclosure` | With `--ledger`: check as any party instead, by exercising `CadfDeclaration_Check` with the served blob as a disclosed contract (VERIFY route B). One transaction per head, or per declaration in a feed without a log; no fork check |
 | `--json` | Print the report as JSON |
 | `--verbose` | List passed checks too |
 
@@ -207,24 +213,27 @@ when any fails, and 2 on a usage error.
 Checking by disclosure (`--disclosure`):
 
 - Any party on a participant connected to the declarations' synchronizer can check, provided that
-  participant and the publisher's both vet cadf-declaration 0.2.0, the package the check runs.
+  participant and the publisher's both vet cadf-declaration 0.4.0, the package the check runs.
 - Each check is a transaction, and the publisher's participant sees which party checked.
-- If the publisher's participant has not vetted 0.2.0, Canton refuses the check and each
-  declaration is reported as not checked.
-- The declaration's package is confirmed only when the archive serves `template_id`. A publisher
-  turns that on once its readers run `@fairmint/cadf` 0.7.0 or later (SPEC 9.4), with two
-  settings: `PublisherConfig.serveDisclosureReference` writes the members into the archived
-  object, and `ServingConfig.serveDisclosureReference` serves them at `/archive/<date>`. Set both:
+- If the publisher's participant has not vetted 0.4.0, Canton refuses the check and the head (or
+  each declaration) is reported as not checked.
+- A disclosure check confirms only an active declaration: the publisher's participant refuses one
+  of a declaration that was advanced. In a feed with a log that is the head, served in the log
+  document; the head's log covers every earlier snapshot.
+- The declaration's package is confirmed only when the feed serves `template_id`. A publisher
+  turns that on with two settings: `PublisherConfig.serveDisclosureReference` writes the members
+  into the archived object, and `ServingConfig.serveDisclosureReference` serves them. Set both:
   readers get only what the serving setting serves.
 
 A publisher can validate its own feed on a schedule and keep the report, for example in GitHub
-Actions:
+Actions (keep a `--state` file between runs, for example in a cache or an artifact, to catch a
+rebuilt history):
 
 ```yaml
 - uses: actions/setup-node@v7
   with:
     node-version: '24'
-- run: npx --yes @fairmint/cadf@0.7.0 validate "$FEED_URL" --since start --json > cadf-report.json
+- run: npx --yes @fairmint/cadf@0.10.0 validate "$FEED_URL" --since start --json > cadf-report.json
   env:
     FEED_URL: https://feeds.example.com/cadf
 ```
@@ -241,13 +250,13 @@ no Node built-in.
 | `@fairmint/cadf` | The consumer (same as `/consumer`) |
 | `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`). Browser-safe |
 | `@fairmint/cadf/testing` | `createTestFeed`: an example feed served in memory, for testing a consumer offline. Browser-safe (its optional local server needs Node.js) |
-| `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, Ed25519 item signing, key ids and the document types. Browser-safe |
+| `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, the history log's leaves and consistency proofs, Ed25519 item signing, key ids and the document types. Browser-safe |
 | `@fairmint/cadf/publisher` | The methodology, the adapter interfaces, the snapshot run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters, and the metric-source kit |
 | `@fairmint/cadf/rules` | The release-rule engine: schedules, lag, rounding, never decrease, holdout, max share, minimum contributors, freeze |
 | `@fairmint/cadf/server` | The public routes (SPEC 9): `createFeedHandler`, the router and each handler, for one or several feeds under one base URL |
 | `@fairmint/cadf/canton` | `CantonDeclarationLedger`: anchors each snapshot as a `CadfDeclaration` through any Ledger JSON API v2 client |
 | `@fairmint/cadf/runtime` | The feed job (`runJob`), `AlertSink` and `logAlertSink`, operator freezes, and the correction-request check |
-| `@fairmint/cadf/validate` | The document schemas, the item, snapshot and declaration checks, the ledger fetchers and `validateFeed` |
+| `@fairmint/cadf/validate` | The document schemas, the item, snapshot, log and declaration checks, the ledger fetchers and `validateFeed` |
 | `@fairmint/cadf/daml-js` | The `cadf-declaration` DAR's Daml JS bindings (CommonJS), for tools that read contracts through `@daml/types` (optional peer dependencies) |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |
 
@@ -261,8 +270,8 @@ byte-identical.
 | --- | --- |
 | [`spec/SPEC.md`](spec/SPEC.md) | The specification (0.x draft) |
 | [`spec/VERIFY.md`](spec/VERIFY.md) | How anyone checks an item, a snapshot, a declaration and the release rules |
-| [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.1/` |
-| [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction) |
+| [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, log, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.2/` |
+| [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction, history log) |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
 | [`docs/`](docs/) | Guides for consuming and operating a feed (informative) |
 | [`src/`](src/), [`examples/`](examples/) | The `@fairmint/cadf` SDK and CLI, and runnable examples |

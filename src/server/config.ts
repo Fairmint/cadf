@@ -4,10 +4,12 @@
  * only: a party id, a display name, URLs, public keys. The host reads it from
  * its own configuration; nothing here is hardcoded.
  */
-import type { Network, PublicationMode, SigningKey } from "../core/types.js";
+import type { HistoryMode, Network, PublicationMode, SigningKey } from "../core/types.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
 export const MAX_PAGE_SIZE = 1000;
+/** Largest page of `/<feed_id>/log` entries, and the default (SPEC.md 9.5). */
+export const MAX_LOG_PAGE_SIZE = 10_000;
 export const DEFAULT_SETTLE_SECONDS = 120;
 
 /**
@@ -23,8 +25,18 @@ export interface ServingConfig {
   feedTitle: string;
   mode: PublicationMode;
   observers: string[];
-  /** Package id of the vetted `cadf-declaration` DAR, or null before it is released. */
-  declarationPackageId: string | null;
+  /**
+   * Package id of the `cadf-declaration` release new declarations are created
+   * under. Default: the newest release (`DECLARATION_PACKAGE_ID`), which the
+   * reference publisher pins.
+   */
+  declarationPackageId?: string;
+  /**
+   * `log` (the default, as the publisher's) when the feed keeps a history log
+   * and serves `/<feed_id>/log`; `keep-active` when it keeps every declaration
+   * active. It must match the publisher's `history`.
+   */
+  history?: HistoryMode;
   /** Keys listed in configuration (retired keys, or keys not held by the active signer). */
   configuredKeys: SigningKey[];
   /** Largest `since` page served, from 1 to `MAX_PAGE_SIZE`. The newest page always holds the whole newest snapshot. */
@@ -136,7 +148,7 @@ export function publisherUrls(base: string) {
 
 /**
  * Every public URL of one feed: the publisher-wide ones, and the feed page,
- * Atom feed and archive under `<base>/<feed_id>/` (SPEC.md 9). Consumers take
+ * Atom feed, archive and log under `<base>/<feed_id>/` (SPEC.md 9). Consumers take
  * these from the discovery document and never build them.
  */
 export function feedUrls(base: string, feedId: string) {
@@ -147,5 +159,6 @@ export function feedUrls(base: string, feedId: string) {
     atom: `${root}/feed.atom`,
     archiveTemplate: `${root}/archive/{date}`,
     archive: (date: string) => `${root}/archive/${date}`,
+    log: `${root}/log`,
   };
 }

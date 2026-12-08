@@ -43,11 +43,16 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(released).toContain(bindings.packageId);
   });
 
-  it("has Archive, the check and the advance as its only choices", () => {
+  it("has Archive, the check, the advance and the extend as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
     );
-    expect(choices.sort()).toEqual(["Archive", "CadfDeclaration_Advance", "CadfDeclaration_Check"]);
+    expect(choices.sort()).toEqual([
+      "Archive",
+      "CadfDeclaration_Advance",
+      "CadfDeclaration_Check",
+      "CadfDeclaration_Extend",
+    ]);
   });
 
   it("decodes a declaration's create arguments", () => {
@@ -56,7 +61,7 @@ describe("@fairmint/cadf/daml-js", () => {
       observers: [],
       feedId: "feed",
       asOf: "2026-12-01T00:00:00Z",
-      specVersion: "0.1",
+      specVersion: "0.2",
       profiles: ["equity/0.1"],
       methodologyHash: "0".repeat(64),
       mode: "Root",

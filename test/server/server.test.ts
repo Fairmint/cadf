@@ -314,6 +314,7 @@ describe("documents", () => {
       "/example-equity/feed.atom?since=start",
       "/example-equity/archive/2026-12-30",
       "/example-equity/archive/2027-01-01",
+      "/example-equity/log",
       `/methodology/${fx.methodology.name}`,
       `/keys/${fx.keyId}`,
     ];

@@ -10,6 +10,7 @@ export {
   DEFAULT_PAGE_SIZE,
   DEFAULT_SETTLE_SECONDS,
   feedUrls,
+  MAX_LOG_PAGE_SIZE,
   MAX_PAGE_SIZE,
   parseSigningKeys,
   publisherUrls,
@@ -28,6 +29,7 @@ export {
   buildAtom,
   buildDiscovery,
   buildFeedPage,
+  DECLARATION_PACKAGE_ID,
   DECLARATION_PACKAGE_NAME,
   DECLARATION_TEMPLATE,
   type DiscoveryFeedInput,
@@ -44,6 +46,8 @@ export {
   feedPage,
   hostFeeds,
   keyResponse,
+  logConsistencyResponse,
+  logResponse,
   methodologyResponse,
 } from "./handlers.js";
 export {
@@ -54,8 +58,17 @@ export {
   strongEtag,
 } from "./http.js";
 export {
+  buildLog,
+  buildLogConsistency,
+  type LogPage,
+  type ServedLog,
+  servedLog,
+} from "./log.js";
+export {
   comparePositions,
+  type LogLister,
   MemoryFeedReader,
+  publishedLogOf,
   publishedSnapshotOf,
   type SnapshotLister,
 } from "./memory.js";
@@ -63,6 +76,9 @@ export type {
   FeedPosition,
   PublicFeedReader,
   PublishedItem,
+  PublishedLog,
+  PublishedLogEntry,
+  PublishedLogHead,
   PublishedSnapshot,
 } from "./reader.js";
 export {
@@ -71,6 +87,7 @@ export {
   type FeedRequest,
   feedErrorResponse,
   parseFeedQuery,
+  parseLogQuery,
   routeFeedRequest,
 } from "./router.js";
 export {

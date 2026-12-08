@@ -69,7 +69,9 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   for (const f of d.feeds) {
     if (feedIds.has(f.feed_id)) s.r.fail("discovery", url, `feed ${f.feed_id} is listed twice`);
     feedIds.add(f.feed_id);
-    for (const u of [f.feed_url, f.atom_url, f.methodology_url, archiveUrl(f, "2000-01-01")]) {
+    const urls = [f.feed_url, f.atom_url, f.methodology_url, archiveUrl(f, "2000-01-01")];
+    if (f.log_url !== undefined) urls.push(f.log_url);
+    for (const u of urls) {
       try {
         if (new URL(u).origin !== new URL(url).origin) {
           s.r.warn("discovery", f.feed_id, `${u} is not on the discovery document's origin`);

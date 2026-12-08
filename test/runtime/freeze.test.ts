@@ -60,21 +60,21 @@ function change(over: Partial<FreezeChange> = {}): FreezeChange {
 
 /**
  * Values computed by the reference publisher's freeze code before it moved
- * into this package. Declarations name the frozen methodology, so these must
- * never change.
+ * into this package, recomputed for the example methodology of spec 0.2.
+ * Declarations name the frozen methodology, so these change only with it.
  */
 const REPLAY = {
   tag_customer: {
     name: "example-equity-0.1.freeze-d33c407faa49",
-    hash: "6b92e3888ae9f88f2cb1113288bf9a03ea5d6a9df95df9b50aa17e28d9af088f",
+    hash: "e9565247e095f1c3776fda033ba2b755efeecf0134755365c533844b19a44210",
   },
   series_onboarded: {
     name: "example-equity-0.1.freeze-9cf68c4e6454",
-    hash: "27ae6c637435b1e408e080feb1c6132f93f03d6b4e4083a103a25523b98e4c52",
+    hash: "ba272443c60dd1cf1968837bd60cf862bddaaea3f7ad09829676a7bb16d03670",
   },
   both: {
     name: "example-equity-0.1.freeze-909f2b2ac4e3",
-    hash: "b1a35820e6b5fa591feaa5f7cf3b84f3facbab758b2e7fbad744df0d70e6ddc1",
+    hash: "d86f4bb83028ecbc8824467974f78ecf44475622b46111c38f62ee9184fae8f3",
   },
 };
 
@@ -251,7 +251,7 @@ describe("job replay under a freeze", () => {
     expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-15-r1");
     expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-03-r2");
     expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
-      "a1cc2455d6d6365e32e113c0f7837116dd5d12bc1ce1a5d18b60be6b584728a7",
+      "f10e30fc01ce02af064e887c79c733a9b2dd8565d5aa091724b1720945ccccb9",
     );
   }, 60_000);
 });

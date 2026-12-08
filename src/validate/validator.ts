@@ -7,11 +7,17 @@
  * 3. Every item: schema, id grammar, signature against a published key,
  *    inclusion proof against its anchor's root, methodology hash and rule,
  *    release block, profile rules.
- * 4. Archive for every date seen: revisions, `supersedes` chain, corrections
- *    replacing the latest earlier revision, each root
- *    rebuilt from its items and padding leaves.
- * 5. Optionally (`ledger`), each declaration is still active on Canton and
- *    names the same root, methodology hash and signing key.
+ * 4. In a feed with a log, the log document: rebuilt to its head's root, and
+ *    extending every head recorded before (`recordedHeads`).
+ * 5. Archive for every date seen: revisions, `supersedes` chain, corrections
+ *    replacing the latest earlier revision, each root rebuilt from its items
+ *    and padding leaves, and each snapshot's entry, history and proofs
+ *    against the log.
+ * 6. Optionally (`ledger`), on Canton: in a feed with a log, the head is
+ *    active and holds the log's root and size, no other active declaration
+ *    forks the log, and each archived snapshot is covered by the head;
+ *    otherwise each declaration is still active and names the same root,
+ *    methodology hash and signing key.
  *
  * Every problem is reported; nothing stops at the first failure.
  */
@@ -21,8 +27,10 @@ import { checkDiscovery, loadMethodology } from "./check-discovery.js";
 import { checkAtom, walkFeed } from "./check-feed.js";
 import { checkItem } from "./check-item.js";
 import { checkLedger } from "./check-ledger.js";
+import { checkLog, recordVerifiedHeads } from "./check-log.js";
 import type { HttpClient } from "./http.js";
 import type { DeclarationFetcher } from "./ledger.js";
+import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { ValidationReport } from "./report.js";
 import { Session } from "./session.js";
@@ -45,6 +53,12 @@ export interface ValidateOptions {
   profiles?: readonly ProfileDefinition[];
   /** Also list every passed check. */
   verbose?: boolean;
+  /**
+   * Heads recorded on earlier runs (the report's `heads`). Each feed's log
+   * must extend every one of them. The report adds each feed's head only when
+   * the run passed.
+   */
+  recordedHeads?: readonly RecordedHead[];
 }
 
 /** Validates the feed(s) served at `options.baseUrl`. */
@@ -60,6 +74,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     for (const feed of feeds) await checkFeed(s, feed);
     if (options.ledger) await checkLedger(s, options.ledger);
     else s.r.skip("ledger", options.baseUrl, "not requested (--ledger)");
+    recordVerifiedHeads(s);
   }
   s.stats.items = s.items.size;
   s.stats.declarations = s.declarations.size;
@@ -69,12 +84,14 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     findings: s.r.findings,
     counts: s.r.counts,
     stats: s.stats,
+    heads: s.heads,
   };
 }
 
 async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   const first = s.items.size;
   await loadMethodology(s, feed.methodology_url, feed.feed_id);
+  await checkLog(s, feed);
   const { newest, walkOrder } = await walkFeed(s, feed);
   await checkAtom(s, feed, newest);
   const feedItems = () => [...s.items.values()].slice(first);

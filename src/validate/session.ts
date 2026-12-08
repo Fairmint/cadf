@@ -9,6 +9,7 @@ import type { ArchiveSnapshot, CadfItem, DiscoveryDocument, SigningKey } from ".
 import { errorText, itemIdOf } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
+import type { FeedLog, RecordedHead } from "./log.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
 import { type CheckId, Reporter } from "./report.js";
 import { type Parsed, parseDocument } from "./schemas.js";
@@ -22,8 +23,11 @@ export interface SeenItem {
 }
 
 export interface DeclarationEntry {
+  feedId: string;
   date: string;
   snapshot: ArchiveSnapshot;
+  /** In a feed with a log: whether the snapshot's entry, history and proofs passed against the log. */
+  inLog: boolean;
 }
 
 export interface MethodologyEntry {
@@ -38,6 +42,10 @@ export class Session {
   readonly items = new Map<string, SeenItem>();
   readonly declarations = new Map<string, DeclarationEntry>();
   readonly methodologies = new Map<string, MethodologyEntry>();
+  /** Each feed's log, by feed id, once its document verified. */
+  readonly logs = new Map<string, FeedLog>();
+  /** The recorded heads, plus each verified head this run saw. */
+  heads: RecordedHead[];
   /** Signing keys by id, with the raw public key when it is usable. */
   readonly keys = new Map<string, { key: SigningKey; raw: Uint8Array | null }>();
   /** The discovery document's keys by id, as the item checks take them. */
@@ -50,6 +58,7 @@ export class Session {
   constructor(readonly opts: ValidateOptions) {
     this.r = new Reporter(opts.verbose ?? false);
     this.http = opts.http ?? fetchHttpClient();
+    this.heads = [...(opts.recordedHeads ?? [])];
     this.profiles = bundledProfiles();
     for (const p of opts.profiles ?? []) this.profiles.set(profileRef(p), p);
   }

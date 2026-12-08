@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.1/common.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.2/common.schema.json",
   "title": "CADF 0.x shared definitions",
   "$comment": "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
   "$defs": {
@@ -155,6 +155,50 @@
             "right"
           ]
         }
+      }
+    },
+    "positiveUint": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "templateId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}:Cadf\\.Declaration:CadfDeclaration$",
+      "description": "A declaration's template id in package-id form."
+    },
+    "history": {
+      "type": "object",
+      "required": [
+        "size",
+        "root",
+        "previous"
+      ],
+      "additionalProperties": false,
+      "description": "A declaration's history (SPEC.md section 5.7): the size and root of the feed's log as of the declaration, its own entry last, and the declaration it was created from.",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/positiveUint"
+        },
+        "root": {
+          "$ref": "#/$defs/hash"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/nonEmpty"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "consistencyProof": {
+      "type": "array",
+      "description": "An RFC 9162 section 2.1.4 consistency proof, in RFC order, with no sides (SPEC.md section 5.7).",
+      "items": {
+        "$ref": "#/$defs/hash"
       }
     },
     "signature": {

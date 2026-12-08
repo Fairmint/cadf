@@ -1,21 +1,26 @@
 /**
  * In-memory reference implementations of every publisher adapter. They
  * follow each interface's contract exactly (idempotent saves that refuse a
- * different second write, a ledger idempotent by command id, an archive that
- * never overwrites) and serve as the model for persistent adapters.
+ * different second write, a log with one writer per feed, a ledger
+ * idempotent by command id that checks what `CadfDeclaration_Advance` and
+ * `CadfDeclaration_Extend` check, an archive that never overwrites) and serve
+ * as the model for persistent adapters.
  */
 import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
+import type { DeclarationHistory } from "../core/types.js";
 import { addDays } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
 import { isSnapshotComplete } from "./run.js";
 import {
+  type ActiveDeclaration,
   type ArchiveWriter,
   type Clock,
   type DecideOutput,
   type DeclarationArgs,
   type DeclarationRef,
   type LedgerClient,
+  type LogRecord,
   type MetricValue,
   type PreviousRelease,
   type SnapshotKey,
@@ -43,8 +48,26 @@ export class StepConflictError extends Error {
   }
 }
 
+/** A second writer tried to append to a feed's log (see `Store.appendLog`). */
+export class LogConflictError extends Error {
+  constructor(feedId: string, from: number, size: number) {
+    super(`log of ${feedId} has ${size} entries, not ${from}: another writer appended first`);
+    this.name = "LogConflictError";
+  }
+}
+
 export class MemoryStore implements Store {
   private readonly snapshots = new Map<string, SnapshotState>();
+  /** Per feed, the snapshot ids of its log in order. */
+  private readonly logs = new Map<string, string[]>();
+  private readonly archived = new Set<string>();
+
+  private withLogIndex(state: SnapshotState): SnapshotState {
+    const index = this.logs.get(state.key.feed_id)?.indexOf(snapshotId(state.key)) ?? -1;
+    const copy = structuredClone(state);
+    if (index >= 0) copy.log_index = index;
+    return copy;
+  }
 
   async openSnapshot(key: SnapshotKey, supersedes: string | null): Promise<SnapshotState> {
     const id = snapshotId(key);
@@ -53,7 +76,7 @@ export class MemoryStore implements Store {
       if (existing.supersedes !== supersedes) {
         throw new Error(`snapshot ${id} exists with a different supersedes`);
       }
-      return structuredClone(existing);
+      return this.withLogIndex(existing);
     }
     const state: SnapshotState = { key: { ...key }, supersedes };
     this.snapshots.set(id, state);
@@ -62,7 +85,7 @@ export class MemoryStore implements Store {
 
   async loadSnapshot(key: SnapshotKey): Promise<SnapshotState | null> {
     const state = this.snapshots.get(snapshotId(key));
-    return state ? structuredClone(state) : null;
+    return state ? this.withLogIndex(state) : null;
   }
 
   async saveStep<S extends StepName>(
@@ -105,7 +128,50 @@ export class MemoryStore implements Store {
 
   /** Every snapshot of a feed, oldest date and revision first. */
   list(feedId: string): SnapshotState[] {
-    return this.sorted(feedId).map((s) => structuredClone(s));
+    return this.sorted(feedId).map((s) => this.withLogIndex(s));
+  }
+
+  async appendLog(feedId: string, from: number, keys: readonly SnapshotKey[]): Promise<void> {
+    const log = this.logs.get(feedId) ?? [];
+    const ids = keys.map(snapshotId);
+    if (ids.length > 0 && ids.every((id, i) => log[from + i] === id)) return;
+    if (log.length !== from) throw new LogConflictError(feedId, from, log.length);
+    for (const [i, id] of ids.entries()) {
+      const key = keys[i] as SnapshotKey;
+      if (key.feed_id !== feedId) throw new Error(`snapshot ${id} is not of feed ${feedId}`);
+      if (!this.snapshots.get(id)?.commit) throw new Error(`snapshot ${id} is not committed`);
+      if (log.includes(id) || ids.indexOf(id) !== i) {
+        throw new Error(`snapshot ${id} already holds a log position`);
+      }
+    }
+    this.logs.set(feedId, [...log, ...ids]);
+  }
+
+  async loadLog(feedId: string): Promise<LogRecord[]> {
+    return (this.logs.get(feedId) ?? []).map((id, index) => {
+      const state = this.snapshots.get(id) as SnapshotState;
+      const contractId = state.anchor?.contract_id ?? null;
+      const history: DeclarationHistory | null =
+        state.log?.history === "log" ? { ...state.log.declaration_history } : null;
+      return {
+        log_index: index,
+        key: { ...state.key },
+        merkle_root: (state.commit as { root: string }).root,
+        contract_id: contractId,
+        history,
+        active: contractId !== null && !this.archived.has(`${feedId}|${contractId}`),
+      };
+    });
+  }
+
+  async markArchived(feedId: string, contractIds: readonly string[]): Promise<void> {
+    for (const id of contractIds) this.archived.add(`${feedId}|${id}`);
+  }
+
+  async anchoredSnapshots(feedId: string): Promise<SnapshotState[]> {
+    return this.sorted(feedId)
+      .filter((s) => s.anchor !== undefined)
+      .map((s) => this.withLogIndex(s));
   }
 
   private sorted(feedId: string): SnapshotState[] {
@@ -178,6 +244,8 @@ export interface MemoryDeclaration {
   commandId: string;
   args: DeclarationArgs;
   ref: DeclarationRef;
+  /** False once archived, by `CadfDeclaration_Advance` or `archiveDeclaration`. */
+  active: boolean;
 }
 
 export interface MemoryLedgerOptions {
@@ -187,26 +255,69 @@ export interface MemoryLedgerOptions {
   templateId?: string;
 }
 
-/** A ledger that records declarations; idempotent by command id, with no archive. */
+/** The ledger's rejection of a command on a declaration that is not active. */
+export class InactiveDeclarationError extends Error {
+  constructor(contractId: string) {
+    super(`CONTRACT_NOT_FOUND: declaration ${contractId} is not active`);
+    this.name = "InactiveDeclarationError";
+  }
+}
+
+/**
+ * Aborts unless `next` may follow `current` in its feed's log, as the
+ * template's `assertFollows` does.
+ */
+function assertFollows(currentId: string, current: DeclarationArgs, next: DeclarationArgs): void {
+  if (next.feed_id !== current.feed_id) throw new Error("next must be for the same feed");
+  const h = next.history;
+  if (!h) throw new Error("next must carry a history");
+  if (h.previous !== currentId) throw new Error("next must name this declaration as previous");
+  if (current.history && Number(h.size) !== Number(current.history.size) + 1) {
+    throw new Error("next's log must be one entry longer");
+  }
+}
+
+/**
+ * A ledger of declarations with an active set. Every write is idempotent by
+ * command id; advance and extend check what the template checks.
+ */
 export class MemoryLedger implements LedgerClient {
   readonly declarations: MemoryDeclaration[] = [];
-  /** Number of `createDeclaration` calls, duplicates included. */
+  /** Command ids of archives already done. */
+  readonly archives = new Set<string>();
+  /** Number of write calls (create, advance, extend), duplicates included. */
   calls = 0;
+  /** Simulates a reply lost after the ledger committed the next write. */
+  loseNextReply = false;
 
   constructor(
     private readonly clock: Clock,
     private readonly options: MemoryLedgerOptions = {},
   ) {}
 
-  async createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef> {
-    this.calls++;
+  /** The declarations that are active, in creation order. */
+  active(): MemoryDeclaration[] {
+    return this.declarations.filter((d) => d.active);
+  }
+
+  private replay(commandId: string, args: DeclarationArgs): DeclarationRef | null {
     const existing = this.declarations.find((d) => d.commandId === commandId);
-    if (existing) {
-      if (!same(existing.args, args)) {
-        throw new Error(`command ${commandId} was already submitted with different arguments`);
-      }
-      return { ...existing.ref };
+    if (!existing) return null;
+    if (!same(existing.args, args)) {
+      throw new Error(`command ${commandId} was already submitted with different arguments`);
     }
+    return { ...existing.ref };
+  }
+
+  private reply<T>(value: T): T {
+    if (this.loseNextReply) {
+      this.loseNextReply = false;
+      throw new Error("socket hang up");
+    }
+    return value;
+  }
+
+  private create(args: DeclarationArgs, commandId: string): DeclarationRef {
     const digest = sha256Hex(utf8(`${commandId}\u0000${canonicalize(args)}`));
     const ref: DeclarationRef = {
       contract_id: `00${digest}`,
@@ -219,8 +330,50 @@ export class MemoryLedger implements LedgerClient {
       ...(this.options.templateId ? { template_id: this.options.templateId } : {}),
       ...(this.options.synchronizerId ? { synchronizer_id: this.options.synchronizerId } : {}),
     };
-    this.declarations.push({ commandId, args: structuredClone(args), ref });
+    this.declarations.push({ commandId, args: structuredClone(args), ref, active: true });
     return { ...ref };
+  }
+
+  async createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef> {
+    this.calls++;
+    return this.replay(commandId, args) ?? this.reply(this.create(args, commandId));
+  }
+
+  async advanceDeclaration(
+    current: string,
+    next: DeclarationArgs,
+    commandId: string,
+    choice: "advance" | "extend",
+  ): Promise<DeclarationRef> {
+    this.calls++;
+    const replayed = this.replay(commandId, next);
+    if (replayed) return replayed;
+    const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
+    if (!from) throw new InactiveDeclarationError(current);
+    assertFollows(current, from.args, next);
+    if (choice === "advance") from.active = false;
+    return this.reply(this.create(next, commandId));
+  }
+
+  async archiveDeclaration(contractId: string, commandId: string): Promise<void> {
+    if (this.archives.has(commandId)) return;
+    const target = this.declarations.find((d) => d.ref.contract_id === contractId && d.active);
+    if (!target) return;
+    target.active = false;
+    this.archives.add(commandId);
+    this.reply(undefined);
+  }
+
+  async activeDeclarations(feedId: string): Promise<ActiveDeclaration[]> {
+    return this.active()
+      .filter((d) => d.args.feed_id === feedId)
+      .map((d) => ({
+        contract_id: d.ref.contract_id,
+        as_of: d.args.as_of,
+        merkle_root: d.args.merkle_root,
+        observers: [...d.args.observers],
+        history: d.args.history ? { ...d.args.history } : null,
+      }));
   }
 }
 

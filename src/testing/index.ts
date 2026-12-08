@@ -43,6 +43,7 @@ import {
   feedUrls,
   MemoryFeedReader,
   type PublishedSnapshot,
+  publishedLogOf,
   publishedSnapshotOf,
 } from "../server/index.js";
 import { listen } from "./listen.js";
@@ -239,14 +240,15 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
       feedTitle: "Test feed (synthetic data)",
       mode: "root",
       observers: [],
-      declarationPackageId: null,
       configuredKeys: [],
       pageSize: 100,
       // The clock moves only when the test publishes, so nothing needs to settle.
       settleSeconds: 0,
     },
     bundled: bundledMethodologyFrom(methodology),
-    reader: new MemoryFeedReader(feedId, served),
+    reader: new MemoryFeedReader(feedId, served, async () =>
+      publishedLogOf(await store.loadLog(feedId), store.list(feedId)),
+    ),
     archive: { get: async (key) => archive.text(key) ?? null },
     activeKey: async () => active,
     baseUrl,

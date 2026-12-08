@@ -33,6 +33,7 @@ import {
 import { archiveMethodologyKey } from "../src/publisher/run.js";
 import { addDays, daysBetween, decideMetric, isQuarterEnd } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
+import { ledgerWith, logMethodsOf } from "./helpers/delegate.js";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("expected a value");
@@ -199,7 +200,7 @@ describe("end-to-end snapshot (in memory)", () => {
     expect(sha256Hex(utf8(mText))).toBe(methodologyHash(env.ctx.methodology));
     const snap = JSON.parse(must(env.archive.text(archiveSnapshotKey(r.key)))) as ArchiveSnapshot;
     const doc: ArchiveDocument = {
-      spec_version: "0.1",
+      spec_version: "0.2",
       feed_id: "example-equity",
       date: "2026-12-31",
       snapshots: [snap],
@@ -265,6 +266,7 @@ function crashAfter(step: StepName) {
       loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
       discardCompute: (k) => inner.discardCompute(k),
+      ...logMethodsOf(inner),
       async saveStep(k, s, o) {
         await inner.saveStep(k, s, o);
         if (s === step && !crashed) {
@@ -296,16 +298,17 @@ describe("crash recovery", () => {
   it("resumes when the ledger created the contract but the reply was lost", async () => {
     let lost = false;
     const env = makeEnv({
-      ledger: (inner) => ({
-        async createDeclaration(args, id) {
-          const ref = await inner.createDeclaration(args, id);
-          if (!lost) {
-            lost = true;
-            throw new Error("injected timeout");
-          }
-          return ref;
-        },
-      }),
+      ledger: (inner) =>
+        ledgerWith(inner, {
+          async createDeclaration(args, id) {
+            const ref = await inner.createDeclaration(args, id);
+            if (!lost) {
+              lost = true;
+              throw new Error("injected timeout");
+            }
+            return ref;
+          },
+        }),
     });
     await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/injected timeout/);
     const r = await runSnapshot(env.ctx, "2026-12-31");
@@ -494,7 +497,7 @@ describe("corrections", () => {
         ) as ArchiveSnapshot,
     );
     const doc: ArchiveDocument = {
-      spec_version: "0.1",
+      spec_version: "0.2",
       feed_id: "example-equity",
       date: "2026-12-31",
       snapshots: snaps,
@@ -531,11 +534,11 @@ describe("corrections", () => {
     const env = makeEnv();
     await runSnapshot(env.ctx, "2026-12-31");
     const ledger = env.ctx.adapters.ledger;
-    env.ctx.adapters.ledger = {
-      createDeclaration: async () => {
+    env.ctx.adapters.ledger = ledgerWith(ledger, {
+      advanceDeclaration: async () => {
         throw new Error("ledger down");
       },
-    };
+    });
     await expect(
       runCorrection(env.ctx, "2026-12-31", ["example.com/companies_onboarded_count"]),
     ).rejects.toThrow(/ledger down/);
@@ -564,6 +567,7 @@ describe("corrections", () => {
       loadMetricValue: (f, m, d) => store.loadMetricValue(f, m, d),
       discardCompute: (k) => store.discardCompute(k),
       saveStep: (k, s, o) => store.saveStep(k, s, o),
+      ...logMethodsOf(store),
       async loadPreviousRelease(f, m, d) {
         if (refuse) throw new Error("refused at decide");
         return store.loadPreviousRelease(f, m, d);
@@ -628,7 +632,7 @@ describe("pre-quarter preview", () => {
     expect(
       await env.store.loadSnapshot({ feed_id: "example-equity", date: "2027-03-31", revision: 1 }),
     ).toBeNull();
-  });
+  }, 60_000);
 });
 
 describe("frozen metrics", () => {
@@ -825,6 +829,7 @@ describe("overlapping runs", () => {
       loadPreviousRelease: (f, m, d) => env.store.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => env.store.loadMetricValue(f, m, d),
       discardCompute: (k) => env.store.discardCompute(k),
+      ...logMethodsOf(env.store),
       async saveStep(k, s, o) {
         if (s === "decide") {
           const compute = must(must(await env.store.loadSnapshot(k)).compute);
@@ -862,6 +867,7 @@ describe("runThrough over a store without incompleteDates", () => {
         loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
         discardCompute: (k) => inner.discardCompute(k),
         saveStep: (k, s, o) => inner.saveStep(k, s, o),
+        ...logMethodsOf(inner),
       }),
     });
     const a = await runThrough(fast.ctx, "2026-06-10");

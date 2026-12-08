@@ -16,8 +16,16 @@
  *    Only a `PublisherError` (a refusal that a retry cannot change) fails the
  *    request; any other error leaves it running for the next sweep.
  *
+ * In a feed with a log, a snapshot's log entry is reserved before its
+ * declaration is submitted, and no later snapshot can take an entry until
+ * that one is anchored. So a correction left unfinished with its entry
+ * reserved is resumed first, by its own key (with or without its request),
+ * before any day, and the days wait until it is done; a refusal there is
+ * alerted as blocking, never reported to the queue as a failure.
+ *
  * Runs of one feed must not overlap: schedule them one at a time or hold a
- * lock around `runJob` (see `Store`).
+ * lock around `runJob` (see `Store`). The store refuses a second writer to
+ * the log (`Store.appendLog`), so overlapping runs fail rather than fork it.
  *
  * Which metrics exist and how they release is the methodology's business:
  * nothing here names a metric. Operator freezes are applied on top of the
@@ -32,9 +40,11 @@ import {
   nextCorrectionRevision,
   type PublisherContext,
   PublisherError,
+  pendingLogEntry,
   previewNextReleases,
   runCorrection,
   runSnapshot,
+  type SnapshotKey,
   type SnapshotResult,
   snapshotReport,
 } from "../publisher/index.js";
@@ -215,15 +225,21 @@ async function runDays(
   }
 }
 
+/** Whether the correction `date` r`revision` holds the feed's reserved, unanchored log entry. */
+async function holdsLogEntry(deps: JobDeps, date: string, revision: number | undefined) {
+  const pending = await pendingLogEntry(deps.context(deps.methodology));
+  return pending !== null && pending.date === date && pending.revision === revision;
+}
+
 async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void> {
   const queue = deps.corrections;
   if (!queue) return;
   const task = (await queue.running())[0] ?? (await queue.claim());
   if (!task) return;
+  let revision = task.revision;
   try {
     const methodology = await deps.effectiveMethodology(task.requestedAt);
     const ctx = deps.context(methodology);
-    let revision = task.revision;
     if (revision === undefined) {
       revision = await nextCorrectionRevision(ctx, task.date);
       await queue.assign(task.id, revision);
@@ -238,16 +254,61 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
       return;
     }
     deps.alerts.failed(`correction ${task.id} of ${task.date}`, error);
-    if (!(error instanceof PublisherError)) {
-      // An infrastructure error (ledger, archive, store). Once decided, the
-      // revision already counts for later days' rules, so it must be finished,
-      // not abandoned: the task stays running and the next run resumes it.
+    // An infrastructure error (ledger, archive, store): once decided, the
+    // revision already counts for later days' rules, so it must be finished,
+    // not abandoned. A correction holding its log entry must be finished
+    // whatever stopped it, or no later snapshot can be anchored. Either way the
+    // task stays running and the next run resumes it.
+    if (!(error instanceof PublisherError) || (await holdsLogEntry(deps, task.date, revision))) {
       result.correction = { id: task.id, status: "retrying" };
       return;
     }
     // A refusal stays failed: a person files a new request after fixing the cause.
     await queue.fail(task.id, errorMessage(error));
     result.correction = { id: task.id, status: "failed" };
+  }
+}
+
+/**
+ * Resumes the correction that holds the feed's reserved log entry, whichever
+ * request it came from: every later snapshot waits for it. Its request, when
+ * the queue still runs one for this revision, gives the freezes in force and
+ * is completed; otherwise the freezes in force now apply. A failure is never
+ * reported to the queue as a refusal: the entry is reserved, so the revision
+ * must be finished, and the run says the days are blocked.
+ */
+async function resumeHeldCorrection(
+  deps: JobDeps,
+  key: SnapshotKey,
+  now: Date,
+  result: JobResult,
+): Promise<void> {
+  const queue = deps.corrections;
+  const task = (await queue?.running())?.find(
+    (t) => t.date === key.date && t.revision === key.revision,
+  );
+  const held = `correction ${key.date} r${key.revision}`;
+  try {
+    const methodology = await deps.effectiveMethodology(task?.requestedAt ?? now);
+    const ctx = deps.context(methodology);
+    const state = await ctx.adapters.store.loadSnapshot(key);
+    const series = [
+      ...new Set(
+        (state?.decide?.items ?? []).map((i) =>
+          seriesKey({ key: i.metric, dimensions: i.dimensions }),
+        ),
+      ),
+    ];
+    const done = await runCorrection(ctx, key.date, series, { revision: key.revision });
+    if (task && queue) await queue.complete(task.id, done.key.revision);
+    result.correction = { id: task?.id ?? held, status: "done", revision: done.key.revision };
+    deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
+  } catch (error) {
+    const reason = `${held} holds the feed's log entry and is not anchored: ${errorMessage(error)}`;
+    result.waiting = { date: key.date, reason };
+    if (task) result.correction = { id: task.id, status: "retrying" };
+    if (notReady(deps, error)) deps.alerts.waiting(key.date, reason);
+    else deps.alerts.failed(`${held}; every later snapshot waits for it`, error);
   }
 }
 
@@ -319,8 +380,14 @@ export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<Job
     preview: null,
   };
   const failure: PreviewFailure = {};
-  await runDays(deps, through, result, failure);
-  if (result.waiting === null) await runOneCorrection(deps, result);
+  const pending = await pendingLogEntry(deps.context(deps.methodology));
+  if (pending !== null && pending.revision > 1) {
+    await resumeHeldCorrection(deps, pending, now, result);
+    if (result.correction?.status === "done") await runDays(deps, through, result, failure);
+  } else {
+    await runDays(deps, through, result, failure);
+    if (result.waiting === null) await runOneCorrection(deps, result);
+  }
   if (failure.error) throw failure.error.cause;
   return result;
 }

@@ -17,7 +17,9 @@ import type {
   Aggregation,
   Asset,
   CadfItem,
+  DeclarationHistory,
   HashedItem,
+  HistoryMode,
   Network,
   PublicationMode,
   Trust,
@@ -180,6 +182,7 @@ export const STEPS = [
   "compute",
   "decide",
   "commit",
+  "log",
   "anchor",
   "sign",
   "archive",
@@ -267,6 +270,32 @@ export interface CommitOutput {
   padding: { salt: string; leaf_hash: string }[];
 }
 
+/**
+ * How a declaration enters the feed's log: `create` for a feed's first
+ * declaration, `advance` (consuming `CadfDeclaration_Advance`) or `extend`
+ * (non-consuming `CadfDeclaration_Extend`, when a full-mode feed drops an
+ * observer) from the declaration before it.
+ */
+export type LogAction = "create" | "advance" | "extend";
+
+/**
+ * The snapshot's place in the feed's log, fixed before anything is submitted
+ * so a resumed anchor sends exactly the same command. `keep-active`: the
+ * feed keeps every declaration active and has no log.
+ */
+export type LogOutput =
+  | { history: "keep-active" }
+  | {
+      history: "log";
+      /** Position of the snapshot's entry in the log, 0 for the first. */
+      log_index: number;
+      /** The `history` the declaration is created with (its entry is the last). */
+      declaration_history: DeclarationHistory;
+      action: LogAction;
+      /** The declaration's observers, which the next declaration's action is decided against. */
+      observers: string[];
+    };
+
 export interface DeclarationRef {
   contract_id: string;
   update_id: string;
@@ -314,14 +343,37 @@ export interface StepOutputs {
   compute: ComputeOutput;
   decide: DecideOutput;
   commit: CommitOutput;
+  log: LogOutput;
   anchor: AnchorOutput;
   sign: SignOutput;
   archive: ArchiveOutput;
   publish: PublishOutput;
 }
 
-/** Everything saved for a snapshot so far; a missing step has not completed. */
-export type SnapshotState = { key: SnapshotKey; supersedes: string | null } & Partial<StepOutputs>;
+/**
+ * Everything saved for a snapshot so far; a missing step has not completed.
+ * `log_index` is the snapshot's position in the feed's log once it holds one
+ * (`Store.appendLog`), also for a snapshot anchored before the feed had a log.
+ */
+export type SnapshotState = {
+  key: SnapshotKey;
+  supersedes: string | null;
+  log_index?: number;
+} & Partial<StepOutputs>;
+
+/** One entry of a feed's log as the store holds it (`Store.loadLog`). */
+export interface LogRecord {
+  log_index: number;
+  key: SnapshotKey;
+  /** The snapshot's Merkle root (its commit step). */
+  merkle_root: string;
+  /** The snapshot's declaration, once anchored. */
+  contract_id: string | null;
+  /** The declaration's `history` as created; null for one created without (before the log). */
+  history: DeclarationHistory | null;
+  /** True while the declaration is anchored and the publisher has not archived or advanced past it. */
+  active: boolean;
+}
 
 /** Last release of a metric, for the rule engine and held values. */
 export interface PreviousRelease {
@@ -346,6 +398,8 @@ export interface PreviousRelease {
  * read then an insert: two writers must not both succeed with different
  * content. The publisher also refuses to finish a snapshot whose decision and
  * compute name different methodologies, which only overlapping runs produce.
+ * The feed's log has one writer: `appendLog` refuses a writer that read a log
+ * another has since appended to.
  */
 export interface Store {
   /** Creates the snapshot row if absent; returns its state. */
@@ -383,6 +437,33 @@ export interface Store {
   incompleteDates?(feedId: string, from: string, through: string): Promise<string[]>;
   /** Stored true values of a metric for a date range, for rule replays and lagged metrics. */
   loadMetricValue(feedId: string, metricKey: string, date: string): Promise<MetricValue | null>;
+  /**
+   * Appends `keys` to the feed's log at positions `from`, `from + 1`, ... in
+   * one atomic write. The log has one writer per feed: the append must fail
+   * (throw) unless the log holds exactly `from` entries, so of two writers that
+   * read the same log only the first appends, for example a transaction with a
+   * unique index on (feed, log index) and on the snapshot. Appending entries
+   * that are already at those positions is a no-op. Every key must name a
+   * snapshot whose commit step is saved, and a snapshot holds at most one
+   * position.
+   */
+  appendLog(feedId: string, from: number, keys: readonly SnapshotKey[]): Promise<void>;
+  /**
+   * The feed's log, oldest entry first. The last entry's declaration, once
+   * anchored, is the head: the active declaration that commits to the log.
+   */
+  loadLog(feedId: string): Promise<LogRecord[]>;
+  /**
+   * Records that these declarations are no longer active: the publisher
+   * advanced past them or archived them. Idempotent; ids the log does not
+   * hold are ignored.
+   */
+  markArchived(feedId: string, contractIds: readonly string[]): Promise<void>;
+  /**
+   * Every snapshot of the feed whose anchor step is saved, in any order. Read
+   * only when a feed starts its log, to enter its earlier snapshots into it.
+   */
+  anchoredSnapshots(feedId: string): Promise<SnapshotState[]>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -406,15 +487,41 @@ export interface DeclarationArgs {
   supersedes: string | null;
   /** Observer parties, resolved from configuration. */
   observers: string[];
+  /** The feed's log as of this declaration; null on a feed that keeps every declaration active. */
+  history: DeclarationHistory | null;
+}
+
+/** An active declaration of a feed, as the ledger holds it. */
+export interface ActiveDeclaration {
+  contract_id: string;
+  as_of: string;
+  merkle_root: string;
+  observers: string[];
+  history: DeclarationHistory | null;
 }
 
 /**
- * Creates declarations as the publisher party. MUST be idempotent by
- * `commandId`: a second call with the same id returns the first call's
- * result and never creates a second contract. Offers no archive.
+ * Writes declarations as the publisher party. Every write MUST be idempotent
+ * by `commandId`: a second call with the same id returns the first call's
+ * result and never writes twice, also after a lost reply.
  */
 export interface LedgerClient {
   createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef>;
+  /**
+   * Creates `next` from the active declaration `current`, through
+   * `CadfDeclaration_Advance` (archives `current` in the same transaction) or
+   * `CadfDeclaration_Extend` (keeps it active).
+   */
+  advanceDeclaration(
+    current: string,
+    next: DeclarationArgs,
+    commandId: string,
+    choice: "advance" | "extend",
+  ): Promise<DeclarationRef>;
+  /** Archives a declaration. A declaration that is no longer active is left as it is. */
+  archiveDeclaration(contractId: string, commandId: string): Promise<void>;
+  /** Every active declaration of the feed. */
+  activeDeclarations(feedId: string): Promise<ActiveDeclaration[]>;
 }
 
 /** Immutable archive (for example a versioned, object-locked bucket). */
@@ -439,6 +546,14 @@ export interface PublisherConfig {
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
   feedStart?: string;
+  /**
+   * `log` (default): one active declaration per feed over a log of every
+   * snapshot (SPEC.md section 6, History); a feed whose declarations predate
+   * the log moves into one on its next snapshot. `keep-active`: every
+   * declaration stays active and none carries a history; only for a feed
+   * that has no log yet.
+   */
+  history?: HistoryMode;
   /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
    * when the ledger client recorded them (SPEC 9.4). Default false: a reader on

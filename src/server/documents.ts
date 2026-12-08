@@ -14,18 +14,29 @@ import {
   type CadfItem,
   type DiscoveryDocument,
   type FeedDocument,
+  type HistoryMode,
   type Network,
   type PublicationMode,
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
-import { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE } from "../internal/protocol.js";
+import {
+  DECLARATION_PACKAGE_NAME,
+  DECLARATION_RELEASES,
+  DECLARATION_TEMPLATE,
+} from "../internal/protocol.js";
 import { snapshotAsOf } from "../rules/dates.js";
 
 import type { feedUrls } from "./config.js";
+import { type logMembersFinder, servedBlob } from "./log.js";
 import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
 export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
+
+/** The newest `cadf-declaration` release (0.4.0): discovery's default `declaration_template.package_id`. */
+export const DECLARATION_PACKAGE_ID = (
+  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as { packageId: string }
+).packageId;
 
 /** `generated_at` of a feed with nothing published yet (a fixed value keeps its `ETag` stable). */
 export const EMPTY_FEED_GENERATED_AT = "1970-01-01T00:00:00Z";
@@ -77,14 +88,19 @@ export function buildArchive(
   date: string,
   snapshots: PublishedSnapshot[],
   fallbackMethodologyUrl: string,
-  options: { disclosureReference?: boolean } = {},
+  options: {
+    disclosureReference?: boolean;
+    /** The feed's log, when it keeps one: each snapshot it holds gets its log members. */
+    logMembers?: ReturnType<typeof logMembersFinder>;
+  } = {},
 ): ArchiveDocument {
   return {
     spec_version: SPEC_VERSION,
     feed_id: feedId,
     date,
-    snapshots: snapshots.map(
-      (s): ArchiveSnapshot => ({
+    snapshots: snapshots.map((s): ArchiveSnapshot => {
+      const log = options.logMembers?.(s) ?? null;
+      return {
         revision: String(s.revision),
         as_of: snapshotAsOf(date),
         methodology_url: s.items[0]?.evidence.methodology ?? fallbackMethodologyUrl,
@@ -97,8 +113,7 @@ export function buildArchive(
           mode: s.mode,
           merkle_root: s.merkleRoot,
           tree_size: String(s.treeSize),
-          // The served items are all public, so the blob (which carries them in full mode) is too.
-          created_event_blob: s.createdEventBlob,
+          created_event_blob: servedBlob(s.mode, s.createdEventBlob, s.items),
           // With the blob, what a party that is not an observer needs to disclose the declaration.
           // Opt-in: readers on `@fairmint/cadf` 0.6.0 or earlier refuse an archive that carries them.
           ...(options.disclosureReference === true
@@ -108,11 +123,13 @@ export function buildArchive(
               }
             : {}),
           supersedes: s.supersedes,
+          ...(log ? { log_index: log.log_index, history: log.history } : {}),
         },
+        ...(log ? { log_proof: log.log_proof, consistency_proof: log.consistency_proof } : {}),
         padding_leaves: s.paddingLeafHashes,
         items: s.items,
-      }),
-    ),
+      };
+    }),
   };
 }
 
@@ -124,6 +141,7 @@ export interface DiscoveryFeedInput {
   urls: Urls;
   methodologyUrl: string;
   mode: PublicationMode;
+  history: HistoryMode;
 }
 
 /** The discovery document of a base URL: the publisher, and every feed it serves there. */
@@ -133,7 +151,7 @@ export function buildDiscovery(args: {
   feeds: readonly DiscoveryFeedInput[];
   signingKeys: SigningKey[];
   observers: string[];
-  declarationPackageId: string | null;
+  declarationPackageId: string;
 }): DiscoveryDocument {
   return {
     spec_version: SPEC_VERSION,
@@ -153,6 +171,8 @@ export function buildDiscovery(args: {
       methodology_url: f.methodologyUrl,
       mode: f.mode,
       anchored: true,
+      history: f.history,
+      ...(f.history === "log" ? { log_url: f.urls.log } : {}),
     })),
     signing_keys: args.signingKeys,
     observer_parties: args.observers,

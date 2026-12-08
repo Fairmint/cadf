@@ -11,7 +11,7 @@
  * A framework that has its own fallthrough calls `routeFeedRequest`, which
  * answers `null` for a path that is not a feed route.
  */
-import { MAX_PAGE_SIZE } from "./config.js";
+import { MAX_LOG_PAGE_SIZE, MAX_PAGE_SIZE } from "./config.js";
 import { type FeedHost, FeedHttpError, type FeedServerContext } from "./context.js";
 import { CURSOR_RE } from "./cursor.js";
 import {
@@ -20,6 +20,8 @@ import {
   feedAtomResponse,
   feedJsonResponse,
   keyResponse,
+  logConsistencyResponse,
+  logResponse,
   methodologyResponse,
 } from "./handlers.js";
 import { CONTENT_TYPE } from "./http.js";
@@ -54,6 +56,45 @@ export function parseFeedQuery(query: URLSearchParams): { since?: string; limit?
     out.limit = n;
   }
   return out;
+}
+
+const INDEX_RE = /^(0|[1-9][0-9]{0,14})$/;
+
+/** A query parameter as a non-negative integer in plain digits, or 400 `invalid_<name>`. */
+function indexParam(
+  query: URLSearchParams,
+  name: string,
+  min: number,
+  max: number,
+): number | undefined {
+  const text = query.get(name);
+  if (text === null) return undefined;
+  const n = Number(text);
+  if (!INDEX_RE.test(text) || n < min || n > max)
+    throw new FeedHttpError(
+      400,
+      `invalid_${name}`,
+      `${name} must be an integer from ${min} to ${max}`,
+    );
+  return n;
+}
+
+/**
+ * The `start` and `limit` of a log page request: `start` a non-negative
+ * integer, `limit` one from 1 to `MAX_LOG_PAGE_SIZE`. Throws `FeedHttpError`
+ * 400 `invalid_start` or `invalid_limit` otherwise.
+ */
+export function parseLogQuery(query: URLSearchParams): { start?: number; limit?: number } {
+  const start = indexParam(query, "start", 0, Number.MAX_SAFE_INTEGER);
+  const limit = indexParam(query, "limit", 1, MAX_LOG_PAGE_SIZE);
+  return { ...(start === undefined ? {} : { start }), ...(limit === undefined ? {} : { limit }) };
+}
+
+/** The required `from` of a consistency request, or 400 `invalid_from`. */
+function parseConsistencyFrom(query: URLSearchParams): number {
+  const from = indexParam(query, "from", 1, Number.MAX_SAFE_INTEGER);
+  if (from === undefined) throw new FeedHttpError(400, "invalid_from", "from is required");
+  return from;
 }
 
 function errorResponse(
@@ -124,6 +165,15 @@ export async function routeFeedRequest(
       return feed[2] === "feed.json"
         ? await feedJsonResponse(host, feedId, q, ifNoneMatch)
         : await feedAtomResponse(host, feedId, q, ifNoneMatch);
+    }
+    const log = /^\/([^/]+)\/log$/.exec(path);
+    if (log?.[1] !== undefined) {
+      return await logResponse(host, segment(log[1]), parseLogQuery(query), ifNoneMatch);
+    }
+    const consistency = /^\/([^/]+)\/log\/consistency$/.exec(path);
+    if (consistency?.[1] !== undefined) {
+      const from = parseConsistencyFrom(query);
+      return await logConsistencyResponse(host, segment(consistency[1]), from, ifNoneMatch);
     }
     const archive = /^\/([^/]+)\/archive\/([^/]+)$/.exec(path);
     if (archive?.[1] !== undefined && archive[2] !== undefined) {

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -71,11 +71,45 @@ describe("cadf validate", () => {
     expect(stderr).not.toBe("");
   });
 
+  it("reads the heads recorded in --state and writes them back, creating the file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
+    const file = join(dir, "heads.json");
+    const other = {
+      feed_id: "other-feed",
+      size: "3",
+      root: "a".repeat(64),
+      contract_id: "00other",
+      seen_at: "2027-01-01T00:00:00Z",
+    };
+    writeFileSync(file, JSON.stringify({ heads: [other] }));
+    await run(["validate", server.base, "--state", file, "--json"]);
+    const report = JSON.parse(stdout) as ValidationReport;
+    expect(report.heads).toContainEqual(other);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ heads: report.heads });
+
+    const created = join(dir, "new.json");
+    await run(["validate", server.base, "--state", created]);
+    expect(JSON.parse(readFileSync(created, "utf8")).heads).toBeInstanceOf(Array);
+  });
+
+  it("exits 2 on a --state file that is not a list of heads", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
+    const notJson = join(dir, "not.json");
+    writeFileSync(notJson, "{");
+    expect(await run(["validate", server.base, "--state", notJson])).toBe(2);
+    const wrong = join(dir, "wrong.json");
+    writeFileSync(wrong, JSON.stringify({ heads: [{ size: 1 }] }));
+    expect(await run(["validate", server.base, "--state", wrong])).toBe(2);
+    expect(stderr).toMatch(/--state .*wrong.json is not/);
+    expect(stdout).toBe("");
+  });
+
   it("prints usage and exits 0 for --help", async () => {
     expect(await run(["--help"])).toBe(0);
     expect(await run(["validate", "-h"])).toBe(0);
     expect(stdout).toMatch(/^usage: cadf validate/);
     expect(stdout).toMatch(/CADF_LEDGER_OAUTH_AUDIENCE\/CADF_LEDGER_OAUTH_SCOPE/);
+    expect(stdout).toMatch(/--state names a JSON file of the heads/);
   });
 
   it.each<[string, string[], Record<string, string>, RegExp]>([

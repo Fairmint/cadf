@@ -13,6 +13,18 @@ var damlTypes = require('@daml/types');
 var pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69 = require('../../deps/ghc-stdlib-DA-Internal-Template-1.0.0');
 
 
+exports.CadfDeclaration_Extend = {
+  decoder: damlTypes.lazyMemo(function () { return jtv.object({next: exports.CadfDeclaration.decoder, }); }),
+  encode: function (__typed__) {
+  return {
+    next: exports.CadfDeclaration.encode(__typed__.next),
+  };
+}
+,
+};
+
+
+
 exports.CadfDeclaration_Advance = {
   decoder: damlTypes.lazyMemo(function () { return jtv.object({next: exports.CadfDeclaration.decoder, }); }),
   encode: function (__typed__) {
@@ -40,7 +52,7 @@ exports.CadfDeclaration_Check = {
 exports.CadfDeclaration = damlTypes.assembleTemplate(
 {
   templateId: '#cadf-declaration:Cadf.Declaration:CadfDeclaration',
-  templateIdWithPackageId: '61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7:Cadf.Declaration:CadfDeclaration',
+  templateIdWithPackageId: 'b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a:Cadf.Declaration:CadfDeclaration',
   keyDecoder: damlTypes.lazyMemo(function () { return jtv.constant(undefined); }),
   keyEncode: function () { throw 'EncodeError'; },
   decoder: damlTypes.lazyMemo(function () { return jtv.object({publisher: damlTypes.Party.decoder, observers: damlTypes.List(damlTypes.Party).decoder, feedId: damlTypes.Text.decoder, asOf: damlTypes.Time.decoder, specVersion: damlTypes.Text.decoder, profiles: damlTypes.List(damlTypes.Text).decoder, methodologyHash: damlTypes.Text.decoder, mode: exports.Mode.decoder, merkleRoot: damlTypes.Text.decoder, items: damlTypes.List(damlTypes.Text).decoder, signingKeyId: damlTypes.Text.decoder, supersedes: jtv.Decoder.withDefault(null, damlTypes.Optional(damlTypes.ContractId(exports.CadfDeclaration)).decoder), history: jtv.Decoder.withDefault(null, damlTypes.Optional(exports.History).decoder), }); }),
@@ -62,21 +74,13 @@ exports.CadfDeclaration = damlTypes.assembleTemplate(
   };
 }
 ,
-  CadfDeclaration_Check: {
+  CadfDeclaration_Extend: {
     template: function () { return exports.CadfDeclaration; },
-    choiceName: 'CadfDeclaration_Check',
-    argumentDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration_Check.decoder; }),
-    argumentEncode: function (__typed__) { return exports.CadfDeclaration_Check.encode(__typed__); },
-    resultDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration.decoder; }),
-    resultEncode: function (__typed__) { return exports.CadfDeclaration.encode(__typed__); },
-  },
-  Archive: {
-    template: function () { return exports.CadfDeclaration; },
-    choiceName: 'Archive',
-    argumentDecoder: damlTypes.lazyMemo(function () { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.decoder; }),
-    argumentEncode: function (__typed__) { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.encode(__typed__); },
-    resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.Unit.decoder; }),
-    resultEncode: function (__typed__) { return damlTypes.Unit.encode(__typed__); },
+    choiceName: 'CadfDeclaration_Extend',
+    argumentDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration_Extend.decoder; }),
+    argumentEncode: function (__typed__) { return exports.CadfDeclaration_Extend.encode(__typed__); },
+    resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.ContractId(exports.CadfDeclaration).decoder; }),
+    resultEncode: function (__typed__) { return damlTypes.ContractId(exports.CadfDeclaration).encode(__typed__); },
   },
   CadfDeclaration_Advance: {
     template: function () { return exports.CadfDeclaration; },
@@ -86,12 +90,28 @@ exports.CadfDeclaration = damlTypes.assembleTemplate(
     resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.ContractId(exports.CadfDeclaration).decoder; }),
     resultEncode: function (__typed__) { return damlTypes.ContractId(exports.CadfDeclaration).encode(__typed__); },
   },
+  Archive: {
+    template: function () { return exports.CadfDeclaration; },
+    choiceName: 'Archive',
+    argumentDecoder: damlTypes.lazyMemo(function () { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.decoder; }),
+    argumentEncode: function (__typed__) { return pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive.encode(__typed__); },
+    resultDecoder: damlTypes.lazyMemo(function () { return damlTypes.Unit.decoder; }),
+    resultEncode: function (__typed__) { return damlTypes.Unit.encode(__typed__); },
+  },
+  CadfDeclaration_Check: {
+    template: function () { return exports.CadfDeclaration; },
+    choiceName: 'CadfDeclaration_Check',
+    argumentDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration_Check.decoder; }),
+    argumentEncode: function (__typed__) { return exports.CadfDeclaration_Check.encode(__typed__); },
+    resultDecoder: damlTypes.lazyMemo(function () { return exports.CadfDeclaration.decoder; }),
+    resultEncode: function (__typed__) { return exports.CadfDeclaration.encode(__typed__); },
+  },
 }
 
 );
 
 
-damlTypes.registerTemplate(exports.CadfDeclaration, ['61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7', '16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d', 'f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85', '#cadf-declaration']);
+damlTypes.registerTemplate(exports.CadfDeclaration, ['b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a', '16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d', 'f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85', '61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7', '#cadf-declaration']);
 
 
 

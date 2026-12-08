@@ -88,4 +88,19 @@ describe("declarationMatchErrors", () => {
       declarationMatchErrors({ ...found, template_id: other }, served, discovery),
     ).toContainEqual(expect.stringMatching(/template_id .* is not the ledger's/));
   });
+
+  it("compares the create's update id and record time when the fetcher read them", () => {
+    const d = snapshot.declaration;
+    const match = (created: { update_id: string; record_time: string }) =>
+      declarationMatchErrors({ ...found, created }, snapshot, model.discovery);
+    expect(
+      match({ update_id: d.update_id, record_time: d.record_time.replace("Z", ".000Z") }),
+    ).toEqual([]);
+    expect(match({ update_id: "1220other", record_time: d.record_time })).toEqual([
+      expect.stringMatching(/update id 1220other is not the served/),
+    ]);
+    expect(match({ update_id: d.update_id, record_time: "2020-01-01T00:00:00Z" })).toEqual([
+      expect.stringMatching(/record time 2020-01-01T00:00:00Z is not the served/),
+    ]);
+  });
 });

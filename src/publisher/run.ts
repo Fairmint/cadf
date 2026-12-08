@@ -1,6 +1,6 @@
 /**
- * The CADF publisher: the seven steps of a snapshot (compute, decide,
- * commit, anchor, sign, archive, publish) over the adapter interfaces.
+ * The CADF publisher: the steps of a snapshot (compute, decide, commit, log,
+ * anchor, sign, archive, publish) over the adapter interfaces.
  *
  * Each step saves its output through the `Store` before the next begins, and
  * every step reads its inputs from what was saved, so a rerun resumes where
@@ -9,7 +9,9 @@
  * `runCorrection`). The sign step uses the key the anchor step recorded, so a
  * snapshot is never re-keyed on resume. The ledger
  * command id is derived from feed, date and revision, so a retried anchor
- * cannot create a second declaration.
+ * cannot create a second declaration. In a feed with a log, the `log` step
+ * fixes the snapshot's log position and how its declaration follows the
+ * previous one before the anchor submits anything (see `log.ts`).
  *
  * Nothing here names a metric: the methodology lists the metrics and their
  * rules, and each metric's `source_key` selects a registered `MetricSource`.
@@ -50,6 +52,8 @@ import {
   seriesKey,
   valueDate,
 } from "../rules/engine.js";
+import { PublisherError } from "./errors.js";
+import { archiveLogMembers, planLog, settleLog } from "./log.js";
 import { declarationCommandId, methodologyHash } from "./methodology.js";
 import type {
   AnchorOutput,
@@ -84,12 +88,7 @@ export interface SnapshotResult {
   state: SnapshotState;
 }
 
-export class PublisherError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PublisherError";
-  }
-}
+export { PublisherError };
 
 /** RFC 3339 UTC, whole seconds. */
 function isoSeconds(date: Date): string {
@@ -302,6 +301,9 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
   if (!decide || !commit || !compute)
     throw new PublisherError("declaration needs decide and commit");
   const mode = ctx.config.mode;
+  const plan = state.log;
+  if (!plan) throw new PublisherError("declaration needs the log step");
+  const logged = plan.history === "log" ? plan : null;
   return {
     feed_id: state.key.feed_id,
     as_of: snapshotAsOf(state.key.date),
@@ -319,13 +321,20 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
         : [],
     signing_key_id: ctx.adapters.signer.keyId,
     supersedes: state.supersedes,
-    observers: [...(ctx.config.observers ?? [])],
+    observers: logged ? [...logged.observers] : [...(ctx.config.observers ?? [])],
+    history: logged ? { ...logged.declaration_history } : null,
   };
 }
 
 async function stepAnchor(ctx: PublisherContext, state: SnapshotState): Promise<AnchorOutput> {
   const commandId = declarationCommandId(state.key);
-  const ref = await ctx.adapters.ledger.createDeclaration(declarationArgs(ctx, state), commandId);
+  const args = declarationArgs(ctx, state);
+  const plan = state.log;
+  const { ledger } = ctx.adapters;
+  const ref =
+    plan?.history === "log" && plan.action !== "create" && args.history?.previous
+      ? await ledger.advanceDeclaration(args.history.previous, args, commandId, plan.action)
+      : await ledger.createDeclaration(args, commandId);
   if (!TIMESTAMP_RE.test(ref.record_time)) {
     throw new PublisherError(`ledger returned a malformed record time ${ref.record_time}`);
   }
@@ -376,8 +385,16 @@ export function archiveMethodologyKey(methodology: Methodology): string {
   return `${methodology.feed_id}/methodology/${methodology.name}.json`;
 }
 
-/** The archive entry of a completed snapshot (SPEC.md 9.4). */
-export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): ArchiveSnapshot {
+/**
+ * The archive entry of a completed snapshot (SPEC.md 9.4). In a feed with a
+ * log it carries the log members as of its own declaration (`log`, from
+ * `archiveLogMembers`); the server serves `log_proof` against the current head.
+ */
+export function archiveSnapshot(
+  ctx: PublisherContext,
+  state: SnapshotState,
+  log: Awaited<ReturnType<typeof archiveLogMembers>> = null,
+): ArchiveSnapshot {
   const { compute, commit, anchor, sign } = state;
   if (!compute || !commit || !anchor || !sign) throw new PublisherError("archive needs sign");
   return {
@@ -404,7 +421,9 @@ export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): Ar
           }
         : {}),
       supersedes: state.supersedes,
+      ...(log ? { log_index: log.log_index, history: log.history } : {}),
     },
+    ...(log ? { log_proof: log.log_proof, consistency_proof: log.consistency_proof } : {}),
     padding_leaves: commit.padding.map((p) => p.leaf_hash),
     items: sign.items,
   };
@@ -413,7 +432,10 @@ export function archiveSnapshot(ctx: PublisherContext, state: SnapshotState): Ar
 async function stepArchive(ctx: PublisherContext, state: SnapshotState): Promise<ArchiveOutput> {
   const docs: [string, string][] = [
     [archiveMethodologyKey(ctx.methodology), canonicalize(ctx.methodology)],
-    [archiveSnapshotKey(state.key), canonicalize(archiveSnapshot(ctx, state))],
+    [
+      archiveSnapshotKey(state.key),
+      canonicalize(archiveSnapshot(ctx, state, await archiveLogMembers(ctx, state))),
+    ],
   ];
   const objects: ArchiveOutput["objects"] = [];
   for (const [key, text] of docs) {
@@ -475,7 +497,14 @@ async function runKey(
   }
   if (decide.items.length === 0) return { key, status: "empty", state };
   if (!state.commit) await save("commit", stepCommit(ctx, decide));
+  // A snapshot anchored before the feed had a log has no log step and needs none.
+  if (!state.log && !state.anchor) {
+    const plan = await planLog(ctx, state);
+    await save("log", plan);
+    if (plan.history === "log") state = { ...state, log_index: plan.log_index };
+  }
   if (!state.anchor) await save("anchor", await stepAnchor(ctx, state));
+  if (!state.publish) await settleLog(ctx, state);
   if (!state.sign) await save("sign", await stepSign(ctx, state));
   if (!state.archive) await save("archive", await stepArchive(ctx, state));
   if (!state.publish) {

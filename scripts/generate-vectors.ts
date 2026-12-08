@@ -10,14 +10,21 @@ import {
   type CadfItem,
   canonicalize,
   commitItems,
+  consistencyProof,
   ed25519PublicKeyFromSeed,
   ed25519SeedSigner,
   type HashedItem,
   ITEM_SIGNATURE_DOMAIN,
   inclusionPath,
+  type LogEntry,
   leafHash,
+  logEntryBytes,
+  logInclusionPath,
+  logLeafHash,
+  logRoot,
   makeItemId,
   merkleRoot,
+  SPEC_VERSION,
   sha256Hex,
   signItem,
   signingInput,
@@ -25,6 +32,7 @@ import {
   toBase64,
   utf8,
 } from "../src/core/index.js";
+import { DECLARATION_RELEASES } from "../src/internal/protocol.js";
 import { methodologyHash } from "../src/publisher/methodology.js";
 import type { Methodology } from "../src/publisher/types.js";
 
@@ -284,7 +292,7 @@ async function snapshotVectors() {
   };
   const correction = {
     description:
-      "A correction: revision 2 of the same date, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original declaration and item stay valid and served.",
+      "A correction: revision 2 of the same date, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original item stays valid and served; its declaration may be archived once a log commits to it (SPEC 6, History).",
     key: keyBlock,
     feed_id: FEED,
     date: DATE,
@@ -315,9 +323,211 @@ async function snapshotVectors() {
   };
 }
 
-/* Spec examples, built from the vectors so their signatures verify -- */
-
 type Built = Awaited<ReturnType<typeof snapshotVectors>>;
+
+/** cadf-declaration 0.4.0: the release a declaration with a history runs on (SPEC 15). */
+const HISTORY_PACKAGE_ID = (() => {
+  const release = DECLARATION_RELEASES.find((r) => r.version === "0.4.0");
+  if (!release) throw new Error("cadf-declaration 0.4.0 is not listed in DECLARATION_RELEASES");
+  return release.packageId;
+})();
+
+/* History log ------------------------------------------------------- */
+
+/** The example log: the snapshot and its correction, then one snapshot a day. */
+function logEntries(b: Built): LogEntry[] {
+  const first = [
+    { feedId: FEED, asOf: AS_OF, revision: 1, merkleRoot: b.commitment.root },
+    { feedId: FEED, asOf: AS_OF, revision: 2, merkleRoot: b.cCommit.root },
+  ];
+  const later = Array.from({ length: 7 }, (_, i) => ({
+    feedId: FEED,
+    asOf: `2027-01-0${i + 1}T23:59:59Z`,
+    revision: 1,
+    merkleRoot: label(`log/snapshot-root/${i + 1}`),
+  }));
+  return [...first, ...later];
+}
+
+/** A copy of `xs` with element `i` replaced. */
+const replaceAt = <T>(xs: readonly T[], i: number, value: T): T[] =>
+  xs.map((x, j) => (j === i ? value : x));
+
+/** The same hash with its first hex digit changed. */
+const flip = (h: string) => `${h[0] === "0" ? "1" : "0"}${h.slice(1)}`;
+
+function logVectors(b: Built) {
+  const entries = logEntries(b);
+  const leaves = entries.map(logLeafHash);
+  const rootAt = (size: number) => logRoot(entries.slice(0, size));
+  const consistency = [];
+  for (let n = 1; n <= entries.length; n++) {
+    for (let m = 1; m <= n; m++) {
+      consistency.push({
+        m: String(m),
+        n: String(n),
+        first: rootAt(m),
+        second: rootAt(n),
+        proof: consistencyProof(leaves, m, n),
+      });
+    }
+  }
+  const p37 = consistencyProof(leaves, 3, 7);
+  const p48 = consistencyProof(leaves, 4, 8);
+  const reject = (
+    name: string,
+    m: number,
+    n: number,
+    first: string,
+    second: string,
+    proof: string[],
+  ) => ({
+    name,
+    m: String(m),
+    n: String(n),
+    first,
+    second,
+    proof,
+  });
+  const inclusion = logInclusionPath(entries.slice(0, 7), 2);
+  return {
+    description:
+      "History logs (SPEC 5.7). entry_bytes is the RFC 8785 text of {as_of, feed_id, merkle_root, revision} with revision a decimal string; leaf_hash = SHA-256(0x00 || entry_bytes). The log of size n is the tree of SPEC 5.4 over the first n leaves. Inclusion paths have the form of SPEC 5.5. A consistency proof from size m to size n (1 <= m <= n) is the RFC 9162 2.1.4 proof, hashes in RFC order with no sides, empty when m = n; `first` and `second` are the roots at m and n. A verifier rejects every case in `consistency_rejects` and `inclusion_rejects`, and refuses to build an entry from any of `entry_rejects`.",
+    feed_id: FEED,
+    entries: entries.map((e, i) => ({
+      log_index: String(i),
+      as_of: e.asOf,
+      revision: String(e.revision),
+      merkle_root: e.merkleRoot,
+      entry_bytes_utf8: new TextDecoder().decode(logEntryBytes(e)),
+      leaf_hash: leaves[i],
+    })),
+    logs: entries.map((_, i) => {
+      const size = i + 1;
+      return {
+        size: String(size),
+        root: rootAt(size),
+        paths: entries.slice(0, size).map((__, j) => ({
+          log_index: String(j),
+          inclusion_path: logInclusionPath(entries.slice(0, size), j),
+        })),
+      };
+    }),
+    consistency,
+    consistency_rejects: [
+      reject("m = 0", 0, 3, rootAt(1), rootAt(3), consistencyProof(leaves, 1, 3)),
+      reject("m > n", 5, 3, rootAt(5), rootAt(3), []),
+      reject("m = n with a non-empty proof", 4, 4, rootAt(4), rootAt(4), [rootAt(4)]),
+      reject("m = n with different roots", 4, 4, rootAt(4), rootAt(5), []),
+      reject("m < n with an empty proof", 3, 7, rootAt(3), rootAt(7), []),
+      reject(
+        "a proof hash changed",
+        3,
+        7,
+        rootAt(3),
+        rootAt(7),
+        replaceAt(p37, 1, flip(p37[1] as string)),
+      ),
+      reject("first root changed", 3, 7, flip(rootAt(3)), rootAt(7), p37),
+      reject("second root changed", 3, 7, rootAt(3), flip(rootAt(7)), p37),
+      reject("a hash appended", 3, 7, rootAt(3), rootAt(7), [...p37, rootAt(3)]),
+      reject("last hash dropped", 3, 7, rootAt(3), rootAt(7), p37.slice(0, -1)),
+      reject("proof for another m", 2, 7, rootAt(3), rootAt(7), p37),
+      reject("power-of-two m with first prepended by the prover", 4, 8, rootAt(4), rootAt(8), [
+        rootAt(4),
+        ...p48,
+      ]),
+      reject(
+        "uppercase hex",
+        3,
+        7,
+        rootAt(3),
+        rootAt(7),
+        replaceAt(p37, 0, (p37[0] as string).toUpperCase()),
+      ),
+      reject(
+        "old log is not a prefix (entry 1 changed)",
+        3,
+        7,
+        logRoot([
+          entries[0] as LogEntry,
+          { ...(entries[1] as LogEntry), revision: 3 },
+          entries[2] as LogEntry,
+        ]),
+        rootAt(7),
+        p37,
+      ),
+    ],
+    inclusion_rejects: [
+      {
+        name: "path of another index",
+        log_index: "3",
+        size: "7",
+        root: rootAt(7),
+        entry_index: "2",
+        inclusion_path: inclusion,
+      },
+      {
+        name: "side flipped",
+        log_index: "2",
+        size: "7",
+        root: rootAt(7),
+        entry_index: "2",
+        inclusion_path: inclusion.map((st, i) =>
+          i === 0 ? { ...st, side: st.side === "left" ? "right" : "left" } : st,
+        ),
+      },
+      {
+        name: "root of another size",
+        log_index: "2",
+        size: "7",
+        root: rootAt(6),
+        entry_index: "2",
+        inclusion_path: inclusion,
+      },
+      {
+        name: "entry of another index",
+        log_index: "2",
+        size: "7",
+        root: rootAt(7),
+        entry_index: "3",
+        inclusion_path: inclusion,
+      },
+    ],
+    entry_rejects: [
+      {
+        name: "revision 0",
+        feed_id: FEED,
+        as_of: AS_OF,
+        revision: "0",
+        merkle_root: b.commitment.root,
+      },
+      {
+        name: "revision with a leading zero",
+        feed_id: FEED,
+        as_of: AS_OF,
+        revision: "01",
+        merkle_root: b.commitment.root,
+      },
+      {
+        name: "uppercase merkle_root",
+        feed_id: FEED,
+        as_of: AS_OF,
+        revision: "1",
+        merkle_root: b.commitment.root.toUpperCase(),
+      },
+      {
+        name: "as_of without a time",
+        feed_id: FEED,
+        as_of: DATE,
+        revision: "1",
+        merkle_root: b.commitment.root,
+      },
+    ],
+  };
+}
+
+/* Spec examples, built from the vectors so their signatures verify -- */
 
 function writeExample(name: string, value: unknown): void {
   writeFileSync(`${root}spec/examples/${name}`, `${JSON.stringify(value, null, 2)}\n`);
@@ -332,7 +542,7 @@ function examples(b: Built): void {
   };
   writeExample("item.json", b.served[0]);
   writeExample("feed.json", {
-    spec_version: "0.1",
+    spec_version: SPEC_VERSION,
     feed_id: FEED,
     publisher,
     network: "devnet",
@@ -342,12 +552,25 @@ function examples(b: Built): void {
     supersessions: [{ item_id: b.cServed.replaces, replaced_by: b.cServed.item_id }],
     items: [...b.served, b.cServed],
   });
-  // The released cadf-declaration 0.2.0 template, and an illustrative synchronizer id.
-  const EXAMPLE_TEMPLATE_ID =
-    "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85:Cadf.Declaration:CadfDeclaration";
+  // A history declaration runs on cadf-declaration 0.4.0; the synchronizer id is illustrative.
+  const EXAMPLE_TEMPLATE_ID = `${HISTORY_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
   const EXAMPLE_SYNCHRONIZER_ID = `example-synchronizer::1220${label("snapshot/synchronizer-id")}`;
+  // The example feed's log so far: the snapshot (entry 0) and its correction (entry 1), the head.
+  const log = logEntries(b).slice(0, 2);
+  const logLeaves = log.map(logLeafHash);
+  const history = (size: number, previous: string | null) => ({
+    size: String(size),
+    root: logRoot(log.slice(0, size)),
+    previous,
+  });
+  const logProof = (index: number) => ({
+    head_size: String(log.length),
+    head_root: logRoot(log),
+    inclusion_path: logInclusionPath(log, index),
+  });
+  const blob = (r: string) => toBase64(utf8(`illustrative created-event blob ${r}`));
   writeExample("archive.json", {
-    spec_version: "0.1",
+    spec_version: SPEC_VERSION,
     feed_id: FEED,
     date: DATE,
     snapshots: [
@@ -361,11 +584,15 @@ function examples(b: Built): void {
           ...b.declaration,
           merkle_root: b.commitment.root,
           tree_size: String(b.commitment.tree_size),
-          created_event_blob: toBase64(utf8("illustrative created-event blob r1")),
+          created_event_blob: blob("r1"),
           template_id: EXAMPLE_TEMPLATE_ID,
           synchronizer_id: EXAMPLE_SYNCHRONIZER_ID,
           supersedes: null,
+          log_index: "0",
+          history: history(1, null),
         },
+        log_proof: logProof(0),
+        consistency_proof: null,
         padding_leaves: b.commitment.padding.map((p) => p.leaf_hash),
         items: b.served,
       },
@@ -379,18 +606,22 @@ function examples(b: Built): void {
           ...b.cDecl,
           merkle_root: b.cCommit.root,
           tree_size: String(b.cCommit.tree_size),
-          created_event_blob: toBase64(utf8("illustrative created-event blob r2")),
+          created_event_blob: blob("r2"),
           template_id: EXAMPLE_TEMPLATE_ID,
           synchronizer_id: EXAMPLE_SYNCHRONIZER_ID,
           supersedes: b.declaration.contract_id,
+          log_index: "1",
+          history: history(2, b.declaration.contract_id),
         },
+        log_proof: logProof(1),
+        consistency_proof: consistencyProof(logLeaves, 1, 2),
         padding_leaves: [],
         items: [b.cServed],
       },
     ],
   });
   writeExample("discovery.json", {
-    spec_version: "0.1",
+    spec_version: SPEC_VERSION,
     publisher: { party_id: publisher.party_id, display_name: publisher.display_name },
     network: "devnet",
     feeds: [
@@ -404,6 +635,8 @@ function examples(b: Built): void {
         methodology_url: METHODOLOGY_URL,
         mode: "root",
         anchored: true,
+        history: "log",
+        log_url: `${base}/${FEED}/log`,
       },
     ],
     signing_keys: [
@@ -420,8 +653,32 @@ function examples(b: Built): void {
     declaration_template: {
       package_name: "cadf-declaration",
       template: "Cadf.Declaration:CadfDeclaration",
-      package_id: null,
+      package_id: HISTORY_PACKAGE_ID,
     },
+  });
+  writeExample("log.json", {
+    spec_version: SPEC_VERSION,
+    feed_id: FEED,
+    publisher: { party_id: publisher.party_id, display_name: publisher.display_name },
+    network: "devnet",
+    generated_at: "2027-01-05T10:01:00Z",
+    head: {
+      ...b.cDecl,
+      merkle_root: b.cCommit.root,
+      history: history(2, b.declaration.contract_id),
+      created_event_blob: blob("r2"),
+      template_id: EXAMPLE_TEMPLATE_ID,
+      synchronizer_id: EXAMPLE_SYNCHRONIZER_ID,
+      observers: [],
+    },
+    entries: log.map((e, i) => ({
+      log_index: String(i),
+      as_of: e.asOf,
+      revision: String(e.revision),
+      merkle_root: e.merkleRoot,
+      contract_id: i === 0 ? b.declaration.contract_id : b.cDecl.contract_id,
+      active: i === log.length - 1,
+    })),
   });
 }
 
@@ -431,6 +688,7 @@ async function main(): Promise<void> {
   const built = await snapshotVectors();
   write("snapshot.json", built.snapshot);
   write("correction.json", built.correction);
+  write("log.json", logVectors(built));
   examples(built);
 }
 

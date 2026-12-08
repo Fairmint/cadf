@@ -2,6 +2,7 @@
  * Findings of `cadf validate`. Every check has a stable id; failures and
  * warnings are listed one by one, passes are counted.
  */
+import type { RecordedHead } from "./log.js";
 
 export const CHECKS = [
   "discovery",
@@ -18,9 +19,11 @@ export const CHECKS = [
   "item.methodology",
   "item.release",
   "item.profile",
+  "item.log",
   "correction",
   "archive",
   "declaration",
+  "log",
   "ledger",
 ] as const;
 
@@ -51,6 +54,12 @@ export interface ValidationReport {
     declarations: number;
     archive_dates: number;
   };
+  /**
+   * Every head recorded so far: `ValidateOptions.recordedHeads` plus each
+   * feed's head this run saw, when its log verified. Pass it back as
+   * `recordedHeads` on the next run (`cadf validate --state` does).
+   */
+  heads: RecordedHead[];
 }
 
 export class Reporter {

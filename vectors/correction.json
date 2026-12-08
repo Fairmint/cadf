@@ -1,5 +1,5 @@
 {
-  "description": "A correction: revision 2 of the same date, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original declaration and item stay valid and served.",
+  "description": "A correction: revision 2 of the same date, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original item stays valid and served; its declaration may be archived once a log commits to it (SPEC 6, History).",
   "key": {
     "key_id": "cadf-test-vector-key-0",
     "alg": "ed25519",
@@ -12,7 +12,7 @@
   "revision": "2",
   "supersedes": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
   "replaces": "example-equity:example.com/companies_onboarded_count:all:2026-12-31",
-  "root": "b02a9e1edb6c09755897e28c0b10da56a6559e432e9069018f9b6dfdc318a30f",
+  "root": "18ab2c03b765e983550c2ddcb7cdcd7c688edbed849411ba3d6ac456543d1548",
   "tree_size": "1",
   "declaration": {
     "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
@@ -23,8 +23,8 @@
   "leaf": {
     "item_id": "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2",
     "salt": "2189c6fab4364fba4d97e86c6b4f52f25cca36e47451c1fe644fd6c44d3e9747",
-    "hashed_text": "{\"as_of\":\"2026-12-31T23:59:59Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/example-equity-0.1\",\"methodology_sha256\":\"ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45\"},\"feed_id\":\"example-equity\",\"item_id\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2\",\"metric\":\"example.com/companies_onboarded_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"daily; never_decrease\",\"visibility\":\"public\"},\"profile\":\"equity/0.1\",\"release\":{\"next_release_not_before\":\"2027-01-02\",\"released_at\":\"2027-01-05T10:00:00Z\",\"schedule\":\"daily\",\"value_as_of\":\"2026-12-31\"},\"replaces\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31\",\"trust\":\"declared\",\"unit\":\"count\",\"value\":\"151\"}",
-    "leaf_hash": "b02a9e1edb6c09755897e28c0b10da56a6559e432e9069018f9b6dfdc318a30f"
+    "hashed_text": "{\"as_of\":\"2026-12-31T23:59:59Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/example-equity-0.1\",\"methodology_sha256\":\"8c382e34a2308efe95fde73fd3bdca3b2eff9a673d035927ecedea9e3b127ec8\"},\"feed_id\":\"example-equity\",\"item_id\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2\",\"metric\":\"example.com/companies_onboarded_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"daily; never_decrease\",\"visibility\":\"public\"},\"profile\":\"equity/0.1\",\"release\":{\"next_release_not_before\":\"2027-01-02\",\"released_at\":\"2027-01-05T10:00:00Z\",\"schedule\":\"daily\",\"value_as_of\":\"2026-12-31\"},\"replaces\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31\",\"trust\":\"declared\",\"unit\":\"count\",\"value\":\"151\"}",
+    "leaf_hash": "18ab2c03b765e983550c2ddcb7cdcd7c688edbed849411ba3d6ac456543d1548"
   },
   "served_item": {
     "item": {
@@ -56,13 +56,13 @@
       "replaces": "example-equity:example.com/companies_onboarded_count:all:2026-12-31",
       "evidence": {
         "methodology": "https://feed.example.com/methodology/example-equity-0.1",
-        "methodology_sha256": "ad58462f8d5381591a3099728bed04013c3639dae1d1af29cf3cda67fdeb2a45",
+        "methodology_sha256": "8c382e34a2308efe95fde73fd3bdca3b2eff9a673d035927ecedea9e3b127ec8",
         "anchor": {
           "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
           "update_id": "12207314e13b55efe3d5b4860971c1276d3c891cdc528b5e4a19c52186d9ad4a9266",
           "record_time": "2027-01-05T10:00:30Z",
           "mode": "root",
-          "merkle_root": "b02a9e1edb6c09755897e28c0b10da56a6559e432e9069018f9b6dfdc318a30f",
+          "merkle_root": "18ab2c03b765e983550c2ddcb7cdcd7c688edbed849411ba3d6ac456543d1548",
           "tree_size": "1",
           "leaf_index": "0",
           "leaf_salt": "2189c6fab4364fba4d97e86c6b4f52f25cca36e47451c1fe644fd6c44d3e9747",
@@ -72,9 +72,9 @@
       "signature": {
         "key_id": "cadf-test-vector-key-0",
         "alg": "ed25519",
-        "sig": "oOJ0RJdNLiGAaAeYl0B91iZOKBEZwovmN/RcDS+VzXrnYUksCZQlHIKee3mWSr2wAwATKrN47JiWnFCjdSqOCw=="
+        "sig": "xK0wpm7bSRNj4awsOXqL4BUjKrZl0AgwdINY/PGk0Bs+vMejm+E1tkxBdlldR/bakiUKh91pJzC09D6cET3QDA=="
       }
     },
-    "signing_input_sha256": "57ed8b79186be8fa9b207ad3552166a8204946d84da6eaaee3befb175cb1159c"
+    "signing_input_sha256": "7dda04adc083dd3f8064f8c937f283526b38a32724d72f783b2d47e5e78134c3"
   }
 }

@@ -92,6 +92,7 @@ describe("followFeed", () => {
     const types = events.map((e) => e.type);
     expect(types.slice(0, 3)).toEqual(["request", "response", "discovered"]);
     expect(types.indexOf("polled")).toBeLessThan(types.indexOf("verified"));
+    expect(types.indexOf("log")).toBeLessThan(types.indexOf("archive"));
     expect(types.indexOf("archive")).toBeLessThan(types.indexOf("stored"));
     const requests = events.flatMap((e) => (e.type === "request" ? [new URL(e.url).pathname] : []));
     expect(requests).toEqual([
@@ -100,6 +101,7 @@ describe("followFeed", () => {
       "/example-equity/feed.json",
       "/example-equity/feed.json",
       "/methodology/example-equity-0.1",
+      "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
     expect(events.filter((e) => e.type === "stored")).toHaveLength(6);
