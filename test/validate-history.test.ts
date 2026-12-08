@@ -234,6 +234,26 @@ describe("validateFeed on a feed with a log", () => {
       expect(archive.snapshots).toHaveLength(2);
     });
 
+    it("warns when the log lists a declaration as active that the ledger reports archived", async () => {
+      const { archive, log, run } = setup();
+      const first = archive.snapshots[0] as ArchiveSnapshot;
+      const listed = log.entries.find((e) => e.contract_id === first.declaration.contract_id);
+      if (!listed) throw new Error("no log entry for the first snapshot");
+      listed.active = true;
+      const lookupsWithArchived = lookups(archive, log);
+      lookupsWithArchived.set(first.declaration.contract_id, {
+        status: "archived",
+        template_id: "",
+      });
+      const report = await run({ ledger: ledger(lookupsWithArchived, []), verbose: true });
+      expect(findings(report, "ledger")).toEqual(
+        expect.arrayContaining([
+          "warn declaration for 2026-12-31 r1: the log lists it as active, but the ledger reports it archived",
+          "pass declaration for 2026-12-31 r1 is covered by the head",
+        ]),
+      );
+    });
+
     it("fails an archived declaration whose entry is not in the head's log", async () => {
       const { archive, log, run } = setup();
       const first = archive.snapshots[0] as ArchiveSnapshot;

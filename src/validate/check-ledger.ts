@@ -194,7 +194,15 @@ async function checkLoggedDeclaration(
     );
     return;
   }
-  // Archived (the head may also have moved on since the log was read): the log commits to it.
+  // Archived (the head may also have moved on since the log was read): the log commits to it, so
+  // the snapshot is covered. Archiving a declaration the log lists as active (a dropped observer's
+  // last one) is allowed, but the log document then misstates the ledger.
+  if (listedActive)
+    s.r.warn(
+      "ledger",
+      cid,
+      `${which(entry)}: the log lists it as active, but the ledger reports it ${lookup.status}`,
+    );
   reportCovered(s, cid, entry, head);
   if (!fetcher.readsArchived) return;
   if (lookup.status === "archived" && lookup.declaration) {
