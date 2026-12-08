@@ -222,8 +222,8 @@ is [Recompute a value](#recompute-a-value).
 
 Input: a feed whose discovery entry has `history` `log`, or any feed with
 heads recorded before (step 4 fails one whose discovery now says
-`keep-active` or no longer lists it), its log document (`log_url`, section 9.5), and the heads
-recorded before, if any.
+`keep-active` or no longer lists it), its log document (`log_url`, section
+9.5), and the heads recorded before, if any.
 
 1. Validate each page against [`schema/log.schema.json`](schema/log.schema.json).
    `feed_id` is the feed's. Follow `next_start` (`?start=`) until it is
@@ -271,7 +271,11 @@ recorded before, if any.
    `items` replaced by `[]`, then its `feed_id` the feed's and its
    `network`, `publisher.party_id` and `spec_version` discovery's, and its
    `publisher.signing_key_id` listed in discovery; an item failing its
-   schema is that item's own failure); every snapshot checked in this read,
+   schema, an entry of `items` that is not an object included, is that
+   item's own failure); discovery lists every feed id once and every key id
+   once (section 9.1 of the specification: a reader refuses a discovery
+   document that repeats one, so no feed of that document records a head);
+   every snapshot checked in this read,
    for new items and held ones alike, passed its checks
    ([Check a snapshot](#check-a-snapshot): its log entry, `log_proof` and
    `consistency_proof`, its root rebuilt from the archive, every item of the

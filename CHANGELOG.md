@@ -45,10 +45,15 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
   fails (the feed schema without its items, and its feed, network, publisher, key and spec version
   against discovery, one check for both): `cadf validate` withholds the head, and `syncFeed` throws.
   `cadf validate` also withholds it when the ledger or prefix check of a declaration it looks up
-  fails, checks only it runs. An item that
-  fails only its own checks (a bad signature) does not hold the head back, nor does a failure in
-  another feed. While a head is not recorded, no item of its feed is verified through it: the
-  consumer keeps each one pending with `log: head not recorded: <reason>`.
+  fails, checks only it runs. An item that fails only its own checks (a bad signature, or an entry
+  of `items` that is not an object) does not hold the head back, nor does a failure in another
+  feed. `syncFeed` keeps such an entry as that item's own rejected failure and syncs the rest of the
+  page; it threw before. A discovery document that lists a feed or a key id twice, which `discover`
+  refuses, records no head in `cadf validate` either: no feed of that document records a head, and
+  a feed listed twice is checked as first listed. The specification (section 9.1) now says each
+  feed id and signing key id appears once and a reader MUST refuse a document that repeats one.
+  While a head is not recorded, no item of its feed is verified through it: the consumer keeps each
+  one pending with `log: head not recorded: <reason>`.
 - **A feed with a log never returns to keep active.** A feed with recorded heads whose discovery
   says `keep-active` fails, in the consumer (even with `checkArchive: false`) and the validator. Nor
   is it removed silently: `cadf validate` run on every feed fails a feed with recorded heads that
@@ -132,6 +137,7 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
 | Server | `PublicFeedReader` had no log | `feedLog(feedId)` is required. `MemoryFeedReader.fromStore` needs a store with `loadLog`; the constructor takes the log loader as a third argument |
 | Consumer | `FollowState` version 1 | Version 2, with `heads`. Save `toJSON()` as before |
 | Consumer | `pollFeed(feed, state, options?)` checked a page's `feed_id` and paging members | `options.discovery` is required: each page's envelope is checked against it as `cadf validate` checks it, and a page of another network, publisher, key or spec version throws `ConsumerError` |
+| Consumer | `FeedPoll.items`, `SyncedItem.raw` and the `verified` event's `raw` were `JsonObject` | `JsonValue`: an entry of `items` that is not an object is kept and fails its own schema check. Read an item's id from `verification.itemId` |
 | Runtime | `JobDeps` had no `methodologyFor` | Required; pass `methodologyWithHash(freezes, methodology)` |
 
 ### Migration

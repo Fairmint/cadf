@@ -44,6 +44,7 @@ export function checkPageEnvelope(
     errors.push("publisher party differs from discovery");
   if (!discovery.signing_keys.some((k) => k.key_id === p.publisher.signing_key_id))
     errors.push(`publisher.signing_key_id ${p.publisher.signing_key_id} is not in discovery`);
+  // Unreachable while both schemas pin one spec_version; kept for when they allow more.
   if (p.spec_version !== discovery.spec_version)
     errors.push(`spec_version ${p.spec_version} differs from discovery`);
   return { page: p, served, schema: [], discovery: errors };

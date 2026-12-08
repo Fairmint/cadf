@@ -83,6 +83,46 @@ describe("a hostile discovery document", () => {
 });
 
 describe("a hostile feed page", () => {
+  it("keeps an entry that is not an object: it fails alone and the page syncs", async () => {
+    const { publisher, discovery, feed } = await setup();
+    publisher.model.raw.set(FEED_PATH, page({ items: ["x", null] }));
+    const poll = await pollFeed(feed, null, { fetch: publisher.fetch, discovery });
+    expect(poll.items).toEqual(["x", null]);
+    expect(poll.state.cursor).toBe("i1");
+  });
+
+  it("syncs the rest of a page with an entry that is not an object, and records the head", async () => {
+    const inner = fakePublisher();
+    // The first page serves `null` before its items; ETags stay the publisher's.
+    const fetch: FetchLike = async (url, init) => {
+      const res = await inner.fetch(url, init);
+      const u = new URL(url);
+      const first = (u.searchParams.get("since") ?? "start") === "start";
+      if (u.pathname !== FEED_PATH || !first || res.status !== 200) return res;
+      const body = JSON.parse(await res.text()) as { items: JsonValue[] };
+      body.items = [null, ...body.items];
+      const text = canonicalize(body);
+      return { status: 200, headers: res.headers, text: async () => text };
+    };
+    const discovery = await discover(BASE, { fetch });
+    const store = new ItemStore();
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store,
+      state: null,
+      fetch,
+    });
+    const [bad, ...rest] = result.items;
+    expect(bad?.raw).toBeNull();
+    expect(bad?.status).toBe("rejected");
+    expect(bad?.added.outcome).toBe("invalid");
+    expect(bad?.problems.join("\n")).toMatch(/^schema: /m);
+    expect(rest.length).toBe(exampleItems().length);
+    expect(rest.every((i) => i.status === "verified")).toBe(true);
+    expect(result.heads.map((h) => h.size)).toEqual(["2"]);
+  });
+
   for (const [name, over, pattern] of [
     ["next that is not a cursor", { next: "x y" }, /schema: \$\.next does not match/],
     [
@@ -90,7 +130,6 @@ describe("a hostile feed page", () => {
       { has_more: "yes" },
       /schema: \$\.has_more expected boolean/,
     ],
-    ["items that are not objects", { items: ["x"] }, /items is not a list of objects/],
     [
       "supersessions that is not a list",
       { supersessions: {} },

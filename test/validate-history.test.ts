@@ -5,8 +5,16 @@
  * through the head with the fork check.
  */
 import { describe, expect, it } from "vitest";
-import type { FetchLike, JsonObject } from "../src/consumer/index.js";
-import { logRoot } from "../src/core/log.js";
+import {
+  discover,
+  type FetchLike,
+  ItemStore,
+  type JsonObject,
+  selectFeed,
+  syncFeed,
+} from "../src/consumer/index.js";
+import { canonicalize, type JsonValue } from "../src/core/canonical-json.js";
+import { logLeafHash, logRoot } from "../src/core/log.js";
 import type { ArchiveSnapshot, LogDocument } from "../src/core/types.js";
 import type { HttpClient } from "../src/validate/http.js";
 import type {
@@ -73,6 +81,29 @@ function ledger(
 
 function findings(report: Awaited<ReturnType<typeof validateFeed>>, check: string) {
   return report.findings.filter((f) => f.check === check).map((f) => `${f.status} ${f.message}`);
+}
+
+type Report = Awaited<ReturnType<typeof validateFeed>>;
+
+/** The failures in `report` that `baseline`, of the unchanged feed, does not have. */
+function newFailures(baseline: Report, report: Report) {
+  const key = (f: Report["findings"][number]) => `${f.check} ${f.subject} ${f.message}`;
+  const before = new Set(baseline.findings.filter((f) => f.status === "fail").map(key));
+  return report.findings.filter((f) => f.status === "fail" && !before.has(key(f)));
+}
+
+/** `fetch` serving `null` before the items of the feed's first page. */
+function nullFirstOnPage(fetch: FetchLike): FetchLike {
+  return async (url, init) => {
+    const res = await fetch(url, init);
+    const u = new URL(url);
+    const first = (u.searchParams.get("since") ?? "start") === "start";
+    if (u.pathname !== "/example-equity/feed.json" || !first || res.status !== 200) return res;
+    const body = JSON.parse(await res.text()) as { items: JsonValue[] };
+    body.items = [null, ...body.items];
+    const text = canonicalize(body);
+    return { status: 200, headers: res.headers, text: async () => text };
+  };
 }
 
 describe("validateFeed on a feed with a log", () => {
@@ -165,6 +196,95 @@ describe("validateFeed on a feed with a log", () => {
     expect(report.heads).toEqual([recorded]);
   });
 
+  describe("a discovery document a consumer refuses", () => {
+    /** A head of the log's first entry, which the log extends. */
+    function firstHead(log: LogDocument): RecordedHead {
+      const e = log.entries[0];
+      if (!e) throw new Error("no entries");
+      return {
+        feed_id: log.feed_id,
+        size: "1",
+        root: logLeafHash({
+          feedId: log.feed_id,
+          asOf: e.as_of,
+          revision: e.revision,
+          merkleRoot: e.merkle_root,
+        }),
+        contract_id: e.contract_id,
+        seen_at: "2027-01-01T00:00:00Z",
+      };
+    }
+
+    it("checks a feed listed twice once, as first listed, and records no head of it", async () => {
+      const { publisher, log, run } = setup();
+      const recorded = firstHead(log);
+      const discovery = publisher.model.discovery as { feeds: JsonObject[] };
+      const real = discovery.feeds[0] as JsonObject;
+      const empty = `${BASE}/empty`;
+      const keepActive: JsonObject = {
+        ...real,
+        history: "keep-active",
+        feed_url: `${empty}/feed.json`,
+        atom_url: `${empty}/feed.atom`,
+        archive_url_template: `${empty}/archive/{date}`,
+      };
+      delete keepActive.log_url;
+      // The keep-active listing first: the log of the second is never read.
+      discovery.feeds = [keepActive, real];
+      const report = await run({ recordedHeads: [recorded] });
+      expect(findings(report, "discovery")).toContain("fail feed example-equity is listed twice");
+      expect(findings(report, "log")).toContainEqual(
+        expect.stringMatching(/^fail discovery says keep-active, but 1 head\(s\)/),
+      );
+      expect(publisher.log.some((l) => l.startsWith("/example-equity/"))).toBe(false);
+      expect(report.heads).toEqual([recorded]);
+
+      // The listing with the log first: it is checked, and its head is still withheld. The
+      // second listing is not checked at all: its URL that does not parse is not reported.
+      const notAUrl = "https://[not-a-host]/feed.atom";
+      discovery.feeds = [real, { ...keepActive, atom_url: notAUrl }];
+      publisher.log.length = 0;
+      const again = await run({ recordedHeads: [recorded] });
+      expect(findings(again, "discovery")).toContain("fail feed example-equity is listed twice");
+      expect(findings(again, "discovery").filter((f) => f.includes(notAUrl))).toEqual([]);
+      expect(findings(again, "log").filter((f) => f.startsWith("fail"))).toEqual([]);
+      expect(publisher.log.some((l) => l.startsWith("/empty/"))).toBe(false);
+      expect(again.heads).toEqual([recorded]);
+    });
+
+    it("records no head of any feed when another feed is listed twice", async () => {
+      const { publisher, run } = setup();
+      const discovery = publisher.model.discovery as { feeds: JsonObject[] };
+      const real = discovery.feeds[0] as JsonObject;
+      const other: JsonObject = {
+        ...real,
+        feed_id: "other-feed",
+        history: "keep-active",
+        feed_url: `${BASE}/other/feed.json`,
+        atom_url: `${BASE}/other/feed.atom`,
+        archive_url_template: `${BASE}/other/archive/{date}`,
+      };
+      delete other.log_url;
+      discovery.feeds = [real, other, other];
+      for (const report of [await run(), await run({ feedId: "example-equity" })]) {
+        expect(findings(report, "discovery")).toContain("fail feed other-feed is listed twice");
+        expect(findings(report, "log").filter((f) => f.startsWith("fail"))).toEqual([]);
+        expect(report.heads).toEqual([]);
+      }
+    });
+
+    it("records no head when a key id is listed twice", async () => {
+      const { publisher, run } = setup();
+      const discovery = publisher.model.discovery as { signing_keys: JsonObject[] };
+      discovery.signing_keys = [...discovery.signing_keys, ...discovery.signing_keys];
+      const report = await run();
+      expect(report.ok).toBe(false);
+      expect(findings(report, "keys")).toContain("fail key id listed twice in discovery");
+      expect(findings(report, "log").filter((f) => f.startsWith("fail"))).toEqual([]);
+      expect(report.heads).toEqual([]);
+    });
+  });
+
   describe("recording the head", () => {
     it("records it when an item fails only its own checks", async () => {
       const { publisher, run } = setup();
@@ -175,6 +295,26 @@ describe("validateFeed on a feed with a log", () => {
       expect(report.findings).toContainEqual(
         expect.objectContaining({ check: "item.signature", status: "fail" }),
       );
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
+    });
+
+    it("records it when a page serves an entry that is not an object", async () => {
+      const publisher = fakePublisher();
+      const baseline = await validateFeed({
+        baseUrl: BASE,
+        http: httpOver(publisher.fetch),
+        since: "start",
+      });
+      const report = await validateFeed({
+        baseUrl: BASE,
+        http: httpOver(nullFirstOnPage(publisher.fetch)),
+        since: "start",
+      });
+      const added = newFailures(baseline, report);
+      expect(added.map((f) => f.check)).toEqual(
+        expect.arrayContaining(["feed.schema", "item.schema"]),
+      );
+      expect(added.filter((f) => !`${f.subject} ${f.message}`.includes("items/0"))).toEqual([]);
       expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
@@ -314,6 +454,23 @@ describe("validateFeed on a feed with a log", () => {
           : publisher.fetch(url, init);
       const report = await run({ http: httpOver(fetch), verbose: true });
       expect(findings(report, "feed.atom")).toEqual(["pass 2 entries match feed.json"]);
+    });
+
+    it("warns of an Atom entry the newest page did not serve", async () => {
+      const { publisher, run } = setup();
+      const [first, second] = publisher.model.items;
+      if (!first || !second) throw new Error("no items");
+      const ids = [first.item_id, second.item_id, "example-equity:not-served"];
+      const entries = ids.map((id) => `<entry><id>${String(id)}</id></entry>`);
+      const atom = `<feed xmlns="http://www.w3.org/2005/Atom">${entries.join("")}</feed>`;
+      const fetch: FetchLike = async (url, init) =>
+        url === `${BASE}/example-equity/feed.atom`
+          ? { status: 200, headers: { get: () => null }, text: async () => atom }
+          : publisher.fetch(url, init);
+      const report = await run({ http: httpOver(fetch) });
+      expect(findings(report, "feed.atom")).toEqual([
+        "warn entry example-equity:not-served is not an item of feed.json",
+      ]);
     });
 
     it("does not record it when a feed page cannot be read", async () => {
@@ -987,5 +1144,71 @@ describe("validateFeed on a feed with a log", () => {
         "fail declaration for 2026-12-31 r1 is not active and its entry is not in the head's log",
       );
     });
+  });
+});
+
+describe("validateFeed and syncFeed on the same served documents", () => {
+  /** The validator's and the consumer's recorded head sizes and failing item indexes. */
+  async function both(fetch: FetchLike, baseline: Report) {
+    const report = await validateFeed({ baseUrl: BASE, http: httpOver(fetch), since: "start" });
+    const validator = {
+      heads: report.heads.map((h) => h.size),
+      failing: [
+        ...new Set(
+          newFailures(baseline, report).flatMap((f) => {
+            const n = /items\/(\d+)/.exec(`${f.subject} ${f.message}`)?.[1];
+            return n === undefined ? [] : [Number(n)];
+          }),
+        ),
+      ],
+      other: newFailures(baseline, report).filter(
+        (f) => !/items\/\d+/.test(`${f.subject} ${f.message}`),
+      ),
+    };
+    let consumer: { heads: string[]; failing: number[] };
+    try {
+      const discovery = await discover(BASE, { fetch });
+      const result = await syncFeed({
+        discovery,
+        feed: selectFeed(discovery),
+        store: new ItemStore(),
+        state: null,
+        fetch,
+      });
+      consumer = {
+        heads: result.heads.map((h) => h.size),
+        failing: result.items.flatMap((i, n) => (i.status === "verified" ? [] : [n])),
+      };
+    } catch (e) {
+      // A consumer that refuses discovery records no head and checks no item.
+      expect(String(e)).toMatch(/listed twice/);
+      consumer = { heads: [], failing: [] };
+    }
+    return { validator, consumer };
+  }
+
+  async function baselineOf(fetch: FetchLike) {
+    return validateFeed({ baseUrl: BASE, http: httpOver(fetch), since: "start" });
+  }
+
+  it("agree on a page entry that is not an object", async () => {
+    const publisher = fakePublisher();
+    const { validator, consumer } = await both(
+      nullFirstOnPage(publisher.fetch),
+      await baselineOf(publisher.fetch),
+    );
+    expect(consumer).toEqual({ heads: ["2"], failing: [0] });
+    expect({ heads: validator.heads, failing: validator.failing }).toEqual(consumer);
+    expect(validator.other).toEqual([]);
+  });
+
+  it("agree on a feed listed twice in discovery", async () => {
+    const publisher = fakePublisher();
+    const baseline = await baselineOf(publisher.fetch);
+    const discovery = publisher.model.discovery as { feeds: JsonObject[] };
+    discovery.feeds = [...discovery.feeds, ...discovery.feeds];
+    const { validator, consumer } = await both(publisher.fetch, baseline);
+    expect(consumer).toEqual({ heads: [], failing: [] });
+    expect({ heads: validator.heads, failing: validator.failing }).toEqual(consumer);
   });
 });

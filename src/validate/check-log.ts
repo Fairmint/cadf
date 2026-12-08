@@ -51,6 +51,7 @@ export async function checkLog(s: Session, feed: DiscoveryFeed): Promise<void> {
       feed.feed_url,
       `discovery says keep-active, but ${recorded.length} head(s) of this feed were recorded (newest of size ${newest}): a feed moves from keep active to a log once and never back`,
     );
+    // No log is read, so no head of this feed is recorded this run.
     return;
   }
   const log = await readLog(s, feed, true);

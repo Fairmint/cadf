@@ -564,8 +564,10 @@ declarations keep the release that created them, and a validator accepts
 any release section 15 lists as well as the pinned one. The reference
 publisher pins 0.4.0. A feed with `history` `log` also has `log_url`, the
 URL of its log document (section 9.5); a feed that keeps every declaration
-active has none. The discovery URL MAY also be written to the publisher's
-CNS entry metadata.
+active has none. Each `feed_id` and each signing key's `key_id` appears
+once in discovery: a reader MUST refuse a document that repeats one, and
+records nothing from it. The discovery URL MAY also be written to the
+publisher's CNS entry metadata.
 
 ### 9.2 Feed pages, cursors and `ETag`
 

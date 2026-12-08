@@ -25,6 +25,7 @@ import {
   type FetchLike,
   ItemStore,
   type ItemVerification,
+  isJsonObject,
   type JsonObject,
   type LogVerification,
   MethodologyCache,
@@ -477,6 +478,8 @@ export class ConsumerSession {
         this.rejected.set(JSON.stringify(raw), verification);
         continue;
       }
+      // The store took it, so it is an object with an item_id.
+      if (!isJsonObject(raw)) continue;
       if (result.outcome === "added") added++;
       else conflicts++;
       const id = result.itemId ?? "(no item_id)";

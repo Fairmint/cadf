@@ -12,6 +12,7 @@ import {
   ItemStore,
   type ItemStoreState,
   initialPollState,
+  isJsonObject,
   type JsonObject,
   MethodologyCache,
   pollFeed,
@@ -128,7 +129,9 @@ describe("pollFeed", () => {
   it("starts at start, follows next while has_more, and returns the cursor to store", async () => {
     const { publisher, discovery, feed } = await setup();
     const first = await pollFeed(feed, null, { fetch: publisher.fetch, discovery });
-    expect(first.items.map((i) => i.itemId)).toEqual(exampleItems().map((i) => i.itemId));
+    expect(first.items.map((i) => (isJsonObject(i) ? i.item_id : null))).toEqual(
+      exampleItems().map((i) => i.item_id),
+    );
     expect(first.pages).toBe(3);
     expect(first.state).toEqual({ cursor: "i6", etag: null });
     expect(first.supersessions).toHaveLength(1);

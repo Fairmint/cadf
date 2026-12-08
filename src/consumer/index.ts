@@ -16,9 +16,11 @@
  * 1. `discover(baseUrl)`: the publisher's discovery document, which lists
  *    every feed and signing key. Take every other URL from it, and read it
  *    again before each sync.
- * 2. `pollFeed(feed, state)`: the items published since the stored cursor
- *    (`start` the first time), following `next` while `has_more`, with
- *    `If-None-Match` on a repeat poll.
+ * 2. `pollFeed(feed, state, { discovery })`: the items published since the
+ *    stored cursor (`start` the first time), following `next` while
+ *    `has_more`, with `If-None-Match` on a repeat poll. Each page's envelope
+ *    is checked against discovery, as `cadf validate` checks it; each item,
+ *    one that is not an object included, is left to step 3.
  * 3. `verifyItem(raw, context)`, `verifyLog(feed, context)` and
  *    `verifyArchive(feed, date, context)`: VERIFY.md's item, log and snapshot
  *    checks, the same functions `cadf validate` runs. In a feed with a log, a

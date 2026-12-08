@@ -67,7 +67,15 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   }
   const feedIds = new Set<string>();
   for (const f of d.feeds) {
-    if (feedIds.has(f.feed_id)) s.r.fail("discovery", url, `feed ${f.feed_id} is listed twice`);
+    if (feedIds.has(f.feed_id)) {
+      // A consumer's `discover` refuses this document, so no feed of it may record a head.
+      // Only the first listing is checked.
+      s.r.fail("discovery", url, `feed ${f.feed_id} is listed twice`);
+      for (const g of d.feeds) {
+        s.withholdHead(g.feed_id, `feed ${f.feed_id} is listed twice in discovery`);
+      }
+      continue;
+    }
     feedIds.add(f.feed_id);
     const urls = [f.feed_url, f.atom_url, f.methodology_url, archiveUrl(f, "2000-01-01")];
     if (f.log_url !== undefined) urls.push(f.log_url);
@@ -90,6 +98,9 @@ async function checkKeys(s: Session, d: DiscoveryDocument, url: string): Promise
   for (const k of d.signing_keys) {
     if (s.keys.has(k.key_id)) {
       s.r.fail("keys", k.key_id, "key id listed twice in discovery");
+      // A consumer's `discover` refuses this document, so no feed of it may record a head.
+      for (const f of d.feeds)
+        s.withholdHead(f.feed_id, `key ${k.key_id} is listed twice in discovery`);
       continue;
     }
     let raw: Uint8Array | null = null;

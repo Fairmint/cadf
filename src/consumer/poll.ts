@@ -9,6 +9,7 @@
  * `ItemStore`'s job (SPEC.md 3.1), so nothing is dropped here.
  */
 
+import type { JsonValue } from "../core/canonical-json.js";
 import type { DiscoveryFeed, Supersession } from "../core/types.js";
 import { START_CURSOR } from "../internal/protocol.js";
 import { checkPageEnvelope, pageEnvelopeProblems } from "../validate/page-envelope.js";
@@ -39,8 +40,12 @@ export interface PollOptions extends FetchOptions {
 }
 
 export interface FeedPoll {
-  /** Items received, in publication order, as parsed JSON (check each with `verifyItem`). */
-  readonly items: readonly JsonObject[];
+  /**
+   * Items received, in publication order, as parsed JSON (check each with
+   * `verifyItem`). An entry that is not an object is kept too: it fails its
+   * own schema check, as `cadf validate` reports it, and the page still syncs.
+   */
+  readonly items: readonly JsonValue[];
   /** Every supersession the pages listed. */
   readonly supersessions: readonly Supersession[];
   /** The state to store for the next poll. */
@@ -66,13 +71,14 @@ function pageUrl(feedUrl: string, cursor: string): string {
 interface Page {
   next: string;
   hasMore: boolean;
-  items: JsonObject[];
+  items: JsonValue[];
   supersessions: Supersession[];
 }
 
 /**
  * The page envelope, checked as `cadf validate` checks it
- * (`checkPageEnvelope`); each item is checked on its own by `verifyItem`.
+ * (`checkPageEnvelope`). Each item, an entry that is not an object included,
+ * is checked on its own by `verifyItem`: it fails alone and the page syncs.
  */
 function readPage(value: JsonObject, url: string, feed: DiscoveryFeed, discovery: Discovery): Page {
   const fail = (why: string): never => {
@@ -80,12 +86,12 @@ function readPage(value: JsonObject, url: string, feed: DiscoveryFeed, discovery
   };
   const e = checkPageEnvelope(value, feed.feed_id, discovery.document);
   const problems = pageEnvelopeProblems(e);
-  if (problems.length > 0 || !e.page || !e.served) return fail(problems.join("; "));
-  if (!e.served.every(isJsonObject)) fail("items is not a list of objects");
+  if (problems.length > 0 || !e.page || !Array.isArray(value.items))
+    return fail(problems.join("; "));
   return {
     next: e.page.next,
     hasMore: e.page.has_more,
-    items: e.served as JsonObject[],
+    items: value.items,
     supersessions: e.page.supersessions.map((x) => ({
       item_id: x.item_id,
       replaced_by: x.replaced_by,
@@ -109,7 +115,7 @@ export async function pollFeed(
   if (!CURSOR_RE.test(from.cursor))
     throw new ConsumerError("stored cursor is not a cursor", feed.feed_url);
   const maxPages = options.maxPages ?? 1000;
-  const items: JsonObject[] = [];
+  const items: JsonValue[] = [];
   const supersessions: Supersession[] = [];
   let cursor = from.cursor;
   let pages = 0;

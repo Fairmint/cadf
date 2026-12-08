@@ -7,7 +7,12 @@
  *   --state <file>      heads recorded on earlier runs: each feed's log must
  *                       extend them; the file is created, then updated with
  *                       the head of each feed that passed VERIFY "Check the
- *                       log" step 4 this run
+ *                       log" step 4 this run (every feed page walked read,
+ *                       its envelope checked against discovery). When
+ *                       discovery lists a feed or a key id twice, no feed of
+ *                       that document records a head. A feed with recorded
+ *                       heads that discovery no longer lists fails, and its
+ *                       heads are kept
  *   --ledger            also check on Canton (Ledger JSON API v2; configuration
  *                       from CADF_LEDGER_* environment variables): a feed's head
  *                       and the fork check, or each declaration of a feed that
@@ -44,11 +49,14 @@ const USAGE = `usage: cadf validate <base-url> [--state <file>] [--ledger [--dis
 
 --state names a JSON file of the heads (feed, log size, root) seen on earlier runs. Each feed's log
 must extend every one of them; the file is created if missing. A feed's head is added when its log,
-ledger and fork checks, the ledger and prefix check of each declaration looked up, every archive and
-snapshot checked and the binding of every copy of an item the feed served whose own checks passed all
-passed. An archive that cannot be read holds it back when it was asked for with --date or the log has
-an entry of its date; an item failing only its own checks, or a failure in another feed, does not.
-Run on a schedule with the same file: a head never recorded protects nothing.
+ledger and fork checks, the ledger and prefix check of each declaration looked up, every feed page
+walked (read, and its envelope matching discovery), every archive and snapshot checked and the
+binding of every copy of an item the feed served whose own checks passed all passed. An archive that
+cannot be read holds it back when it was asked for with --date or the log has an entry of its date;
+an item failing only its own checks, or a failure in another feed, does not. When discovery lists a
+feed or a key id twice, no feed of that document records a head. A feed with recorded heads that
+discovery no longer lists fails, and its heads are kept. Run on a schedule with the same file:
+a head never recorded protects nothing.
 --ledger reads ${LEDGER_ENV.url}, and ${LEDGER_ENV.token} or ${LEDGER_ENV.tokenUrl} with
 ${LEDGER_ENV.clientId}/${LEDGER_ENV.clientSecret} (optionally ${LEDGER_ENV.audience}/${LEDGER_ENV.scope}),
 and optionally ${LEDGER_ENV.readAs}: it reads as the publisher or an observer. In a feed with a log it

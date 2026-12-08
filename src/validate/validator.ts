@@ -67,8 +67,11 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
   const s = new Session(options);
   const d = await checkDiscovery(s);
   if (d) {
+    // A feed listed twice is checked once, as first listed (`checkDiscovery` withholds its head).
     const feeds = d.feeds.filter(
-      (f) => options.feedId === undefined || f.feed_id === options.feedId,
+      (f, i) =>
+        (options.feedId === undefined || f.feed_id === options.feedId) &&
+        d.feeds.findIndex((g) => g.feed_id === f.feed_id) === i,
     );
     if (feeds.length === 0)
       s.r.fail("discovery", options.feedId ?? "", "no such feed in discovery");

@@ -4,6 +4,7 @@
  * with a log, to the log through the head), and add it to the store. The caller keeps `state` and the store between calls, or
  * lets `followFeed` keep both.
  */
+import type { JsonValue } from "../core/canonical-json.js";
 import type { CadfItem, DiscoveryFeed, Supersession } from "../core/types.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
 import type { FeedLog, RecordedHead } from "../validate/log.js";
@@ -55,7 +56,8 @@ export type SyncEvent =
   | {
       /** An item checked: `recheck` is true for a held pending copy checked again. */
       readonly type: "verified";
-      readonly raw: JsonObject;
+      /** As served: an entry that is not an object fails its schema check. */
+      readonly raw: JsonValue;
       readonly verification: ItemVerification;
       readonly recheck: boolean;
     }
@@ -123,7 +125,8 @@ export interface SyncOptions extends FetchOptions {
 }
 
 export interface SyncedItem {
-  readonly raw: JsonObject;
+  /** As served; an entry with no `item_id` is not stored (`AddResult` outcome `invalid`). */
+  readonly raw: JsonValue;
   readonly verification: ItemVerification;
   /**
    * Problems binding it to its archived snapshot, and the feed's log problems
@@ -316,10 +319,13 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const rechecked = await Promise.all(recheck.map((raw) => verifyItem(raw, context)));
   const raws = [...poll.items, ...recheck];
   const verifications = [...polled, ...rechecked];
-  for (const [i, verification] of verifications.entries()) {
-    const raw = raws[i];
-    if (raw) emit({ type: "verified", raw, verification, recheck: i >= poll.items.length });
-  }
+  for (const [i, verification] of verifications.entries())
+    emit({
+      type: "verified",
+      raw: raws[i] ?? null,
+      verification,
+      recheck: i >= poll.items.length,
+    });
 
   const archiveProblems: string[][] = raws.map(() => []);
   const archiveChecked = new Set<number>();
