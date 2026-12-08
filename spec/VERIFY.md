@@ -222,7 +222,7 @@ is [Recompute a value](#recompute-a-value).
 
 Input: a feed whose discovery entry has `history` `log`, or any feed with
 heads recorded before (step 4 fails one whose discovery now says
-`keep-active`), its log document (`log_url`, section 9.5), and the heads
+`keep-active` or no longer lists it), its log document (`log_url`, section 9.5), and the heads
 recorded before, if any.
 
 1. Validate each page against [`schema/log.schema.json`](schema/log.schema.json).
@@ -250,10 +250,11 @@ recorded before, if any.
    as a failure, naming the recorded head. A head of a smaller size than one
    recorded is also a failure: a log never shrinks. So is a feed with a
    recorded head whose discovery says `keep-active`: a feed moves to a log
-   once and never back (SPEC section 6). A reader that holds (m, r) but not
-   the entries checks the same with `<log_url>/consistency?from=m`: its `to`
-   and `head_root` are the head's, and its `proof` verifies from r to
-   `head_root` (section 5.7).
+   once and never back (SPEC section 6). So is a feed with a recorded head
+   that discovery no longer lists: a feed with a log is never removed
+   silently. A reader that holds (m, r) but not the entries checks the same
+   with `<log_url>/consistency?from=m`: its `to` and `head_root` are the
+   head's, and its `proof` verifies from r to `head_root` (section 5.7).
 
    Record the current head (size, root) of a feed only when, for that feed:
    the log rebuilt (steps 1 to 3) and extends every recorded head; the
@@ -266,7 +267,10 @@ recorded before, if any.
    there) found no failure; every archive read served every log entry of its
    date (step 3), where an archive that cannot be read or fails its schema
    serves none; an archive asked for by date (`--date`) was read; every feed
-   page read could be read and its envelope passed (an item failing its
+   page read could be read and its envelope passed (the feed schema with
+   `items` replaced by `[]`, then its `feed_id` the feed's and its
+   `network`, `publisher.party_id` and `spec_version` discovery's, and its
+   `publisher.signing_key_id` listed in discovery; an item failing its
    schema is that item's own failure); every snapshot checked in this read,
    for new items and held ones alike, passed its checks
    ([Check a snapshot](#check-a-snapshot): its log entry, `log_proof` and
@@ -274,8 +278,9 @@ recorded before, if any.
    feed); and every copy of an item that the feed served, from its pages or
    its archives, whose own checks passed bound to its snapshot and the log.
    An item's own checks are those of [Check an item](#check-an-item) but the
-   binding: its id and correction (section 8), signature, anchor (inclusion
-   path), release block (section 4.1), methodology and profile (section 11).
+   binding: its schema, its id and correction (section 8), signature,
+   anchor (inclusion path), release block (section 4.1), methodology and
+   profile (section 11).
    An item that fails only its own checks (a bad signature or one under an
    unknown key, a methodology that cannot be read) does not hold the head
    back, and neither does an archive that cannot be read for a date with no

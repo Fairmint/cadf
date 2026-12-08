@@ -1,7 +1,8 @@
 /** The feed pages (schema, paging, order, supersessions) and the Atom feed. */
 import type { CadfItem, DiscoveryFeed, FeedDocument } from "../core/types.js";
-import { errorText, isRecord, itemIdOf } from "../internal/util.js";
+import { errorText, itemIdOf } from "../internal/util.js";
 import type { HttpResponse } from "./http.js";
+import { checkPageEnvelope } from "./page-envelope.js";
 import { parseDocument } from "./schemas.js";
 import type { Session } from "./session.js";
 import { atomEntryIds, hasAtomFeedElement } from "./text-scan.js";
@@ -17,19 +18,20 @@ interface Page {
 }
 
 /**
- * The page envelope's schema (without its items), and its feed, network,
- * publisher, key and spec version against discovery. Each item is checked on
- * its own (`addItem`, `checkItem`), as a consumer's `pollFeed` does, so one
- * bad item hides no other: it is reported here and as `item.schema`, and left
- * out of `doc.items`. Null when the envelope fails.
+ * The page envelope (`checkPageEnvelope`, as a consumer's `pollFeed` checks
+ * it). Each item is checked on its own (`addItem`, `checkItem`), so one bad
+ * item hides no other: it is reported here and as `item.schema`, and left out
+ * of `doc.items`. Null when the envelope fails its schema; an envelope that is
+ * not this feed's withholds the head.
  */
-function checkPage(s: Session, page: unknown, url: string, feed: DiscoveryFeed): Page | null {
+function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed): Page | null {
   const d = s.discovery;
   if (!d) return null;
-  const served = isRecord(page) && Array.isArray(page.items) ? page.items : null;
-  const envelope = served && isRecord(page) ? { ...page, items: [] } : page;
-  const p = s.parsed("feed.schema", url, parseDocument("feed", envelope));
-  if (!p || !served) return null;
+  const e = checkPageEnvelope(value, feed.feed_id, d);
+  for (const problem of e.schema) s.r.fail("feed.schema", url, problem);
+  if (!e.page || !e.served) return null;
+  s.r.pass("feed.schema", url, "schema valid");
+  const served = [...e.served];
   const items: CadfItem[] = [];
   for (const [i, raw] of served.entries()) {
     const item = parseDocument("servedItem", raw);
@@ -39,25 +41,16 @@ function checkPage(s: Session, page: unknown, url: string, feed: DiscoveryFeed):
       s.r.fail("feed.schema", url, `items/${i} (${id}) is not a valid served item`);
     }
   }
-  const errors: string[] = [];
-  if (p.feed_id !== feed.feed_id) errors.push(`feed_id ${p.feed_id} is not ${feed.feed_id}`);
-  if (p.network !== d.network) errors.push(`network ${p.network} is not discovery's ${d.network}`);
-  if (p.publisher.party_id !== d.publisher.party_id)
-    errors.push("publisher party differs from discovery");
-  const key = s.keys.get(p.publisher.signing_key_id);
-  if (!key)
-    errors.push(`publisher.signing_key_id ${p.publisher.signing_key_id} is not in discovery`);
-  else if (key.key.status !== "active") {
+  const p = e.page;
+  if (s.keys.get(p.publisher.signing_key_id)?.key.status === "retired") {
     s.r.warn(
       "feed.schema",
       url,
       `publisher.signing_key_id ${p.publisher.signing_key_id} is retired`,
     );
   }
-  if (p.spec_version !== d.spec_version)
-    errors.push(`spec_version ${p.spec_version} differs from discovery`);
-  for (const e of errors) s.r.fail("feed.schema", url, e);
-  if (errors.length > 0) s.withholdHead(feed.feed_id, `feed page ${url} is not this feed's`);
+  for (const problem of e.discovery) s.r.fail("feed.schema", url, problem);
+  if (e.discovery.length > 0) s.withholdHead(feed.feed_id, `feed page ${url} is not this feed's`);
   s.stats.pages++;
   return { doc: { ...p, items }, served };
 }
@@ -171,7 +164,7 @@ async function walkFrom(
       );
     }
     checkSupersessions(s, p, pageUrl);
-    for (const raw of page.served) {
+    for (const [i, raw] of page.served.entries()) {
       const id = itemIdOf(raw);
       if (id !== null && ids.has(id)) {
         s.r.fail(
@@ -181,7 +174,7 @@ async function walkFrom(
         );
       }
       if (id !== null) ids.add(id);
-      s.addItem(raw, feed.feed_id, pageUrl);
+      s.addItem(raw, feed.feed_id, pageUrl, i);
     }
     items.push(...p.items);
     if (page.served.length === 0) {
@@ -226,10 +219,10 @@ export async function walkFeed(
   else {
     checkSupersessions(s, page.doc, url);
     checkOrder(s, page.doc.items, url);
-    for (const raw of page.served) {
+    for (const [i, raw] of page.served.entries()) {
       const id = itemIdOf(raw);
       if (id !== null) newestIds.add(id);
-      s.addItem(raw, feed.feed_id, url);
+      s.addItem(raw, feed.feed_id, url, i);
     }
     if (page.served.length === 0) s.r.warn("feed.paging", url, "the newest page has no items");
   }
@@ -249,11 +242,15 @@ export async function walkFeed(
   return { newest, newestIds, walkOrder };
 }
 
-/** The Atom feed is Atom 1.0 and lists the same items as `feed.json`. */
+/**
+ * The Atom feed is Atom 1.0 and lists the same items as `feed.json`, the
+ * newest page: `newestIds` is every id it served, one that fails its schema
+ * included.
+ */
 export async function checkAtom(
   s: Session,
   feed: DiscoveryFeed,
-  newest: FeedDocument | null,
+  newestIds: ReadonlySet<string>,
 ): Promise<void> {
   let res: HttpResponse;
   try {
@@ -273,16 +270,16 @@ export async function checkAtom(
   const entryIds = atomEntryIds(res.body);
   let ok = true;
   for (const id of entryIds) {
-    if (!s.hasItem(feed.feed_id, id)) {
+    if (!newestIds.has(id)) {
       ok = false;
       s.r.warn("feed.atom", feed.atom_url, `entry ${id} is not an item of feed.json`);
     }
   }
   const atomIds = new Set(entryIds);
-  for (const item of newest?.items ?? []) {
-    if (!atomIds.has(item.item_id)) {
+  for (const id of newestIds) {
+    if (!atomIds.has(id)) {
       ok = false;
-      s.r.warn("feed.atom", feed.atom_url, `newest item ${item.item_id} is not in the Atom feed`);
+      s.r.warn("feed.atom", feed.atom_url, `newest item ${id} is not in the Atom feed`);
     }
   }
   if (ok) s.r.pass("feed.atom", feed.atom_url, `${entryIds.length} entries match feed.json`);

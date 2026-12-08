@@ -72,6 +72,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     );
     if (feeds.length === 0)
       s.r.fail("discovery", options.feedId ?? "", "no such feed in discovery");
+    if (options.feedId === undefined) checkDroppedFeeds(s, d.feeds);
     for (const feed of feeds) await checkFeed(s, feed);
     if (options.ledger) await checkLedger(s, options.ledger);
     else s.r.skip("ledger", options.baseUrl, "not requested (--ledger)");
@@ -89,11 +90,28 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
   };
 }
 
+/**
+ * A feed with recorded heads that discovery no longer lists fails: a feed
+ * with a log is never removed silently. Its heads stay in the report.
+ */
+function checkDroppedFeeds(s: Session, listed: readonly DiscoveryFeed[]): void {
+  const ids = new Set(listed.map((f) => f.feed_id));
+  for (const id of new Set(s.heads.map((h) => h.feed_id))) {
+    if (ids.has(id)) continue;
+    const n = s.heads.filter((h) => h.feed_id === id).length;
+    s.r.fail(
+      "log",
+      id,
+      `discovery no longer lists feed ${id}, but ${n} head(s) of it were recorded: a feed with a log is never removed silently`,
+    );
+  }
+}
+
 async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   await loadMethodology(s, feed.methodology_url, feed.feed_id);
   await checkLog(s, feed);
   const { newest, newestIds, walkOrder } = await walkFeed(s, feed);
-  await checkAtom(s, feed, newest);
+  await checkAtom(s, feed, newestIds);
   const dates = new Set<string>(s.opts.dates ?? []);
   for (const seen of s.feedItems(feed.feed_id)) dates.add(seen.item.as_of.slice(0, 10));
   for (const date of [...dates].sort()) await checkArchive(s, feed, date);

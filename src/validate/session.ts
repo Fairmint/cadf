@@ -181,10 +181,12 @@ export class Session {
   /**
    * Records an item `feedId` served at `source`. Another copy of a known id
    * must be the same item; each copy with other bytes is kept and checked
-   * too. A copy must pass the served-item schema to be kept.
+   * too. A copy must pass the served-item schema to be kept. One with no
+   * `item_id` is named by its place, `<source>#items/<index>`, so two of them
+   * are not taken for one id.
    */
-  addItem(raw: unknown, feedId: string, source: string): void {
-    const id = itemIdOf(raw) ?? `${source}#?`;
+  addItem(raw: unknown, feedId: string, source: string, index: number): void {
+    const id = itemIdOf(raw) ?? `${source}#items/${index}`;
     const canonical = canonicalize(raw);
     const copies = this.items.get(itemKey(feedId, id)) ?? [];
     const same = copies.find((c) => c.canonical === canonical);
@@ -213,10 +215,6 @@ export class Session {
     return [...this.items.entries()]
       .filter(([key]) => key.startsWith(itemKey(feedId, "")))
       .flatMap(([, copies]) => copies);
-  }
-
-  hasItem(feedId: string, itemId: string): boolean {
-    return this.items.has(itemKey(feedId, itemId));
   }
 }
 

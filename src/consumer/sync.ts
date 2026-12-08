@@ -289,6 +289,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const { store, feed } = options;
   const poll = await pollFeed(feed, options.state, {
     ...fetchOptions,
+    discovery: options.discovery,
     ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
   });
   emit({ type: "polled", poll });

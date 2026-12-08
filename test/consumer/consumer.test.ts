@@ -126,8 +126,8 @@ describe("the default fetch", () => {
 
 describe("pollFeed", () => {
   it("starts at start, follows next while has_more, and returns the cursor to store", async () => {
-    const { publisher, feed } = await setup();
-    const first = await pollFeed(feed, null, { fetch: publisher.fetch });
+    const { publisher, discovery, feed } = await setup();
+    const first = await pollFeed(feed, null, { fetch: publisher.fetch, discovery });
     expect(first.items.map((i) => i.itemId)).toEqual(exampleItems().map((i) => i.itemId));
     expect(first.pages).toBe(3);
     expect(first.state).toEqual({ cursor: "i6", etag: null });
@@ -140,15 +140,15 @@ describe("pollFeed", () => {
   });
 
   it("keeps the empty page's ETag, so an idle poll is one 304", async () => {
-    const { publisher, feed } = await setup();
-    const first = await pollFeed(feed, initialPollState(), { fetch: publisher.fetch });
-    const idle = await pollFeed(feed, first.state, { fetch: publisher.fetch });
+    const { publisher, discovery, feed } = await setup();
+    const first = await pollFeed(feed, initialPollState(), { fetch: publisher.fetch, discovery });
+    const idle = await pollFeed(feed, first.state, { fetch: publisher.fetch, discovery });
     expect(idle.items).toEqual([]);
     expect(idle.notModified).toBe(false);
     expect(idle.state.cursor).toBe(first.state.cursor);
     expect(idle.state.etag).toMatch(/^"[0-9a-f]{64}"$/);
     publisher.log.length = 0;
-    const cached = await pollFeed(feed, idle.state, { fetch: publisher.fetch });
+    const cached = await pollFeed(feed, idle.state, { fetch: publisher.fetch, discovery });
     expect(cached.notModified).toBe(true);
     expect(cached.state).toEqual(idle.state);
     expect(publisher.log).toEqual(["/example-equity/feed.json?since=i6 (If-None-Match)"]);
@@ -156,36 +156,38 @@ describe("pollFeed", () => {
     // Something is published: the conditional request gets 200 and the new items.
     const extra = await resign({ ...item(exampleItems(), 0), value: "7" });
     publisher.model.items.push(extra);
-    const fresh = await pollFeed(feed, cached.state, { fetch: publisher.fetch });
+    const fresh = await pollFeed(feed, cached.state, { fetch: publisher.fetch, discovery });
     expect(fresh.notModified).toBe(false);
     expect(fresh.items).toEqual([extra]);
     expect(fresh.state).toEqual({ cursor: "i7", etag: null });
   });
 
   it("stops at maxPages with the state after the last page read", async () => {
-    const { publisher, feed } = await setup();
-    const part = await pollFeed(feed, null, { fetch: publisher.fetch, maxPages: 2 });
+    const { publisher, discovery, feed } = await setup();
+    const part = await pollFeed(feed, null, { fetch: publisher.fetch, discovery, maxPages: 2 });
     expect(part.complete).toBe(false);
     expect(part.items).toHaveLength(4);
-    const rest = await pollFeed(feed, part.state, { fetch: publisher.fetch });
+    const rest = await pollFeed(feed, part.state, { fetch: publisher.fetch, discovery });
     expect(rest.items).toHaveLength(2);
     expect(rest.complete).toBe(true);
   });
 
   it("refuses a page of another feed or a page that does not move", async () => {
-    const { publisher, feed } = await setup();
-    await expect(pollFeed({ ...feed, feed_id: "other" }, null, publisher)).rejects.toThrow(
-      /not a feed page of other/,
-    );
+    const { publisher, discovery, feed } = await setup();
+    await expect(
+      pollFeed({ ...feed, feed_id: "other" }, null, { fetch: publisher.fetch, discovery }),
+    ).rejects.toThrow(/not a feed page of other/);
     const page = JSON.stringify({
-      feed_id: "example-equity",
+      ...example("feed.json"),
       next: "start",
       has_more: true,
       supersessions: [],
       items: [exampleItems()[0]],
     });
     publisher.model.raw.set("/example-equity/feed.json", page);
-    await expect(pollFeed(feed, null, publisher)).rejects.toThrow(/its own cursor/);
+    await expect(pollFeed(feed, null, { fetch: publisher.fetch, discovery })).rejects.toThrow(
+      /its own cursor/,
+    );
   });
 });
 
@@ -703,7 +705,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
     // the re-check verifies the held bytes, which are the publisher's.
     for (const raw of raws) raw.value = "999";
     // From the end of the feed: nothing new to poll, only the held copies to re-check.
-    const end = await pollFeed(feed, null, { fetch: publisher.fetch });
+    const end = await pollFeed(feed, null, { fetch: publisher.fetch, discovery });
     const run = await syncFeed({
       discovery,
       feed,

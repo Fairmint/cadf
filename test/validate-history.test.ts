@@ -108,6 +108,33 @@ describe("validateFeed on a feed with a log", () => {
     expect(report.heads).toEqual([recorded]);
   });
 
+  it("fails a feed with recorded heads that discovery no longer lists, and keeps its heads", async () => {
+    const { run } = setup();
+    const dropped: RecordedHead = {
+      feed_id: "dropped-feed",
+      size: "3",
+      root: "77".repeat(32),
+      contract_id: "00dropped",
+      seen_at: "2027-01-01T00:00:00Z",
+    };
+    const report = await run({ recordedHeads: [dropped] });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toContainEqual(
+      expect.objectContaining({
+        check: "log",
+        subject: "dropped-feed",
+        status: "fail",
+        message: expect.stringMatching(/^discovery no longer lists feed dropped-feed, but 1 head/),
+      }),
+    );
+    expect(report.heads[0]).toEqual(dropped);
+    expect(report.heads.map((h) => h.feed_id)).toEqual(["dropped-feed", "example-equity"]);
+    // Checking one feed by name says nothing about the others.
+    const one = await run({ recordedHeads: [dropped], feedId: "example-equity" });
+    expect(one.findings.filter((f) => f.subject === "dropped-feed")).toEqual([]);
+    expect(one.heads[0]).toEqual(dropped);
+  });
+
   it("fails a feed with recorded heads whose discovery says keep-active", async () => {
     const { publisher, archive, run } = setup();
     const recorded: RecordedHead = {
@@ -202,6 +229,10 @@ describe("validateFeed on a feed with a log", () => {
       );
       expect(schemaFailures(report)).toContain("fail");
       expect(report.heads.map((h) => h.size)).toEqual(["2"]);
+      // It is part of the latest snapshot and the newest page served it: not missing.
+      const lacks = findings(report, "feed.paging").filter((f) => f.includes("newest page lacks"));
+      expect(lacks.length).toBeGreaterThan(0);
+      expect(lacks.filter((f) => f.includes(badId))).toEqual([]);
 
       // Next to a validly signed item that does not bind, on the newest page: that item is
       // still checked, and its binding failure withholds the head.
@@ -219,6 +250,72 @@ describe("validateFeed on a feed with a log", () => {
       expect(unbound.heads).toEqual([]);
     });
 
+    it("counts an invalid item alone on a page as served, for every paging rule", async () => {
+      const unsigned = (x: JsonObject): JsonObject => {
+        const { signature: _, ...rest } = x;
+        return rest;
+      };
+      const pagingProblems = (report: Awaited<ReturnType<ReturnType<typeof setup>["run"]>>) =>
+        report.findings.filter((f) => f.check === "feed.paging" && f.status !== "pass");
+
+      // Alone on the newest page, on a later page, and on the has_more:false page.
+      const a = setup();
+      a.publisher.model.pageSize = 1;
+      const last = a.publisher.model.items.length - 1;
+      a.publisher.model.items = a.publisher.model.items.map((x, i) =>
+        i === 0 || i === 2 || i === last ? unsigned(x) : x,
+      );
+      expect(pagingProblems(await a.run())).toEqual([]);
+
+      // Alone on the page after a has_more:false page: that page promised the end.
+      const b = setup();
+      const size = b.publisher.model.items.length;
+      const extra = unsigned(b.publisher.model.items[0] as JsonObject);
+      const fetch: FetchLike = async (url, init) => {
+        const res = await b.publisher.fetch(url, init);
+        if (url !== `${BASE}/example-equity/feed.json?since=i${size}`) return res;
+        const page = { ...JSON.parse(await res.text()), next: `i${size + 1}`, items: [extra] };
+        return { ...res, text: async () => JSON.stringify(page) };
+      };
+      const report = await b.run({ http: httpOver(fetch) });
+      expect(pagingProblems(report).map((f) => f.message)).toContainEqual(
+        expect.stringMatching(/said has_more false, but polling its next returned 1 item\(s\)$/),
+      );
+    });
+
+    it("names each item with no item_id by its place, never two by one id", async () => {
+      const { publisher, run } = setup();
+      publisher.model.items = [...publisher.model.items, { value: "1" }, { value: "2" }];
+      const report = await run();
+      expect(findings(report, "feed.schema")).toContainEqual(
+        expect.stringMatching(/^fail items\/1 \(no item_id\) is not a valid served item$/),
+      );
+      expect(findings(report, "item.id").filter((f) => f.includes("share this id"))).toEqual([]);
+      // Each is named by its place on the page.
+      const page = `${BASE}/example-equity/feed.json?since=i${publisher.model.items.length - 2}`;
+      expect(
+        report.findings
+          .filter((f) => f.check === "item.schema" && f.subject.startsWith(page))
+          .map((f) => f.subject),
+      ).toEqual(expect.arrayContaining([`${page}#items/0`, `${page}#items/1`]));
+    });
+
+    it("finds an item that fails its schema in the Atom feed of the newest page", async () => {
+      const { publisher, run } = setup();
+      const [first, second, ...rest] = publisher.model.items;
+      if (!first || !second) throw new Error("no items");
+      const { signature: _, ...unsigned } = second;
+      publisher.model.items = [first, unsigned, ...rest];
+      const entries = [first, second].map((i) => `<entry><id>${String(i.item_id)}</id></entry>`);
+      const atom = `<feed xmlns="http://www.w3.org/2005/Atom">${entries.join("")}</feed>`;
+      const fetch: FetchLike = async (url, init) =>
+        url === `${BASE}/example-equity/feed.atom`
+          ? { status: 200, headers: { get: () => null }, text: async () => atom }
+          : publisher.fetch(url, init);
+      const report = await run({ http: httpOver(fetch), verbose: true });
+      expect(findings(report, "feed.atom")).toEqual(["pass 2 entries match feed.json"]);
+    });
+
     it("does not record it when a feed page cannot be read", async () => {
       // The newest page, or a later page of the walk.
       for (const failing of ["feed.json", "feed.json?since=i2"]) {
@@ -230,6 +327,29 @@ describe("validateFeed on a feed with a log", () => {
         const report = await run({ http: httpOver(fetch) });
         expect(findings(report, "feed.schema")).toContainEqual("fail HTTP 500, expected 200");
         expect(report.heads).toEqual([]);
+      }
+    });
+
+    it("does not record it when a feed page's envelope is not discovery's", async () => {
+      const cases: [Record<string, string>, RegExp][] = [
+        [{ network: "mainnet" }, /^fail network mainnet is not discovery's devnet$/],
+        [{ spec_version: "0.1" }, /^fail schema: \$\.spec_version /],
+      ];
+      expect((await setup().run()).heads).not.toEqual([]);
+      for (const [over, finding] of cases) {
+        // The newest page, or a later page of the walk.
+        for (const page of ["feed.json", "feed.json?since=i2"]) {
+          const { publisher, run } = setup();
+          const fetch: FetchLike = async (url, init) => {
+            const res = await publisher.fetch(url, init);
+            if (url !== `${BASE}/example-equity/${page}` || res.status !== 200) return res;
+            const body = JSON.stringify({ ...JSON.parse(await res.text()), ...over });
+            return { ...res, text: async () => body };
+          };
+          const report = await run({ http: httpOver(fetch) });
+          expect(findings(report, "feed.schema")).toContainEqual(expect.stringMatching(finding));
+          expect(report.heads).toEqual([]);
+        }
       }
     });
 

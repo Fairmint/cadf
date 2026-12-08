@@ -76,7 +76,7 @@ export async function checkArchive(s: Session, feed: DiscoveryFeed, date: string
       s.withholdHead(feed.feed_id, `snapshot ${date} r${snapshot.revision} failed`);
     // Every copy is checked with the feed's items (`checkItem`), one with
     // other bytes than a copy served before included.
-    for (const item of snapshot.items) s.addItem(item, feed.feed_id, subject);
+    for (const [i, item] of snapshot.items.entries()) s.addItem(item, feed.feed_id, subject, i);
     previous.push(snapshot);
   }
   if (!checkLogEntriesServed(s, feed, date, url, a.snapshots)) failed();
