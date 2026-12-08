@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -90,6 +90,37 @@ describe("cadf validate", () => {
     const created = join(dir, "new.json");
     await run(["validate", server.base, "--state", created]);
     expect(JSON.parse(readFileSync(created, "utf8")).heads).toBeInstanceOf(Array);
+  });
+
+  it("exits 2 and keeps the saved heads when --state cannot be written", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
+    const file = join(dir, "heads.json");
+    const saved = {
+      heads: [
+        {
+          feed_id: "other-feed",
+          size: "3",
+          root: "a".repeat(64),
+          contract_id: "00other",
+          seen_at: "2027-01-01T00:00:00Z",
+        },
+      ],
+    };
+    writeFileSync(file, JSON.stringify(saved));
+    // The temporary file it writes first cannot be created.
+    mkdirSync(`${file}.tmp`);
+    expect(await run(["validate", server.base, "--state", file])).toBe(2);
+    // The report is printed before the write error.
+    expect(stdout).toMatch(/RESULT: /);
+    expect(stderr).toMatch(/--state .*heads.json could not be written/);
+    // Byte for byte: a write in place would leave the file reformatted.
+    expect(readFileSync(file, "utf8")).toBe(JSON.stringify(saved));
+
+    stdout = "";
+    stderr = "";
+    expect(await run(["validate", server.base, "--state", file, "--json"])).toBe(2);
+    expect((JSON.parse(stdout) as ValidationReport).findings).toBeInstanceOf(Array);
+    expect(stderr).toMatch(/could not be written/);
   });
 
   it("exits 2 on a --state file that is not a list of heads", async () => {

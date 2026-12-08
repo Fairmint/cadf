@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * `cadf validate <base-url>`: validates a served CADF feed. Exit code 0 when
- * every check passes, 1 when any fails, 2 on a usage error.
+ * every check passes, 1 when any fails, 2 on a usage error or when the
+ * --state file cannot be written (the report is printed first).
  *
  * Options:
  *   --state <file>      heads recorded on earlier runs: each feed's log must
@@ -28,7 +29,7 @@
  *   --json              print the report as JSON
  *   --verbose           list passed checks too
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   declarationFetcherFromEnv,
@@ -156,8 +157,15 @@ export async function main(
   if (values.verbose) options.verbose = true;
 
   const report = await validateFeed(options);
-  if (values.state !== undefined) writeState(values.state, report.heads);
   out.stdout(`${values.json ? JSON.stringify(report, null, 2) : formatReport(report)}\n`);
+  if (values.state !== undefined) {
+    try {
+      writeState(values.state, report.heads);
+    } catch (e) {
+      out.stderr(`--state ${values.state} could not be written: ${errorText(e)}\n`);
+      return 2;
+    }
+  }
   return report.ok ? 0 : 1;
 }
 
@@ -185,8 +193,18 @@ function isRecordedHead(h: unknown): h is RecordedHead {
   );
 }
 
+/** Written beside the file and renamed over it, so a failed write keeps the saved heads. */
 function writeState(file: string, heads: readonly RecordedHead[]): void {
-  writeFileSync(file, `${JSON.stringify({ heads }, null, 2)}\n`);
+  const tmp = `${file}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify({ heads }, null, 2)}\n`);
+    renameSync(tmp, file);
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch {}
+    throw e;
+  }
 }
 
 const invoked = process.argv[1] ?? "";

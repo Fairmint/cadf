@@ -158,6 +158,7 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
       declaration_history: { size: "1", root, previous: null },
       action: "create",
       observers,
+      mode: ctx.config.mode,
     };
   }
   if (previous.contract_id === null) {
@@ -173,7 +174,24 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
     },
     action: await actionAfter(ctx, previous, observers),
     observers,
+    mode: ctx.config.mode,
   };
+}
+
+/**
+ * Before the anchor: a snapshot is anchored in the mode its log step was
+ * planned under, since the action depends on it (a root-mode Advance past a
+ * dropped observer would show that observer a full-mode declaration).
+ */
+export function checkLogMode(ctx: PublisherContext, state: SnapshotState): void {
+  const plan = state.log;
+  if (plan?.history !== "log") return;
+  const { key } = state;
+  const mode = ctx.config.mode;
+  if (plan.mode !== mode)
+    throw new PublisherError(
+      `snapshot ${key.date} r${key.revision} was planned in ${plan.mode} mode; resume it with that mode, not ${mode}`,
+    );
 }
 
 /** The archive members of a snapshot in a feed with a log, as of its own declaration. */
@@ -230,7 +248,7 @@ export async function settleLog(ctx: PublisherContext, state: SnapshotState): Pr
     if (declaration) {
       // An observer the head does not have would lose a full-mode declaration it was shown.
       const kept =
-        ctx.config.mode === "full" &&
+        state.anchor.mode === "full" &&
         !declaration.observers.every((o) => plan.observers.includes(o));
       if (kept) continue;
       await ledger.archiveDeclaration(id, archiveCommandId(feedId, id));

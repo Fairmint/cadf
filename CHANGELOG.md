@@ -11,7 +11,20 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
-Nothing yet.
+- **Consumer:** with a route A fetcher (`readsArchived`), `verifyLog` and `syncFeed` read the
+  head's `previous` while the participant holds it and fail the log, recording no head, when its
+  history is not a prefix of the head's log (VERIFY route A step 3), as `cadf validate --ledger`
+  already did. Shared as `previousCheck` in `validate/head`.
+- **Publisher:** a history-log `log` step records the publication `mode` it was planned in, and a
+  resumed run in another mode refuses to anchor it, so a root-mode Advance past a dropped observer
+  is never resumed as a full-mode one. `settleLog` keeps or archives earlier declarations by the
+  anchored mode.
+- **Validator:** a methodology URL shared by several feeds has its `feed_id` checked for each feed
+  that cites it, not only the first one read, and each item citing another feed's methodology
+  fails `item.methodology`, as the consumer's `verifyItem` fails it.
+- **CLI:** `--state` is written to `<file>.tmp` and renamed over the file, so a failed write no
+  longer truncates the saved heads; it prints the report, then exits 2 with
+  `--state <file> could not be written`.
 
 ## 0.10.0
 

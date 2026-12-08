@@ -137,6 +137,8 @@ async function checkKeys(s: Session, d: DiscoveryDocument, url: string): Promise
 /**
  * The methodology at `url`, read and checked once per run: schema, served as
  * its canonical JSON (the bytes items hash), and `methodologyDocumentErrors`.
+ * Its `feed_id` is checked once for every feed that cites the URL: feeds of
+ * one publisher may share a URL, and only one of them is its feed.
  */
 export async function loadMethodology(
   s: Session,
@@ -144,8 +146,19 @@ export async function loadMethodology(
   feedId: string,
 ): Promise<MethodologyEntry> {
   const cached = s.methodologies.get(url);
-  if (cached) return cached;
-  const entry: MethodologyEntry = { methodology: null, sha256: null };
+  if (cached) {
+    if (cached.methodology && !cached.feeds.has(feedId)) {
+      cached.feeds.add(feedId);
+      if (cached.methodology.feed_id !== feedId)
+        s.r.fail(
+          "methodology",
+          url,
+          `methodology feed_id ${cached.methodology.feed_id} is not ${feedId}`,
+        );
+    }
+    return cached;
+  }
+  const entry: MethodologyEntry = { methodology: null, sha256: null, feeds: new Set([feedId]) };
   s.methodologies.set(url, entry);
   const got = await s.getJson("methodology", url);
   if (!got) return entry;

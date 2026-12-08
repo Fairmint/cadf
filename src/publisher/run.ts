@@ -53,7 +53,7 @@ import {
   valueDate,
 } from "../rules/engine.js";
 import { PublisherError } from "./errors.js";
-import { archiveLogMembers, planLog, settleLog } from "./log.js";
+import { archiveLogMembers, checkLogMode, planLog, settleLog } from "./log.js";
 import { declarationCommandId, methodologyHash } from "./methodology.js";
 import type {
   AnchorOutput,
@@ -503,7 +503,10 @@ async function runKey(
     await save("log", plan);
     if (plan.history === "log") state = { ...state, log_index: plan.log_index };
   }
-  if (!state.anchor) await save("anchor", await stepAnchor(ctx, state));
+  if (!state.anchor) {
+    checkLogMode(ctx, state);
+    await save("anchor", await stepAnchor(ctx, state));
+  }
   if (!state.publish) await settleLog(ctx, state);
   if (!state.sign) await save("sign", await stepSign(ctx, state));
   if (!state.archive) await save("archive", await stepArchive(ctx, state));

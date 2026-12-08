@@ -209,6 +209,66 @@ describe("history log: full mode", () => {
   });
 });
 
+describe("history log: a mode change on resume", () => {
+  it("refuses to anchor a snapshot in another mode than its log step was planned in", async () => {
+    const env = setup({ mode: "root", observers: ["obs-a", "obs-b"] });
+    await runThrough(env.ctx, day(1));
+    env.ctx.config.observers = ["obs-a"];
+    const ledger = env.ctx.adapters.ledger;
+    const submitted: string[] = [];
+    let down = true;
+    env.ctx.adapters.ledger = ledgerWith(ledger, {
+      advanceDeclaration: async (current, next, id, choice) => {
+        submitted.push(`${choice} ${next.mode}`);
+        if (down) throw new Error("ledger down");
+        return ledger.advanceDeclaration(current, next, id, choice);
+      },
+    });
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(/ledger down/);
+    down = false;
+    env.ctx.config.mode = "full";
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(/planned in root mode/);
+    env.ctx.config.mode = "root";
+    const r = await runSnapshot(env.ctx, day(2));
+    expect(r.state.log).toMatchObject({ action: "advance", mode: "root" });
+    expect(submitted).toEqual(["advance root", "advance root"]);
+    await checkChain(env);
+  });
+});
+
+describe("history log: settling a resumed snapshot", () => {
+  it("keeps or archives earlier declarations by the anchored mode, not the run's", async () => {
+    const env = setup({ history: "keep-active", mode: "full", observers: ["obs-a", "obs-b"] });
+    await runThrough(env.ctx, day(1));
+    const legacy = env.ledger.declarations.map((d) => d.ref.contract_id);
+    expect(legacy).toHaveLength(2);
+    env.ctx.config.history = "log";
+    env.ctx.config.observers = ["obs-a"];
+    // Anchored in full mode, then the run stops before publishing.
+    const signer = env.ctx.adapters.signer;
+    env.ctx.adapters.signer = {
+      keyId: signer.keyId,
+      alg: signer.alg,
+      sign: async () => {
+        throw new Error("signer down");
+      },
+      publicKey: () => signer.publicKey(),
+    };
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(/signer down/);
+    env.ctx.adapters.signer = signer;
+    env.ctx.config.mode = "root";
+    const r = await runSnapshot(env.ctx, day(2));
+    expect(r.state.anchor?.mode).toBe("full");
+    expect(r.state.log).toMatchObject({ action: "extend", mode: "full" });
+    // A full-mode head without obs-b keeps every declaration obs-b was shown.
+    const head = must(env.ledger.declarations.at(-1)).ref.contract_id;
+    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([...legacy, head]);
+    expect(env.ledger.archives.size).toBe(0);
+    const log = await env.store.loadLog(FEED);
+    expect(log.map((record) => record.active)).toEqual([true, true, true]);
+  });
+});
+
 describe("history log: a feed whose declarations predate it", () => {
   it("logs every earlier snapshot, advances the newest and archives the others", async () => {
     const env = setup({ history: "keep-active" });

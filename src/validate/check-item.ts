@@ -3,7 +3,12 @@ import type { DiscoveryFeed } from "../core/types.js";
 import { loadMethodology } from "./check-discovery.js";
 import { itemDeclarationErrors } from "./checks.js";
 import { itemLogErrors } from "./log.js";
-import { type MethodologyRead, ownChecksPassed, ownItemChecks } from "./own-checks.js";
+import {
+  type MethodologyRead,
+  methodologyProblems,
+  ownChecksPassed,
+  ownItemChecks,
+} from "./own-checks.js";
 import type { SeenItem, Session } from "./session.js";
 
 export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed): Promise<void> {
@@ -44,9 +49,10 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
 
   const m = own.methodology;
   if (!m) s.r.skip("item.methodology", id, "not read: the item's signature does not verify");
-  // Reported once, for its URL: unreadable, or another feed's.
+  // Unreadable is reported once, for its URL (`loadMethodology`).
   else if (m.unreadable !== null) s.r.skip("item.methodology", id, m.unreadable);
-  else s.r.expect("item.methodology", id, m.item);
+  // Another feed's methodology is reported for its URL too, and fails the item, as `verifyItem` does.
+  else s.r.expect("item.methodology", id, methodologyProblems(m));
 
   for (const w of own.profile.warnings) s.r.warn("item.profile", id, w);
   if (own.profile.known) s.r.expect("item.profile", id, own.profile.errors);

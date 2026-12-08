@@ -263,7 +263,9 @@ included, in the order they were anchored.
   full-mode one whose observers the new declaration lacks stays active.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
-is submitted, so a resumed run sends the same command. The log has one writer per feed:
+is submitted, so a resumed run sends the same command. The step records the publication mode it was
+planned in (its action depends on it), and a run in another mode refuses to anchor it: finish the
+snapshot in that mode, then change it. The log has one writer per feed:
 `Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
 an earlier one holds a position it has not anchored. A correction left unfinished with its position
 reserved therefore runs before any later day.

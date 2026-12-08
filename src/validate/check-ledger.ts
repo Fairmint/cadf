@@ -11,7 +11,14 @@ import { archiveUrl } from "../consumer/discovery.js";
 import type { DiscoveryDocument, DiscoveryFeed } from "../core/types.js";
 import { errorText } from "../internal/util.js";
 import { readLog } from "./check-log.js";
-import { confirmHead, forkErrors, type HeadCheck, prefixErrors } from "./head.js";
+import {
+  confirmHead,
+  forkErrors,
+  type HeadCheck,
+  notReadable,
+  prefixErrors,
+  previousCheck,
+} from "./head.js";
 import {
   type DeclarationFetcher,
   type DeclarationLookup,
@@ -124,30 +131,12 @@ async function checkPrevious(
   d: DiscoveryDocument,
 ): Promise<void> {
   const previous = log.head.history.previous;
-  if (
-    previous === null ||
-    !fetcher.readsArchived ||
-    s.declaration(log.feedId, previous) !== undefined
-  )
-    return;
+  if (previous === null || s.declaration(log.feedId, previous) !== undefined) return;
   const name = `the head's previous declaration ${previous}`;
-  const lookup = await lookUp(s, fetcher, previous, d);
-  if (!lookup) return;
-  if ((lookup.status === "active" || lookup.status === "archived") && lookup.declaration)
-    s.r.expect(
-      "ledger",
-      previous,
-      prefixErrors(log, previous, lookup.declaration, name),
-      `${name} holds a prefix of the head's log`,
-    );
-  else s.r.skip("ledger", previous, `${name} is not confirmable: ${notReadable(lookup)}`);
-}
-
-function notReadable(lookup: DeclarationLookup): string {
-  if (lookup.status === "not_found")
-    return "the participant no longer holds it (pruned) or does not show it to the reading party";
-  if (lookup.status === "rejected" || lookup.status === "uncheckable") return lookup.reason;
-  return "the ledger returned no create for it";
+  const { problems, skipped } = await previousCheck(fetcher, log, d);
+  if (skipped !== undefined) s.r.skip("ledger", previous, `${name} is not confirmable: ${skipped}`);
+  else if (fetcher.readsArchived)
+    s.r.expect("ledger", previous, problems, `${name} holds a prefix of the head's log`);
 }
 
 async function lookUp(

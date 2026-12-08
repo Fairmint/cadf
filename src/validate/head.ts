@@ -10,6 +10,7 @@ import { errorText } from "../internal/util.js";
 import {
   type ActiveDeclaration,
   type DeclarationFetcher,
+  type DeclarationLookup,
   headMatchErrors,
   type LedgerDeclaration,
   type ListedDeclaration,
@@ -73,6 +74,49 @@ export async function confirmHead(
         : { status: "failed", problems };
     }
   }
+}
+
+/**
+ * VERIFY route A step 3: the head's `previous`, read through a fetcher that
+ * reads archived declarations while the participant still holds it, must hold
+ * a prefix of the head's log (Advance does not check the root, so this is
+ * Canton's own evidence the log was not rebuilt). A predecessor the
+ * participant no longer holds, or cannot show, is `skipped` with the reason.
+ * Shared by `cadf validate --ledger` and the consumer.
+ */
+export async function previousCheck(
+  fetcher: DeclarationFetcher,
+  log: FeedLog,
+  discovery: DiscoveryDocument,
+): Promise<{ readonly problems: readonly string[]; readonly skipped?: string }> {
+  const previous = log.head.history.previous;
+  if (previous === null || !fetcher.readsArchived) return { problems: [] };
+  let lookup: DeclarationLookup;
+  try {
+    lookup = await fetcher.fetchDeclaration(previous, {
+      publisher_party: discovery.publisher.party_id,
+    });
+  } catch (e) {
+    return { problems: [`ledger lookup failed: ${errorText(e)}`] };
+  }
+  if ((lookup.status === "active" || lookup.status === "archived") && lookup.declaration)
+    return {
+      problems: prefixErrors(
+        log,
+        previous,
+        lookup.declaration,
+        `the head's previous declaration ${previous}`,
+      ),
+    };
+  return { problems: [], skipped: notReadable(lookup) };
+}
+
+/** Why a declaration looked up on the ledger cannot be checked. */
+export function notReadable(lookup: DeclarationLookup): string {
+  if (lookup.status === "not_found")
+    return "the participant no longer holds it (pruned) or does not show it to the reading party";
+  if (lookup.status === "rejected" || lookup.status === "uncheckable") return lookup.reason;
+  return "the ledger returned no create for it";
 }
 
 /**

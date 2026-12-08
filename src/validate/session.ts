@@ -38,6 +38,8 @@ export interface DeclarationEntry {
 export interface MethodologyEntry {
   methodology: Methodology | null;
   sha256: string | null;
+  /** The feeds whose id was checked against it, so each feed is reported once. */
+  readonly feeds: Set<string>;
 }
 
 export class Session {

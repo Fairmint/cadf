@@ -85,8 +85,10 @@ content of an Atom entry, never its text) and the publisher's signing keys
    verified, so an unsigned item cannot make a verifier request an arbitrary
    URL: fetch `evidence.methodology`;
    `SHA-256(canonical(methodology))` must equal
-   `evidence.methodology_sha256`, and the methodology must list the item's
-   `metric` with the item's `unit` and `profile`.
+   `evidence.methodology_sha256`, its `feed_id` must be the item's feed
+   (check this for every feed whose items cite the URL, even one already
+   read for another feed), and the methodology must list the item's `metric` with the item's `unit` and
+   `profile`.
 8. **Check the item's root in the log** (section 5.7), in a feed with a log.
    From the archive for the item's date, take the snapshot whose
    `declaration.contract_id` is the anchor's `contract_id`. Build the entry

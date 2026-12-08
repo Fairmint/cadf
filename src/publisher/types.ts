@@ -294,6 +294,11 @@ export type LogOutput =
       action: LogAction;
       /** The declaration's observers, which the next declaration's action is decided against. */
       observers: string[];
+      /**
+       * The publication mode `action` was decided under; the snapshot is
+       * anchored only in this mode.
+       */
+      mode: PublicationMode;
     };
 
 export interface DeclarationRef {

@@ -16,6 +16,7 @@ import { consumerProject, runNode, serve } from "./examples";
 const PARTICIPANT = "https://YOUR-PARTICIPANT.example.com";
 /** The example log's head: the correction's declaration, which advanced the first. */
 const HEAD = "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad";
+const PREVIOUS = "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42";
 
 let project: { dir: string; remove: () => Promise<void> } | undefined;
 
@@ -140,9 +141,10 @@ describe("the Canton ledger snippet", () => {
     expect(run.stdout).toContain(`head ${HEAD}: on Canton, active, log of 2 entries`);
     expect(run.stdout).toContain("2026-12-31 r1: entry 0 of the head's log");
     expect(run.stdout).toContain("2026-12-31 r2: entry 1 of the head's log");
-    // Only the head is read: the first declaration was archived by the advance.
+    // The head, then its previous (VERIFY route A step 3), which must hold a prefix of its log.
     expect(requests.filter((r) => r.contractId)).toEqual([
       { path: "/api/json-api/v2/events/events-by-contract-id", contractId: HEAD },
+      { path: "/api/json-api/v2/events/events-by-contract-id", contractId: PREVIOUS },
     ]);
   });
 

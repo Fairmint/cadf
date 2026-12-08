@@ -543,6 +543,99 @@ describe("a feed with a log", () => {
     expect(refused.heads).toEqual([]);
   });
 
+  it("holds items pending when the head's archived previous is not a prefix of the log (route A)", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const log = exampleLog(publisher);
+    const head = activeHead(log);
+    if (head.status !== "active" || !head.declaration) throw new Error("not active");
+    const first = log.entries[0];
+    const previous = log.head.history.previous;
+    if (!first || previous === null) throw new Error("the example head has no previous");
+    const routeA = (history: { size: string; root: string; previous: null }, found = true) => {
+      const asked: string[] = [];
+      const fetcher: DeclarationFetcher & { asked: string[] } = {
+        asked,
+        readsArchived: true,
+        listActiveDeclarations: async () => [],
+        async fetchDeclaration(contractId) {
+          asked.push(contractId);
+          if (contractId === log.head.contract_id) return head;
+          if (!found) return { status: "not_found" };
+          return {
+            status: "archived",
+            template_id: head.template_id ?? "",
+            declaration: { ...head.declaration, merkleRoot: first.merkle_root, history },
+          };
+        },
+      };
+      return fetcher;
+    };
+    const sync = (ledger: DeclarationFetcher) =>
+      syncFeed({
+        discovery,
+        feed,
+        store: new ItemStore(),
+        state: null,
+        fetch: publisher.fetch,
+        ledger,
+      });
+
+    const rebuilt = routeA({ size: "1", root: "88".repeat(32), previous: null });
+    const refused = await sync(rebuilt);
+    expect(rebuilt.asked).toEqual([log.head.contract_id, previous]);
+    expect(refused.log?.ok).toBe(false);
+    expect(refused.log?.problems).toContainEqual(
+      expect.stringMatching(/previous declaration .* is not a prefix/),
+    );
+    expect(refused.items.every((i) => i.status === "pending")).toBe(true);
+    expect(refused.heads).toEqual([]);
+
+    const root = logRoot([
+      {
+        feedId: log.feed_id,
+        asOf: first.as_of,
+        revision: first.revision,
+        merkleRoot: first.merkle_root,
+      },
+    ]);
+    const prefix = await sync(routeA({ size: "1", root, previous: null }));
+    expect(prefix.log?.ok).toBe(true);
+    expect(prefix.heads).toHaveLength(1);
+
+    const pruned = await sync(routeA({ size: "1", root: "88".repeat(32), previous: null }, false));
+    expect(pruned.log?.ok).toBe(true);
+    expect(pruned.heads).toHaveLength(1);
+  });
+
+  it("fails the log when the route A lookup of the head's previous throws", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const log = exampleLog(publisher);
+    const head = activeHead(log);
+    const previous = log.head.history.previous;
+    if (previous === null) throw new Error("the example head has no previous");
+    const ledger: DeclarationFetcher = {
+      readsArchived: true,
+      listActiveDeclarations: async () => [],
+      async fetchDeclaration(contractId) {
+        if (contractId === log.head.contract_id) return head;
+        throw new Error("participant unreachable");
+      },
+    };
+    const r = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      ledger,
+    });
+    expect(r.log?.ok).toBe(false);
+    expect(r.log?.problems).toContainEqual(
+      expect.stringMatching(/ledger lookup failed: .*participant unreachable/),
+    );
+    expect(r.heads).toEqual([]);
+  });
+
   it("fails a head whose history on the ledger is not the log's", async () => {
     const { publisher, discovery, feed } = await setup();
     const log = exampleLog(publisher);

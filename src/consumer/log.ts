@@ -6,7 +6,7 @@
  */
 import type { DiscoveryFeed } from "../core/types.js";
 import { errorText } from "../internal/util.js";
-import { confirmHead, forkErrors, type HeadCheck } from "../validate/head.js";
+import { confirmHead, forkErrors, type HeadCheck, previousCheck } from "../validate/head.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
 import {
   type FeedLog,
@@ -26,8 +26,9 @@ export interface LogVerification {
   readonly log: FeedLog | null;
   /**
    * True when the log rebuilt, extends every recorded head and, with a ledger,
-   * its head is confirmed and, when the ledger lists, no active declaration
-   * forks it.
+   * its head is confirmed, the head's `previous` (read while the participant
+   * holds it, through a fetcher that `readsArchived`) holds a prefix of its
+   * log and, when the ledger lists, no active declaration forks it.
    */
   readonly ok: boolean;
   readonly problems: readonly string[];
@@ -48,8 +49,9 @@ export interface LogContext extends FetchOptions {
   readonly heads?: readonly RecordedHead[];
   /**
    * Also confirm the head on Canton (`jsonApiDeclarationFetcher` or
-   * `disclosureDeclarationFetcher`); a fetcher that lists active declarations
-   * (route A) also runs the fork check.
+   * `disclosureDeclarationFetcher`); a fetcher that reads archived
+   * declarations (route A) also checks the head's `previous` is a prefix of
+   * the log, and one that lists active declarations runs the fork check.
    */
   readonly ledger?: DeclarationFetcher;
 }
@@ -108,6 +110,10 @@ export async function verifyLog(
     ? await confirmHead(context.ledger, log, context.discovery.document)
     : null;
   const problems = ledger?.status === "failed" ? [...ledger.problems] : [];
+  if (context.ledger && ledger?.status === "confirmed")
+    problems.push(
+      ...(await previousCheck(context.ledger, log, context.discovery.document)).problems,
+    );
   if (context.ledger?.listActiveDeclarations) {
     try {
       const listed = await context.ledger.listActiveDeclarations({

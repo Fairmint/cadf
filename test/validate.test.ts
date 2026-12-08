@@ -20,6 +20,7 @@ import {
   runCorrection,
   runThrough,
 } from "../src/publisher/index.js";
+import { loadMethodology } from "../src/validate/check-discovery.js";
 import {
   bundledProfiles,
   CADF_CHECK_PACKAGE_ID,
@@ -34,6 +35,7 @@ import {
   type ValidationReport,
   validateFeed,
 } from "../src/validate/index.js";
+import { Session } from "../src/validate/session.js";
 import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import {
   buildModel,
@@ -229,6 +231,25 @@ describe("cadf validate against a fixture feed", () => {
     model.methodologies.set(path, canonicalize(changed));
     const r = await validate(model);
     expectFailure(r, "item.methodology", /methodology hash does not resolve/);
+  });
+
+  it("fails each item whose methodology is another feed's, and reports it for the URL", async () => {
+    const model = await buildModel(server.base, {
+      methodology: { ...fixtureMethodology(), feed_id: "other-feed" },
+    });
+    const r = await validate(model);
+    const failed = fails(r);
+    expect(
+      failed.filter(
+        (f) => f.check === "methodology" && /feed_id other-feed is not/.test(f.message),
+      ),
+    ).toHaveLength(1);
+    const items = failed.filter((f) => f.check === "item.methodology");
+    expect(items.length).toBeGreaterThan(0);
+    expect(
+      items.every((f) => /methodology feed_id other-feed is not example-equity/.test(f.message)),
+    ).toBe(true);
+    expect(new Set(items.map((f) => f.subject)).size).toBe(items.length);
   });
 
   it("fails a correction that names no replaced item", async () => {
@@ -835,5 +856,34 @@ describe("ledger JSON API fetcher", () => {
           .filtersByParty,
       ),
     ).toEqual([PARTY]);
+  });
+});
+
+describe("a methodology URL shared by feeds", () => {
+  it("fails each feed the methodology is not for, once, even when it was read for another", async () => {
+    const text = canonicalize(
+      JSON.parse(
+        readFileSync(new URL("../spec/examples/methodology.json", import.meta.url), "utf8"),
+      ),
+    );
+    const url = "https://feeds.example/methodology/shared";
+    const s = new Session({
+      baseUrl: "https://feeds.example",
+      http: {
+        get: async () => ({
+          status: 200,
+          header: (name) => (name.toLowerCase() === "content-type" ? "application/json" : null),
+          body: text,
+        }),
+      },
+    });
+    await loadMethodology(s, url, "example-equity");
+    expect(s.r.failures).toBe(0);
+    await loadMethodology(s, url, "other-feed");
+    await loadMethodology(s, url, "other-feed");
+    const failed = s.r.findings.filter((f) => f.status === "fail");
+    expect(failed.map((f) => [f.check, f.message])).toEqual([
+      ["methodology", "methodology feed_id example-equity is not other-feed"],
+    ]);
   });
 });
