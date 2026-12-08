@@ -70,8 +70,25 @@ async function fakeLedger(
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
+    const path = req.url ?? "";
+    // The consumer lists the feed's active declarations for its fork check.
+    if (path.endsWith("/v2/state/ledger-end")) {
+      requests.push({ path, contractId: "" });
+      res.writeHead(200).end(JSON.stringify({ offset: 42 }));
+      return;
+    }
+    if (path.endsWith("/v2/state/active-contracts")) {
+      requests.push({ path, contractId: "" });
+      const active = [...contracts]
+        .filter(([id]) => !archived.has(id))
+        .map(([contractId, created]) => ({
+          contractEntry: { JsActiveContract: { createdEvent: { contractId, ...created } } },
+        }));
+      res.writeHead(200).end(JSON.stringify(active));
+      return;
+    }
     const { contractId } = JSON.parse(body) as { contractId: string };
-    requests.push({ path: req.url ?? "", contractId });
+    requests.push({ path, contractId });
     const created = contracts.get(contractId);
     if (!created) {
       res.writeHead(404).end(JSON.stringify({ code: "CONTRACT_EVENTS_NOT_FOUND" }));
@@ -124,7 +141,7 @@ describe("the Canton ledger snippet", () => {
     expect(run.stdout).toContain("2026-12-31 r1: entry 0 of the head's log");
     expect(run.stdout).toContain("2026-12-31 r2: entry 1 of the head's log");
     // Only the head is read: the first declaration was archived by the advance.
-    expect(requests).toEqual([
+    expect(requests.filter((r) => r.contractId)).toEqual([
       { path: "/api/json-api/v2/events/events-by-contract-id", contractId: HEAD },
     ]);
   });
