@@ -35,17 +35,17 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
   the new log document, checks every snapshot's entry and proofs against it, and confirms the head
   on Canton. A snapshot whose own declaration was advanced is not a failure; a snapshot no active
   declaration commits to is.
-- **A rebuilt history is caught.** `followFeed` and `cadf validate --state <file>` record every
-  head they verify, and a later log must extend each one. One rule, per feed, in both (VERIFY
-  "Check the log" step 4): a head is recorded only once its log rebuilt and extends the recorded
-  heads, the ledger confirmed it, the fork check found no fork, every snapshot checked passed (one
-  holding an item of another feed fails), each archive read served every log entry of its date
-  (one that cannot be read serves none), and every copy of an item the feed served whose own checks
-  passed bound to its snapshot. `cadf validate` also withholds it when the ledger or prefix check of a declaration
-  it looks up fails, checks only it runs. An item that fails only its own checks (a bad signature)
-  does not hold the head back, nor does a failure in another feed. While a head is not recorded, no
-  item of its feed is verified through it: the consumer keeps each one pending with
-  `log: head not recorded: <reason>`.
+- **A rebuilt history is caught.** `followFeed` and `cadf validate --state <file>` record every head
+  they verify, and a later log must extend each one. One rule, per feed, in both (VERIFY "Check the
+  log" step 4): a head is recorded only once its log rebuilt and extends the recorded heads, the
+  ledger confirmed it, the fork check found no fork, every snapshot checked passed (one holding an
+  item of another feed fails), each archive read served every log entry of its date (one that cannot
+  be read serves none), and every copy of an item the feed served whose own checks passed bound to
+  its snapshot. `cadf validate` also withholds it when a feed page it walks cannot be read, and when
+  the ledger or prefix check of a declaration it looks up fails, checks only it runs. An item that
+  fails only its own checks (a bad signature) does not hold the head back, nor does a failure in
+  another feed. While a head is not recorded, no item of its feed is verified through it: the
+  consumer keeps each one pending with `log: head not recorded: <reason>`.
 - **A feed with a log never returns to keep active.** A feed with recorded heads whose discovery
   says `keep-active` fails, in the consumer (even with `checkArchive: false`) and the validator.
 
@@ -76,14 +76,14 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
   that does not rebuild to its head's root is never served: the log and archive routes answer 503
   `log_unavailable`; a `keep-active` feed answers 404 `log_not_found`. The log ends at the newest
   published snapshot, so every entry it lists is in an archive.
-- Consumer: `verifyLog`, `LogVerification` (its `candidateHeads` add the head before any snapshot
-  is checked: persist `SyncResult.heads`), `LogContext`; `SyncOptions.heads` and `.ledger`
-  (confirm the head on Canton; a route A fetcher that lists active declarations also runs the fork
-  check, and a listing that fails fails the log); `SyncResult.log` and `.heads`; a `log` event;
-  `verifyArchive` takes the checked `log`; `SnapshotVerification.snapshotProblems` (the snapshot's
-  own checks, an archived item of another feed, and its archived items' bindings, without the
-  items' own checks, so a sibling's bad signature no longer fails another item's binding); `FollowOptions.ledger`. `FollowState`
-  version 2 adds `heads` (`followFeed` still reads version 1).
+- Consumer: `verifyLog`, `LogVerification` (its `candidateHeads` add the head before any snapshot is
+  checked: persist `SyncResult.heads`), `LogContext`; `SyncOptions.heads` and `.ledger` (confirm the
+  head on Canton; a route A fetcher that lists active declarations also runs the fork check, and a
+  listing that fails fails the log); `SyncResult.log` and `.heads`; a `log` event; `verifyArchive`
+  takes the checked `log`; `SnapshotVerification.snapshotProblems` (the snapshot's own checks, an
+  archived item of another feed, and its archived items' bindings, without the items' own checks, so
+  a sibling's bad signature no longer fails another item's binding); `FollowOptions.ledger`.
+  `FollowState` version 2 adds `heads` (`followFeed` still reads version 1).
 - Validate: `FeedLog`, `verifyLogDocument`, `snapshotLogErrors`, `itemLogErrors`,
   `logProofErrors`, `recordedHeadErrors`, `withRecordedHead`, `RecordedHead`, `confirmHead`,
   `forkErrors`, `headMatchErrors`, `readLogPages`, `logConsistencyErrors`, `logConsistencyUrl`;

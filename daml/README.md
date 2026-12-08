@@ -3,7 +3,8 @@
 The on-ledger anchor of a CADF snapshot: one Daml template, `Cadf.Declaration:CadfDeclaration`,
 with a nonconsuming check choice (`CadfDeclaration_Check`, since 0.2.0), a consuming advance
 choice (`CadfDeclaration_Advance`, since 0.3.0), a nonconsuming extend choice
-(`CadfDeclaration_Extend`, since 0.4.0) and no dependency beyond `daml-prim` and `daml-stdlib`, so the DAR is small and vets on any participant. Section 6 of the
+(`CadfDeclaration_Extend`, since 0.4.0) and no dependency beyond `daml-prim` and `daml-stdlib`,
+so the DAR is small and vets on any participant. Section 6 of the
 [CADF specification](../spec/SPEC.md#6-declaration-and-anchor) says how a publisher fills it.
 
 ## Layout
@@ -93,11 +94,12 @@ What a check costs and shows:
 
 - It is a ledger transaction: the checker's participant pays its traffic.
 - The participants of the checker and of the publisher must both vet the released version the
-  check pins by package id (0.4.0, the newest release with the check): the exercise runs with that package, whichever version
-  created the declaration, and the publisher's participant confirms it. A checker never relies on
-  the package name alone, which would run whatever version the participants prefer: it sends the
-  package id as its package selection preference and checks the exercised event's package.
-  Observers are not informees of the check, so their participants need not.
+  check pins by package id (0.4.0, the newest release with the check): the exercise runs with
+  that package, whichever version created the declaration, and the publisher's participant
+  confirms it. A checker never relies on the package name alone, which would run whatever version
+  the participants prefer: it sends the package id as its package selection preference and checks
+  the exercised event's package. Observers are not informees of the check, so their participants
+  need not.
 - The publisher is an informee of every check: its participant sees which party checked, and
   when.
 

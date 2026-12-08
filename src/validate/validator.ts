@@ -92,7 +92,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
 async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   await loadMethodology(s, feed.methodology_url, feed.feed_id);
   await checkLog(s, feed);
-  const { newest, walkOrder } = await walkFeed(s, feed);
+  const { newest, newestIds, walkOrder } = await walkFeed(s, feed);
   await checkAtom(s, feed, newest);
   const dates = new Set<string>(s.opts.dates ?? []);
   for (const seen of s.feedItems(feed.feed_id)) dates.add(seen.item.as_of.slice(0, 10));
@@ -102,8 +102,9 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   const last = newest?.items[newest.items.length - 1]?.evidence.anchor?.contract_id;
   const latest = last ? s.declaration(feed.feed_id, last) : undefined;
   if (newest && latest) {
-    const ids = new Set(newest.items.map((i) => i.item_id));
-    const missing = latest.snapshot.items.filter((i) => !ids.has(i.item_id)).map((i) => i.item_id);
+    const missing = latest.snapshot.items
+      .filter((i) => !newestIds.has(i.item_id))
+      .map((i) => i.item_id);
     s.r.expect(
       "feed.paging",
       feed.feed_url,

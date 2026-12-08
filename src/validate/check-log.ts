@@ -102,11 +102,11 @@ async function checkConsistencyRoute(
  * Records each feed's head (`--state`) whose feed passed VERIFY "Check the
  * log" step 4: its log rebuilt and is consistent with the recorded heads, the
  * ledger (if checked) confirmed the head, found no fork and passed the ledger
- * and prefix check of each declaration looked up, every archive read serves
- * every log entry of its date, and every snapshot checked passed, as did the
- * binding of every item whose own checks passed. An item failing only its
- * own checks (a bad signature) and failures in other feeds do not withhold
- * it.
+ * and prefix check of each declaration looked up, every feed page walked
+ * could be read, every archive read serves every log entry of its date, and
+ * every snapshot checked passed, as did the binding of every item whose own
+ * checks passed. An item failing only its own checks (a bad signature or the
+ * served-item schema) and failures in other feeds do not withhold it.
  */
 export function recordVerifiedHeads(s: Session): void {
   for (const [feedId, log] of s.logs)

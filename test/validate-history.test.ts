@@ -175,6 +175,64 @@ describe("validateFeed on a feed with a log", () => {
       expect(report.heads).toEqual([]);
     });
 
+    it("checks each item of a page on its own when one fails the schema", async () => {
+      const { publisher, run } = setup();
+      const [first, second, ...rest] = publisher.model.items;
+      if (!first || !second) throw new Error("no items");
+      const { signature: _, ...unsigned } = second;
+      const badId = String(second.item_id);
+      const evidence = first.evidence as JsonObject;
+      const anchor = evidence.anchor as JsonObject;
+      const elsewhere = await resign({
+        ...first,
+        evidence: { ...evidence, anchor: { ...anchor, contract_id: `00${"ab".repeat(32)}` } },
+      });
+      const schemaFailures = (report: Awaited<ReturnType<typeof run>>) => [
+        ...findings(report, "feed.schema").filter((f) => f.includes(badId)),
+        ...report.findings
+          .filter((f) => f.check === "item.schema" && f.subject === badId)
+          .map((f) => f.status),
+      ];
+
+      // Next to good items: only the bad item fails, and the head is recorded.
+      publisher.model.items = [first, unsigned, ...rest];
+      const report = await run();
+      expect(schemaFailures(report)).toContainEqual(
+        `fail items/1 (${badId}) is not a valid served item`,
+      );
+      expect(schemaFailures(report)).toContain("fail");
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
+
+      // Next to a validly signed item that does not bind, on the newest page: that item is
+      // still checked, and its binding failure withholds the head.
+      publisher.model.items = [elsewhere, unsigned, ...rest];
+      const unbound = await run();
+      expect(schemaFailures(unbound)).toContain("fail");
+      expect(
+        unbound.findings.filter((f) => f.check === "declaration" && f.subject === first.item_id),
+      ).toContainEqual(
+        expect.objectContaining({
+          status: "fail",
+          message: expect.stringMatching(/^declaration 00(ab)+ is not in the archive/),
+        }),
+      );
+      expect(unbound.heads).toEqual([]);
+    });
+
+    it("does not record it when a feed page cannot be read", async () => {
+      // The newest page, or a later page of the walk.
+      for (const failing of ["feed.json", "feed.json?since=i2"]) {
+        const { publisher, run } = setup();
+        const fetch: FetchLike = (url, init) =>
+          url === `${BASE}/example-equity/${failing}`
+            ? Promise.resolve(new Response("", { status: 500 }))
+            : publisher.fetch(url, init);
+        const report = await run({ http: httpOver(fetch) });
+        expect(findings(report, "feed.schema")).toContainEqual("fail HTTP 500, expected 200");
+        expect(report.heads).toEqual([]);
+      }
+    });
+
     it("records it when items citing one unreadable methodology also do not bind", async () => {
       const { publisher, run } = setup();
       const [a, b, ...rest] = publisher.model.items;

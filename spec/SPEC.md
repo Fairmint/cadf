@@ -16,11 +16,11 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 - **No JSON numbers.** No CADF document (item, feed page, discovery,
   archive, log, methodology, profile) contains a JSON number. Quantities,
-  counts, indexes and parameters are **decimal strings**: an optional `-`, digits
-  with no leading zero, and an optional fraction with no trailing zero, no
-  exponent and no `+` (`^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$`). `1600000000`,
-  `0.3` and `-12.5` are valid; `1e9`, `0.30` and `+1` are not. Booleans and
-  `null` are allowed.
+  counts, indexes and parameters are **decimal strings**: an optional `-`,
+  digits with no leading zero, and an optional fraction with no trailing
+  zero, no exponent and no `+` (`^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$`).
+  `1600000000`, `0.3` and `-12.5` are valid; `1e9`, `0.30` and `+1` are
+  not. Booleans and `null` are allowed.
 - **Canonical JSON** is RFC 8785 (JCS). Since there are no numbers, JCS here
   means: object members sorted by the UTF-16 code units of their names, no
   whitespace, and strings escaped as RFC 8785 section 3.2.2.2 says. Input
@@ -367,8 +367,7 @@ can confirm a declaration on the ledger through explicit disclosure;
 `CadfDeclaration_Advance` (since 0.3.0, consuming), which archives the
 declaration and creates the next one; and `CadfDeclaration_Extend` (since
 0.4.0, nonconsuming), which creates the next one and leaves the exercised
-one active. A
-publisher creates and exercises under 0.4.0.
+one active. A publisher creates and exercises under 0.4.0.
 
 The command that creates a declaration, directly or through either choice,
 MUST have a command id deterministic for (feed, date, revision), so a
@@ -542,29 +541,31 @@ Paths are relative to the base URL, for example
 layout the feed ids `keys` and `methodology` are not used.
 
 A consumer starts from the discovery document and MUST take each feed's
-`feed_url`, `atom_url`, `archive_url_template` and `log_url` from it; it MUST NOT
-construct them from the base URL or the feed id. The layout above is the
-reference layout, which the reference server implements and a publisher
-SHOULD follow; a publisher MAY place the feed routes elsewhere, and the
-discovery document then says where. The discovery document is always at
-`/.well-known/canton-asset-feed.json` under the base URL, and the signing
-keys at `/keys/<key_id>` under it. A methodology version is at the URL that
-items name in `evidence.methodology`.
+`feed_url`, `atom_url`, `archive_url_template` and `log_url` from it; it
+MUST NOT construct them from the base URL or the feed id. The layout above
+is the reference layout, which the reference server implements and a
+publisher SHOULD follow; a publisher MAY place the feed routes elsewhere,
+and the discovery document then says where. The discovery document is
+always at `/.well-known/canton-asset-feed.json` under the base URL, and the
+signing keys at `/keys/<key_id>` under it. A methodology version is at the
+URL that items name in `evidence.methodology`.
 
 ### 9.1 Discovery
 
 `/.well-known/canton-asset-feed.json` lists the publisher (party id,
 display name, optional CNS name), the network, every feed the base URL
 serves (its URLs, profiles, mode, whether it is anchored, and `history`:
-`log` or `keep-active`, section 6), every signing key ever used with
-its status and validity, the observer parties, and the declaration template
-(package name, template, and the package id of the release new declarations are created
-under). The pinned id does not exclude other releases: a publisher creates by package name, so
-after an upgrade its earlier declarations keep the release that created them, and a validator
-accepts any release section 15 lists as well as the pinned one. The reference publisher pins
-0.4.0. A feed with `history` `log` also has `log_url`, the URL of its log document
-(section 9.5); a feed that keeps every declaration active has none. The discovery URL MAY
-also be written to the publisher's CNS entry metadata.
+`log` or `keep-active`, section 6), every signing key ever used with its
+status and validity, the observer parties, and the declaration template
+(package name, template, and the package id of the release new declarations
+are created under). The pinned id does not exclude other releases: a
+publisher creates by package name, so after an upgrade its earlier
+declarations keep the release that created them, and a validator accepts
+any release section 15 lists as well as the pinned one. The reference
+publisher pins 0.4.0. A feed with `history` `log` also has `log_url`, the
+URL of its log document (section 9.5); a feed that keeps every declaration
+active has none. The discovery URL MAY also be written to the publisher's
+CNS entry metadata.
 
 ### 9.2 Feed pages, cursors and `ETag`
 
@@ -745,13 +746,13 @@ See [`profiles/TEMPLATE.md`](profiles/TEMPLATE.md).
    shape against `leaf_index` and `tree_size`.
 4. Verify `signature` with the key named by `key_id` from discovery or
    `/keys/<key_id>`.
-5. In a feed with a log, from the archive and the log document: the
-   entry built from the item's `feed_id`, `as_of`, revision (from its
-   `item_id`, section 3.1) and `anchor.merkle_root` is the entry at the
-   snapshot's `log_index`, and its `log_proof` path folds to the head's
-   `history.root` (section 5.7). A validator also
-   rebuilds the log from the log document, and checks that it extends every
-   log root it recorded before (section 6, History).
+5. In a feed with a log, from the archive and the log document: the entry
+   built from the item's `feed_id`, `as_of`, revision (from its `item_id`,
+   section 3.1) and `anchor.merkle_root` is the entry at the snapshot's
+   `log_index`, and its `log_proof` path folds to the head's `history.root`
+   (section 5.7). A validator also rebuilds the log from the log document,
+   and checks that it extends every log root it recorded before (section 6,
+   History).
 6. Optionally, confirm on the ledger the declaration that commits the
    item, by reading it with Ledger API read access as the publisher or an
    observer, or, as any party on a participant connected to the same
@@ -771,16 +772,16 @@ declaration checks, against a served feed:
 cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--state <file>] [--ledger [--disclosure]] [--json]
 ```
 
-It exits 0 when every check passes, 1 when one fails and 2 on a usage error.
-`--since start` walks the whole history. `--state` names a file of
+It exits 0 when every check passes, 1 when one fails and 2 on a usage
+error. `--since start` walks the whole history. `--state` names a file of
 recorded heads: each run checks every feed's log against them, then adds
 the head of every feed that passed
 [VERIFY, Check the log, step 4](VERIFY.md#check-the-log): an archive that
-cannot be read holds a head back when it was asked for with `--date` or
-the log has an entry of its date. `--ledger` adds step 6 as a reader of
-the declarations; `--ledger --disclosure` adds it as any party, through
-explicit disclosure. The
-package README lists the `CADF_LEDGER_*` environment variables they read.
+cannot be read holds a head back when it was asked for with `--date` or the
+log has an entry of its date. `--ledger` adds step 6 as a reader of the
+declarations; `--ledger --disclosure` adds it as any party, through
+explicit disclosure. The package README lists the `CADF_LEDGER_*`
+environment variables they read.
 
 [`VERIFY.md`](VERIFY.md) states every check in full, including the
 snapshot, declaration and release-rule checks, and how a reviewer with
@@ -845,28 +846,26 @@ nonconsuming choice CadfDeclaration_Check : CadfDeclaration
     pure this
 ```
 
-Any party can exercise it as `checker` and gets the declaration's fields back; it creates,
-archives and changes nothing. A party that is not a stakeholder can see the contract only
-through explicit disclosure: it submits the exercise with the served `created_event_blob` (of
-the log document's head, or of the archive's declaration in a feed that keeps every declaration
-active; and, when served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed
-contract. The exercise pins the package id of the newest released version with the choice
-(0.4.0): a declaration with a history cannot be exercised through 0.2.0, which has no such field.
-It names the template by package name and sends that package id as its package selection
-preference (the package-id template id in commands is deprecated in Canton 3.x). The choice that
-runs is then the released one above, not whichever vetted package named `cadf-declaration` the
-participants prefer; under smart contract upgrades a declaration created under any earlier
-version is exercised through it. The checker confirms that the exercised event reports that package, which
-also catches a participant that ignores the preference. The check's package says nothing of
-the package that created the declaration: only a sent `template_id` makes the ledger confirm
-that. The
-submitting participant checks that the blob authenticates against the contract id, and the
-publisher's participant, which confirms as the signatory's, refuses the exercise unless the
-declaration is active. A successful check therefore shows that the declaration exists, is
-active at that point and holds the returned fields. Each check is a transaction that the
-checker's participant pays traffic for; the publisher, an informee, sees which party checked.
-The participants of the checker and of the publisher must vet the pinned version; observers are
-not informees of a check.
+Any party can exercise it as `checker` and gets the declaration's fields back; it creates, archives
+and changes nothing. A party that is not a stakeholder can see the contract only through explicit
+disclosure: it submits the exercise with the served `created_event_blob` (of the log document's
+head, or of the archive's declaration in a feed that keeps every declaration active; and, when
+served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed contract. The
+exercise pins the package id of the newest released version with the choice (0.4.0): a declaration
+with a history cannot be exercised through 0.2.0, which has no such field. It names the template by
+package name and sends that package id as its package selection preference (the package-id template
+id in commands is deprecated in Canton 3.x). The choice that runs is then the released one above,
+not whichever vetted package named `cadf-declaration` the participants prefer; under smart contract
+upgrades a declaration created under any earlier version is exercised through it. The checker
+confirms that the exercised event reports that package, which also catches a participant that
+ignores the preference. The check's package says nothing of the package that created the
+declaration: only a sent `template_id` makes the ledger confirm that. The submitting participant
+checks that the blob authenticates against the contract id, and the publisher's participant, which
+confirms as the signatory's, refuses the exercise unless the declaration is active. A successful
+check therefore shows that the declaration exists, is active at that point and holds the returned
+fields. Each check is a transaction that the checker's participant pays traffic for; the publisher,
+an informee, sees which party checked. The participants of the checker and of the publisher must vet
+the pinned version; observers are not informees of a check.
 
 Version 0.3.0 adds the trailing optional field `history` (type `History`: `size : Int`,
 `root : Text`, `previous : Optional (ContractId CadfDeclaration)`), its `ensure` rule, and the

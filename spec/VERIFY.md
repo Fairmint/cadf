@@ -33,8 +33,9 @@ has recorded. Each run checks every feed's log against the heads recorded
 for it, then adds the head of every feed that passed
 [Check the log](#check-the-log), step 4; a feed that did not keeps only its
 earlier heads. An archive that cannot be read holds a head back when it was
-asked for with `--date` or the log has an entry of its date. Run it on a schedule, daily for a daily feed, with the same
-file: a head the file never recorded protects nothing.
+asked for with `--date` or the log has an entry of its date. Run it on a
+schedule, daily for a daily feed, with the same file: a head the file never
+recorded protects nothing.
 
 `--ledger` reads the Ledger JSON API URL and credentials from
 `CADF_LEDGER_*` environment variables (`cadf validate --help` lists them);
@@ -187,7 +188,8 @@ reference layout). For each snapshot in it:
    Each later revision's `supersedes` is the contract id of the revision
    before it (archived or not), holds only items whose ids end in
    `:r<revision>`, and each of them `replaces` the previous revision's id
-   for the same metric and dimensions. Feed pages list the same pairs in `supersessions`.
+   for the same metric and dimensions. Feed pages list the same pairs in
+   `supersessions`.
 5. **Full mode** (section 5.6). When `mode` is `full` and the created-event
    blob is served, decode the declaration's `items`: entry `i` is
    `<salt hex>:<hashed text>`, and its leaf hash is the leaf of section 5.2
@@ -245,13 +247,13 @@ recorded before, if any.
    current log's first m entries is r. Rebuilding the prefix is the same
    check as verifying an RFC 9162 consistency proof from (m, r), and needs
    no proof. A mismatch means the publisher rebuilt its history: report it
-   as a failure, naming the recorded head. A head of a smaller size than
-   one recorded is also a failure: a log never shrinks. So is a feed with a
+   as a failure, naming the recorded head. A head of a smaller size than one
+   recorded is also a failure: a log never shrinks. So is a feed with a
    recorded head whose discovery says `keep-active`: a feed moves to a log
-   once and never back (SPEC section 6). A reader that holds
-   (m, r) but not the entries checks the same with
-   `<log_url>/consistency?from=m`: its `to` and `head_root` are the head's,
-   and its `proof` verifies from r to `head_root` (section 5.7).
+   once and never back (SPEC section 6). A reader that holds (m, r) but not
+   the entries checks the same with `<log_url>/consistency?from=m`: its `to`
+   and `head_root` are the head's, and its `proof` verifies from r to
+   `head_root` (section 5.7).
 
    Record the current head (size, root) of a feed only when, for that feed:
    the log rebuilt (steps 1 to 3) and extends every recorded head; the
@@ -261,26 +263,26 @@ recorded before, if any.
    ([Check a declaration on Canton](#check-a-declaration-on-canton)); the
    fork check, if the reader lists active declarations, found no fork; a
    reader that also checks each snapshot's declaration on Canton (step 5
-   there) found no failure; every archive read served every log entry of
-   its date (step 3), where an archive that cannot be read or fails its
-   schema serves none; an archive asked for by date (`--date`) was read;
-   every snapshot checked in this read, for new items and held ones alike,
-   passed its checks ([Check a snapshot](#check-a-snapshot): its log
-   entry, `log_proof` and `consistency_proof`, its root rebuilt from the
-   archive, every item of the feed); and every copy of an item that the
-   feed served, from its pages or its archives, whose own checks passed
-   bound to its snapshot and the log. An item's own checks are those of
-   [Check an item](#check-an-item) but the binding: its id and correction
-   (section 8), signature, anchor (inclusion path), release block
-   (section 4.1), methodology and profile (section 11). An item that fails
-   only its own checks (a bad signature or one under an unknown key, a
-   methodology that cannot be read) does not hold the head back, and
-   neither does an archive that cannot be read for a date with no log
-   entry (an item with a made-up `as_of`), or a failure in another feed.
-   When the head is not recorded,
-   no item of the feed checked in this read is accepted as verified
-   through it: each stays pending, as when the log fails, until a later
-   read records a head.
+   there) found no failure; every archive read served every log entry of its
+   date (step 3), where an archive that cannot be read or fails its schema
+   serves none; an archive asked for by date (`--date`) was read; every feed
+   page read could be read and its envelope passed (an item failing its
+   schema is that item's own failure); every snapshot checked in this read,
+   for new items and held ones alike, passed its checks
+   ([Check a snapshot](#check-a-snapshot): its log entry, `log_proof` and
+   `consistency_proof`, its root rebuilt from the archive, every item of the
+   feed); and every copy of an item that the feed served, from its pages or
+   its archives, whose own checks passed bound to its snapshot and the log.
+   An item's own checks are those of [Check an item](#check-an-item) but the
+   binding: its id and correction (section 8), signature, anchor (inclusion
+   path), release block (section 4.1), methodology and profile (section 11).
+   An item that fails only its own checks (a bad signature or one under an
+   unknown key, a methodology that cannot be read) does not hold the head
+   back, and neither does an archive that cannot be read for a date with no
+   log entry (an item with a made-up `as_of`), or a failure in another feed.
+   When the head is not recorded, no item of the feed checked in this read
+   is accepted as verified through it: each stays pending, as when the log
+   fails, until a later read records a head.
 
 Only step 4 catches a log rebuilt from scratch: a rebuilt log passes steps 1
 to 3 on its own, and once the earlier declarations are pruned Canton holds
@@ -406,16 +408,18 @@ members. It uses the nonconsuming choice `CadfDeclaration_Check`
 (section 15):
 
 - The check pins the package id of the newest released version with the
-  choice, 0.4.0 (`b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a`). A declaration with a history
-  cannot be exercised through 0.2.0, which has no `history` field.
-  By package name alone, the participants would run whichever vetted
-  package called `cadf-declaration` they prefer, and the check choice of a
-  later or custom upgrade could return other fields than the declaration's.
-  The command names the template by package name and sends the package id
-  as `packageIdSelectionPreference`: Canton 3.x deprecates the package-id
-  form of a command's template id. The response check in step 1 enforces
-  the pin. Under smart contract upgrades a declaration created under any
-  earlier release is exercised through the pinned package.
+  choice, 0.4.0
+  (`b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a`). A
+  declaration with a history cannot be exercised through 0.2.0, which has no
+  `history` field. By package name alone, the participants would run
+  whichever vetted package called `cadf-declaration` they prefer, and the
+  check choice of a later or custom upgrade could return other fields than
+  the declaration's. The command names the template by package name and
+  sends the package id as `packageIdSelectionPreference`: Canton 3.x
+  deprecates the package-id form of a command's template id. The response
+  check in step 1 enforces the pin. Under smart contract upgrades a
+  declaration created under any earlier release is exercised through the
+  pinned package.
 - The checker's participant must upload and vet that package, and so must
   the publisher's participant, which confirms every check. A publisher
   whose participant does not vet it cannot be checked this way.
@@ -479,37 +483,38 @@ Content-Type: application/json
 ```
 
 The exercise names the template by package name and pins the check package
-(0.4.0, above) in `packageIdSelectionPreference`, whatever the feed
-serves. The disclosed contract's `templateId` is the served
-`template_id`, the package that created the declaration. Leave out the
-disclosed contract's `templateId` and `synchronizerId` members the feed
-does not serve. Do not set the command's own `synchronizerId`: the served
-`synchronizer_id` is where the declaration was created, and routing must be
-free to find it if it was reassigned since. Add `userId` to `commands` when the token names no participant user
-(an unauthenticated local ledger). The ledger-effects shape is required: a
-nonconsuming exercise does not appear in the default (ACS delta) shape.
+(0.4.0, above) in `packageIdSelectionPreference`, whatever the feed serves.
+The disclosed contract's `templateId` is the served `template_id`, the
+package that created the declaration. Leave out the disclosed contract's
+`templateId` and `synchronizerId` members the feed does not serve. Do not
+set the command's own `synchronizerId`: the served `synchronizer_id` is
+where the declaration was created, and routing must be free to find it if it
+was reassigned since. Add `userId` to `commands` when the token names no
+participant user (an unauthenticated local ledger). The ledger-effects shape
+is required: a nonconsuming exercise does not appear in the default (ACS
+delta) shape.
 
 Then:
 
 1. **Success** (HTTP 200): the transaction holds one `ExercisedEvent` of
-   `CadfDeclaration_Check` on the contract, nonconsuming, whose
-   `templateId` (the template whose choice ran) is
+   `CadfDeclaration_Check` on the contract, nonconsuming, whose `templateId`
+   (the template whose choice ran) is
    `<check package id>:Cadf.Declaration:CadfDeclaration`, and whose
-   `exerciseResult` is the declaration. An event naming any other package
-   (a participant that ignored the preference) is not a check result:
-   report the lookup as failed. The ledger has shown that the
-   contract exists, that the blob is its own (the submitting participant
-   authenticates the blob against the contract id, and against `templateId`
-   when sent) and that it was active when the publisher's participant
-   confirmed the check. Compare the result as in route A, step 3: for the
-   head, its `feedId`, `merkleRoot` and `history` equal the log document's;
-   for a snapshot's declaration, its `feedId`, `asOf`, `methodologyHash`,
-   `mode`, `merkleRoot`, `signingKeyId`, `supersedes` and `history` equal
-   the archive's values. Its `publisher` is the publisher party from
-   discovery. When the disclosed
-   contract's `templateId` was sent, its package id is one the specification lists or the one
-   discovery pins. A publisher creates by package name, so after it upgrades, its earlier
-   declarations keep the release that created them. Without it the ledger has not said
+   `exerciseResult` is the declaration. An event naming any other package (a
+   participant that ignored the preference) is not a check result: report
+   the lookup as failed. The ledger has shown that the contract exists, that
+   the blob is its own (the submitting participant authenticates the blob
+   against the contract id, and against `templateId` when sent) and that it
+   was active when the publisher's participant confirmed the check. Compare
+   the result as in route A, step 3: for the head, its `feedId`,
+   `merkleRoot` and `history` equal the log document's; for a snapshot's
+   declaration, its `feedId`, `asOf`, `methodologyHash`, `mode`,
+   `merkleRoot`, `signingKeyId`, `supersedes` and `history` equal the
+   archive's values. Its `publisher` is the publisher party from discovery.
+   When the disclosed contract's `templateId` was sent, its package id is
+   one the specification lists or the one discovery pins. A publisher
+   creates by package name, so after it upgrades, its earlier declarations
+   keep the release that created them. Without it the ledger has not said
    which package created the contract: report the package as not confirmed,
    a failure.
 2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`
@@ -579,10 +584,9 @@ What a check costs and shows:
 
 `cadf validate <base URL> --ledger --disclosure` runs route B for each
 feed's head, or for every declaration it sees in a feed that keeps them
-active, as the party named by `CADF_LEDGER_ACT_AS`. It reports
-outcome 3 as a skipped ("not checked") ledger check, which does not fail
-the run, and outcome 4 as a failed lookup (`ledger lookup failed`) naming the
-error code.
+active, as the party named by `CADF_LEDGER_ACT_AS`. It reports outcome 3 as
+a skipped ("not checked") ledger check, which does not fail the run, and
+outcome 4 as a failed lookup (`ledger lookup failed`) naming the error code.
 
 ## Check the release rules
 

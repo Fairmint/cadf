@@ -232,25 +232,24 @@ than abandoned. An unfinished correction resumes only with the same series.
 
 ### Anchoring on Canton
 
-`CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication
-period: before every write it lists the publisher's active declarations
+`CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication period:
+before every write it lists the publisher's active declarations
 (`DeclarationLedgerApi.getActiveContracts`, which must return the complete set, for example from the
-streaming active-contracts endpoint, not a list capped by the node) and reads the update of each
-one the command could have created: one for the same feed and `as_of`, or one whose `history`
-names the declaration it advances from. So a reply lost after an advance is recovered: the current
-declaration is gone, and its successor shows the command id. The updates of the current
-declaration and of the declarations a correction supersedes are not read, so a declaration anchors
-after the participant pruned them. Any other candidate must still have a readable update, which
-holds within the deduplication or retry window. Every command prefers the newest
-`cadf-declaration` release (`CADF_DECLARATION_PACKAGE_ID`); the publisher's participant and every
-observer's must vet it.
+streaming active-contracts endpoint, not a list capped by the node) and reads the update of each one
+the command could have created: one for the same feed and `as_of`, or one whose `history` names the
+declaration it advances from. So a reply lost after an advance is recovered: the current declaration
+is gone, and its successor shows the command id. The updates of the current declaration and of the
+declarations a correction supersedes are not read, so a declaration anchors after the participant
+pruned them. Any other candidate must still have a readable update, which holds within the
+deduplication or retry window. Every command prefers the newest `cadf-declaration` release
+(`CADF_DECLARATION_PACKAGE_ID`); the publisher's participant and every observer's must vet it.
 
 ## History log
 
-By default (`PublisherConfig.history` `"log"`) a feed keeps one active declaration that commits
-to every snapshot so far ([SPEC 6, History](../spec/SPEC.md#6-declaration-and-anchor)). Each declaration's
-`history` holds the size and root of a log with one entry per declaration, corrections included,
-in the order they were anchored.
+By default (`PublisherConfig.history` `"log"`) a feed keeps one active declaration that commits to
+every snapshot so far ([SPEC 6, History](../spec/SPEC.md#6-declaration-and-anchor)). Each
+declaration's `history` holds the size and root of a log with one entry per declaration, corrections
+included, in the order they were anchored.
 
 - A feed's first declaration is a plain create with a log of one entry.
 - Every later declaration exercises `CadfDeclaration_Advance` on the current one, which archives it
