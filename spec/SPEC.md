@@ -411,14 +411,20 @@ which discovery states (`history`, section 9.1):
 A publisher MUST NOT archive a declaration whose snapshot no active
 declaration commits to.
 
-A feed moves from keep active to a log once. Its first
-declaration with a history is created by advancing its newest declaration:
-the log holds an entry for every earlier declaration of the feed, in
-publication order (section 9.2), then the new one. Every earlier
-declaration is then committed by the head, so the publisher MAY archive
-them, and the reference publisher does, each by its own command with a
-command id deterministic for the archived contract
-(`cadf-<feed_id>-archive-<contract id prefix>`).
+A feed moves from keep active to a log once, and a feed with a log never
+returns to keep active: its discovery entry MUST NOT say `keep-active`
+again, and a reader that recorded a head of its log fails it if it does
+(VERIFY, Check the log, step 4). Its first declaration with a history is
+created by advancing its newest declaration: the log holds an entry for
+every earlier declaration of the feed, in anchoring order, then the new
+one. Anchoring order is the record time of each declaration's creating
+transaction, then `as_of`, then revision. The ledger holds all three (the
+revision as the length of the `supersedes` chain), so anyone can rebuild
+the log from Canton alone; publication order (section 9.2) is not on the
+ledger and can differ. Every earlier declaration is then committed by the
+head, so the publisher MAY archive them, and the reference publisher does,
+each by its own command with a command id deterministic for the archived
+contract (`cadf-<feed_id>-archive-<contract id prefix>`).
 
 A proof that one log extends another binds only for someone who holds the
 earlier root. Once earlier declarations are pruned, Canton alone cannot

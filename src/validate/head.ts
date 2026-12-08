@@ -5,6 +5,7 @@
  * `cadf validate --ledger` and the consumer.
  */
 import type { DiscoveryDocument } from "../core/types.js";
+import { sameInstant } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import {
   type ActiveDeclaration,
@@ -79,7 +80,8 @@ export async function confirmHead(
  * head is in the head's log. One with a history is the declaration of its
  * own entry and its log is a prefix of the head's (the last declaration a
  * dropped observer sees); one without is a declaration from before the feed
- * moved to a log, with an entry. Anything else forks the log.
+ * moved to a log, with an entry committing its root, `as_of` and revision.
+ * Anything else forks the log.
  */
 export function forkErrors(log: FeedLog, listed: readonly ListedDeclaration[]): string[] {
   const errors: string[] = [];
@@ -104,18 +106,37 @@ export function forkErrors(log: FeedLog, listed: readonly ListedDeclaration[]): 
  * against the head's log: one with a history is the declaration of its own
  * entry, its root is that entry's, and its log is a prefix of the head's;
  * one without is a declaration from before the feed moved to a log, with an
- * entry. `which` names it in the problems.
+ * entry that commits what it declares. `which` names it in the problems.
  */
 export function prefixErrors(
   log: FeedLog,
   contractId: string,
-  x: Pick<LedgerDeclaration, "history" | "merkleRoot">,
+  x: Pick<LedgerDeclaration, "history" | "merkleRoot" | "asOf" | "supersedes">,
   which: string,
 ): string[] {
   const index = log.entries.findIndex((e) => e.contract_id === contractId);
   const h = x.history;
-  if (h === null)
-    return index < 0 ? [`${which} has no history and no entry in the head's log`] : [];
+  if (h === null) {
+    // The log leaf does not hash the contract id, so only what the leaf commits ties the entry to
+    // this declaration: its root, its as_of, and its revision. A declaration carries no revision;
+    // its supersedes is none exactly on revision 1, so that much of the revision is checked.
+    const entry = index < 0 ? undefined : log.entries[index];
+    if (!entry) return [`${which} has no history and no entry in the head's log`];
+    const errors: string[] = [];
+    if (entry.merkle_root !== x.merkleRoot)
+      errors.push(
+        `${which} has no history and its entry in the head's log commits root ${entry.merkle_root}, not its root ${x.merkleRoot}`,
+      );
+    if (!sameInstant(entry.as_of, x.asOf))
+      errors.push(
+        `${which} has no history and its entry in the head's log has as_of ${entry.as_of}, not its asOf ${x.asOf}`,
+      );
+    if ((entry.revision === "1") !== (x.supersedes === null))
+      errors.push(
+        `${which} has no history and its entry in the head's log has revision ${entry.revision}, but it ${x.supersedes === null ? "corrects nothing" : `corrects ${x.supersedes}`}`,
+      );
+    return errors;
+  }
   const size = Number(h.size);
   const prefix =
     size <= log.size &&

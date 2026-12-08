@@ -55,8 +55,9 @@ export interface ValidateOptions {
   verbose?: boolean;
   /**
    * Heads recorded on earlier runs (the report's `heads`). Each feed's log
-   * must extend every one of them. The report adds each feed's head only when
-   * the run passed.
+   * must extend every one of them, and a feed with one must still keep a log.
+   * The report adds a feed's head only when that feed passed VERIFY "Check
+   * the log" step 4 (`ValidationReport.heads`).
    */
   recordedHeads?: readonly RecordedHead[];
 }

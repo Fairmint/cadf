@@ -214,6 +214,7 @@ exports[`package entries > ./runtime exports its documented names 1`] = `
   "freezeStatus",
   "lastFullDay",
   "logAlertSink",
+  "methodologyWithHash",
   "nextQuarterEnd",
   "previewLines",
   "runJob",

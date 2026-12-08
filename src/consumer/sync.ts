@@ -84,14 +84,21 @@ export interface SyncOptions extends FetchOptions {
   /**
    * Also check each new item's date in the archive and bind the item to it
    * (VERIFY "Check a snapshot"), and in a feed with a log read the log and
-   * check each snapshot through it. Default true.
+   * check each snapshot through it. Default true. A feed with recorded
+   * `heads` is held to its log whatever discovery says now: even with this
+   * off, a feed with recorded heads whose discovery says `keep-active` fails
+   * the sync (no request is made for it).
    */
   checkArchive?: boolean;
-  /** Heads recorded by earlier syncs (`SyncResult.heads`): the feed's log must extend every one. */
+  /**
+   * Heads recorded by earlier syncs (`SyncResult.heads`): the feed's log must
+   * extend every one, and a feed that has them must still keep a log.
+   */
   heads?: readonly RecordedHead[];
   /**
    * Also confirm the feed's head on Canton, once per sync, in a feed with a
-   * log. An item whose head the ledger refuses stays pending.
+   * log. An item whose head the ledger refuses, or whose log an active
+   * declaration forks (a fetcher that lists), stays pending.
    */
   ledger?: DeclarationFetcher;
   profiles?: VerifyContext["profiles"];
@@ -118,7 +125,11 @@ export interface SyncOptions extends FetchOptions {
 export interface SyncedItem {
   readonly raw: JsonObject;
   readonly verification: ItemVerification;
-  /** Problems binding it to its archived snapshot; empty when it bound or the archive was not checked. */
+  /**
+   * Problems binding it to its archived snapshot, and the feed's log problems
+   * (`log: ...`, including `log: head not recorded: ...`); empty when it
+   * bound, or the archive was not checked, and the log's head was recorded.
+   */
   readonly archiveProblems: readonly string[];
   /**
    * Whether this sync checked it against its archive. False when `checkArchive`
@@ -152,9 +163,22 @@ export interface SyncResult {
   /** Ids that were effective before this sync and are not now (replaced by a correction, or conflicted). */
   readonly noLongerEffective: readonly string[];
   readonly archives: readonly ArchiveVerification[];
-  /** The feed's log, in a feed with a log when the archive was checked; null otherwise. */
+  /**
+   * The feed's log, in a feed with a log when the archive was checked, or the
+   * failure of a feed with recorded heads whose discovery dropped its log;
+   * null otherwise.
+   */
   readonly log: LogVerification | null;
-  /** The heads to keep for the next sync: `heads`, plus this sync's when its log verified. */
+  /**
+   * The heads to keep for the next sync: `heads`, plus this sync's head once
+   * (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded
+   * head, the ledger (if any) confirmed it, the fork check (a fetcher that
+   * lists) found no fork, every snapshot checked this sync passed its own
+   * checks (log entry and proofs, root rebuilt), and every item checked, polled
+   * or held, whose own checks passed bound to its snapshot. An item that fails
+   * only its own checks does not hold the head back. A head not recorded holds
+   * every item this sync checked pending (`log: head not recorded: ...`).
+   */
   readonly heads: readonly RecordedHead[];
   /** Ids this sync made conflicted: two verified copies with different bytes. */
   readonly newlyConflicted: readonly string[];
@@ -187,6 +211,34 @@ function statusOf(
   )
     return "rejected";
   return "pending";
+}
+
+/**
+ * Why a log that verified still must not have its head recorded (VERIFY
+ * "Check the log" step 4): an archive read this sync has a problem of its
+ * own (another feed or date, a log entry it does not serve), a snapshot
+ * checked failed, or an item whose own checks passed did not bind to its
+ * snapshot. An item failing only its own checks (a bad signature) is not a
+ * reason, or one bad item per poll would keep the head from ever being
+ * recorded; so neither is an archive that could not be read for it alone (a
+ * forged date), as an unreadable archive fails the binding of every other
+ * item it was read for.
+ */
+function headWithheld(
+  archives: readonly ArchiveVerification[],
+  verifications: readonly ItemVerification[],
+  bindingProblems: readonly (readonly string[])[],
+): string[] {
+  const reasons: string[] = [];
+  for (const a of archives) {
+    if (a.archive !== null) for (const p of a.problems) reasons.push(`archive ${a.date}: ${p}`);
+    for (const s of a.snapshots)
+      if (s.snapshotProblems.length > 0) reasons.push(`snapshot ${a.date} r${s.revision} failed`);
+  }
+  for (const [i, v] of verifications.entries())
+    if (v.ok && (bindingProblems[i]?.length ?? 0) > 0)
+      reasons.push(`${v.itemId ?? `item ${i}`} did not bind to its snapshot`);
+  return reasons;
 }
 
 /** The held copy with these canonical bytes, if any. */
@@ -267,8 +319,13 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const archiveChecked = new Set<number>();
   const archives: ArchiveVerification[] = [];
   const checkArchive = (options.checkArchive ?? true) && verifications.length > 0;
+  // A feed moves to a log once and never back (SPEC 6): discovery that drops
+  // the log must not switch off the check of the heads recorded for it.
+  const recorded = (options.heads ?? []).some((h) => h.feed_id === feed.feed_id);
+  // Checked on every sync, an empty poll included, and without a request.
+  const droppedLog = recorded && feed.history !== "log";
   const log =
-    checkArchive && feed.history === "log"
+    (checkArchive && (feed.history === "log" || recorded)) || droppedLog
       ? await verifyLog(feed, {
           ...fetchOptions,
           discovery: options.discovery,
@@ -277,7 +334,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
         })
       : null;
   if (log) emit({ type: "log", log });
-  // Every item is committed through the log, so a log that fails holds every item pending.
   const logProblems = log && !log.ok ? log.problems.map((p) => `log: ${p}`) : [];
   if (checkArchive) {
     const byDate = new Map<string, number[]>();
@@ -305,13 +361,16 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       emit({ type: "archive", archive });
       for (const [k, i] of indexes.entries()) {
         archiveChecked.add(i);
-        archiveProblems[i]?.push(
-          ...(archive.bindings[k]?.problems ?? ["not bound"]),
-          ...logProblems,
-        );
+        archiveProblems[i]?.push(...(archive.bindings[k]?.problems ?? ["not bound"]));
       }
     }
   }
+  const withheld = log?.ok ? headWithheld(archives, verifications, archiveProblems) : [];
+  // Every item is committed through the log, so a log that fails, or whose head
+  // this sync does not record, holds every item it checked pending.
+  const headProblems =
+    withheld.length > 0 ? [`log: head not recorded: ${withheld.join("; ")}`] : [];
+  for (const problems of archiveProblems) problems.push(...logProblems, ...headProblems);
   // An abort mid-sync failed fetches: storing those copies as pending would be noise.
   if (options.signal?.aborted) throw new ConsumerError("sync aborted", feed.feed_url);
 
@@ -365,7 +424,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     noLongerEffective: [...before].filter((id) => !afterIds.has(id)),
     archives,
     log,
-    heads: log?.heads ?? options.heads ?? [],
+    heads: log?.ok && withheld.length === 0 ? log.candidateHeads : (options.heads ?? []),
     newlyConflicted,
     upgraded,
     unconfirmedSupersessions: poll.supersessions.filter((s) =>

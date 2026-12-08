@@ -24,6 +24,7 @@ export {
   type FreezeTargetKind,
   freezeStatus,
   MemoryFreezeStore,
+  methodologyWithHash,
   unknownFreezeTargets,
 } from "./freeze.js";
 export { MemoryPreviewLog, type PreviewLog } from "./previews.js";

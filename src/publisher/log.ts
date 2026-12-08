@@ -6,7 +6,7 @@
  * A snapshot's position is reserved in the store (`Store.appendLog`, one
  * writer per feed) and saved as its `log` step before anything is submitted,
  * so a resumed anchor sends the same command. A feed whose declarations
- * predate the log enters all of them, in publication order, ahead of its next
+ * predate the log enters all of them, in anchoring order, ahead of its next
  * snapshot, which advances the newest of them; the others are archived once
  * that declaration is anchored, because the log now commits to them.
  */
@@ -60,9 +60,13 @@ export function archiveCommandId(feedId: string, contractId: string): string {
   return `cadf-${feedId}-archive-${contractId.slice(0, 40)}`;
 }
 
-/** Publication order (SPEC.md 9.2); a snapshot anchored but not yet published sorts by its record time. */
-function publicationOrder(a: SnapshotState, b: SnapshotState): number {
-  const at = (s: SnapshotState) => s.publish?.published_at ?? s.anchor?.record_time ?? "";
+/**
+ * Anchoring order (SPEC.md 6, History): the record time of each declaration's
+ * creating transaction, then as_of, then revision. Anyone can rebuild it from
+ * the ledger, unlike the publication order.
+ */
+function anchoringOrder(a: SnapshotState, b: SnapshotState): number {
+  const at = (s: SnapshotState) => s.anchor?.record_time ?? "";
   return (
     compareUtcTimestamps(at(a), at(b)) ||
     (a.key.date < b.key.date ? -1 : a.key.date > b.key.date ? 1 : 0) ||
@@ -70,12 +74,12 @@ function publicationOrder(a: SnapshotState, b: SnapshotState): number {
   );
 }
 
-/** Snapshots anchored before the feed had a log, in publication order. */
+/** Snapshots anchored before the feed had a log, in anchoring order. */
 async function earlierSnapshots(ctx: PublisherContext, key: SnapshotKey): Promise<SnapshotKey[]> {
   const anchored = await ctx.adapters.store.anchoredSnapshots(key.feed_id);
   return anchored
     .filter((s) => !sameKey(s.key, key))
-    .sort(publicationOrder)
+    .sort(anchoringOrder)
     .map((s) => s.key);
 }
 

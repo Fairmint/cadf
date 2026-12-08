@@ -9,23 +9,33 @@ import {
   logProofErrors,
   previousEntryToJudge,
   snapshotLogErrors,
+  unservedEntryErrors,
 } from "./log.js";
 import { parseDocument } from "./schemas.js";
 import type { Session } from "./session.js";
 
 export async function checkArchive(s: Session, feed: DiscoveryFeed, date: string): Promise<void> {
   const url = archiveUrl(feed, date);
+  const failed = () => s.withholdHead(feed.feed_id, `archive ${date} failed`);
+  // An unreadable archive withholds the head through the items it fails to
+  // bind, not here: it may have been read only for an item that fails its own checks.
   const got = await s.getJson("archive", url);
   if (!got) return;
   const a = s.parsed("archive", url, parseDocument("archive", got.value));
   if (!a) return;
   s.stats.archive_dates++;
-  if (a.feed_id !== feed.feed_id)
+  if (a.feed_id !== feed.feed_id) {
     s.r.fail("archive", url, `feed_id ${a.feed_id} is not ${feed.feed_id}`);
-  if (a.date !== date) s.r.fail("archive", url, `date ${a.date} is not the requested ${date}`);
+    failed();
+  }
+  if (a.date !== date) {
+    s.r.fail("archive", url, `date ${a.date} is not the requested ${date}`);
+    failed();
+  }
   const previous: ArchiveSnapshot[] = [];
   for (const [i, snapshot] of a.snapshots.entries()) {
     const subject = `${url} r${snapshot.revision}`;
+    const before = s.r.failures;
     const errors = snapshotChainErrors(date, snapshot, i, previous[previous.length - 1] ?? null);
     const cid = snapshot.declaration.contract_id;
     const other = s.declarations.get(cid);
@@ -51,10 +61,12 @@ export async function checkArchive(s: Session, feed: DiscoveryFeed, date: string
       snapshotRootErrors(snapshot),
       "root rebuilt from the archive",
     );
+    if (s.r.failures > before)
+      s.withholdHead(feed.feed_id, `snapshot ${date} r${snapshot.revision} failed`);
     for (const item of snapshot.items) s.addItem(item, subject);
     previous.push(snapshot);
   }
-  checkLogEntriesServed(s, feed, date, url, a.snapshots);
+  if (!checkLogEntriesServed(s, feed, date, url, a.snapshots)) failed();
 }
 
 /** VERIFY "Check a snapshot" step 6; true when the snapshot is in the feed's verified log. */
@@ -110,18 +122,17 @@ async function previousHasHistory(
     : { known };
 }
 
-/** VERIFY "Check the log" step 3: every log entry of a date checked is served by its archive. */
+/** VERIFY "Check the log" step 3: every log entry of a date checked is served by its archive; false when one is not. */
 function checkLogEntriesServed(
   s: Session,
   feed: DiscoveryFeed,
   date: string,
   url: string,
   snapshots: readonly ArchiveSnapshot[],
-): void {
+): boolean {
   const log = s.logs.get(feed.feed_id);
-  if (!log) return;
-  const served = new Set(snapshots.map((x) => x.declaration.contract_id));
-  for (const e of log.entries)
-    if (e.as_of.slice(0, 10) === date && !served.has(e.contract_id))
-      s.r.fail("log", url, `log entry ${e.log_index} (${e.contract_id}) is not in the archive`);
+  if (!log) return true;
+  const errors = unservedEntryErrors(log, date, snapshots);
+  for (const e of errors) s.r.fail("log", url, e);
+  return errors.length === 0;
 }

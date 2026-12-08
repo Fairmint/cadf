@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MemoryStore,
   type Methodology,
+  methodologyHash,
   PublisherError,
   runCorrection,
   runSnapshot,
@@ -12,10 +13,13 @@ import {
   type AlertSink,
   type CorrectionQueue,
   type CorrectionTask,
+  effectiveMethodologyAt,
   type JobDeps,
   lastFullDay,
   logAlertSink,
+  MemoryFreezeStore,
   MemoryPreviewLog,
+  methodologyWithHash,
   nextQuarterEnd,
   previewLines,
   runJob,
@@ -90,6 +94,7 @@ function harness(
       methodologies.push(asOf);
       return base;
     },
+    methodologyFor: async (sha256) => (methodologyHash(base) === sha256 ? base : null),
     context: (methodology: Methodology) => ({ ...env.ctx, methodology }),
     alerts: sink,
     ...(opts.defaultNotReady ? {} : { isNotReady: (e: unknown) => e instanceof NotReady }),
@@ -712,6 +717,93 @@ describe("feed job: a correction that holds the log entry", () => {
     const resumed = await runJob(h.deps, later);
     expect(resumed.correction).toMatchObject({ status: "done", revision: 2 });
     expect(resumed.snapshots.map((x) => x.date)).toEqual(["2026-06-06", "2026-06-07"]);
+  }, 60_000);
+  it("finishes it under the methodology it was decided with after the freezes changed", async () => {
+    const h = harness();
+    const base = h.deps.methodology;
+    const freezes = new MemoryFreezeStore(() => new Date("2026-06-07T12:00:00Z"));
+    h.deps.effectiveMethodology = effectiveMethodologyAt(freezes, base);
+    h.deps.methodologyFor = methodologyWithHash(freezes, base);
+    await runJob(h.deps, now);
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    const ctx = h.deps.context(base);
+    await expect(runCorrection(ctx, "2026-06-03", [SERIES])).rejects.toThrow(/ledger timeout/);
+
+    // Frozen after the correction was decided: today's methodology hashes differently.
+    await freezes.record({
+      feedId: base.feed_id,
+      kind: "series",
+      target: SERIES,
+      frozen: true,
+      reason: "source under review",
+      changedBy: "ops@example.com",
+      expectedVersion: 0,
+    });
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.waiting).toBeNull();
+    expect(resumed.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(resumed.snapshots.map((x) => x.date)).toEqual(["2026-06-06", "2026-06-07"]);
+  }, 60_000);
+
+  it("finishes it under the freeze it was decided with after that freeze was lifted", async () => {
+    const h = harness();
+    const base = h.deps.methodology;
+    let at = new Date("2026-06-05T12:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    h.deps.effectiveMethodology = effectiveMethodologyAt(freezes, base);
+    h.deps.methodologyFor = methodologyWithHash(freezes, base);
+    const tag = {
+      feedId: base.feed_id,
+      kind: "tag" as const,
+      target: "customer",
+      reason: "incident review",
+      changedBy: "ops@example.com",
+    };
+    await freezes.record({ ...tag, frozen: true, expectedVersion: 0 });
+    await runJob(h.deps, now);
+    const frozen = await h.deps.effectiveMethodology(now);
+    const decided = methodologyHash(frozen);
+    expect(decided).not.toBe(methodologyHash(base));
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    await expect(runCorrection(h.deps.context(frozen), "2026-06-03", [SERIES])).rejects.toThrow(
+      /ledger timeout/,
+    );
+
+    at = new Date("2026-06-07T12:00:00Z");
+    await freezes.record({ ...tag, frozen: false, expectedVersion: 1 });
+    expect(methodologyHash(await h.deps.effectiveMethodology(later))).toBe(methodologyHash(base));
+    const found = await h.deps.methodologyFor(decided);
+    expect(found && methodologyHash(found)).toBe(decided);
+
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.correction).toMatchObject({ status: "done", revision: 2 });
+    const key = { feed_id: base.feed_id, date: "2026-06-03", revision: 2 };
+    const state = await h.store.loadSnapshot(key);
+    expect(state?.publish).toBeDefined();
+    expect(state?.compute?.methodology_sha256).toBe(decided);
+  }, 60_000);
+
+  it("blocks it, naming the hash, when the freeze history does not reproduce its methodology", async () => {
+    const h = harness();
+    await runJob(h.deps, now);
+    failCorrectionAnchorOnce(h, new Error("ledger timeout"));
+    const ctx = h.deps.context(h.deps.methodology);
+    await expect(runCorrection(ctx, "2026-06-03", [SERIES])).rejects.toThrow(/ledger timeout/);
+    const decided = methodologyHash(h.deps.methodology);
+    const today = { ...h.deps.methodology, description: "changed since" };
+    h.deps.effectiveMethodology = async () => today;
+    h.deps.methodologyFor = async () => null;
+
+    const blocked = await runJob(h.deps, later);
+    expect(blocked.snapshots).toEqual([]);
+    expect(blocked.correction).toBeNull();
+    expect(blocked.waiting?.reason).toContain(
+      `decided under methodology ${decided}, which the freeze history does not reproduce`,
+    );
+    expect(h.alerts.at(-1)).toMatchObject({
+      kind: "failed",
+      what: expect.stringMatching(/r2; every later snapshot waits/),
+    });
   }, 60_000);
 });
 

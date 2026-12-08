@@ -38,6 +38,7 @@ import {
   logProofErrors,
   previousEntryToJudge,
   snapshotLogErrors,
+  unservedEntryErrors,
 } from "../validate/log.js";
 import {
   bundledProfiles,
@@ -285,9 +286,17 @@ async function methodologyProblems(item: CadfItem, context: VerifyContext): Prom
 export interface SnapshotVerification {
   readonly revision: string;
   readonly contractId: string;
-  /** Revision chain and root rebuilt from the items and padding leaves. */
+  /** The snapshot's checks passed and so did every archived item's. */
   readonly ok: boolean;
+  /** Every problem: `snapshotProblems`, then each archived item's own (`<item id>: ...`). */
   readonly problems: readonly string[];
+  /**
+   * The snapshot's own checks (revision chain, correction, root rebuilt from
+   * the items and padding leaves, log entry and proofs) and the bindings of
+   * its archived items whose own checks passed. Only these hold a feed's log
+   * head back: an item failing its own checks (a bad signature) does not.
+   */
+  readonly snapshotProblems: readonly string[];
 }
 
 /** A feed item bound to the archived snapshot its anchor names. */
@@ -304,7 +313,11 @@ export interface ArchiveVerification {
   readonly archive: ArchiveDocument | null;
   /** True when the document, every snapshot, every archived item and every binding passed. */
   readonly ok: boolean;
-  /** Problems with the document itself (unreadable, schema, feed id, date). */
+  /**
+   * Problems with the document itself: unreadable, schema, feed id, date, and,
+   * with the checked `log`, a log entry of the date it does not serve (VERIFY
+   * "Check the log" step 3).
+   */
   readonly problems: readonly string[];
   readonly snapshots: readonly SnapshotVerification[];
   /** One per item passed in `bind`, in that order (two items that share an id keep their own results). */
@@ -322,7 +335,8 @@ export interface ArchiveVerification {
  * earlier one (SPEC.md 8). In a feed with a log, each snapshot's entry,
  * history and proofs are checked against `log` (`verifyLog`; without it,
  * only that each `log_proof` folds), and each bound item's root against its
- * snapshot's `log_proof`. A problem with the document itself fails every
+ * snapshot's `log_proof`. With `log`, every log entry of the date must be a
+ * snapshot the archive serves. A problem with the document itself fails every
  * binding too. Never throws for a bad archive; an unreadable one fails.
  */
 export async function verifyArchive(
@@ -363,6 +377,10 @@ export async function verifyArchive(
   if (archive.feed_id !== feed.feed_id)
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
   if (archive.date !== date) problems.push(`date ${archive.date} is not the requested ${date}`);
+  if (feed.history === "log" && context.log)
+    problems.push(
+      ...unservedEntryErrors(context.log, date, archive.snapshots).map((e) => `log: ${e}`),
+    );
 
   const itemContext: VerifyContext = {
     discovery: context.discovery,
@@ -380,18 +398,20 @@ export async function verifyArchive(
       ...(await archiveLogErrors(feed, s, archive.snapshots, context.log ?? null, context)),
     ];
     const checked = await Promise.all(s.items.map((item) => verifyItem(item, itemContext)));
+    const itemErrors: string[] = [];
     for (const [k, v] of checked.entries()) {
       const id = s.items[k]?.item_id ?? `item ${k}`;
-      for (const p of problemsOf(v)) errors.push(`${id}: ${p}`);
+      for (const p of problemsOf(v)) itemErrors.push(`${id}: ${p}`);
       if (v.item && v.canonical !== null)
         for (const e of itemDeclarationErrors(v.item, v.canonical, s, date))
-          errors.push(`${id}: ${e}`);
+          (v.ok ? errors : itemErrors).push(`${id}: ${e}`);
     }
     snapshots.push({
       revision: s.revision,
       contractId: s.declaration.contract_id,
-      ok: errors.length === 0,
-      problems: errors,
+      ok: errors.length === 0 && itemErrors.length === 0,
+      problems: [...errors, ...itemErrors],
+      snapshotProblems: errors,
     });
   }
 
@@ -423,7 +443,7 @@ export async function verifyArchive(
       ...itemDeclarationErrors(item, canonical, snapshot, date),
       ...(feed.history === "log" ? itemLogErrors(item, snapshot).map((e) => `log: ${e}`) : []),
     ];
-    if (verified && !verified.ok)
+    if (verified && verified.snapshotProblems.length > 0)
       errors.push(`its snapshot r${snapshot.revision} fails its checks`);
     return { itemId, ok: errors.length === 0, problems: errors };
   });

@@ -46,6 +46,8 @@ export class Session {
   readonly logs = new Map<string, FeedLog>();
   /** The recorded heads, plus each verified head this run saw. */
   heads: RecordedHead[];
+  /** Per feed id, why this run must not record its head (VERIFY "Check the log" step 4). */
+  readonly headWithheld = new Map<string, string[]>();
   /** Signing keys by id, with the raw public key when it is usable. */
   readonly keys = new Map<string, { key: SigningKey; raw: Uint8Array | null }>();
   /** The discovery document's keys by id, as the item checks take them. */
@@ -61,6 +63,13 @@ export class Session {
     this.heads = [...(opts.recordedHeads ?? [])];
     this.profiles = bundledProfiles();
     for (const p of opts.profiles ?? []) this.profiles.set(profileRef(p), p);
+  }
+
+  /** Keeps the feed's head from being recorded this run, for `reason`. */
+  withholdHead(feedId: string, reason: string): void {
+    const reasons = this.headWithheld.get(feedId);
+    if (reasons) reasons.push(reason);
+    else this.headWithheld.set(feedId, [reason]);
   }
 
   /** GET and strict-parse a JSON document. Reports and returns null on any failure. */

@@ -265,7 +265,7 @@ describe("forkErrors", () => {
   const listed = (i: number, history: LedgerDeclaration["history"]): ListedDeclaration => ({
     contract_id: cid(i),
     template_id: "t",
-    declaration: { ...ledgerDeclaration(), merkleRoot: rootOf(i), history },
+    declaration: { ...ledgerDeclaration(), asOf: entry(i).asOf, merkleRoot: rootOf(i), history },
   });
 
   it("allows the head, a declaration whose log is a prefix, and a legacy declaration with an entry", () => {
@@ -295,6 +295,31 @@ describe("forkErrors", () => {
     const other = listed(3, h);
     other.declaration.merkleRoot = rootOf(9);
     expect(forkErrors(log, [other])).toEqual([expect.stringMatching(/is not a prefix/)]);
+  });
+
+  it("fails a legacy declaration whose entry commits another root", () => {
+    const legacy = listed(1, null);
+    legacy.declaration.merkleRoot = rootOf(9);
+    expect(forkErrors(log, [legacy])).toEqual([
+      expect.stringMatching(/no history and its entry in the head's log commits root/),
+    ]);
+  });
+
+  it("fails a legacy declaration whose entry has another as_of or revision", () => {
+    const moved = listed(1, null);
+    moved.declaration.asOf = entry(2).asOf;
+    expect(forkErrors(log, [moved])).toEqual([
+      expect.stringMatching(/its entry in the head's log has as_of 2027-01-02T23:59:59Z, not its/),
+    ]);
+    const correction = listed(1, null);
+    correction.declaration.supersedes = cid(0);
+    expect(forkErrors(log, [correction])).toEqual([
+      expect.stringMatching(/its entry in the head's log has revision 1, but it corrects 00/),
+    ]);
+    // The same instant written with a fraction is the same as_of.
+    const precise = listed(1, null);
+    precise.declaration.asOf = "2027-01-02T23:59:59.000000Z";
+    expect(forkErrors(log, [precise])).toEqual([]);
   });
 });
 

@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   discover,
   followFeed,
+  ItemStore,
   selectFeed,
+  syncFeed,
   verifyArchive,
   verifyLog,
 } from "../../src/consumer/index.js";
@@ -671,6 +673,54 @@ describe("a feed moved to a log, end to end", () => {
     expect(resynced.log?.ok).toBe(false);
     expect(resynced.items.length).toBeGreaterThan(0);
     expect(resynced.items.some((i) => i.ok)).toBe(false);
+  });
+});
+
+describe("the consumer's head of a feed with a log", () => {
+  it("records no head and verifies no item when one date's snapshot fails", async () => {
+    const feed = await historyFeed({ through: "2026-12-28" });
+    const handler = fetchOver(() => feed.context);
+    const clean = await discover(BASE_URL, { fetch: handler });
+    const recorded = await syncFeed({
+      discovery: clean,
+      feed: selectFeed(clean),
+      store: new ItemStore(),
+      state: null,
+      fetch: handler,
+    });
+    expect(recorded.items.every((i) => i.ok)).toBe(true);
+    expect(recorded.heads).toHaveLength(1);
+
+    await publishNextDay(feed, "2026-12-29");
+    const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const res = await handler(input, init);
+      if (!String(input).endsWith("/archive/2026-12-28")) return res;
+      const doc = JSON.parse(await res.text()) as ArchiveDocument;
+      for (const x of doc.snapshots)
+        x.log_proof = { ...must(x.log_proof), head_root: "33".repeat(32) };
+      return Response.json(doc);
+    };
+    const discovery = await discover(BASE_URL, { fetch });
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store: new ItemStore(),
+      state: null,
+      fetch,
+      heads: recorded.heads,
+    });
+    expect(result.log?.ok).toBe(true);
+    const other = result.items.filter((i) => i.verification.item?.as_of.startsWith("2026-12-29"));
+    expect(other.length).toBeGreaterThan(0);
+    for (const i of other) {
+      expect(i.verification.ok).toBe(true);
+      expect(i.status).toBe("pending");
+      expect(i.problems).toContainEqual(
+        expect.stringMatching(/^archive: log: head not recorded: snapshot 2026-12-28 r1 failed/),
+      );
+    }
+    expect(result.items.some((i) => i.ok)).toBe(false);
+    expect(result.heads).toEqual(recorded.heads);
   });
 });
 

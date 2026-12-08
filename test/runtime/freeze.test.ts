@@ -17,6 +17,7 @@ import {
   type FreezeRecord,
   freezeStatus,
   MemoryFreezeStore,
+  methodologyWithHash,
   runJob,
   unknownFreezeTargets,
 } from "../../src/runtime/index.js";
@@ -201,6 +202,33 @@ describe("MemoryFreezeStore", () => {
   });
 });
 
+describe("methodologyWithHash", () => {
+  it("finds the methodology of any point in the freeze history by its hash", async () => {
+    const base = exampleMethodology();
+    let at = new Date("2026-06-15T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    await freezes.record(change());
+    const tagged = effectiveMethodology(base, await freezes.load(FEED));
+    at = new Date("2026-06-16T00:00:00Z");
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+    const both = effectiveMethodology(base, await freezes.load(FEED));
+    at = new Date("2026-06-17T00:00:00Z");
+    await freezes.record(change({ frozen: false, expectedVersion: 1 }));
+    at = new Date("2026-06-18T00:00:00Z");
+    await freezes.record(
+      change({ kind: "series", target: ONBOARDED, frozen: false, expectedVersion: 1 }),
+    );
+    expect(effectiveMethodology(base, await freezes.load(FEED))).toBe(base);
+
+    const find = methodologyWithHash(freezes, base);
+    expect(await find(methodologyHash(base))).toBe(base);
+    expect(await find(methodologyHash(tagged))).toEqual(tagged);
+    expect(await find(methodologyHash(both))).toEqual(both);
+    expect(methodologyHash(tagged)).not.toBe(methodologyHash(both));
+    expect(await find("00".repeat(32))).toBeNull();
+  });
+});
+
 describe("job replay under a freeze", () => {
   it("produces the same declarations as the reference publisher did before the move", async () => {
     const base = exampleMethodology();
@@ -220,6 +248,7 @@ describe("job replay under a freeze", () => {
       {
         methodology: base,
         effectiveMethodology: effectiveMethodologyAt(freezes, base),
+        methodologyFor: methodologyWithHash(freezes, base),
         context: (methodology) => ({ ...env.ctx, methodology }),
         alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
         corrections: {

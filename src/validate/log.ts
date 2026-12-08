@@ -460,3 +460,19 @@ export function itemLogErrors(item: CadfItem, s: ArchiveSnapshot): string[] {
     });
   return ok ? [] : [`its root is not entry ${index} of the log with head root ${proof.head_root}`];
 }
+
+/**
+ * VERIFY "Check the log" step 3 for one archive date: every entry of the log
+ * whose `as_of` falls on `date` is a snapshot the archive serves, by contract
+ * id. A logged snapshot the archive hides (a correction left out) is a failure.
+ */
+export function unservedEntryErrors(
+  log: FeedLog,
+  date: string,
+  snapshots: readonly Pick<ArchiveSnapshot, "declaration">[],
+): string[] {
+  const served = new Set(snapshots.map((x) => x.declaration.contract_id));
+  return log.entries
+    .filter((e) => e.as_of.slice(0, 10) === date && !served.has(e.contract_id))
+    .map((e) => `log entry ${e.log_index} (${e.contract_id}) is not in the archive`);
+}

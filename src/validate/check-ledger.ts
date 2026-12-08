@@ -23,13 +23,21 @@ export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Prom
   const d = s.discovery;
   if (!d) return;
   const heads = new Map<string, HeadCheck>();
-  for (const feedId of [...s.logs.keys()])
+  for (const feedId of [...s.logs.keys()]) {
+    const before = s.r.failures;
     heads.set(feedId, await checkHead(s, fetcher, feedId, d));
+    if (s.r.failures > before)
+      s.withholdHead(feedId, "the ledger check did not confirm the head, or found a fork");
+  }
   for (const [cid, entry] of s.declarations) {
     const log = s.logs.get(entry.feedId);
     const head = heads.get(entry.feedId);
-    if (log && head) await checkLoggedDeclaration(s, fetcher, cid, entry, d, log, head);
-    else await checkOwnDeclaration(s, fetcher, cid, entry, d);
+    if (log && head) {
+      const before = s.r.failures;
+      await checkLoggedDeclaration(s, fetcher, cid, entry, d, log, head);
+      if (s.r.failures > before)
+        s.withholdHead(entry.feedId, `the ledger check of ${which(entry)} failed`);
+    } else await checkOwnDeclaration(s, fetcher, cid, entry, d);
   }
 }
 
@@ -194,14 +202,22 @@ async function checkLoggedDeclaration(
     );
     return;
   }
-  // Archived (the head may also have moved on since the log was read): the log commits to it, so
+  // Not active (the head may also have moved on since the log was read): the log commits to it, so
   // the snapshot is covered. Archiving a declaration the log lists as active (a dropped observer's
-  // last one) is allowed, but the log document then misstates the ledger.
-  if (listedActive)
+  // last one) is allowed, but the log document then misstates the ledger. `not_found` may be
+  // pruning or visibility, so only an archived or rejected lookup is reported; a rejection also
+  // covers a mismatch, so it leaves the state unconfirmable rather than archived.
+  if (listedActive && lookup.status === "archived")
     s.r.warn(
       "ledger",
       cid,
-      `${which(entry)}: the log lists it as active, but the ledger reports it ${lookup.status}`,
+      `${which(entry)}: the log lists it as active, but the ledger reports it archived`,
+    );
+  else if (listedActive && lookup.status === "rejected")
+    s.r.warn(
+      "ledger",
+      cid,
+      `${which(entry)}: the log lists it as active, but the ledger check rejected it: ${lookup.reason}`,
     );
   reportCovered(s, cid, entry, head);
   if (!fetcher.readsArchived) return;

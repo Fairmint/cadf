@@ -190,7 +190,11 @@ problems with a target (an unknown series or tag) as a list; it does not throw, 
 store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
 list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
 freezes in force at a snapshot's cutoff on top of the file, and `freezeStatus` lists what holds each
-series.
+series. `methodologyWithHash` (the job's required `methodologyFor`) finds the file plus the freezes
+of some past time by its hash: a correction that reserved its log entry with no request left in the
+queue finishes under the methodology it was decided with, even after the freezes changed. When no
+past freezes reproduce that hash, the run alerts the correction as failed, naming the hash, and
+every later snapshot waits for it.
 
 ## Corrections
 
@@ -254,10 +258,10 @@ in the order they were anchored.
   `CadfDeclaration_Extend` instead and leaves the current declaration active, the last one that
   observer sees.
 - A feed whose declarations predate the log (they have no `history`) moves into one on its next
-  snapshot: the log takes every earlier snapshot in publication order, the new declaration
-  advances the newest of them, and the others are then archived, each with its own command id
-  (`cadf-<feed_id>-archive-<contract id prefix>`). A full-mode one whose observers the new
-  declaration lacks stays active.
+  snapshot: the log takes every earlier snapshot in anchoring order (anchor record time, then
+  `as_of`, then revision), the new declaration advances the newest of them, and the others are
+  then archived, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). A
+  full-mode one whose observers the new declaration lacks stays active.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
 is submitted, so a resumed run sends the same command. The log has one writer per feed:

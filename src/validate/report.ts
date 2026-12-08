@@ -55,8 +55,12 @@ export interface ValidationReport {
     archive_dates: number;
   };
   /**
-   * Every head recorded so far: `ValidateOptions.recordedHeads` plus each
-   * feed's head this run saw, when its log verified. Pass it back as
+   * Every head recorded so far: `ValidateOptions.recordedHeads` plus the
+   * head of each feed that passed VERIFY "Check the log" step 4 this run (its
+   * log, ledger and fork checks, the ledger and prefix check of each
+   * declaration looked up, every archive and snapshot checked, and the
+   * bindings of its items whose own checks passed). Failures in other feeds and items
+   * failing only their own checks do not withhold it. Pass it back as
    * `recordedHeads` on the next run (`cadf validate --state` does).
    */
   heads: RecordedHead[];
@@ -101,6 +105,11 @@ export class Reporter {
     }
     for (const e of errors) this.fail(check, subject, e);
     return false;
+  }
+
+  /** Failures reported so far, to tell whether a block of checks failed. */
+  get failures(): number {
+    return CHECKS.reduce((n, c) => n + this.counts[c].fail, 0);
   }
 
   get failed(): boolean {

@@ -231,7 +231,7 @@ describe("history log: a feed whose declarations predate it", () => {
     await runSnapshot(env.ctx, day(4));
 
     const log = await env.store.loadLog(FEED);
-    // Publication order: the correction was published after the day it corrects.
+    // Anchoring order: the correction was anchored after the day it corrects.
     expect(log.map((r) => keyText(r.key))).toEqual([
       `${day(0)} r1`,
       `${day(1)} r1`,
@@ -251,6 +251,40 @@ describe("history log: a feed whose declarations predate it", () => {
     );
     expect(log.map((r) => r.history === null)).toEqual([true, true, true, true, true, false]);
     await checkChain(env);
+  });
+});
+
+describe("history log: the order of a feed's earlier snapshots", () => {
+  it("enters them by anchor record time, then date, then revision, whatever their publication order", async () => {
+    const env = setup({ history: "keep-active" });
+    await runThrough(env.ctx, day(2));
+    env.ctx.config.history = "log";
+    const store = env.store;
+    // Published day 2, day 1, day 0; anchored day 1 and day 2 (one record time), then day 0.
+    const times = new Map([
+      [day(0), { record: "2026-01-01T00:00:00.000002Z", published: "2026-02-03T00:00:00Z" }],
+      [day(1), { record: "2026-01-01T00:00:00.000001Z", published: "2026-02-02T00:00:00Z" }],
+      [day(2), { record: "2026-01-01T00:00:00.000001Z", published: "2026-02-01T00:00:00Z" }],
+    ]);
+    env.ctx.adapters.store = storeWith(store, {
+      anchoredSnapshots: async (f) =>
+        (await store.anchoredSnapshots(f)).reverse().map((s) => {
+          const t = must(times.get(s.key.date));
+          return {
+            ...s,
+            anchor: { ...must(s.anchor), record_time: t.record },
+            publish: { ...must(s.publish), published_at: t.published },
+          };
+        }),
+    });
+    await runSnapshot(env.ctx, day(3));
+    const log = await store.loadLog(FEED);
+    expect(log.map((r) => keyText(r.key))).toEqual([
+      `${day(1)} r1`,
+      `${day(2)} r1`,
+      `${day(0)} r1`,
+      `${day(3)} r1`,
+    ]);
   });
 });
 
@@ -301,6 +335,7 @@ describe("feed job with a log", () => {
     const deps = {
       methodology: env.ctx.methodology,
       effectiveMethodology: async () => env.ctx.methodology,
+      methodologyFor: async () => env.ctx.methodology,
       context: () => env.ctx,
       alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
       corrections: {

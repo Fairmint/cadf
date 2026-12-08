@@ -19,9 +19,10 @@
  * In a feed with a log, a snapshot's log entry is reserved before its
  * declaration is submitted, and no later snapshot can take an entry until
  * that one is anchored. So a correction left unfinished with its entry
- * reserved is resumed first, by its own key (with or without its request),
- * before any day, and the days wait until it is done; a refusal there is
- * alerted as blocking, never reported to the queue as a failure.
+ * reserved is resumed first, by its own key (with or without its request,
+ * under the methodology it was decided with), before any day, and the days
+ * wait until it is done; a refusal there is alerted as blocking, never
+ * reported to the queue as a failure.
  *
  * Runs of one feed must not overlap: schedule them one at a time or hold a
  * lock around `runJob` (see `Store`). The store refuses a second writer to
@@ -37,6 +38,7 @@
 import {
   isSnapshotComplete,
   type Methodology,
+  methodologyHash,
   nextCorrectionRevision,
   type PublisherContext,
   PublisherError,
@@ -86,6 +88,13 @@ export interface JobDeps {
   methodology: Methodology;
   /** The methodology with the operator freezes in force at `asOf` applied. */
   effectiveMethodology(asOf: Date): Promise<Methodology>;
+  /**
+   * The methodology, freezes included, whose hash is `sha256`, or null
+   * (`methodologyWithHash`). A held correction with no running request
+   * finishes under it: the freezes in force now may differ from those it was
+   * decided under. Null blocks that correction, alerted as failed.
+   */
+  methodologyFor(sha256: string): Promise<Methodology | null>;
   /**
    * The publisher context for a methodology. Adapters and config are fixed
    * for the run: the job reads the store and `config.feedStart` from it.
@@ -273,9 +282,11 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
  * Resumes the correction that holds the feed's reserved log entry, whichever
  * request it came from: every later snapshot waits for it. Its request, when
  * the queue still runs one for this revision, gives the freezes in force and
- * is completed; otherwise the freezes in force now apply. A failure is never
- * reported to the queue as a refusal: the entry is reserved, so the revision
- * must be finished, and the run says the days are blocked.
+ * is completed; otherwise, or when those do not give the methodology its
+ * decision names, it finishes under the methodology `methodologyFor` finds by
+ * that hash, and none found blocks it. A failure is never reported to the
+ * queue as a refusal: the entry is reserved, so the revision must be
+ * finished, and the run says the days are blocked.
  */
 async function resumeHeldCorrection(
   deps: JobDeps,
@@ -289,9 +300,18 @@ async function resumeHeldCorrection(
   );
   const held = `correction ${key.date} r${key.revision}`;
   try {
-    const methodology = await deps.effectiveMethodology(task?.requestedAt ?? now);
+    const state = await deps.context(deps.methodology).adapters.store.loadSnapshot(key);
+    let methodology = await deps.effectiveMethodology(task?.requestedAt ?? now);
+    const decided = state?.compute?.methodology_sha256;
+    if (decided !== undefined && methodologyHash(methodology) !== decided) {
+      const found = await deps.methodologyFor(decided);
+      if (found === null)
+        throw new PublisherError(
+          `the held correction was decided under methodology ${decided}, which the freeze history does not reproduce`,
+        );
+      methodology = found;
+    }
     const ctx = deps.context(methodology);
-    const state = await ctx.adapters.store.loadSnapshot(key);
     const series = [
       ...new Set(
         (state?.decide?.items ?? []).map((i) =>

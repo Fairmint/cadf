@@ -153,6 +153,7 @@ import {
   effectiveMethodologyAt,
   logAlertSink,
   MemoryFreezeStore,
+  methodologyWithHash,
   runJob,
 } from "@fairmint/cadf/runtime";
 
@@ -160,6 +161,7 @@ const freezes = new MemoryFreezeStore();
 const result = await runJob({
   methodology,
   effectiveMethodology: effectiveMethodologyAt(freezes, methodology),
+  methodologyFor: methodologyWithHash(freezes, methodology),
   context: (m) => ({ ...publisherContext, methodology: m }),
   alerts: logAlertSink(console),
 });
@@ -186,7 +188,7 @@ when any fails, and 2 on a usage error.
 
 | Option | Effect |
 | --- | --- |
-| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing and updated with each head this run verified. Use the same file on every scheduled run |
+| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing. A feed's head is added once its log, ledger and fork checks, the ledger and prefix check of each declaration looked up (with `--ledger`), every archive and snapshot checked and the binding of each item whose own checks passed all passed (VERIFY "Check the log" step 4); an item failing only its own checks, or a failure in another feed, does not hold it back. Use the same file on every scheduled run |
 | `--since <cursor>` | Also walk the feed from this cursor to the end; `--since start` walks the whole history (SPEC 9.2) |
 | `--date <YYYY-MM-DD>` | Also check this archive date (repeatable) |
 | `--feed <feed_id>` | Only this feed of the discovery document |

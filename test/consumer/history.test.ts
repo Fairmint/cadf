@@ -15,9 +15,13 @@ import {
   verifyLog,
 } from "../../src/consumer/index.js";
 import { logRoot } from "../../src/core/log.js";
-import type { LogDocument } from "../../src/core/types.js";
-import type { DeclarationFetcher, DeclarationLookup } from "../../src/validate/ledger.js";
-import { BASE, copy, fakePublisher } from "./publisher.js";
+import type { ArchiveSnapshot, LogDocument } from "../../src/core/types.js";
+import type {
+  DeclarationFetcher,
+  DeclarationLookup,
+  ListedDeclaration,
+} from "../../src/validate/ledger.js";
+import { BASE, copy, fakePublisher, resign } from "./publisher.js";
 
 async function setup() {
   const publisher = fakePublisher();
@@ -151,6 +155,259 @@ describe("a feed with a log", () => {
     expect(
       result.items.some((i) => i.problems.some((p) => p.includes("its root is not entry"))),
     ).toBe(true);
+    // The log rebuilt, but a snapshot failed: its head must not bind later reads.
+    expect(result.log?.ok).toBe(true);
+    expect(result.heads).toEqual([]);
+  });
+
+  it("records the head when only an item's own checks fail", async () => {
+    const publisher = fakePublisher();
+    const [bad, ...rest] = publisher.model.items;
+    if (!bad) throw new Error("no items");
+    publisher.model.items = [{ ...bad, value: "1" }, ...rest];
+    const discovery = await discover(BASE, { fetch: publisher.fetch });
+    const feed = selectFeed(discovery);
+    const result = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    expect(result.items[0]?.verification.checks.signature.status).toBe("fail");
+    expect(result.items[0]?.ok).toBe(false);
+    expect(result.items.slice(1).every((i) => i.ok)).toBe(true);
+    expect(result.log?.ok).toBe(true);
+    expect(result.heads).toEqual([
+      expect.objectContaining({ root: exampleLog(publisher).head.history.root }),
+    ]);
+  });
+
+  it("records the head when the archive's own copy of an item has a bad signature", async () => {
+    const publisher = fakePublisher();
+    const [bad, other, ...rest] = publisher.model.items;
+    if (!bad || !other) throw new Error("no items");
+    const forged = {
+      ...bad,
+      signature: { ...(bad.signature as JsonObject), sig: (other.signature as JsonObject).sig },
+    };
+    publisher.model.items = [forged, other, ...rest];
+    const archive = publisher.model.archive as unknown as { snapshots: ArchiveSnapshot[] };
+    const snapshot = archive.snapshots[0];
+    if (!snapshot) throw new Error("no snapshot");
+    snapshot.items = snapshot.items.map((i) =>
+      i.item_id === bad.item_id ? (forged as unknown as typeof i) : i,
+    );
+    const discovery = await discover(BASE, { fetch: publisher.fetch });
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    const checked = result.archives[0]?.snapshots[0];
+    expect(checked?.problems).toContainEqual(expect.stringMatching(/: signature: /));
+    expect(checked?.snapshotProblems).toEqual([]);
+    expect(result.items[0]?.verification.checks.signature.status).toBe("fail");
+    expect(result.items.slice(1).every((i) => i.ok)).toBe(true);
+    expect(result.heads).toEqual([
+      expect.objectContaining({ root: exampleLog(publisher).head.history.root }),
+    ]);
+  });
+
+  it("holds every item pending when one whose own checks pass does not bind", async () => {
+    const publisher = fakePublisher();
+    const [first, ...rest] = publisher.model.items;
+    if (!first) throw new Error("no items");
+    const evidence = first.evidence as JsonObject;
+    const anchor = evidence.anchor as JsonObject;
+    publisher.model.items = [
+      await resign({
+        ...first,
+        evidence: { ...evidence, anchor: { ...anchor, contract_id: `00${"ab".repeat(32)}` } },
+      }),
+      ...rest,
+    ];
+    const discovery = await discover(BASE, { fetch: publisher.fetch });
+    const result = await syncFeed({
+      discovery,
+      feed: selectFeed(discovery),
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    expect(result.archives[0]?.snapshots.every((x) => x.snapshotProblems.length === 0)).toBe(true);
+    expect(result.items[0]?.verification.ok).toBe(true);
+    expect(result.items[0]?.problems).toContainEqual(
+      `archive: log: head not recorded: ${first.item_id} did not bind to its snapshot`,
+    );
+    expect(result.items.every((i) => i.status === "pending")).toBe(true);
+    expect(result.heads).toEqual([]);
+  });
+
+  it("holds a date's items pending when its archive hides a logged correction", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const first = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    expect(first.heads).toHaveLength(1);
+    const archive = publisher.model.archive as unknown as { snapshots: ArchiveSnapshot[] };
+    const correction = archive.snapshots.splice(1, 1)[0] as ArchiveSnapshot;
+    publisher.model.items = publisher.model.items.filter(
+      (i) => !correction.items.some((c) => c.item_id === i.item_id),
+    );
+    const result = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      heads: first.heads,
+    });
+    expect(result.log?.ok).toBe(true);
+    expect(result.archives[0]?.snapshots.map((x) => x.snapshotProblems)).toEqual([[]]);
+    expect(result.items.length).toBeGreaterThan(0);
+    expect(result.items.every((i) => i.status === "pending")).toBe(true);
+    expect(result.items[0]?.problems).toContainEqual(
+      expect.stringMatching(
+        new RegExp(
+          `^archive: log: head not recorded: archive 2026-12-31: log: log entry 1 \\(${correction.declaration.contract_id}\\) is not in the archive`,
+        ),
+      ),
+    );
+    expect(result.heads).toEqual(first.heads);
+  });
+
+  it("fails a feed with recorded heads whose discovery says keep-active on a sync with no new items", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const first = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    const { log_url: _, ...rest } = feed;
+    const requests = publisher.log.length;
+    const idle = await syncFeed({
+      discovery,
+      feed: { ...rest, history: "keep-active" },
+      store: new ItemStore(),
+      state: first.state,
+      fetch: publisher.fetch,
+      heads: first.heads,
+    });
+    expect(idle.items).toEqual([]);
+    expect(idle.log?.ok).toBe(false);
+    expect(idle.log?.problems).toContainEqual(
+      expect.stringMatching(/keeps no log, but its log was recorded at size 2/),
+    );
+    expect(publisher.log.slice(requests).every((r) => r.includes("/feed.json"))).toBe(true);
+    expect(idle.heads).toEqual(first.heads);
+  });
+
+  it("holds items pending and records no head when an active declaration forks the log", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const log = exampleLog(publisher);
+    const head = activeHead(log);
+    if (head.status !== "active" || !head.declaration) throw new Error("not active");
+    const fork: ListedDeclaration = {
+      contract_id: "00fork",
+      template_id: "t",
+      declaration: {
+        ...head.declaration,
+        merkleRoot: "66".repeat(32),
+        history: { size: "1", root: "66".repeat(32), previous: null },
+      },
+    };
+    const listing = (listed: () => Promise<ListedDeclaration[]>): DeclarationFetcher => ({
+      ...ledgerAnswering(head),
+      listActiveDeclarations: listed,
+    });
+    const forked = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      ledger: listing(async () => [fork]),
+    });
+    expect(forked.log?.ledger?.status).toBe("confirmed");
+    expect(forked.log?.ok).toBe(false);
+    expect(forked.log?.problems).toContainEqual(
+      expect.stringMatching(/^fork: active declaration 00fork/),
+    );
+    expect(forked.items.every((i) => i.status === "pending")).toBe(true);
+    expect(forked.heads).toEqual([]);
+
+    const unlisted = await verifyLog(feed, {
+      discovery,
+      fetch: publisher.fetch,
+      ledger: listing(async () => {
+        throw new Error("boom");
+      }),
+    });
+    expect(unlisted.ok).toBe(false);
+    expect(unlisted.problems).toEqual(["listing the active declarations failed: boom"]);
+    expect(unlisted.candidateHeads).toEqual([]);
+  });
+
+  it("holds items pending when discovery drops the log of a feed with recorded heads", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const first = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    expect(first.heads).toHaveLength(1);
+
+    const { log_url: _, ...rest } = feed;
+    const keepActive = { ...rest, history: "keep-active" as const };
+    const archive = publisher.model.archive as {
+      snapshots: { [k: string]: unknown; declaration: { [k: string]: unknown } }[];
+    };
+    for (const s of archive.snapshots) {
+      delete s.log_proof;
+      delete s.consistency_proof;
+      delete s.declaration.log_index;
+      delete s.declaration.history;
+    }
+    const result = await syncFeed({
+      discovery,
+      feed: keepActive,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      heads: first.heads,
+    });
+    expect(result.log?.problems).toContainEqual(
+      expect.stringMatching(/keeps no log, but its log was recorded at size/),
+    );
+    expect(result.items.every((i) => i.status === "pending")).toBe(true);
+    expect(result.heads).toEqual(first.heads);
+    const unchecked = await syncFeed({
+      discovery,
+      feed: keepActive,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      heads: first.heads,
+      checkArchive: false,
+    });
+    expect(unchecked.log?.ok).toBe(false);
+    expect(unchecked.archives).toEqual([]);
+    expect(unchecked.items.every((i) => i.status === "pending")).toBe(true);
+    expect(unchecked.items[0]?.problems).toContainEqual(
+      expect.stringMatching(/^archive: log: feed example-equity keeps no log, but/),
+    );
+    expect(unchecked.heads).toEqual(first.heads);
   });
 
   it("confirms the head once on the ledger, and holds items pending when it is archived", async () => {

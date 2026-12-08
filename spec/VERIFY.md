@@ -213,8 +213,10 @@ is [Recompute a value](#recompute-a-value).
 
 ## Check the log
 
-Input: a feed whose discovery entry has `history` `log`, its log document
-(`log_url`, section 9.5), and the heads recorded before, if any.
+Input: a feed whose discovery entry has `history` `log`, or any feed with
+heads recorded before (step 4 fails one whose discovery now says
+`keep-active`), its log document (`log_url`, section 9.5), and the heads
+recorded before, if any.
 
 1. Validate each page against [`schema/log.schema.json`](schema/log.schema.json).
    `feed_id` is the feed's. Follow `next_start` (`?start=`) until it is
@@ -239,13 +241,31 @@ Input: a feed whose discovery entry has `history` `log`, its log document
    check as verifying an RFC 9162 consistency proof from (m, r), and needs
    no proof. A mismatch means the publisher rebuilt its history: report it
    as a failure, naming the recorded head. A head of a smaller size than
-   one recorded is also a failure: a log never shrinks. A reader that holds
+   one recorded is also a failure: a log never shrinks. So is a feed with a
+   recorded head whose discovery says `keep-active`: a feed moves to a log
+   once and never back (SPEC section 6). A reader that holds
    (m, r) but not the entries checks the same with
    `<log_url>/consistency?from=m`: its `to` and `head_root` are the head's,
-   and its `proof` verifies from r to `head_root` (section 5.7). Record the
-   current head (size, root) only once every check of the feed passed: a
-   head the ledger refused, that forks, or whose snapshots failed must not
-   bind later reads.
+   and its `proof` verifies from r to `head_root` (section 5.7).
+
+   Record the current head (size, root) of a feed only when, for that feed:
+   the log rebuilt (steps 1 to 3) and extends every recorded head; the
+   ledger check, if run, confirmed the head
+   ([Check a declaration on Canton](#check-a-declaration-on-canton)); the
+   fork check, if the reader lists active declarations, found no fork; a
+   reader that also checks each snapshot's declaration on Canton (step 5
+   there) found no failure; every archive read served every log entry of
+   its date (step 3); every snapshot checked in this read, for new items
+   and held ones alike, passed its checks
+   ([Check a snapshot](#check-a-snapshot): its log entry, `log_proof` and
+   `consistency_proof`, its root rebuilt from the archive); and every item
+   whose own checks passed bound to its snapshot and the log. An item that
+   fails only its own checks (a bad signature or one under an unknown key,
+   a methodology that cannot be read) does not hold the head back, and
+   neither does a failure in another feed. When the head is not recorded,
+   no item of the feed checked in this read is accepted as verified
+   through it: each stays pending, as when the log fails, until a later
+   read records a head.
 
 Only step 4 catches a log rebuilt from scratch: a rebuilt log passes steps 1
 to 3 on its own, and once the earlier declarations are pruned Canton holds
@@ -255,10 +275,11 @@ was dropped or changed.
 
 A feed that kept every declaration active before it moved to a log (SPEC
 section 6) has entries for those declarations at the start of its log, in
-publication order. Their archive snapshots carry `log_index` and a `history`
-of `null`, and the first declaration with a history names the newest of
-them as `previous`, with a `consistency_proof` of `null`: there was no
-earlier log. The publisher may archive them once that declaration is
+anchoring order: the record time of each one's creating transaction, then
+`as_of`, then revision. Their archive snapshots carry `log_index` and a
+`history` of `null`, and the first declaration with a history names the
+newest of them as `previous`, with a `consistency_proof` of `null`: there
+was no earlier log. The publisher may archive them once that declaration is
 active, or leave them active; either way the head's log commits to them.
 
 ## Check a declaration on Canton
@@ -330,8 +351,13 @@ them, in a feed with a log:
    `history.size` entries, and its contract id is that entry's
    `contract_id` (the last declaration a dropped observer observes, section
    6). One that is not is a fork: a failure. An active declaration with no
-   history is allowed: one not yet archived after the feed moved to a log,
-   whose entry must be in the head's log.
+   history is allowed: one not yet archived after the feed moved to a log.
+   The head's log must have an entry whose `contract_id` is its own and
+   that commits what it declares: the entry's `merkle_root` is its
+   `merkleRoot`, its `as_of` is its `asOf`, and its revision is 1 exactly
+   when its `supersedes` is none (a declaration carries no revision). The
+   log leaf does not hash the contract id, so only these tie the entry to
+   it.
 5. For each snapshot checked: when its declaration is still active (the log
    entry says `active`), check it as in a feed that keeps every declaration
    active, below. When it is archived, it passes as covered by the head when
