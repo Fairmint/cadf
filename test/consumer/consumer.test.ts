@@ -836,6 +836,10 @@ describe("verifyArchive checks the document and every archived item", () => {
     expect(a.ok).toBe(false);
     expect(a.snapshots.every((s) => !s.ok)).toBe(true);
     expect(a.snapshots[0]?.problems.join()).toMatch(/other-feed/);
+    // The root commits to items that are not this feed's: a problem of the snapshot itself.
+    expect(a.snapshots[0]?.snapshotProblems).toContainEqual(
+      expect.stringMatching(/ has feed_id example-equity, not other-feed$/),
+    );
   });
 
   it("an archived item whose methodology does not resolve fails its snapshot", async () => {

@@ -6,7 +6,7 @@
  */
 import type { CadfItem, DiscoveryFeed, Supersession } from "../core/types.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
-import type { RecordedHead } from "../validate/log.js";
+import type { FeedLog, RecordedHead } from "../validate/log.js";
 import type { Discovery } from "./discovery.js";
 import {
   ConsumerError,
@@ -173,10 +173,13 @@ export interface SyncResult {
    * The heads to keep for the next sync: `heads`, plus this sync's head once
    * (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded
    * head, the ledger (if any) confirmed it, the fork check (a fetcher that
-   * lists) found no fork, every snapshot checked this sync passed its own
-   * checks (log entry and proofs, root rebuilt), and every item checked, polled
-   * or held, whose own checks passed bound to its snapshot. An item that fails
-   * only its own checks does not hold the head back. A head not recorded holds
+   * lists) found no fork, every archive read served every log entry of its
+   * date (one that cannot be read serves none), every snapshot checked this
+   * sync passed its own checks (log entry and proofs, root rebuilt, every item
+   * of the feed), and every item checked, polled or held, whose own checks
+   * passed bound to its snapshot. An item that fails only its own checks does
+   * not hold the head back, nor does an archive that cannot be read for a date
+   * with no log entry. A head not recorded holds
    * every item this sync checked pending (`log: head not recorded: ...`).
    */
   readonly heads: readonly RecordedHead[];
@@ -220,18 +223,20 @@ function statusOf(
  * checked failed, or an item whose own checks passed did not bind to its
  * snapshot. An item failing only its own checks (a bad signature) is not a
  * reason, or one bad item per poll would keep the head from ever being
- * recorded; so neither is an archive that could not be read for it alone (a
- * forged date), as an unreadable archive fails the binding of every other
- * item it was read for.
+ * recorded. So an archive that could not be read withholds the head only
+ * when the log has an entry of its date: one read only for an item with a
+ * made-up date does not.
  */
 function headWithheld(
+  log: FeedLog,
   archives: readonly ArchiveVerification[],
   verifications: readonly ItemVerification[],
   bindingProblems: readonly (readonly string[])[],
 ): string[] {
   const reasons: string[] = [];
   for (const a of archives) {
-    if (a.archive !== null) for (const p of a.problems) reasons.push(`archive ${a.date}: ${p}`);
+    if (a.archive !== null || log.entries.some((e) => e.as_of.slice(0, 10) === a.date))
+      for (const p of a.problems) reasons.push(`archive ${a.date}: ${p}`);
     for (const s of a.snapshots)
       if (s.snapshotProblems.length > 0) reasons.push(`snapshot ${a.date} r${s.revision} failed`);
   }
@@ -365,7 +370,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
       }
     }
   }
-  const withheld = log?.ok ? headWithheld(archives, verifications, archiveProblems) : [];
+  const withheld =
+    log?.ok && log.log ? headWithheld(log.log, archives, verifications, archiveProblems) : [];
   // Every item is committed through the log, so a log that fails, or whose head
   // this sync does not record, holds every item it checked pending.
   const headProblems =

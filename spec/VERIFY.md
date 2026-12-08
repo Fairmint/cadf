@@ -32,7 +32,8 @@ cadf validate <base URL> --ledger --disclosure    # the same as any party, throu
 has recorded. Each run checks every feed's log against the heads recorded
 for it, then adds the head of every feed that passed
 [Check the log](#check-the-log), step 4; a feed that did not keeps only its
-earlier heads. Run it on a schedule, daily for a daily feed, with the same
+earlier heads. An archive that cannot be read holds a head back when it was
+asked for with `--date` or the log has an entry of its date. Run it on a schedule, daily for a daily feed, with the same
 file: a head the file never recorded protects nothing.
 
 `--ledger` reads the Ledger JSON API URL and credentials from
@@ -173,7 +174,9 @@ reference layout). For each snapshot in it:
 
 1. Validate against [`schema/archive.schema.json`](schema/archive.schema.json).
 2. Check every item as above. All of them carry the snapshot's root,
-   `tree_size`, contract id and signing key id.
+   `tree_size`, contract id and signing key id, and the feed's `feed_id`:
+   the root commits to every item it holds, so an item of another feed
+   fails the snapshot, not only that item.
 3. **Rebuild the root.** Compute each item's leaf hash, order the leaves by
    `item_id` ascending by UTF-8 bytes (section 5.3), append the
    `padding_leaves` hashes, and compute the RFC 6962 root with the split of
@@ -259,14 +262,22 @@ recorded before, if any.
    fork check, if the reader lists active declarations, found no fork; a
    reader that also checks each snapshot's declaration on Canton (step 5
    there) found no failure; every archive read served every log entry of
-   its date (step 3); every snapshot checked in this read, for new items
-   and held ones alike, passed its checks
-   ([Check a snapshot](#check-a-snapshot): its log entry, `log_proof` and
-   `consistency_proof`, its root rebuilt from the archive); and every item
-   whose own checks passed bound to its snapshot and the log. An item that
-   fails only its own checks (a bad signature or one under an unknown key,
-   a methodology that cannot be read) does not hold the head back, and
-   neither does a failure in another feed. When the head is not recorded,
+   its date (step 3), where an archive that cannot be read or fails its
+   schema serves none; an archive asked for by date (`--date`) was read;
+   every snapshot checked in this read, for new items and held ones alike,
+   passed its checks ([Check a snapshot](#check-a-snapshot): its log
+   entry, `log_proof` and `consistency_proof`, its root rebuilt from the
+   archive, every item of the feed); and every copy of an item that the
+   feed served, from its pages or its archives, whose own checks passed
+   bound to its snapshot and the log. An item's own checks are those of
+   [Check an item](#check-an-item) but the binding: its id and correction
+   (section 8), signature, anchor (inclusion path), release block
+   (section 4.1), methodology and profile (section 11). An item that fails
+   only its own checks (a bad signature or one under an unknown key, a
+   methodology that cannot be read) does not hold the head back, and
+   neither does an archive that cannot be read for a date with no log
+   entry (an item with a made-up `as_of`), or a failure in another feed.
+   When the head is not recorded,
    no item of the feed checked in this read is accepted as verified
    through it: each stays pending, as when the log fails, until a later
    read records a head.

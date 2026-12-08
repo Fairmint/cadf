@@ -18,6 +18,11 @@ import type { ValidateOptions } from "./validator.js";
 export interface SeenItem {
   item: CadfItem;
   canonical: string;
+  /**
+   * How findings name this copy: the item id for the first copy of an id in
+   * its feed, the id and where it was first served for another copy.
+   */
+  subject: string;
   /** Where it was served: page URLs and archive snapshots. */
   sources: string[];
 }
@@ -30,9 +35,6 @@ export interface DeclarationEntry {
   inLog: boolean;
 }
 
-/** What `addItem` did with a copy: a new id, the same bytes again, other bytes under a known id, or a schema failure. */
-export type AddedItem = "new" | "same" | "conflict" | "invalid";
-
 export interface MethodologyEntry {
   methodology: Methodology | null;
   sha256: string | null;
@@ -42,7 +44,12 @@ export class Session {
   readonly r: Reporter;
   readonly http: HttpClient;
   readonly profiles: Map<string, ProfileDefinition>;
-  readonly items = new Map<string, SeenItem>();
+  /**
+   * Every distinct copy each feed served, by feed id and item id
+   * (`itemKey`): a copy another feed serves under this feed's item id cannot
+   * stand in for this feed's own and skip its checks.
+   */
+  readonly items = new Map<string, SeenItem[]>();
   /**
    * By feed id and contract id (`declarationKey`): another feed's archive
    * serving the same snapshot cannot replace this feed's entry and skip its checks.
@@ -172,31 +179,49 @@ export class Session {
   }
 
   /**
-   * Records an item served at `source`. A second copy of a known id must be
-   * the same item; a new id must pass the served-item schema to be checked.
-   * Only the first copy of an id is kept: a caller that holds another copy's
-   * snapshot (`checkArchive`) checks that copy against it.
+   * Records an item `feedId` served at `source`. Another copy of a known id
+   * must be the same item; each copy with other bytes is kept and checked
+   * too. A copy must pass the served-item schema to be kept.
    */
-  addItem(raw: unknown, source: string): AddedItem {
+  addItem(raw: unknown, feedId: string, source: string): void {
     const id = itemIdOf(raw) ?? `${source}#?`;
     const canonical = canonicalize(raw);
-    const seen = this.items.get(id);
-    if (seen) {
-      if (seen.canonical !== canonical) {
-        this.r.fail(
-          "item.id",
-          id,
-          `two different items share this id (${seen.sources[0]} and ${source})`,
-        );
-      }
-      seen.sources.push(source);
-      return seen.canonical === canonical ? "same" : "conflict";
+    const copies = this.items.get(itemKey(feedId, id)) ?? [];
+    const same = copies.find((c) => c.canonical === canonical);
+    if (same) {
+      same.sources.push(source);
+      return;
     }
-    const item = this.parsed("item.schema", id, parseDocument("servedItem", raw));
-    if (!item) return "invalid";
-    this.items.set(id, { item, canonical, sources: [source] });
-    return "new";
+    const first = copies[0];
+    if (first)
+      this.r.fail(
+        "item.id",
+        id,
+        `two different items share this id (${first.sources[0]} and ${source})`,
+      );
+    const subject = first ? `${id} (the copy at ${source})` : id;
+    const item = this.parsed("item.schema", subject, parseDocument("servedItem", raw));
+    if (!item) return;
+    this.items.set(itemKey(feedId, id), [
+      ...copies,
+      { item, canonical, subject, sources: [source] },
+    ]);
   }
+
+  /** Every copy `feedId` served, in the order first served. */
+  feedItems(feedId: string): SeenItem[] {
+    return [...this.items.entries()]
+      .filter(([key]) => key.startsWith(itemKey(feedId, "")))
+      .flatMap(([, copies]) => copies);
+  }
+
+  hasItem(feedId: string, itemId: string): boolean {
+    return this.items.has(itemKey(feedId, itemId));
+  }
+}
+
+function itemKey(feedId: string, itemId: string): string {
+  return `${feedId}\u0000${itemId}`;
 }
 
 function declarationKey(feedId: string, contractId: string): string {

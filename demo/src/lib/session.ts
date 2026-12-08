@@ -215,8 +215,6 @@ interface SyncLog {
   /** The feed's history log, when it keeps one. */
   logCheck: LogVerification | null;
   readonly stored: { readonly item: SyncedItem; readonly recheck: boolean }[];
-  /** `SyncResult.heads`, once the sync returned. */
-  heads: readonly RecordedHead[] | null;
 }
 
 export class ConsumerSession {
@@ -367,7 +365,6 @@ export class ConsumerSession {
       archives: [],
       logCheck: null,
       stored: [],
-      heads: null,
     };
     let at: SyncStep = "poll";
     const endSync = (id: SyncStep) => {
@@ -426,7 +423,6 @@ export class ConsumerSession {
     } finally {
       this.beforeRequest = () => {};
     }
-    log.heads = result.heads;
     advance("store");
     this.heads = result.heads;
 
@@ -655,7 +651,7 @@ function archiveStep(log: SyncLog): StepResult {
     failed > 0
       ? `${failed} of ${plural(archives.length, "date")} failed`
       : `${plural(archives.length, "date")} checked: every snapshot root rebuilds and every item is the archive's item`;
-  const notRecorded = logCheck && !logFailed ? headNotRecorded(log, logCheck) : null;
+  const notRecorded = logCheck && !logFailed ? headNotRecorded(log) : null;
   return {
     status: failed > 0 || logFailed ? "fail" : notRecorded !== null ? "warn" : "ok",
     summary: logFailed
@@ -691,21 +687,15 @@ function logLine(check: LogVerification, notRecorded: string | null): string {
 /**
  * Why the sync did not record the log's head (VERIFY "Check the log" step
  * 4), or null when it did: the stored items' `log: head not recorded`
- * problem, or `SyncResult.heads` without the head once the sync returned.
+ * problem. A head is withheld only for an archive read this sync, so for an
+ * item stored with that problem.
  */
-function headNotRecorded(log: SyncLog, check: LogVerification): string | null {
+function headNotRecorded(log: SyncLog): string | null {
   const prefix = "log: head not recorded: ";
   const problem = log.stored
     .flatMap((s) => s.item.archiveProblems)
     .find((p) => p.startsWith(prefix));
-  if (problem !== undefined) return problem.slice(prefix.length);
-  const head = check.log?.head;
-  if (log.heads === null || !head) return null;
-  const feedId = check.log?.feedId;
-  const recorded = log.heads.some(
-    (h) => h.feed_id === feedId && h.root === head.history.root && h.size === head.history.size,
-  );
-  return recorded ? null : "this sync's heads do not include it";
+  return problem === undefined ? null : problem.slice(prefix.length);
 }
 
 function storeStep(

@@ -159,7 +159,7 @@ async function walkFrom(
       }
       ids.add(item.item_id);
       items.push(item);
-      s.addItem(item, pageUrl);
+      s.addItem(item, feed.feed_id, pageUrl);
     }
     if (p.items.length === 0) {
       const errors: string[] = [];
@@ -199,7 +199,7 @@ export async function walkFeed(
   if (newest) {
     checkSupersessions(s, newest, url);
     checkOrder(s, newest.items, url);
-    for (const i of newest.items) s.addItem(i, url);
+    for (const i of newest.items) s.addItem(i, feed.feed_id, url);
     if (newest.items.length === 0) s.r.warn("feed.paging", url, "the newest page has no items");
   }
   let walkOrder: string[] = [];
@@ -243,7 +243,7 @@ export async function checkAtom(
   const entryIds = atomEntryIds(res.body);
   let ok = true;
   for (const id of entryIds) {
-    if (!s.items.has(id)) {
+    if (!s.hasItem(feed.feed_id, id)) {
       ok = false;
       s.r.warn("feed.atom", feed.atom_url, `entry ${id} is not an item of feed.json`);
     }

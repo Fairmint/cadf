@@ -305,6 +305,117 @@ describe("validateFeed on a feed with a log", () => {
       expect(splitReport.heads).toEqual([]);
     });
 
+    it("checks the feed's own copy when a feed listed before serves its item id", async () => {
+      // The decoy serves the archived copy (other bytes), or the feed's own copy (the same bytes).
+      for (const decoyServes of ["archived", "own"] as const) {
+        const { publisher, log, run } = setup();
+        const [first, ...rest] = publisher.model.items;
+        if (!first) throw new Error("no items");
+        const evidence = first.evidence as JsonObject;
+        const anchor = evidence.anchor as JsonObject;
+        // Its own checks pass; its anchor names a declaration the archive does not hold.
+        const own = await resign({
+          ...first,
+          evidence: { ...evidence, anchor: { ...anchor, contract_id: `00${"ab".repeat(32)}` } },
+        });
+        publisher.model.items = [own, ...rest];
+        const discovery = publisher.model.discovery as { feeds: Record<string, unknown>[] };
+        const decoy: Record<string, unknown> = {
+          ...discovery.feeds[0],
+          feed_id: "decoy-feed",
+          feed_url: `${BASE}/decoy-feed/feed.json`,
+          atom_url: `${BASE}/decoy-feed/feed.atom`,
+          archive_url_template: `${BASE}/decoy-feed/archive/{date}`,
+          history: "keep-active",
+        };
+        delete decoy.log_url;
+        discovery.feeds.unshift(decoy);
+        publisher.model.raw.set(
+          "/decoy-feed/feed.json",
+          JSON.stringify({
+            spec_version: "0.2",
+            feed_id: "decoy-feed",
+            publisher: { ...log.publisher, signing_key_id: "cadf-test-vector-key-0" },
+            network: "devnet",
+            generated_at: "2027-01-01T00:32:00Z",
+            next: "end",
+            has_more: false,
+            supersessions: [],
+            items: [decoyServes === "own" ? own : first],
+          }),
+        );
+        const report = await run();
+        expect(
+          report.findings.filter(
+            (f) => f.subject === first.item_id && f.check === "declaration" && f.status === "fail",
+          ),
+        ).toContainEqual(
+          expect.objectContaining({
+            message: expect.stringMatching(/^declaration 00(ab)+ is not in the archive/),
+          }),
+        );
+        expect(report.heads).toEqual([]);
+      }
+    });
+
+    it("records it when another archived copy fails only its methodology and does not bind", async () => {
+      const { publisher, archive, run } = setup();
+      publisher.model.failPaths.add("/methodology/example-equity-0.1");
+      const snapshot = archive.snapshots[0] as ArchiveSnapshot;
+      const index = snapshot.items.findIndex((i) =>
+        publisher.model.items.some((p) => p.item_id === i.item_id),
+      );
+      const archived = snapshot.items[index] as unknown as JsonObject;
+      const evidence = archived.evidence as JsonObject;
+      const anchor = evidence.anchor as JsonObject;
+      // Signed and in the root, but not its declaration's anchor: the feed serves the original.
+      snapshot.items[index] = (await resign({
+        ...archived,
+        evidence: { ...evidence, anchor: { ...anchor, record_time: "2027-01-01T00:31:41Z" } },
+      })) as unknown as (typeof snapshot.items)[number];
+      const report = await run();
+      const copy = report.findings.filter((f) =>
+        f.subject.startsWith(`${archived.item_id} (the copy at`),
+      );
+      expect(copy.map((f) => `${f.check} ${f.status} ${f.message}`)).toEqual([
+        "declaration fail anchor update_id, record_time or mode differs from the declaration",
+        expect.stringMatching(/^item\.methodology skip methodology .* could not be read$/),
+      ]);
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
+    });
+
+    it("does not record it when the archive of a logged date cannot be read", async () => {
+      for (const serve of [
+        (p: ReturnType<typeof setup>["publisher"]) =>
+          p.model.failPaths.add("/example-equity/archive/2026-12-31"),
+        (p: ReturnType<typeof setup>["publisher"]) =>
+          p.model.raw.set("/example-equity/archive/2026-12-31", "{}"),
+      ]) {
+        const { publisher, run } = setup();
+        // Every item fails its own checks, so none withholds the head through its binding.
+        publisher.model.failPaths.add("/methodology/example-equity-0.1");
+        serve(publisher);
+        const report = await run();
+        expect(findings(report, "archive")).toContainEqual(expect.stringMatching(/^fail /));
+        expect(findings(report, "log")).toContainEqual(
+          expect.stringMatching(/^fail log entry 0 \(00[0-9a-f]+\) is not in the archive/),
+        );
+        expect(report.heads).toEqual([]);
+      }
+    });
+
+    it("records it when an archive read only for an item with a made-up date cannot be read", async () => {
+      const { publisher, run } = setup();
+      const [forged, ...rest] = publisher.model.items;
+      if (!forged) throw new Error("no items");
+      publisher.model.items = [{ ...forged, as_of: "2026-12-30T23:59:59Z" }, ...rest];
+      const report = await run();
+      expect(findings(report, "archive")).toContainEqual(
+        expect.stringMatching(/^fail HTTP 404, expected 200/),
+      );
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
+    });
+
     it("records it whatever fails in another feed", async () => {
       const { publisher, run } = setup();
       const discovery = publisher.model.discovery as { feeds: Record<string, unknown>[] };

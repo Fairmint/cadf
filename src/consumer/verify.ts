@@ -8,7 +8,6 @@
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
-import { verifyItemAnchor } from "../core/item.js";
 import type {
   ArchiveDocument,
   ArchiveSnapshot,
@@ -17,16 +16,8 @@ import type {
   LogDocumentEntry,
 } from "../core/types.js";
 import { errorText, itemIdOf } from "../internal/util.js";
-import type { Methodology } from "../publisher/types.js";
 import {
-  correctionErrors,
   itemDeclarationErrors,
-  itemIdErrors,
-  itemSignatureErrors,
-  methodologyDocumentErrors,
-  methodologyErrors,
-  methodologyHashErrors,
-  releaseProblems,
   snapshotChainErrors,
   snapshotCorrectionErrors,
   snapshotRootErrors,
@@ -41,11 +32,11 @@ import {
   unservedEntryErrors,
 } from "../validate/log.js";
 import {
-  bundledProfiles,
-  checkItemProfile,
-  type ProfileDefinition,
-  profileRef,
-} from "../validate/profiles.js";
+  type MethodologyRead,
+  methodologyProblems,
+  ownItemChecks,
+} from "../validate/own-checks.js";
+import { bundledProfiles, type ProfileDefinition, profileRef } from "../validate/profiles.js";
 import { parseDocument } from "../validate/schemas.js";
 import { archiveUrl, type Discovery } from "./discovery.js";
 import { type FetchOptions, getJson } from "./http.js";
@@ -65,9 +56,7 @@ function check(problems: readonly string[]): Check {
 }
 
 /** A methodology fetched from the URL items cite, with its hash (SPEC.md 10), or why it could not be read. */
-export type MethodologyFetch =
-  | { readonly ok: true; readonly methodology: Methodology; readonly sha256: string }
-  | { readonly ok: false; readonly problem: string };
+export type MethodologyFetch = MethodologyRead;
 
 /** Options of a `MethodologyCache`. */
 export interface MethodologyCacheOptions extends FetchOptions {
@@ -240,24 +229,21 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
     };
   }
   const item = parsed.value;
-  const warnings: string[] = [];
-  const anchor = verifyItemAnchor(item);
-  const release = releaseProblems(item);
-  warnings.push(...release.warnings);
-  const profile = checkItemProfile(item, profilesFor(context.profiles));
-  warnings.push(...profile.warnings);
-  const signature = check(itemSignatureErrors(item, context.discovery.keys));
+  const own = await ownItemChecks(item, {
+    feedId: context.feed.feed_id,
+    keys: context.discovery.keys,
+    profiles: profilesFor(context.profiles),
+    methodology: (url) => context.methodologies.get(url),
+  });
+  const warnings = [...own.release.warnings, ...own.profile.warnings];
   const checks = {
     schema: check([]),
-    id: check([...itemIdErrors(item, context.feed.feed_id), ...(correctionErrors(item) ?? [])]),
-    signature,
-    inclusion: check(anchor.ok ? [] : [`wrong root: ${anchor.reason}`]),
-    methodology:
-      signature.status === "pass"
-        ? check(await methodologyProblems(item, context))
-        : SIGNATURE_FAILED,
-    release: check(release.errors),
-    profile: profile.known ? check(profile.errors) : SKIPPED,
+    id: check([...own.id, ...(own.correction ?? [])]),
+    signature: check(own.signature),
+    inclusion: check(own.anchor),
+    methodology: own.methodology ? check(methodologyProblems(own.methodology)) : SIGNATURE_FAILED,
+    release: check(own.release.errors),
+    profile: own.profile.known ? check(own.profile.errors) : SKIPPED,
   };
   const ok = Object.values(checks).every((c) => c.status !== "fail");
   const keyMissing =
@@ -271,17 +257,6 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
   return { itemId, item, canonical, ok, retryable, checks, warnings };
 }
 
-async function methodologyProblems(item: CadfItem, context: VerifyContext): Promise<string[]> {
-  const m = await context.methodologies.get(item.evidence.methodology);
-  if (!m.ok) return [m.problem];
-  const hash = methodologyHashErrors(item, m.sha256);
-  if (hash.length > 0) return hash;
-  return [
-    ...methodologyDocumentErrors(m.methodology, context.feed.feed_id),
-    ...methodologyErrors(item, m.methodology),
-  ];
-}
-
 /** One snapshot of an archive date, checked. */
 export interface SnapshotVerification {
   readonly revision: string;
@@ -292,7 +267,7 @@ export interface SnapshotVerification {
   readonly problems: readonly string[];
   /**
    * The snapshot's own checks (revision chain, correction, root rebuilt from
-   * the items and padding leaves, log entry and proofs) and the bindings of
+   * the items and padding leaves, log entry and proofs, every item of the feed) and the bindings of
    * its archived items whose own checks passed. Only these hold a feed's log
    * head back: an item failing its own checks (a bad signature) does not.
    */
@@ -353,7 +328,13 @@ export async function verifyArchive(
     date,
     archive: null,
     ok: false,
-    problems: [problem],
+    // Every log entry of the date goes unserved with it.
+    problems: [
+      problem,
+      ...(feed.history === "log" && context.log
+        ? unservedEntryErrors(context.log, date, []).map((e) => `log: ${e}`)
+        : []),
+    ],
     snapshots: [],
     bindings: bind.map((raw) => ({
       itemId: itemIdOf(raw),
@@ -397,6 +378,10 @@ export async function verifyArchive(
       ...snapshotRootErrors(s),
       ...(await archiveLogErrors(feed, s, archive.snapshots, context.log ?? null, context)),
     ];
+    // The root commits to every item it holds: one of another feed breaks the snapshot.
+    for (const item of s.items)
+      if (item.feed_id !== feed.feed_id)
+        errors.push(`${item.item_id} has feed_id ${item.feed_id}, not ${feed.feed_id}`);
     const checked = await Promise.all(s.items.map((item) => verifyItem(item, itemContext)));
     const itemErrors: string[] = [];
     for (const [k, v] of checked.entries()) {

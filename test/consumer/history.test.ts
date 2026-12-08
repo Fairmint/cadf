@@ -275,6 +275,36 @@ describe("a feed with a log", () => {
     ]);
   });
 
+  it("does not record the head when the archive of a logged date cannot be read", async () => {
+    for (const serve of [
+      (p: ReturnType<typeof fakePublisher>) =>
+        p.model.failPaths.add("/example-equity/archive/2026-12-31"),
+      (p: ReturnType<typeof fakePublisher>) =>
+        p.model.raw.set("/example-equity/archive/2026-12-31", "{}"),
+    ]) {
+      const { publisher, discovery, feed } = await setup();
+      // Every item fails its own checks, so none withholds the head through its binding.
+      publisher.model.failPaths.add("/methodology/example-equity-0.1");
+      serve(publisher);
+      const result = await syncFeed({
+        discovery,
+        feed,
+        store: new ItemStore(),
+        state: null,
+        fetch: publisher.fetch,
+      });
+      expect(result.log?.ok).toBe(true);
+      expect(result.archives[0]?.archive).toBeNull();
+      expect(result.items.every((i) => !i.verification.ok)).toBe(true);
+      expect(result.items[0]?.problems).toContainEqual(
+        expect.stringMatching(
+          /^archive: log: head not recorded: archive 2026-12-31: .*; archive 2026-12-31: log: log entry 0 \(00[0-9a-f]+\) is not in the archive/,
+        ),
+      );
+      expect(result.heads).toEqual([]);
+    }
+  });
+
   it("holds every item pending when one whose own checks pass does not bind", async () => {
     const publisher = fakePublisher();
     const [first, ...rest] = publisher.model.items;

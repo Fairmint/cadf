@@ -90,14 +90,12 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
 }
 
 async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
-  const first = s.items.size;
   await loadMethodology(s, feed.methodology_url, feed.feed_id);
   await checkLog(s, feed);
   const { newest, walkOrder } = await walkFeed(s, feed);
   await checkAtom(s, feed, newest);
-  const feedItems = () => [...s.items.values()].slice(first);
   const dates = new Set<string>(s.opts.dates ?? []);
-  for (const seen of feedItems()) dates.add(seen.item.as_of.slice(0, 10));
+  for (const seen of s.feedItems(feed.feed_id)) dates.add(seen.item.as_of.slice(0, 10));
   for (const date of [...dates].sort()) await checkArchive(s, feed, date);
 
   // The newest page carries at least every item of the latest snapshot.
@@ -120,6 +118,6 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
     if (j > i)
       s.r.fail("feed.paging", cid, "a correction is served before the snapshot it corrects");
   }
-  // Archives add items too: check every item this feed's walk and archives served.
-  for (const seen of feedItems()) await checkItem(s, seen, feed);
+  // Archives add items too: check every copy this feed's walk and archives served.
+  for (const seen of s.feedItems(feed.feed_id)) await checkItem(s, seen, feed);
 }

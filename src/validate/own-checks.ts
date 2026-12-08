@@ -1,0 +1,102 @@
+/**
+ * An item's own checks (VERIFY "Check an item": id, correction, signature,
+ * anchor, release, methodology, profile): everything about an item but its
+ * binding to a snapshot and the log. One definition for the validator and the
+ * consumer: an item that fails only these never holds a feed's head back
+ * (VERIFY "Check the log" step 4).
+ */
+import { verifyItemAnchor } from "../core/item.js";
+import type { CadfItem, SigningKey } from "../core/types.js";
+import type { Methodology } from "../publisher/types.js";
+import {
+  correctionErrors,
+  itemIdErrors,
+  itemSignatureErrors,
+  methodologyDocumentErrors,
+  methodologyErrors,
+  methodologyHashErrors,
+  releaseProblems,
+} from "./checks.js";
+import { checkItemProfile, type ProfileCheck, type ProfileDefinition } from "./profiles.js";
+
+/** A methodology read from the URL an item cites, with its hash, or why it could not be read. */
+export type MethodologyRead =
+  | { readonly ok: true; readonly methodology: Methodology; readonly sha256: string }
+  | { readonly ok: false; readonly problem: string };
+
+export interface OwnChecks {
+  readonly id: readonly string[];
+  /** Null when the item is no correction. */
+  readonly correction: readonly string[] | null;
+  readonly signature: readonly string[];
+  readonly anchor: readonly string[];
+  readonly release: { readonly errors: readonly string[]; readonly warnings: readonly string[] };
+  /**
+   * Null when not read because the signature failed: the URL comes from the
+   * item, and an unsigned one must not make the checker request it.
+   */
+  readonly methodology: {
+    /** Why it could not be read, or null. */
+    readonly unreadable: string | null;
+    /** The methodology document's own problems (another feed's), when the hash matched. */
+    readonly document: readonly string[];
+    /** The hash mismatch, or else the metric missing from the methodology. */
+    readonly item: readonly string[];
+  } | null;
+  readonly profile: ProfileCheck;
+}
+
+export interface OwnCheckContext {
+  readonly feedId: string;
+  readonly keys: ReadonlyMap<string, SigningKey>;
+  readonly profiles: ReadonlyMap<string, ProfileDefinition>;
+  readonly methodology: (url: string) => Promise<MethodologyRead>;
+}
+
+export async function ownItemChecks(item: CadfItem, context: OwnCheckContext): Promise<OwnChecks> {
+  const signature = itemSignatureErrors(item, context.keys);
+  const inclusion = verifyItemAnchor(item);
+  return {
+    id: itemIdErrors(item, context.feedId),
+    correction: correctionErrors(item),
+    signature,
+    anchor: inclusion.ok ? [] : [`wrong root: ${inclusion.reason}`],
+    release: releaseProblems(item),
+    methodology: signature.length === 0 ? await methodologyChecks(item, context) : null,
+    profile: checkItemProfile(item, context.profiles),
+  };
+}
+
+async function methodologyChecks(
+  item: CadfItem,
+  context: OwnCheckContext,
+): Promise<NonNullable<OwnChecks["methodology"]>> {
+  const m = await context.methodology(item.evidence.methodology);
+  if (!m.ok) return { unreadable: m.problem, document: [], item: [] };
+  const hash = methodologyHashErrors(item, m.sha256);
+  if (hash.length > 0) return { unreadable: null, document: [], item: hash };
+  return {
+    unreadable: null,
+    document: methodologyDocumentErrors(m.methodology, context.feedId),
+    item: methodologyErrors(item, m.methodology),
+  };
+}
+
+/** The methodology check's problems, in one list. */
+export function methodologyProblems(m: NonNullable<OwnChecks["methodology"]>): string[] {
+  return m.unreadable !== null ? [m.unreadable] : [...m.document, ...m.item];
+}
+
+/** True when every own check passed (a profile that is not known does not fail). */
+export function ownChecksPassed(c: OwnChecks): boolean {
+  return (
+    c.id.length === 0 &&
+    (c.correction?.length ?? 0) === 0 &&
+    c.signature.length === 0 &&
+    c.anchor.length === 0 &&
+    c.release.errors.length === 0 &&
+    c.methodology !== null &&
+    methodologyProblems(c.methodology).length === 0 &&
+    (!c.profile.known || c.profile.errors.length === 0)
+  );
+}

@@ -67,9 +67,9 @@ async function confirmLatestHead(
   s.logs.set(feedId, again);
   // VERIFY "Check the log" step 3 again, for the log whose head may be recorded.
   for (const [date, snapshots] of s.archives.get(feedId) ?? []) {
-    const unserved = unservedEntryErrors(again, date, snapshots);
-    for (const e of unserved) s.r.fail("log", archiveUrl(feed, date), e);
-    if (unserved.length > 0) s.withholdHead(feedId, `archive ${date} failed`);
+    // A failure here withholds the head as a failure of the ledger check (`checkLedger`).
+    for (const e of unservedEntryErrors(again, date, snapshots))
+      s.r.fail("log", archiveUrl(feed, date), e);
   }
   return { log: again, head: await confirmHead(fetcher, again, d) };
 }

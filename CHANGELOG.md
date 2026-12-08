@@ -38,9 +38,10 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
 - **A rebuilt history is caught.** `followFeed` and `cadf validate --state <file>` record every
   head they verify, and a later log must extend each one. One rule, per feed, in both (VERIFY
   "Check the log" step 4): a head is recorded only once its log rebuilt and extends the recorded
-  heads, the ledger confirmed it, the fork check found no fork, every snapshot checked passed, each
-  archive read served every log entry of its date, and every item whose own checks passed bound to
-  its snapshot. `cadf validate` also withholds it when the ledger or prefix check of a declaration
+  heads, the ledger confirmed it, the fork check found no fork, every snapshot checked passed (one
+  holding an item of another feed fails), each archive read served every log entry of its date
+  (one that cannot be read serves none), and every copy of an item the feed served whose own checks
+  passed bound to its snapshot. `cadf validate` also withholds it when the ledger or prefix check of a declaration
   it looks up fails, checks only it runs. An item that fails only its own checks (a bad signature)
   does not hold the head back, nor does a failure in another feed. While a head is not recorded, no
   item of its feed is verified through it: the consumer keeps each one pending with
@@ -80,8 +81,8 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
   (confirm the head on Canton; a route A fetcher that lists active declarations also runs the fork
   check, and a listing that fails fails the log); `SyncResult.log` and `.heads`; a `log` event;
   `verifyArchive` takes the checked `log`; `SnapshotVerification.snapshotProblems` (the snapshot's
-  own checks and its archived items' bindings, without the items' own checks, so a sibling's bad
-  signature no longer fails another item's binding); `FollowOptions.ledger`. `FollowState`
+  own checks, an archived item of another feed, and its archived items' bindings, without the
+  items' own checks, so a sibling's bad signature no longer fails another item's binding); `FollowOptions.ledger`. `FollowState`
   version 2 adds `heads` (`followFeed` still reads version 1).
 - Validate: `FeedLog`, `verifyLogDocument`, `snapshotLogErrors`, `itemLogErrors`,
   `logProofErrors`, `recordedHeadErrors`, `withRecordedHead`, `RecordedHead`, `confirmHead`,
@@ -100,11 +101,10 @@ the consumer and the validator accept `0.2` only. Publishers and consumers upgra
   (`DeclarationFetcher.readsArchived`) also reads each archived declaration, and the head's
   `previous`, while the participant holds it. A head archived during the run has the log read
   again, and every archive date already checked must serve each of the new log's entries of that
-  date. The validator keeps each feed's snapshots apart (another feed's archive serving the same
-  snapshot fails that feed and leaves this one's checks in place), fails a snapshot whose items
-  carry another feed's `feed_id`, checks every archived copy of an item against its own snapshot
-  (not only the first copy seen), and withholds the head when an archive the run was asked for
-  (`--date`) cannot be read.
+  date. The validator keeps each feed's items and snapshots apart (another feed serving the same
+  item id or snapshot leaves this feed's checks in place), checks every distinct copy of an item a
+  feed served, from its walk or its archives, in full (its own checks and its binding), and
+  withholds the head when an archive the run was asked for (`--date`) cannot be read.
 - Runtime: `methodologyWithHash(freezes, methodology)` and `JobDeps.methodologyFor`. A held
   correction finishes under the methodology it was decided with, found by its hash in the freeze
   history, whatever the freezes are now; when none reproduces it, the correction is blocked and

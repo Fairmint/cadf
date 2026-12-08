@@ -59,8 +59,10 @@ export interface ValidationReport {
    * head of each feed that passed VERIFY "Check the log" step 4 this run (its
    * log, ledger and fork checks, the ledger and prefix check of each
    * declaration looked up, every archive and snapshot checked, and the
-   * bindings of its items whose own checks passed). Failures in other feeds and items
-   * failing only their own checks do not withhold it. Pass it back as
+   * binding of every copy of an item the feed served whose own checks
+   * passed). An archive that cannot be read withholds it when it was asked
+   * for (`dates`) or the log has an entry of its date. Failures in other
+   * feeds and items failing only their own checks do not withhold it. Pass it back as
    * `recordedHeads` on the next run (`cadf validate --state` does).
    */
   heads: RecordedHead[];

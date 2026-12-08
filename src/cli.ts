@@ -45,8 +45,9 @@ const USAGE = `usage: cadf validate <base-url> [--state <file>] [--ledger [--dis
 --state names a JSON file of the heads (feed, log size, root) seen on earlier runs. Each feed's log
 must extend every one of them; the file is created if missing. A feed's head is added when its log,
 ledger and fork checks, the ledger and prefix check of each declaration looked up, every archive and
-snapshot checked and the binding of every item whose own checks passed all passed; an item failing
-only its own checks, or a failure in another feed, does not hold it back.
+snapshot checked and the binding of every copy of an item the feed served whose own checks passed all
+passed. An archive that cannot be read holds it back when it was asked for with --date or the log has
+an entry of its date; an item failing only its own checks, or a failure in another feed, does not.
 Run on a schedule with the same file: a head never recorded protects nothing.
 --ledger reads ${LEDGER_ENV.url}, and ${LEDGER_ENV.token} or ${LEDGER_ENV.tokenUrl} with
 ${LEDGER_ENV.clientId}/${LEDGER_ENV.clientSecret} (optionally ${LEDGER_ENV.audience}/${LEDGER_ENV.scope}),

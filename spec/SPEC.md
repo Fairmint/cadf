@@ -775,8 +775,11 @@ It exits 0 when every check passes, 1 when one fails and 2 on a usage error.
 `--since start` walks the whole history. `--state` names a file of
 recorded heads: each run checks every feed's log against them, then adds
 the head of every feed that passed
-[VERIFY, Check the log, step 4](VERIFY.md#check-the-log). `--ledger` adds step 6 as a reader of the declarations; `--ledger
---disclosure` adds it as any party, through explicit disclosure. The
+[VERIFY, Check the log, step 4](VERIFY.md#check-the-log): an archive that
+cannot be read holds a head back when it was asked for with `--date` or
+the log has an entry of its date. `--ledger` adds step 6 as a reader of
+the declarations; `--ledger --disclosure` adds it as any party, through
+explicit disclosure. The
 package README lists the `CADF_LEDGER_*` environment variables they read.
 
 [`VERIFY.md`](VERIFY.md) states every check in full, including the
