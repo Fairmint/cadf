@@ -1,0 +1,33 @@
+{
+  "cadf_methodology": "0.1",
+  "name": "widgets-0.1",
+  "feed_id": "widgets",
+  "spec_version": "0.2",
+  "description": "Widgets in stock at the end of each day.",
+  "asset": { "id_scheme": "registry-scoped", "id": "example:widgets", "asset_class": "equity" },
+  "freeze_tags": [],
+  "metrics": [
+    {
+      "key": "example.com/widgets_count",
+      "unit": "count",
+      "profile": "equity/0.1",
+      "source_key": "warehouse",
+      "source_params": { "site": "north" },
+      "description": "Widgets in stock at the north site.",
+      "dimensions": {},
+      "trust": "declared",
+      "aggregation": "publisher",
+      "tags": [],
+      "rule": {
+        "schedule": "daily",
+        "lag_days": "0",
+        "round_down": null,
+        "never_decrease": false,
+        "large_change_holdout": null,
+        "max_share": null,
+        "min_contributors": null,
+        "freeze": false
+      }
+    }
+  ]
+}

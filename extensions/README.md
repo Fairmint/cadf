@@ -13,4 +13,4 @@ To register, open a pull request that adds `extensions/<dns-name>/README.md` wit
 A registered key never changes meaning; a new meaning is a new key. See
 [`CONTRIBUTING.md`](../CONTRIBUTING.md#profiles-and-extensions).
 
-No extensions are registered yet.
+Registered: [`fairmint.com`](fairmint.com/README.md), Fairmint's own counts and Canton activity.

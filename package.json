@@ -92,6 +92,7 @@
     "daml-js",
     "spec",
     "vectors",
+    "examples/publisher-service",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"

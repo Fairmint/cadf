@@ -56,11 +56,37 @@ export class LogConflictError extends Error {
   }
 }
 
+/** Everything a `MemoryStore` holds, as JSON-safe data (`MemoryStore.export`). */
+export interface MemoryStoreState {
+  snapshots: SnapshotState[];
+  logs: Record<string, string[]>;
+  archived: string[];
+}
+
 export class MemoryStore implements Store {
   private readonly snapshots = new Map<string, SnapshotState>();
   /** Per feed, the snapshot ids of its log in order. */
   private readonly logs = new Map<string, string[]>();
   private readonly archived = new Set<string>();
+
+  /** The store's state, for an adapter that persists it after every write. */
+  export(): MemoryStoreState {
+    return structuredClone({
+      snapshots: [...this.snapshots.values()],
+      logs: Object.fromEntries(this.logs),
+      archived: [...this.archived],
+    });
+  }
+
+  /** Replaces the store's state with one `export` returned. */
+  restore(state: MemoryStoreState): void {
+    this.snapshots.clear();
+    this.logs.clear();
+    this.archived.clear();
+    for (const s of state.snapshots) this.snapshots.set(snapshotId(s.key), structuredClone(s));
+    for (const [feed, ids] of Object.entries(state.logs)) this.logs.set(feed, [...ids]);
+    for (const id of state.archived) this.archived.add(id);
+  }
 
   private withLogIndex(state: SnapshotState): SnapshotState {
     const index = this.logs.get(state.key.feed_id)?.indexOf(snapshotId(state.key)) ?? -1;

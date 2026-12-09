@@ -10,6 +10,9 @@ The examples use the illustrative methodology
 [`spec/examples/methodology.json`](../spec/examples/methodology.json): the `equity` profile keys
 `equity/valuation_usd` and `equity/holders_count`, and extension keys under `example.com/`.
 
+To run a feed, see [Run a publisher](publishing.md): `cadf serve` wires the pieces below from the
+environment.
+
 ## Routes
 
 One base URL can serve several feeds of the same publisher
