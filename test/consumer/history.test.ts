@@ -39,6 +39,11 @@ function activeHead(
   changes: Partial<LogDocument["head"]> = {},
 ): DeclarationLookup {
   const head = { ...log.head, ...changes };
+  // The head declares its own entry's as_of, and a correction names the revision before.
+  const own = log.entries.at(-1);
+  const corrected = log.entries.find(
+    (e) => e.as_of === own?.as_of && Number(e.revision) === Number(own?.revision) - 1,
+  );
   return {
     status: "active",
     template_id: head.template_id ?? null,
@@ -46,7 +51,7 @@ function activeHead(
       publisher: log.publisher.party_id,
       observers: [],
       feedId: log.feed_id,
-      asOf: "2026-12-31T23:59:59Z",
+      asOf: own?.as_of ?? "",
       specVersion: "0.2",
       profiles: ["equity/0.1"],
       methodologyHash: "",
@@ -54,7 +59,7 @@ function activeHead(
       merkleRoot: head.merkle_root,
       items: [],
       signingKeyId: "",
-      supersedes: null,
+      supersedes: corrected?.contract_id ?? null,
       history: head.history,
     },
   };
@@ -564,7 +569,12 @@ describe("a feed with a log", () => {
           return {
             status: "archived",
             template_id: head.template_id ?? "",
-            declaration: { ...head.declaration, merkleRoot: first.merkle_root, history },
+            declaration: {
+              ...head.declaration,
+              merkleRoot: first.merkle_root,
+              supersedes: null,
+              history,
+            },
           };
         },
       };

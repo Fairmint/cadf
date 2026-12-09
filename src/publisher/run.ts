@@ -10,8 +10,9 @@
  * snapshot is never re-keyed on resume. The ledger
  * command id is derived from feed, date and revision, so a retried anchor
  * cannot create a second declaration. In a feed with a log, the `log` step
- * fixes the snapshot's log position and how its declaration follows the
- * previous one before the anchor submits anything (see `log.ts`).
+ * first gives the head the configured observers (observer changes, each its
+ * own ledger command), then fixes the snapshot's log position and the
+ * head it advances before the anchor submits anything (see `log.ts`).
  *
  * Nothing here names a metric: the methodology lists the metrics and their
  * rules, and each metric's `source_key` selects a registered `MetricSource`.
@@ -53,7 +54,7 @@ import {
   valueDate,
 } from "../rules/engine.js";
 import { PublisherError } from "./errors.js";
-import { archiveLogMembers, checkLogMode, planLog, settleLog } from "./log.js";
+import { archiveLogMembers, planLog, settleLog } from "./log.js";
 import { declarationCommandId, methodologyHash } from "./methodology.js";
 import type {
   AnchorOutput,
@@ -295,12 +296,15 @@ function savedCommitment(commit: CommitOutput): Commitment {
   };
 }
 
-/** The declaration a snapshot creates, from its saved steps. */
+/**
+ * The declaration a snapshot creates, from its saved steps; once anchored,
+ * in the mode and under the key its anchor step recorded.
+ */
 export function declarationArgs(ctx: PublisherContext, state: SnapshotState): DeclarationArgs {
   const { decide, commit, compute } = state;
   if (!decide || !commit || !compute)
     throw new PublisherError("declaration needs decide and commit");
-  const mode = ctx.config.mode;
+  const mode = state.anchor?.mode ?? ctx.config.mode;
   const plan = state.log;
   if (!plan) throw new PublisherError("declaration needs the log step");
   const logged = plan.history === "log" ? plan : null;
@@ -319,7 +323,7 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
             ...commit.padding.map((p) => fullModeEntry(p.salt, "")),
           ]
         : [],
-    signing_key_id: ctx.adapters.signer.keyId,
+    signing_key_id: state.anchor?.signing_key_id ?? ctx.adapters.signer.keyId,
     supersedes: state.supersedes,
     observers: logged ? [...logged.observers] : [...(ctx.config.observers ?? [])],
     history: logged ? { ...logged.declaration_history } : null,
@@ -331,9 +335,13 @@ async function stepAnchor(ctx: PublisherContext, state: SnapshotState): Promise<
   const args = declarationArgs(ctx, state);
   const plan = state.log;
   const { ledger } = ctx.adapters;
+  if (plan?.history === "log" && plan.action === "extend")
+    throw new PublisherError(
+      `snapshot ${state.key.date} r${state.key.revision} was planned to extend the head, which this version no longer does; finish it with @fairmint/cadf 0.10`,
+    );
   const ref =
-    plan?.history === "log" && plan.action !== "create" && args.history?.previous
-      ? await ledger.advanceDeclaration(args.history.previous, args, commandId, plan.action)
+    plan?.history === "log" && plan.action === "advance" && args.history?.previous
+      ? await ledger.advanceDeclaration(args.history.previous, args, commandId)
       : await ledger.createDeclaration(args, commandId);
   if (!TIMESTAMP_RE.test(ref.record_time)) {
     throw new PublisherError(`ledger returned a malformed record time ${ref.record_time}`);
@@ -503,10 +511,7 @@ async function runKey(
     await save("log", plan);
     if (plan.history === "log") state = { ...state, log_index: plan.log_index };
   }
-  if (!state.anchor) {
-    checkLogMode(ctx, state);
-    await save("anchor", await stepAnchor(ctx, state));
-  }
+  if (!state.anchor) await save("anchor", await stepAnchor(ctx, state));
   if (!state.publish) await settleLog(ctx, state);
   if (!state.sign) await save("sign", await stepSign(ctx, state));
   if (!state.archive) await save("archive", await stepArchive(ctx, state));

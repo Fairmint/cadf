@@ -11,8 +11,9 @@ import type {
   DiscoveryDocument,
   LogDocument,
 } from "../src/core/types.js";
-import { forkErrors } from "../src/validate/head.js";
+import { confirmHead, forkErrors, prefixErrors } from "../src/validate/head.js";
 import {
+  type DeclarationLookup,
   headMatchErrors,
   type LedgerDeclaration,
   type ListedDeclaration,
@@ -309,12 +310,14 @@ describe("forkErrors", () => {
     const moved = listed(1, null);
     moved.declaration.asOf = entry(2).asOf;
     expect(forkErrors(log, [moved])).toEqual([
-      expect.stringMatching(/its entry in the head's log has as_of 2027-01-02T23:59:59Z, not its/),
+      expect.stringMatching(
+        /has asOf 2027-01-03T23:59:59Z; its entry in the head's log has 2027-01-02/,
+      ),
     ]);
     const correction = listed(1, null);
     correction.declaration.supersedes = cid(0);
     expect(forkErrors(log, [correction])).toEqual([
-      expect.stringMatching(/its entry in the head's log has revision 1, but it corrects 00/),
+      expect.stringMatching(/corrects 00c+0; its entry in the head's log has revision 1$/),
     ]);
     // The same instant written with a fraction is the same as_of.
     const precise = listed(1, null);
@@ -380,6 +383,161 @@ describe("the ledger's history", () => {
     const stale = { ...found, declaration: { ...found.declaration, history: null } };
     expect(headMatchErrors(stale, doc.head, FEED, d)).toEqual([
       expect.stringMatching(/^history \(none\) is not the served size 6/),
+    ]);
+  });
+});
+
+describe("the head against its log entry", () => {
+  const { doc } = servedLog(3);
+  // Entry 2 is a correction: revision 2 of entry 1's date, correcting it.
+  doc.entries[2] = {
+    ...(doc.entries[2] as LogDocument["entries"][number]),
+    as_of: entry(1).asOf,
+    revision: "2",
+  };
+  const leaves = doc.entries.map((e) => ({
+    feedId: FEED,
+    asOf: e.as_of,
+    revision: e.revision,
+    merkleRoot: e.merkle_root,
+  }));
+  doc.head.history = { ...doc.head.history, root: logRoot(leaves) };
+  const log = verified(doc);
+  const discovery = example("discovery.json") as unknown as DiscoveryDocument;
+  const d = { ...discovery, publisher: { ...discovery.publisher, party_id: "p::1" } };
+  const x: LedgerDeclaration = {
+    ...ledgerDeclaration(),
+    merkleRoot: rootOf(2),
+    asOf: entry(1).asOf,
+    supersedes: cid(1),
+    history: doc.head.history,
+  };
+  const confirm = (changes: Partial<LedgerDeclaration>) => {
+    const lookup: DeclarationLookup = {
+      status: "active",
+      template_id: `${discovery.declaration_template.package_id}:Cadf.Declaration:CadfDeclaration`,
+      declaration: { ...x, ...changes },
+    };
+    return confirmHead({ fetchDeclaration: async () => lookup }, log, d);
+  };
+
+  it("confirms a head that declares its entry's as_of and revision", async () => {
+    expect(await confirm({})).toMatchObject({ status: "confirmed" });
+  });
+
+  it("fails a head whose as_of is not its entry's", async () => {
+    expect(await confirm({ asOf: entry(2).asOf })).toEqual({
+      status: "failed",
+      problems: [expect.stringMatching(/^the head has asOf 2027-01-03T23:59:59Z; its entry/)],
+    });
+  });
+
+  it("fails a head whose revision is not its entry's", async () => {
+    expect(await confirm({ supersedes: null })).toEqual({
+      status: "failed",
+      problems: [expect.stringMatching(/^the head corrects nothing; its entry .* has revision 2$/)],
+    });
+    expect(await confirm({ supersedes: cid(0) })).toEqual({
+      status: "failed",
+      problems: [
+        expect.stringMatching(
+          /corrects 00c+0, whose entry is 2027-01-01T23:59:59Z revision 1, not/,
+        ),
+      ],
+    });
+    expect(await confirm({ supersedes: "00unknown" })).toEqual({
+      status: "failed",
+      problems: [expect.stringMatching(/corrects 00unknown, which has no entry in the head's log/)],
+    });
+  });
+
+  it("checks a declaration with a history against its entry too", () => {
+    expect(prefixErrors(log, cid(2), x, "it")).toEqual([]);
+    expect(prefixErrors(log, cid(2), { ...x, asOf: entry(0).asOf }, "it")).toEqual([
+      expect.stringMatching(/^it has asOf 2027-01-01T23:59:59Z; its entry/),
+    ]);
+  });
+});
+
+describe("observer changes in the log", () => {
+  const oc = (name: string) => `00${name.padEnd(64, "0")}`;
+  /** A log of 6 whose entry 3 was replaced once (then advanced) and whose head twice. */
+  function changed(): { doc: LogDocument; snapshots: ArchiveSnapshot[] } {
+    const served = servedLog(6);
+    const { doc, snapshots } = served;
+    (doc.entries[3] as LogDocument["entries"][number]).observer_changes = [oc("e3")];
+    (doc.entries[5] as LogDocument["entries"][number]).observer_changes = [oc("e5a"), oc("e5b")];
+    doc.head.contract_id = oc("e5b");
+    const s4 = snapshots[4] as ArchiveSnapshot;
+    s4.declaration.history = {
+      ...(s4.declaration.history as NonNullable<typeof s4.declaration.history>),
+      previous: oc("e3"),
+    };
+    return served;
+  }
+
+  it("takes the last entry's newest declaration as the head, and an entry's newest as previous", () => {
+    const { doc, snapshots } = changed();
+    const log = verified(doc);
+    expect(snapshotLogErrors(snapshots[4] as ArchiveSnapshot, log, true)).toEqual([]);
+    expect(snapshotLogErrors(snapshots[5] as ArchiveSnapshot, log, true)).toEqual([]);
+    // The declaration an observer change replaced is not what the next one follows.
+    const stale = changed().snapshots[4] as ArchiveSnapshot;
+    stale.declaration.history = {
+      ...(stale.declaration.history as NonNullable<typeof stale.declaration.history>),
+      previous: cid(3),
+    };
+    expect(snapshotLogErrors(stale, log, true)).toEqual([
+      expect.stringMatching(/^history.previous is 00c+3; the entry before is 00e3/),
+    ]);
+  });
+
+  it("fails a head that is not the last entry's newest declaration", () => {
+    const { doc } = changed();
+    doc.head.contract_id = cid(5);
+    expect(verifyLogDocument(doc, FEED).errors).toEqual(["the last entry is not the head"]);
+    const replaced = changed().doc;
+    replaced.head.contract_id = oc("e5a");
+    expect(verifyLogDocument(replaced, FEED).errors).toEqual(["the last entry is not the head"]);
+  });
+
+  it("fails a head whose previous is the declaration an observer change replaced", () => {
+    const { doc } = changed();
+    (doc.entries[4] as LogDocument["entries"][number]).observer_changes = [oc("e4")];
+    expect(verifyLogDocument(doc, FEED).errors).toEqual([
+      expect.stringMatching(/^head.history.previous is 00c+4; the entry before the head is 00e4/),
+    ]);
+  });
+
+  it("fails a declaration listed twice", () => {
+    const { doc } = changed();
+    (doc.entries[3] as LogDocument["entries"][number]).observer_changes = [cid(2)];
+    expect(verifyLogDocument(doc, FEED).errors).toEqual([`declaration ${cid(2)} is listed twice`]);
+  });
+
+  it("finds an observer change's own entry in the prefix and fork checks", () => {
+    const log = verified(changed().doc);
+    const h3 = {
+      size: "4",
+      root: logRoot(Array.from({ length: 4 }, (_, k) => entry(k))),
+      previous: cid(2),
+    };
+    const copy = {
+      ...ledgerDeclaration(),
+      asOf: entry(3).asOf,
+      merkleRoot: rootOf(3),
+      history: h3,
+    };
+    expect(prefixErrors(log, oc("e3"), copy, "it")).toEqual([]);
+    const listed: ListedDeclaration = {
+      contract_id: oc("e3"),
+      template_id: "t",
+      declaration: copy,
+    };
+    expect(forkErrors(log, [listed])).toEqual([]);
+    // A copy the log does not list is a fork, whatever it holds.
+    expect(forkErrors(log, [{ ...listed, contract_id: oc("stray") }])).toEqual([
+      expect.stringMatching(/^fork: active declaration 00stray/),
     ]);
   });
 });

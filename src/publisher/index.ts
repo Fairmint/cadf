@@ -7,6 +7,8 @@
 export {
   archiveCommandId,
   logEntryOf,
+  newestDeclaration,
+  observerChangeCommandId,
   pendingLogEntry,
 } from "./log.js";
 export {
@@ -82,6 +84,7 @@ export {
   type MetricSource,
   type MetricSourceRegistry,
   type MetricValue,
+  type ObserverChange,
   type PreviousRelease,
   type PublisherAdapters,
   type PublisherConfig,

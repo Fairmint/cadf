@@ -1013,6 +1013,14 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             contract_id: {
               $ref: "common.schema.json#/$defs/nonEmpty",
             },
+            observer_changes: {
+              type: "array",
+              minItems: 1,
+              uniqueItems: true,
+              items: {
+                $ref: "common.schema.json#/$defs/nonEmpty",
+              },
+            },
             active: {
               type: "boolean",
             },

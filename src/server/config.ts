@@ -34,7 +34,9 @@ export interface ServingConfig {
   /**
    * `log` (the default, as the publisher's) when the feed keeps a history log
    * and serves `/<feed_id>/log`; `keep-active` when it keeps every declaration
-   * active. It must match the publisher's `history`.
+   * active. It must match the publisher's `history`. A feed whose reader
+   * holds a log head is served as `log` whatever this says: a feed never
+   * returns to keep active.
    */
   history?: HistoryMode;
   /** Keys listed in configuration (retired keys, or keys not held by the active signer). */

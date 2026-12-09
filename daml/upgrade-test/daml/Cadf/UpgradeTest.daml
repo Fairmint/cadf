@@ -2,18 +2,19 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 -- | Declarations created under the previous release (`Previous`) are read,
--- advanced and extended through this one (`Current`): the ledger upgrades
--- them, so a feed already on a history log keeps going, and one whose
--- declarations have no history moves onto a log. Declarations created under
--- 0.2.0 (`DevNet`), which have no `history` field at all, take the path every
--- DevNet feed takes when it moves to a log: advanced, extended or archived
--- through this release directly.
+-- advanced, extended and given new observers through this one (`Current`):
+-- the ledger upgrades them, so a feed already on a history log keeps going
+-- (its declarations pass this release's `ensure`), and one whose
+-- declarations have no history moves onto a log. Through this release both
+-- steps consume the declaration, whichever release created it. Declarations
+-- created under 0.2.0 (`DevNet`), which have no `history` field at all, take
+-- the path every DevNet feed takes when it moves to a log: advanced, extended
+-- or archived through this release directly.
 module Cadf.UpgradeTest where
 
 import Daml.Script
 import DA.Assert ((===))
 import DA.Date (Month (..), date)
-import DA.Optional (isSome)
 import DA.Time (time)
 
 import qualified DevNet.Cadf.Declaration as DevNet
@@ -79,20 +80,41 @@ testAdvanceFromPrevious = do
   stored <- queryContractId observer newCid
   stored === Some next
 
--- | The new choice runs on a declaration created under the previous release:
--- extending one keeps it active.
+-- | Extending a declaration created under the previous release, whose
+-- Extend kept it active, archives it through this one.
 testExtendFromPrevious : Script ()
 testExtendFromPrevious = do
   publisher <- allocateParty "Publisher"
   observer <- allocateParty "Observer"
   (current, upgraded) <- createPrevious publisher $
     previousDeclaration publisher [observer] (Some Previous.History with size = 1; root = logRoot; previous = None)
-  let next = (following upgraded current 1) with observers = []
+  let next = following upgraded current 1
   newCid <- submit publisher do exerciseCmd current Current.CadfDeclaration_Extend with next
-  kept <- queryContractId observer current
-  assertMsg "the extended declaration stays active" (isSome kept)
-  stored <- queryContractId publisher newCid
+  gone <- queryContractId observer current
+  gone === None
+  stored <- queryContractId observer newCid
   stored === Some next
+  submitMustFail publisher do
+    exerciseCmd current Current.CadfDeclaration_Advance with next = following upgraded current 1
+
+-- | A declaration shaped as the previous release's advance from one without
+-- a history leaves it (several entries and a previous) passes this release's
+-- `ensure` and changes observers through it: the same snapshot and log, and
+-- the dropped observer no longer sees it.
+testChangeObserversFromPrevious : Script ()
+testChangeObserversFromPrevious = do
+  publisher <- allocateParty "Publisher"
+  observer <- allocateParty "Observer"
+  (legacy, _) <- createPrevious publisher (previousDeclaration publisher [observer] None)
+  (current, upgraded) <- createPrevious publisher $
+    previousDeclaration publisher [observer] $
+      Some Previous.History with size = 15; root = logRoot; previous = Some (coerceContractId legacy)
+  changed <- submit publisher do
+    exerciseCmd current Current.CadfDeclaration_ChangeObservers with newObservers = []
+  stored <- queryContractId publisher changed
+  stored === Some (upgraded with observers = [])
+  byDropped <- queryContractId observer changed
+  byDropped === None
 
 -- | A declaration without a history, created under the previous release,
 -- moves its feed onto a log of any size.
@@ -143,17 +165,18 @@ testAdvanceFromDevNet = do
   stored <- queryContractId observer newCid
   stored === Some next
 
--- | A 0.2.0 declaration extends into a log and stays active (an observer was dropped).
+-- | A 0.2.0 declaration extends into a log through this release, which
+-- archives it.
 testExtendFromDevNet : Script ()
 testExtendFromDevNet = do
   publisher <- allocateParty "Publisher"
   observer <- allocateParty "Observer"
   (current, upgraded) <- createDevNet publisher [observer]
-  let next = (following upgraded current 3) with observers = []
+  let next = following upgraded current 3
   newCid <- submit publisher do exerciseCmd current Current.CadfDeclaration_Extend with next
-  kept <- queryContractId observer current
-  assertMsg "the extended declaration stays active" (isSome kept)
-  stored <- queryContractId publisher newCid
+  gone <- queryContractId observer current
+  gone === None
+  stored <- queryContractId observer newCid
   stored === Some next
 
 -- | A 0.2.0 declaration the log took over is archived through this release.

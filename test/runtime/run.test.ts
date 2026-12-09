@@ -608,12 +608,12 @@ describe("feed job: a correction that hits an infrastructure error", () => {
     const ledger = h.env.ctx.adapters.ledger;
     let down = true;
     h.env.ctx.adapters.ledger = ledgerWith(ledger, {
-      advanceDeclaration: async (current, next, commandId, choice) => {
+      advanceDeclaration: async (current, next, commandId) => {
         if (next.supersedes !== null && down) {
           down = false;
           throw new Error("ledger timeout");
         }
-        return ledger.advanceDeclaration(current, next, commandId, choice);
+        return ledger.advanceDeclaration(current, next, commandId);
       },
     });
     status = "pending";
@@ -643,12 +643,12 @@ describe("feed job: a correction that holds the log entry", () => {
     const ledger = h.env.ctx.adapters.ledger;
     let armed = true;
     h.env.ctx.adapters.ledger = ledgerWith(ledger, {
-      advanceDeclaration: async (current, next, commandId, choice) => {
+      advanceDeclaration: async (current, next, commandId) => {
         if (next.supersedes !== null && armed) {
           armed = false;
           throw error;
         }
-        return ledger.advanceDeclaration(current, next, commandId, choice);
+        return ledger.advanceDeclaration(current, next, commandId);
       },
     });
   }
@@ -851,7 +851,8 @@ describe("feed job over a store without incompleteDates", () => {
       return load(k);
     };
     await runJob(h.deps, new Date("2026-06-25T00:30:00Z"));
-    expect(read).toEqual(["2026-06-23", "2026-06-24"]);
+    // The two days, then 06-23 again as the head 06-24 follows.
+    expect(read).toEqual(["2026-06-23", "2026-06-24", "2026-06-23"]);
   }, 60_000);
 });
 

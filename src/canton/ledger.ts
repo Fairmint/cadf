@@ -4,10 +4,11 @@
  * generated bindings), as the publisher party. The caller resolves that party
  * and its ledger credentials from its own configuration. A declaration is
  * created plainly (a feed's first, or one that keeps every declaration
- * active), from the current one through `CadfDeclaration_Advance` or
- * `CadfDeclaration_Extend`, and a declaration the log has taken over is
- * archived. Every command prefers the newest `cadf-declaration` release, the
- * first whose template has `history` and both choices.
+ * active), from the head through `CadfDeclaration_Advance`, or as a copy of
+ * the head with other observers through `CadfDeclaration_ChangeObservers`,
+ * and a declaration the log has taken over is archived. Every command prefers
+ * the newest `cadf-declaration` release (`CADF_DECLARATION_PACKAGE_ID`), so it
+ * never runs an older release's choices.
  *
  * Idempotent by command id, which the ledger alone cannot guarantee: command
  * deduplication lasts only for the participant's deduplication period, and a
@@ -18,8 +19,9 @@
  * command id, whatever its arguments; a duplicate-command rejection, and an
  * advance rejected because the current declaration is no longer active (an
  * earlier attempt consumed it), are recovered the same way. One created by
- * this command id with other arguments, one whose update cannot be read, or
- * one with these arguments created by another command is an error, never a
+ * this command id with other arguments, one whose update cannot be read, one
+ * with these arguments created by another command, or one created by another
+ * command that already follows the current declaration is an error, never a
  * second create. The current declaration and the ones a correction
  * supersedes (directly or through earlier corrections) existed before the
  * command and are never read, so a declaration anchors after the participant
@@ -49,16 +51,23 @@ import type {
 /** Template id by package name: resolves to whichever vetted version of `cadf-declaration`. */
 export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
 
+const NEWEST_RELEASE = DECLARATION_RELEASES[
+  DECLARATION_RELEASES.length - 1
+] as (typeof DECLARATION_RELEASES)[number];
+
 /**
  * The package every command prefers (`packageIdSelectionPreference`): the
- * newest release. An older one has no `history` or no `CadfDeclaration_Extend`.
+ * newest release. Pinning it keeps a command off an older release's choices
+ * while that release stays vetted (0.4.0's `CadfDeclaration_Extend` kept the
+ * declaration active).
  */
-export const CADF_DECLARATION_PACKAGE_ID = (
-  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as { packageId: string }
-).packageId;
+export const CADF_DECLARATION_PACKAGE_ID = NEWEST_RELEASE.packageId;
 
 /** The choices the client exercises on a declaration. */
-export type DeclarationChoice = "CadfDeclaration_Advance" | "CadfDeclaration_Extend" | "Archive";
+export type DeclarationChoice =
+  | "CadfDeclaration_Advance"
+  | "CadfDeclaration_ChangeObservers"
+  | "Archive";
 
 /** One Ledger JSON API v2 command of the client. */
 export type DeclarationCommand =
@@ -68,7 +77,10 @@ export type DeclarationCommand =
         templateId: string;
         contractId: string;
         choice: DeclarationChoice;
-        choiceArgument: { next: CreateArguments } | Record<string, never>;
+        choiceArgument:
+          | { next: CreateArguments }
+          | { newObservers: string[] }
+          | Record<string, never>;
       };
     };
 
@@ -412,7 +424,6 @@ export class CantonDeclarationLedger implements LedgerClient {
     current: string,
     next: DeclarationArgs,
     commandId: string,
-    choice: "advance" | "extend",
   ): Promise<DeclarationRef> {
     const expected = createArguments(this.options.publisherParty, next);
     if (expected.history?.previous !== current) {
@@ -423,8 +434,45 @@ export class CantonDeclarationLedger implements LedgerClient {
         ExerciseCommand: {
           templateId: CADF_DECLARATION_TEMPLATE_ID,
           contractId: current,
-          choice: choice === "advance" ? "CadfDeclaration_Advance" : "CadfDeclaration_Extend",
+          choice: "CadfDeclaration_Advance",
           choiceArgument: { next: expected },
+        },
+      },
+      expected,
+      commandId,
+      current,
+    );
+  }
+
+  async changeObservers(
+    current: string,
+    declaration: DeclarationArgs,
+    observers: readonly string[],
+    commandId: string,
+  ): Promise<DeclarationRef> {
+    if (!NEWEST_RELEASE.changeObservers) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: cadf-declaration ${NEWEST_RELEASE.version} has no CadfDeclaration_ChangeObservers; observer changes need a newer release`,
+      );
+    }
+    const publisher = this.options.publisherParty;
+    const before = createArguments(publisher, declaration);
+    const held = activeEventsOf(await this.readActive()).find((e) => e.contractId === current);
+    // The copy is the ledger's declaration with other observers: one it holds otherwise
+    // would be created and then not recognized.
+    if (held && !argumentsMatch(held.createArgument, before)) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: declaration ${current} is not the declaration given`,
+      );
+    }
+    const expected = createArguments(publisher, { ...declaration, observers: [...observers] });
+    return this.write(
+      {
+        ExerciseCommand: {
+          templateId: CADF_DECLARATION_TEMPLATE_ID,
+          contractId: current,
+          choice: "CadfDeclaration_ChangeObservers",
+          choiceArgument: { newObservers: [...observers] },
         },
       },
       expected,
@@ -542,8 +590,10 @@ export class CantonDeclarationLedger implements LedgerClient {
    * naming `current` as previous) has its update read. One created by
    * `commandId` with other arguments is an error, so a retry past the
    * deduplication period never creates a second declaration; so is one whose
-   * update cannot be read, and one with these arguments created by another
-   * command. `current`, the ancestors of `expected` (the chain its
+   * update cannot be read, one with these arguments created by another
+   * command, and one created by another command that names `current` as
+   * previous: `current` already has its successor, and another would fork
+   * the log. `current`, the ancestors of `expected` (the chain its
    * `supersedes` names) and, when `expected` has a history, every declaration
    * whose log ends before its entry existed before this command and may have
    * been pruned,
@@ -563,9 +613,10 @@ export class CantonDeclarationLedger implements LedgerClient {
     });
     const earlier = ancestorsOf(expected.supersedes, candidates);
     if (current !== null) earlier.add(current);
-    // The supersedes chain breaks at an archived revision, so an older revision kept active
-    // (by Extend, or a legacy declaration) is recognized by its log: this command creates
-    // exactly the entry at expected.history.size, and a declaration below it is earlier.
+    // The supersedes chain breaks at an archived revision, so an older revision still active
+    // (a legacy declaration, or a head an earlier version extended) is recognized by its log:
+    // this command creates exactly the entry at expected.history.size, and a declaration below
+    // it is earlier.
     for (const e of candidates)
       if (typeof e.contractId === "string" && precedesEntry(argumentOf(e).history, expected))
         earlier.add(e.contractId);
@@ -603,6 +654,11 @@ export class CantonDeclarationLedger implements LedgerClient {
         if (matches) return refFrom(tx, expected);
         throw new LedgerAnchorError(
           `command ${commandId} already created declaration ${String(event.contractId)} with different arguments`,
+        );
+      }
+      if (current !== null && historyOf(argumentOf(event).history)?.previous === current) {
+        throw new LedgerAnchorError(
+          `declaration ${String(event.contractId)}, created by another command, already follows ${current}; command ${commandId} would fork the log`,
         );
       }
       if (matches) unconfirmedMatch = true;

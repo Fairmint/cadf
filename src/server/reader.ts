@@ -55,14 +55,21 @@ export interface PublishedLogEntry {
   date: string;
   revision: number;
   merkleRoot: string;
+  /** The declaration that anchored the snapshot. */
   contractId: string;
+  /** The declarations that replaced it through observer changes, oldest first. */
+  observerChanges?: string[];
   /** The declaration's `history` as created; null for one created before the feed had a log. */
   history: DeclarationHistory | null;
-  /** False once the publisher advanced past the declaration or archived it. */
+  /** False once the publisher advanced past the entry's newest declaration or archived it. */
   active: boolean;
 }
 
-/** The ledger details of the head (the last entry's declaration) that its entry does not hold. */
+/**
+ * The ledger details of the head (the last entry's newest declaration: its
+ * last observer change, else the one that anchored it) that its entry does
+ * not hold.
+ */
 export interface PublishedLogHead {
   updateId: string;
   recordTime: string;

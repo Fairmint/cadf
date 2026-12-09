@@ -113,21 +113,29 @@ export function publishedLogOf(
       revision: r.key.revision,
       merkleRoot: r.merkle_root,
       contractId: r.contract_id,
+      ...(r.observer_changes.length > 0
+        ? { observerChanges: r.observer_changes.map((c) => c.contract_id) }
+        : {}),
       history: r.history,
       // The successor that archived it is not published yet: the served log still ends here.
       active: r === last ? true : r.active,
     };
   });
+  // After an observer change the head is the copy, with its own create and observers.
+  const change = last.observer_changes.at(-1);
+  const created = change ?? anchor;
+  const observers =
+    change?.observers ?? (state.log?.history === "log" ? state.log.observers : null);
   return {
     entries,
     head: {
-      updateId: anchor.update_id,
-      recordTime: anchor.record_time,
+      updateId: created.update_id,
+      recordTime: created.record_time,
       mode: anchor.mode,
-      createdEventBlob: anchor.created_event_blob,
-      templateId: anchor.template_id ?? null,
-      synchronizerId: anchor.synchronizer_id ?? null,
-      ...(state.log?.history === "log" ? { observers: state.log.observers } : {}),
+      createdEventBlob: created.created_event_blob,
+      templateId: created.template_id ?? null,
+      synchronizerId: created.synchronizer_id ?? null,
+      ...(observers ? { observers } : {}),
     },
   };
 }

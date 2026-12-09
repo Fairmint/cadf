@@ -11,7 +11,7 @@
 # - The DAR upgrades the previous release (smart contract upgrade): that
 #   release is rebuilt from its source commit, must match its row in
 #   daml/README.md, `dpm upgrade-check --both` must pass, and a declaration
-#   created under it must advance and extend through this one
+#   created under it must advance, extend and change observers through this one
 #   (daml/upgrade-test). The release DevNet's declarations were created with
 #   (DEVNET_DAML_VERSION) gets the same checks, since a participant that never
 #   vetted the releases between them upgrades straight to this one. Bump
@@ -41,8 +41,8 @@ env:
   # Keep in step with sdk-version in daml/daml.yaml and daml/test/daml.yaml.
   DAML_SDK_VERSION: 3.4.11
   # The release this version must upgrade, and a commit whose daml/ builds it.
-  PREVIOUS_DAML_VERSION: 0.3.0
-  PREVIOUS_DAML_COMMIT: a9e0bb5db5d733206e27a814a18e6c4060b4bd79
+  PREVIOUS_DAML_VERSION: 0.4.0
+  PREVIOUS_DAML_COMMIT: d428c760680b7f20fd75e4631a0395a5ec00f8c9
   # The release every DevNet declaration was created under (0.3.0 was never vetted).
   DEVNET_DAML_VERSION: 0.2.0
   DEVNET_DAML_COMMIT: 31471ff68d113937b69d65dcd013f339a7f6fe40
@@ -136,7 +136,7 @@ jobs:
           echo "EARLIER_DARS=$earlier" >> "$GITHUB_ENV"
 
       # upgrade-check compares the packages; this runs one. Declarations created under the previous
-      # release and DevNet's are advanced, extended and archived through this one (daml/upgrade-test).
+      # release and DevNet's are advanced, extended, given new observers and archived through this one (daml/upgrade-test).
       # dpm builds a package inside daml/multi-package.yaml's tree only if that file lists it, so build
       # it in a directory of its own.
       - name: Advance and extend declarations created under earlier releases

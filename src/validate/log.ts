@@ -47,6 +47,24 @@ function sizeOf(text: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+/**
+ * The newest declaration of a log entry: its last observer change, else the
+ * one that anchored it (SPEC.md section 6). The head is the last entry's; a
+ * declaration that follows an entry names this one as `previous`.
+ */
+export function newestDeclarationOf(
+  entry: Pick<LogDocumentEntry, "contract_id" | "observer_changes">,
+): string {
+  return entry.observer_changes?.at(-1) ?? entry.contract_id;
+}
+
+/** Every declaration of a log entry: the one that anchored it, then its observer changes. */
+export function declarationsOf(
+  entry: Pick<LogDocumentEntry, "contract_id" | "observer_changes">,
+): string[] {
+  return [entry.contract_id, ...(entry.observer_changes ?? [])];
+}
+
 function entryOf(feedId: string, e: Pick<LogDocumentEntry, "as_of" | "revision" | "merkle_root">) {
   return { feedId, asOf: e.as_of, revision: e.revision, merkleRoot: e.merkle_root };
 }
@@ -129,10 +147,11 @@ export interface LogDocumentCheck {
 /**
  * VERIFY "Check the log" step 2 for a schema-valid log document of
  * `feedId`: the entries are numbered 0, 1, ... and there are
- * `head.history.size` of them, their log rebuilds to `head.history.root`,
- * and the last entry is the head, active, whose `previous` is the entry
- * before. With `discovery`, the publisher and network are its own. The log
- * is returned only when every check passed.
+ * `head.history.size` of them, no declaration is listed twice, their log
+ * rebuilds to `head.history.root`, and the last entry's newest declaration
+ * is the head, active, whose `previous` is the newest declaration of the
+ * entry before. With `discovery`, the publisher and network are its own. The
+ * log is returned only when every check passed.
  */
 export function verifyLogDocument(
   doc: LogDocument,
@@ -153,14 +172,20 @@ export function verifyLogDocument(
   const seen = new Set<string>();
   for (const [i, e] of entries.entries()) {
     if (e.log_index !== String(i)) errors.push(`entry ${i} has log_index ${e.log_index}`);
-    if (seen.has(e.contract_id)) errors.push(`declaration ${e.contract_id} has two entries`);
-    seen.add(e.contract_id);
+    for (const id of declarationsOf(e)) {
+      if (seen.has(id)) errors.push(`declaration ${id} is listed twice`);
+      seen.add(id);
+    }
   }
   const last = entries[entries.length - 1];
-  if (last && (last.contract_id !== head.contract_id || last.merkle_root !== head.merkle_root))
+  if (
+    last &&
+    (newestDeclarationOf(last) !== head.contract_id || last.merkle_root !== head.merkle_root)
+  )
     errors.push("the last entry is not the head");
   if (last && !last.active) errors.push("the head's entry is not marked active");
-  const before = entries[entries.length - 2]?.contract_id ?? null;
+  const beforeEntry = entries[entries.length - 2];
+  const before = beforeEntry ? newestDeclarationOf(beforeEntry) : null;
   if (head.history.previous !== before)
     errors.push(
       `head.history.previous is ${head.history.previous ?? "null"}; the entry before the head is ${before ?? "none"}`,
@@ -412,7 +437,8 @@ function historyErrors(
     errors.push(`history.size is ${h.size}; log_index ${index} makes it ${size}`);
   else if (h.root !== log.rootAt(size))
     errors.push(`history.root is not the root of the log's first ${entryCount(size)}`);
-  const previous = log.entries[index - 1]?.contract_id ?? null;
+  const entryBefore = log.entries[index - 1];
+  const previous = entryBefore ? newestDeclarationOf(entryBefore) : null;
   if (h.previous !== previous)
     errors.push(
       `history.previous is ${h.previous ?? "null"}; the entry before is ${previous ?? "none"}`,

@@ -440,21 +440,41 @@ describe("the log route", () => {
 
   it("answers 404 for a feed that keeps every declaration active, or has no head yet", async () => {
     const feed = await historyFeed({ through: "2026-12-28" });
-    const keepActive: FeedServerContext = {
-      ...feed.context,
-      config: { ...feed.context.config, history: "keep-active" },
-    };
-    const refused = await get(keepActive, `/${feed.feedId}/log`);
-    expect(refused.status).toBe(404);
-    expect(JSON.parse(refused.body)).toMatchObject({ error: "log_not_found" });
-
     const noHead: FeedServerContext = {
       ...feed.context,
       reader: withLog(feed.context.reader, () => null),
     };
+    const keepActive: FeedServerContext = {
+      ...noHead,
+      config: { ...noHead.config, history: "keep-active" },
+    };
+    const refused = await get(keepActive, `/${feed.feedId}/log`);
+    expect(refused.status).toBe(404);
+    expect(JSON.parse(refused.body)).toMatchObject({
+      error: "log_not_found",
+      message: expect.stringMatching(/keeps every declaration active/),
+    });
     const empty = await get(noHead, `/${feed.feedId}/log`);
     expect(empty.status).toBe(404);
-    expect(JSON.parse(empty.body)).toMatchObject({ error: "log_not_found" });
+    expect(JSON.parse(empty.body)).toMatchObject({
+      error: "log_not_found",
+      message: expect.stringMatching(/has no log head yet/),
+    });
+  });
+
+  it("serves the log of a feed configured to keep every declaration active once it has one", async () => {
+    const feed = await historyFeed({ through: "2026-12-28" });
+    const keepActive: FeedServerContext = {
+      ...feed.context,
+      config: { ...feed.context.config, history: "keep-active" },
+    };
+    const served = await get(keepActive, `/${feed.feedId}/log`);
+    expect(served.status).toBe(200);
+    const archive = await getJson<ArchiveDocument>(
+      keepActive,
+      `/${feed.feedId}/archive/2026-12-28`,
+    );
+    expect(archive.snapshots[0]?.declaration).toHaveProperty("log_index");
   });
 
   it("answers 503 for a log that does not rebuild to its head's root", async () => {
@@ -516,8 +536,23 @@ describe("discovery and the archive of a feed with a log", () => {
     });
     expect(d.declaration_template.package_id).toBe(DECLARATION_PACKAGE_ID);
 
+    // A feed never returns to keep active: a log head overrides the configuration.
+    const configured = { ...feed.context.config, history: "keep-active" as const };
+    const withLogHead = await getJson<DiscoveryDocument>(
+      { ...feed.context, config: configured },
+      "/.well-known/canton-asset-feed.json",
+    );
+    expect(withLogHead.feeds[0]).toMatchObject({
+      history: "log",
+      log_url: `${BASE_URL}/${feed.feedId}/log`,
+    });
+
     const keepActive = await getJson<DiscoveryDocument>(
-      { ...feed.context, config: { ...feed.context.config, history: "keep-active" } },
+      {
+        ...feed.context,
+        config: configured,
+        reader: withLog(feed.context.reader, () => null),
+      },
       "/.well-known/canton-asset-feed.json",
     );
     expect(schemaProblems("discovery", keepActive)).toEqual([]);

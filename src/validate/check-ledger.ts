@@ -24,7 +24,12 @@ import {
   type DeclarationLookup,
   declarationMatchErrors,
 } from "./ledger.js";
-import { type FeedLog, recordedHeadErrors, unservedEntryErrors } from "./log.js";
+import {
+  type FeedLog,
+  newestDeclarationOf,
+  recordedHeadErrors,
+  unservedEntryErrors,
+} from "./log.js";
 import type { DeclarationEntry, Session } from "./session.js";
 
 export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Promise<void> {
@@ -181,7 +186,9 @@ async function checkLoggedDeclaration(
     );
     return;
   }
-  const listedActive = log.entries.find((e) => e.contract_id === cid)?.active ?? false;
+  // An observer change replaced the declaration of an entry that lists one: it is not active.
+  const logged = log.entries.find((e) => e.contract_id === cid);
+  const listedActive = logged?.active === true && newestDeclarationOf(logged) === cid;
   if (!listedActive && !fetcher.readsArchived) {
     reportCovered(s, cid, entry, head);
     return;
@@ -206,10 +213,11 @@ async function checkLoggedDeclaration(
     return;
   }
   // Not active (the head may also have moved on since the log was read): the log commits to it, so
-  // the snapshot is covered. Archiving a declaration the log lists as active (a dropped observer's
-  // last one) is allowed, but the log document then misstates the ledger. `not_found` may be
-  // pruning or visibility, so only an archived or rejected lookup is reported; a rejection also
-  // covers a mismatch, so it leaves the state unconfirmable rather than archived.
+  // the snapshot is covered. A declaration the log lists as active but the ledger reports archived
+  // (one from before the log, archived since) is allowed, but the log document then misstates the
+  // ledger. `not_found` may be pruning or visibility, so only an archived or rejected lookup is
+  // reported; a rejection also covers a mismatch, so it leaves the state unconfirmable rather than
+  // archived.
   if (listedActive && lookup.status === "archived")
     s.r.warn(
       "ledger",

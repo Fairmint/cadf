@@ -300,7 +300,14 @@ export interface LogDocumentEntry {
   as_of: string;
   revision: string;
   merkle_root: string;
+  /** The declaration that anchored the entry's snapshot. */
   contract_id: string;
+  /**
+   * The declarations that replaced it through observer changes, oldest
+   * first (SPEC.md 6); absent when none did.
+   */
+  observer_changes?: string[];
+  /** Whether the entry's newest declaration (the last observer change, else `contract_id`) is active. */
   active: boolean;
 }
 

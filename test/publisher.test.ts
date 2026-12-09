@@ -875,8 +875,9 @@ describe("runThrough over a store without incompleteDates", () => {
     expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
     reads = 0;
     expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
-    expect(reads).toBe(12);
-    // With incompleteDates, only the two new days are read.
+    // Every day, and the head each new snapshot follows (for its observers).
+    expect(reads).toBe(14);
+    // With incompleteDates, only the two new days and their heads are read.
     const fastStore = fast.store;
     let fastReads = 0;
     const load = fastStore.loadSnapshot.bind(fastStore);
@@ -885,6 +886,6 @@ describe("runThrough over a store without incompleteDates", () => {
       return load(k);
     };
     expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
-    expect(fastReads).toBe(2);
+    expect(fastReads).toBe(4);
   });
 });

@@ -272,9 +272,10 @@ export interface CommitOutput {
 
 /**
  * How a declaration enters the feed's log: `create` for a feed's first
- * declaration, `advance` (consuming `CadfDeclaration_Advance`) or `extend`
- * (non-consuming `CadfDeclaration_Extend`, when a full-mode feed drops an
- * observer) from the declaration before it.
+ * declaration, `advance` (`CadfDeclaration_Advance`, which archives the head)
+ * for every later one. `extend` is only in a plan saved by `@fairmint/cadf`
+ * 0.10, which kept the head active; such a snapshot is refused at its anchor
+ * step (finish it with 0.10 before upgrading).
  */
 export type LogAction = "create" | "advance" | "extend";
 
@@ -292,13 +293,12 @@ export type LogOutput =
       /** The `history` the declaration is created with (its entry is the last). */
       declaration_history: DeclarationHistory;
       action: LogAction;
-      /** The declaration's observers, which the next declaration's action is decided against. */
-      observers: string[];
       /**
-       * The publication mode `action` was decided under; the snapshot is
-       * anchored only in this mode.
+       * The declaration's observers: the head's, which an advance keeps
+       * (observers change only through `changeObservers`), or the configured
+       * ones for a feed's first declaration.
        */
-      mode: PublicationMode;
+      observers: string[];
     };
 
 export interface DeclarationRef {
@@ -366,6 +366,15 @@ export type SnapshotState = {
   log_index?: number;
 } & Partial<StepOutputs>;
 
+/**
+ * A declaration that replaced the head through `CadfDeclaration_ChangeObservers`:
+ * the same snapshot and history, other observers, no log entry.
+ */
+export interface ObserverChange extends DeclarationRef {
+  command_id: string;
+  observers: string[];
+}
+
 /** One entry of a feed's log as the store holds it (`Store.loadLog`). */
 export interface LogRecord {
   log_index: number;
@@ -376,7 +385,13 @@ export interface LogRecord {
   contract_id: string | null;
   /** The declaration's `history` as created; null for one created without (before the log). */
   history: DeclarationHistory | null;
-  /** True while the declaration is anchored and the publisher has not archived or advanced past it. */
+  /** The declarations that replaced it through observer changes, oldest first. */
+  observer_changes: ObserverChange[];
+  /**
+   * True while its newest declaration (the last observer change, else
+   * `contract_id`) is anchored and the publisher has not archived or
+   * advanced past it.
+   */
   active: boolean;
 }
 
@@ -460,10 +475,24 @@ export interface Store {
   loadLog(feedId: string): Promise<LogRecord[]>;
   /**
    * Records that these declarations are no longer active: the publisher
-   * advanced past them or archived them. Idempotent; ids the log does not
-   * hold are ignored.
+   * advanced past them or archived them. An id is an entry's newest
+   * declaration (`contract_id`, or its last observer change). Idempotent; ids
+   * the log does not hold are ignored.
    */
   markArchived(feedId: string, contractIds: readonly string[]): Promise<void>;
+  /**
+   * Appends `change` to the observer changes of the log entry at `logIndex`,
+   * whose newest declaration `replaced` it replaced: that declaration is no
+   * longer active, the change is. Saving the same change again is a no-op;
+   * the store must refuse (throw) a change of an entry whose newest
+   * declaration is not `replaced`.
+   */
+  saveObserverChange(
+    feedId: string,
+    logIndex: number,
+    replaced: string,
+    change: ObserverChange,
+  ): Promise<void>;
   /**
    * Every snapshot of the feed whose anchor step is saved, in any order. Read
    * only when a feed starts its log, to enter its earlier snapshots into it.
@@ -513,15 +542,27 @@ export interface ActiveDeclaration {
 export interface LedgerClient {
   createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef>;
   /**
-   * Creates `next` from the active declaration `current`, through
-   * `CadfDeclaration_Advance` (archives `current` in the same transaction) or
-   * `CadfDeclaration_Extend` (keeps it active).
+   * Creates `next` from the active declaration `current` through
+   * `CadfDeclaration_Advance`, which archives `current` in the same
+   * transaction. `next` has `current`'s observers.
    */
   advanceDeclaration(
     current: string,
     next: DeclarationArgs,
     commandId: string,
-    choice: "advance" | "extend",
+  ): Promise<DeclarationRef>;
+  /**
+   * Replaces the active declaration `current`, whose arguments are
+   * `declaration`, with a copy whose observers are `observers`, through
+   * `CadfDeclaration_ChangeObservers` (cadf-declaration 0.5.0 and later), in
+   * a transaction of its own. The change either removes observers or adds
+   * them.
+   */
+  changeObservers(
+    current: string,
+    declaration: DeclarationArgs,
+    observers: readonly string[],
+    commandId: string,
   ): Promise<DeclarationRef>;
   /** Archives a declaration. A declaration that is no longer active is left as it is. */
   archiveDeclaration(contractId: string, commandId: string): Promise<void>;
@@ -547,7 +588,11 @@ export interface PublisherConfig {
   padToTreeSize: number;
   /** The URL a methodology version is served at (`feedUrls(base, feedId).methodology`). */
   methodologyUrl: (name: string) => string;
-  /** Observer parties of each declaration, resolved from configuration. Default none. */
+  /**
+   * Observer parties of the feed's declarations, resolved from configuration.
+   * Default none. In a feed with a log, a change reaches the head through
+   * observer changes before the next snapshot is planned (`changeObservers`).
+   */
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
   feedStart?: string;
