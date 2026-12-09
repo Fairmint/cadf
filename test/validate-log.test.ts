@@ -535,6 +535,11 @@ describe("observer changes in the log", () => {
       declaration: copy,
     };
     expect(forkErrors(log, [listed])).toEqual([]);
+    // The declaration the copy replaced is consumed: active beside it, it was created again.
+    const original = { ...copy, history: h3 };
+    expect(forkErrors(log, [{ ...listed, contract_id: cid(3), declaration: original }])).toEqual([
+      expect.stringMatching(/^fork: active declaration 00c+3 is active, but an observer change/),
+    ]);
     // A copy the log does not list is a fork, whatever it holds.
     expect(forkErrors(log, [{ ...listed, contract_id: oc("stray") }])).toEqual([
       expect.stringMatching(/^fork: active declaration 00stray/),

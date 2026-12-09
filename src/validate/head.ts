@@ -15,7 +15,7 @@ import {
   type LedgerDeclaration,
   type ListedDeclaration,
 } from "./ledger.js";
-import { declarationsOf, type FeedLog } from "./log.js";
+import { declarationsOf, type FeedLog, newestDeclarationOf } from "./log.js";
 
 export type HeadCheck =
   | {
@@ -125,9 +125,9 @@ export function notReadable(lookup: DeclarationLookup): string {
 
 /**
  * VERIFY route A step 4: every active declaration of the feed other than the
- * head is in the head's log. One with a history is a declaration of its own
- * entry and its log is a prefix of the head's (a declaration the publisher
- * has yet to archive); one without is a declaration from before the feed
+ * head is in the head's log. One with a history is the newest declaration of
+ * its own entry and its log is a prefix of the head's (a head a 0.4.0 extend
+ * left active, which the publisher has yet to archive); one without is a declaration from before the feed
  * moved to a log, with an entry committing its root, `as_of` and revision.
  * Anything else forks the log.
  */
@@ -142,9 +142,15 @@ export function forkErrors(log: FeedLog, listed: readonly ListedDeclaration[]): 
       l.contract_id === log.head.contract_id
     )
       continue;
-    errors.push(
-      ...prefixErrors(log, l.contract_id, x, `fork: active declaration ${l.contract_id}`),
-    );
+    const which = `fork: active declaration ${l.contract_id}`;
+    errors.push(...prefixErrors(log, l.contract_id, x, which));
+    // An observer change consumes the declaration it replaces, so one still active beside its copy
+    // was created again directly: two declarations of one entry are active.
+    const entry = log.entries.find((e) => declarationsOf(e).includes(l.contract_id));
+    if (x.history !== null && entry && newestDeclarationOf(entry) !== l.contract_id)
+      errors.push(
+        `${which} is active, but an observer change replaced it with ${newestDeclarationOf(entry)}`,
+      );
   }
   return errors;
 }
@@ -216,7 +222,7 @@ export function entryMatchErrors(
     if (!corrected)
       errors.push(`${which} corrects ${corrects}, which has no entry in the head's log`);
     else if (
-      corrected.as_of !== entry.as_of ||
+      !sameInstant(corrected.as_of, entry.as_of) ||
       Number(corrected.revision) !== Number(entry.revision) - 1
     )
       errors.push(
