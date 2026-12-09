@@ -216,7 +216,7 @@ the ledger and active. That takes a party on Canton, in one of two ways
 | Notified of a new snapshot by | Its own ledger stream: each new declaration reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new date or revision is the signal |
 | Confirms by | Reading the head (`/v2/events/events-by-contract-id`), route A. It can read an archived declaration too, until its participant prunes it | Exercising `CadfDeclaration_Check` with the head's `created_event_blob` as a disclosed contract, route B. Only an active declaration passes: in a feed with a log, the head |
 | Costs | A read | One transaction per check (traffic); the publisher's participant sees who checked |
-| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.4.0, the package the check runs (pinned by package id) |
+| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.5.0, the package the check runs (pinned by package id) |
 | Reference tool | `cadf validate --ledger` | `cadf validate --ledger --disclosure` |
 
 In a feed with a log, one check of the head covers every snapshot: the head is active, and its log
@@ -252,13 +252,13 @@ compare it with the archived snapshot that names it, as
 [`demo/examples/canton-ledger.mjs`](../demo/examples/canton-ledger.mjs) does with
 `declarationMatchErrors`.
 
-Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.4.0,
+Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.5.0,
 Canton's routing refuses the check before submission, with `INVALID_PRESCRIBED_SYNCHRONIZER_ID`
 (when the feed serves `synchronizer_id`) or `NO_SYNCHRONIZER_FOR_SUBMISSION`, whose cause says
 some packages are not known to all informees: the feed cannot be checked by disclosure, only the
 publisher can change that, and `cadf validate --ledger --disclosure` reports the head as not
 checked rather than as a setup error. It recognizes that reason by Canton's message text; a routing
 refusal for any other reason is reported as a failed lookup. A checker whose own participant does not
-vet 0.4.0 gets the same refusal, so vet it before checking. The check also confirms the
+vet 0.5.0 gets the same refusal, so vet it before checking. The check also confirms the
 declaration's package only when the feed serves `template_id`; without it the validator fails the
 package check, and route A is the way to check.

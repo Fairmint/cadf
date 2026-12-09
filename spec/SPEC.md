@@ -275,7 +275,9 @@ leaves, so a path cannot be replayed for another position.
 A feed that keeps a log (section 6, History) has one log. It holds one entry
 per declaration the publisher creates for the feed, in creation order:
 every snapshot revision, corrections included, and each declaration of a
-snapshot split by audience (section 5.6, full mode). The entry of the
+snapshot split by audience (section 5.6, full mode). An observer change
+(section 6, Observer changes) adds no entry: it copies a declaration, log
+included, and a log rebuilt from Canton skips the copy. The entry of the
 declaration at `log_index` i is leaf i. A log has at least one entry.
 
 ```text
@@ -361,17 +363,21 @@ one: its `log_index` is `size - 1`.
 
 The template is `Cadf.Declaration:CadfDeclaration` in the Daml package
 `cadf-declaration`; section 15 lists every released version, and a
-validator accepts only those package ids. It has three choices:
+validator accepts only those package ids. It has four choices:
 `CadfDeclaration_Check` (since 0.2.0, nonconsuming), with which any party
 can confirm a declaration on the ledger through explicit disclosure;
 `CadfDeclaration_Advance` (since 0.3.0, consuming), which archives the
-declaration and creates the next one; and `CadfDeclaration_Extend` (since
-0.4.0, nonconsuming), which creates the next one and leaves the exercised
-one active. A publisher creates and exercises under 0.4.0.
+declaration and creates the next one; `CadfDeclaration_Extend` (since
+0.4.0), which under 0.4.0 created the next one and left the exercised one
+active, and since 0.5.0 archives it as the advance does; and
+`CadfDeclaration_ChangeObservers` (since 0.5.0, consuming), which replaces a
+declaration by a copy with other observers. A publisher creates and
+exercises under 0.5.0.
 
-The command that creates a declaration, directly or through either choice,
+The command that creates a declaration, directly or through a choice,
 MUST have a command id deterministic for (feed, date, revision), so a
-retried submission cannot create a second declaration. The reference
+retried submission cannot create a second declaration; an observer change's
+command id is deterministic for the declaration it replaces and the step. The reference
 library uses `cadf-<feed_id>-<date>-r<revision>`.
 
 **History.** Every anchored snapshot MUST stay confirmable on Canton for the
@@ -381,31 +387,46 @@ which discovery states (`history`, section 9.1):
 
 - **Log** (`log`, RECOMMENDED). Every declaration carries `history`. The
   feed's first declaration is created directly, with size 1 and no
-  `previous`. Every later one is created by exercising a choice on the
-  head, with `next` the new declaration, whose log is the head's log with
-  one entry more (section 5.7) and whose `previous` is the head:
-  - `CadfDeclaration_Advance` archives the head in the same transaction.
-    A consuming exercise shows `next`, items included, to the head's
-    observers, so a publisher advances only when every observer of the head
-    also observes `next`. Root mode carries no items, so a root-mode feed
-    always advances, and keeps one active declaration.
-  - When a full-mode feed drops an observer, the publisher exercises
-    `CadfDeclaration_Extend` instead and SHOULD leave the old head active, as
-    the last declaration the dropped observer observes: the one exception to
-    one active declaration per feed. The dropped observer sees nothing of
-    `next`, still confirms on Canton the snapshots it was shown, and sees no
-    later log. A publisher MAY archive the old head as a separate action of
-    the same transaction; the dropped observer then sees only the archive,
-    and once it is pruned can no longer confirm those snapshots on Canton.
+  `previous`; since 0.5.0 the ledger refuses any other declaration with a
+  history and no `previous`. Every later one is created by exercising
+  `CadfDeclaration_Advance` on the head, with `next` the new declaration,
+  whose log is the head's log with one entry more (section 5.7), whose
+  `previous` is the head and whose observers are the head's. The advance
+  archives the head in the same transaction, so a feed with a log has
+  exactly one active declaration.
 
   Each log MUST extend the one before it. A declaration MUST NOT be
   followed twice, and a publisher MUST NOT create a declaration with a
-  history other than the feed's first except through these choices on the
-  head: two declarations that follow one log are a fork, which a validator
-  fails. The ledger checks the link, the publisher, the feed and the size;
-  it does not check the log root, which validators rebuild (section 12).
+  history other than the feed's first except by advancing the head (or by
+  an observer change of it, below): two declarations that follow one log are a fork, which a validator
+  fails. The ledger checks the link, the publisher, the feed, the size and,
+  since 0.5.0, the observers, and lets one transaction only archive the
+  head; it does not check the log root, which validators rebuild (section
+  12), and cannot stop the publisher, its sole signatory, from creating a
+  declaration directly. Since 0.5.0 `CadfDeclaration_Extend` does what the
+  advance does; a head that a 0.4.0 extend left active beside its successor
+  is archived by the publisher.
 - **Keep active** (`keep-active`). Every declaration has no history and
   stays active for the life of the feed, as each one's own proof.
+
+**Observer changes.** An exercise shows its created contracts, items
+included, to the observers of the exercised declaration, so a declaration
+keeps its predecessor's observers, and observers change only through
+`CadfDeclaration_ChangeObservers` on the head, which archives it and
+creates a copy with the new observers, every other field unchanged,
+`history` included. A change either removes observers or adds them. A
+publisher that drops one observer and adds another first removes, then
+adds in a later transaction, both before the next declaration: the
+dropped observer sees the removal and nothing after it, not who joins and
+no later declaration. Once the removal is pruned it can confirm the
+snapshots it was shown only through what it recorded (below). The copy is
+the same snapshot under the same log and adds no entry (section 5.7); the
+next declaration names it as `previous`. Rebuilding from Canton, a
+declaration whose `history` equals that of the declaration it replaced is
+an observer change. A declaration without a history cannot change
+observers, so a feed's first declaration with a history keeps the
+observers of the declaration it advances; the reference publisher refuses
+to plan it otherwise.
 
 A publisher MUST NOT archive a declaration whose snapshot no active
 declaration commits to.
@@ -562,7 +583,7 @@ are created under). The pinned id does not exclude other releases: a
 publisher creates by package name, so after an upgrade its earlier
 declarations keep the release that created them, and a validator accepts
 any release section 15 lists as well as the pinned one. The reference
-publisher pins 0.4.0. A feed with `history` `log` also has `log_url`, the
+publisher pins 0.5.0. A feed with `history` `log` also has `log_url`, the
 URL of its log document (section 9.5); a feed that keeps every declaration
 active has none. Each `feed_id` and each signing key's `key_id` appears
 once in discovery: a reader MUST refuse a document that repeats one, and
@@ -666,8 +687,8 @@ A feed with a log serves its log document at its discovery `log_url`
 
 | Member | Meaning |
 | --- | --- |
-| `head` | The head: `contract_id`, `update_id`, `record_time`, `mode`, `merkle_root`, `history` (`size`, `root`, `previous`), `created_event_blob`, and when known `template_id`, `synchronizer_id` and `observers` (its observer parties) |
-| `entries` | One page of log entries in order, each `{ log_index, as_of, revision, merkle_root, contract_id, active }`: the entry's members (section 5.7), its declaration's contract id, and whether that declaration is still active |
+| `head` | The head, the last entry's newest declaration: `contract_id`, `update_id`, `record_time`, `mode`, `merkle_root`, `history` (`size`, `root`, `previous`), `created_event_blob`, and when known `template_id`, `synchronizer_id` and `observers` (its observer parties) |
+| `entries` | One page of log entries in order, each `{ log_index, as_of, revision, merkle_root, contract_id, active }` and, after an observer change, `observer_changes`: the entry's members (section 5.7), the contract id of the declaration that anchored it, whether the entry's newest declaration is still active, and the contract ids of its observer changes' copies, oldest first (section 6, Observer changes). The entry's newest declaration is its last copy, else the one that anchored it; the next entry's `previous` names it |
 | `next_start` | Present when more entries follow the page: the `start` of the next one |
 
 `GET <log_url>?start=<i>&limit=<n>` returns the head and the entries from
@@ -799,10 +820,10 @@ access to the publisher's records recomputes a value.
 | Correction ids | Same id with `:r<revision>`, `replaces` names the corrected id (3.1, 8) |
 | Numbers | Decimal strings everywhere; no JSON numbers in any document (1) |
 | Log entry | Canonical JSON of `as_of`, `feed_id`, `merkle_root`, `revision`, unsalted, leaf prefix 0x00 (5.7) |
-| Log scope | One log per feed, one entry per declaration in creation order, corrections and audience splits included (5.7) |
+| Log scope | One log per feed, one entry per declaration in creation order, corrections and audience splits included; observer changes add none (5.7) |
 | Consistency proof | RFC 9162 2.1.4, an unsided array of hashes; empty for equal sizes; size 0 invalid (5.7) |
 | Archiving | One active declaration per feed through `CadfDeclaration_Advance` (RECOMMENDED), or every declaration kept active; never archive a declaration no active one commits to (6) |
-| Dropped observer | A full-mode feed uses `CadfDeclaration_Extend` and keeps the old head active as that observer's last declaration (6) |
+| Observer changes | `CadfDeclaration_ChangeObservers` on the head before the next declaration: removals, then additions in a later transaction; the next declaration keeps the head's observers (6) |
 | Finding the head | Discovery `log_url`, then the log document's `head` (9.1, 9.5) |
 | Archive log proofs | Inclusion into the current head, served at request time; consistency from the previous declaration's log, fixed (9.4) |
 
@@ -823,7 +844,8 @@ package `cadf-declaration` (source in [Fairmint/cadf `daml/`](https://github.com
 `daml-prim` and `daml-stdlib`. Its `ensure` clause refuses a create unless
 `feedId` is non-empty, `methodologyHash` and `merkleRoot` are each 64 lowercase hexadecimal
 characters, `items` is empty in `Root` mode and non-empty in `Full` mode, and `history` is
-none or has a `size` of at least 1 and a `root` of 64 lowercase hexadecimal characters.
+none or has a `size` of at least 1 and a `root` of 64 lowercase hexadecimal characters, and since
+0.5.0 a `previous` when its `size` is more than 1.
 
 | Version | Daml SDK | LF target | DAR | SHA-256 | Package id |
 | --- | --- | --- | --- | --- | --- |
@@ -831,6 +853,7 @@ none or has a `size` of at least 1 and a `root` of 64 lowercase hexadecimal char
 | 0.2.0 | 3.4.11 | 2.1 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
 | 0.3.0 | 3.4.11 | 2.1 | `cadf-declaration-0.3.0.dar` | `190fcf59f6a62c13eb3607e4b355b381f7fe363709a2cb8de26e91007939b70b` | `61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7` |
 | 0.4.0 | 3.4.11 | 2.1 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
+| 0.5.0 | 3.4.11 | 2.1 | `cadf-declaration-0.5.0.dar` | TODO (from the release build) | TODO (from the release build) |
 
 0.3.0 was superseded by 0.4.0 before this text listed it: do not vet it. It is listed so that a
 validator recognizes a declaration created under it.
@@ -853,7 +876,7 @@ and changes nothing. A party that is not a stakeholder can see the contract only
 disclosure: it submits the exercise with the served `created_event_blob` (of the log document's
 head, or of the archive's declaration in a feed that keeps every declaration active; and, when
 served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed contract. The
-exercise pins the package id of the newest released version with the choice (0.4.0): a declaration
+exercise pins the package id of the newest released version with the choice (0.5.0): a declaration
 with a history cannot be exercised through 0.2.0, which has no such field. It names the template by
 package name and sends that package id as its package selection preference (the package-id template
 id in commands is deprecated in Canton 3.x). The choice that runs is then the released one above,
@@ -872,7 +895,10 @@ the pinned version; observers are not informees of a check.
 Version 0.3.0 adds the trailing optional field `history` (type `History`: `size : Int`,
 `root : Text`, `previous : Optional (ContractId CadfDeclaration)`), its `ensure` rule, and the
 consuming choice `CadfDeclaration_Advance`. Version 0.4.0 adds the nonconsuming choice
-`CadfDeclaration_Extend`. Both choices apply the same check:
+`CadfDeclaration_Extend`, which created `next` and left the declaration active. Version 0.5.0
+makes the extend archive the declaration in its body (an upgrade cannot change a choice's
+consumption), adds the observer check to `assertFollows`, and adds
+`CadfDeclaration_ChangeObservers`:
 
 ```daml
 choice CadfDeclaration_Advance : ContractId CadfDeclaration
@@ -889,21 +915,35 @@ nonconsuming choice CadfDeclaration_Extend : ContractId CadfDeclaration
   controller publisher
   do
     assertFollows self this next
+    archive self
     create next
+
+choice CadfDeclaration_ChangeObservers : ContractId CadfDeclaration
+  with
+    newObservers : [Party]
+  controller publisher
+  do
+    assertMsg "only a declaration with a history changes observers" (isSome history)
+    assertMsg "an observer change either removes observers or adds them"
+      (all (`elem` observers) newObservers || all (`elem` newObservers) observers)
+    create this with observers = newObservers
 ```
 
-`assertFollows` refuses a `next` with another publisher or feed, with no history, or whose
-`history.previous` is not the declaration exercised; when that declaration has a history, `next`'s
-`size` must be one more. A declaration without a history can be followed by a log of any size,
-which is how a feed moves to a log (section 6). The ledger checks nothing else: not the log root,
-and not that a feed has one chain, since the publisher as sole signatory can create a
-declaration with a history directly. Validators check both (section 12).
+`assertFollows` refuses a `next` with another publisher or feed, with no history, with other
+observers (since 0.5.0), or whose `history.previous` is not the declaration exercised; when that
+declaration has a history, `next`'s `size` must be one more. A declaration without a history can be
+followed by a log of any size, which is how a feed moves to a log (section 6). Since 0.5.0 every
+choice that follows a declaration archives it, so conflict detection lets it have one successor.
+The ledger checks nothing else: not the log root, and not that a feed has one chain, since the
+publisher as sole signatory can create a declaration with a history directly (Canton 3.x has no
+contract keys that could make a feed's head unique). Validators check both (section 12).
 
 The build is reproducible: `dpm build` of this source with the SDK above gives these bytes. A
 validator recognizes a declaration by these package ids and the template name. A publisher
 creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
-bindings. Each participant that hosts the publisher or an observer must vet 0.4.0 before the
+bindings. Each participant that hosts the publisher or an observer must vet 0.5.0 before the
 first declaration created or exercised under it: an observer is an informee of the advance that
 archives a declaration it observes and of the create of the next one. A publisher creates and
-exercises with 0.4.0 as its package selection preference, which is also the package a check
-names.
+exercises with 0.5.0 as its package selection preference, which is also the package a check
+names. While 0.4.0 stays vetted, a command that pins it runs its extend, which leaves the
+declaration active: once its feeds run on 0.5.0, a publisher unvets 0.4.0 and 0.3.0.

@@ -153,8 +153,9 @@ answer), so it leaves them out too. To see them, or a preview's values
 Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`. A
 durable `Store` must also make each `saveStep` an atomic insert-if-absent followed by a compare (one
 `INSERT ... ON CONFLICT DO NOTHING` and a read back, not a read then an insert), and each
-`appendLog` one atomic write that fails unless the log still has the size the writer read (see
-[History log](#history-log)). As a last guard, the publisher refuses to finish a snapshot whose
+`appendLog` one atomic write that fails unless the log still has the size the writer read, and
+each `saveObserverChange` one that fails unless the entry's newest declaration is still the one
+the change replaced (see [History log](#history-log)). As a last guard, the publisher refuses to finish a snapshot whose
 decision and computed values name different methodologies, which only overlapping runs produce,
 before anything is anchored.
 
@@ -241,8 +242,12 @@ declaration it advances from. So a reply lost after an advance is recovered: the
 is gone, and its successor shows the command id. The updates of the current declaration and of the
 declarations a correction supersedes are not read, so a declaration anchors after the participant
 pruned them. Any other candidate must still have a readable update, which holds within the
-deduplication or retry window. Every command prefers the newest `cadf-declaration` release
-(`CADF_DECLARATION_PACKAGE_ID`); the publisher's participant and every observer's must vet it.
+deduplication or retry window. A declaration that another command already created from the one
+being advanced stops the write: the current declaration has its successor, and another would fork
+the log. Every command prefers the newest `cadf-declaration` release
+(`CADF_DECLARATION_PACKAGE_ID`, the last entry of the release list); the publisher's participant
+and every observer's must vet it. Observer changes need 0.5.0: until its package id is in the
+list, `CantonDeclarationLedger.changeObservers` refuses them.
 
 ## History log
 
@@ -253,19 +258,27 @@ included, in the order they were anchored.
 
 - A feed's first declaration is a plain create with a log of one entry.
 - Every later declaration exercises `CadfDeclaration_Advance` on the current one, which archives it
-  and creates the next in one transaction. A full-mode feed that drops an observer exercises
-  `CadfDeclaration_Extend` instead and leaves the current declaration active, the last one that
-  observer sees.
+  and creates the next in one transaction, with the current one's observers.
+- When `PublisherConfig.observers` changes, the next snapshot's `log` step first changes the head's
+  observers (`CadfDeclaration_ChangeObservers`): one command removes the dropped observers, a
+  later one adds the new ones, so a dropped observer sees nothing after its removal. Each change
+  has a command id fixed by the declaration it replaces
+  (`cadf-<feed_id>-observers-<remove|add>-<contract id prefix>`) and is saved with
+  `Store.saveObserverChange`, so an interrupted run resumes it. The copy adds no log entry; the log
+  document lists it in the entry's `observer_changes`.
 - A feed whose declarations predate the log (they have no `history`) moves into one on its next
   snapshot: the log takes every earlier snapshot in anchoring order (anchor record time, then
   `as_of`, then revision), the new declaration advances the newest of them, and the others are
   then archived, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). A
-  full-mode one whose observers the new declaration lacks stays active.
+  declaration without a history cannot change observers, so the run refuses to plan the move
+  unless the configured observers are those of the newest earlier declaration: move with them,
+  then change them. Any other earlier declaration still active, such as a head a 0.4.0 extend
+  left active, is archived the same way, so the feed keeps exactly one.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
-is submitted, so a resumed run sends the same command. The step records the publication mode it was
-planned in (its action depends on it), and a run in another mode refuses to anchor it: finish the
-snapshot in that mode, then change it. The log has one writer per feed:
+is submitted, so a resumed run sends the same command. A snapshot that `@fairmint/cadf` 0.10
+planned to extend the head is refused at anchoring: finish it with 0.10. The log has one writer
+per feed:
 `Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
 an earlier one holds a position it has not anchored. A correction left unfinished with its position
 reserved therefore runs before any later day.
@@ -273,13 +286,14 @@ reserved therefore runs before any later day.
 `"keep-active"` keeps every declaration active with no `history`, which the specification still
 allows. It applies only to a feed that has no log yet.
 
-The server's `ServingConfig.history` must match the publisher's (default `"log"`). A feed with a
+The server's `ServingConfig.history` should match the publisher's (default `"log"`); a feed whose
+reader has a log is served as a feed with a log whatever it says. A feed with a
 log lists `history` and `log_url` in discovery and serves `/<feed_id>/log`: the head and every
 entry, read from `PublicFeedReader.feedLog` (`MemoryFeedReader.fromStore` reads it from the
 store). Each archive snapshot gets its `log_index`, `history` and `consistency_proof`, and a
 `log_proof` computed against the current head when it is served, so an archive's `ETag` changes
 with every new head. A log that does not rebuild to its head's root is never served: the log and
-archive routes answer 503 `log_unavailable`. A `keep-active` feed answers 404 `log_not_found`.
+archive routes answer 503 `log_unavailable`. A feed with no log answers 404 `log_not_found`.
 
 ## Methodology changes
 

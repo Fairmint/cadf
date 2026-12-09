@@ -236,9 +236,11 @@ heads recorded before (step 4 fails one whose discovery now says
    i has `log_index` i. Compute each leaf
    `SHA-256(0x00 || canonical({as_of, feed_id, merkle_root, revision}))`
    with the document's `feed_id`, and the root over them (section 5.4). It
-   must equal `head.history.root`. The last entry is the head: its
-   `contract_id` and `merkle_root` are the head's, and it is `active`.
-   `head.history.previous` is the `contract_id` of the entry before it
+   must equal `head.history.root`. An entry's newest declaration is the
+   last of its `observer_changes`, else its `contract_id`; no declaration is
+   listed twice. The last entry is the head: its newest declaration is
+   `head.contract_id`, its `merkle_root` is the head's, and it is `active`.
+   `head.history.previous` is the newest declaration of the entry before it
    (`null` only when the log has one entry).
 3. **Match the archive.** Every snapshot served for any date checked has the
    entry at its `log_index` (see [Check a snapshot](#check-a-snapshot),
@@ -371,19 +373,24 @@ them, in a feed with a log:
    `head.history.previous`, read it too: its `history` must be a prefix of
    the head's log as in step 4 below. `CadfDeclaration_Advance` does not
    check the log's root, so before pruning this is Canton's own evidence
-   that the head's log extends the one it replaced.
+   that the head's log extends the one it replaced. An observer change
+   (SPEC section 6) copies a declaration with its `history`: a `previous`
+   that is such a copy is found among the entry's `observer_changes`.
 4. **Fork check.** List the active declarations the reader sees (the active
    contract set, filtered to the template, the publisher and the `feedId`).
    Every one other than the head that has a history must be a prefix of the
    head's log: its `history.root` is the root of the log's first
-   `history.size` entries, and its contract id is that entry's
-   `contract_id` (the last declaration a dropped observer observes, section
-   6). One that is not is a fork: a failure. An active declaration with no
-   history is allowed: one not yet archived after the feed moved to a log.
-   The head's log must have an entry whose `contract_id` is its own and
-   that commits what it declares: the entry's `merkle_root` is its
-   `merkleRoot`, its `as_of` is its `asOf`, and its revision is 1 exactly
-   when its `supersedes` is none (a declaration carries no revision). The
+   `history.size` entries, and its contract id is that entry's newest
+   declaration (a head that a 0.4.0 `CadfDeclaration_Extend` left active,
+   section 6). One that is not is a fork: a failure. An active declaration
+   with no history is allowed: one not yet archived after the feed moved to
+   a log. Each declaration checked, the head included, must have an entry
+   in the head's log that lists it (as `contract_id` or among
+   `observer_changes`) and commits what it declares: the entry's
+   `merkle_root` is its `merkleRoot`, its `as_of` is its `asOf`, and its
+   revision is 1 exactly when its `supersedes` is none (a declaration
+   carries no revision); when `supersedes` names a declaration, that
+   declaration's entry has the same `as_of` and a revision one less. The
    log leaf does not hash the contract id, so only these tie the entry to
    it.
 5. For each snapshot checked: when its declaration is still active (the log
@@ -419,8 +426,8 @@ members. It uses the nonconsuming choice `CadfDeclaration_Check`
 (section 15):
 
 - The check pins the package id of the newest released version with the
-  choice, 0.4.0
-  (`b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a`). A
+  choice, 0.5.0 (its package id is in
+  [section 15](SPEC.md#15-reference-contract)). A
   declaration with a history cannot be exercised through 0.2.0, which has no
   `history` field. By package name alone, the participants would run
   whichever vetted package called `cadf-declaration` they prefer, and the
@@ -467,7 +474,7 @@ Content-Type: application/json
     ],
     "commandId": "<a new unique id>",
     "actAs": ["<checker>"],
-    "packageIdSelectionPreference": ["b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a"],
+    "packageIdSelectionPreference": ["<check package id>"],
     "disclosedContracts": [
       {
         "contractId": "<declaration.contract_id>",
@@ -494,7 +501,7 @@ Content-Type: application/json
 ```
 
 The exercise names the template by package name and pins the check package
-(0.4.0, above) in `packageIdSelectionPreference`, whatever the feed serves.
+(0.5.0, above) in `packageIdSelectionPreference`, whatever the feed serves.
 The disclosed contract's `templateId` is the served `template_id`, the
 package that created the declaration. Leave out the disclosed contract's
 `templateId` and `synchronizerId` members the feed does not serve. Do not
@@ -518,7 +525,8 @@ Then:
    against the contract id, and against `templateId` when sent) and that it
    was active when the publisher's participant confirmed the check. Compare
    the result as in route A, step 3: for the head, its `feedId`,
-   `merkleRoot` and `history` equal the log document's; for a snapshot's
+   `merkleRoot` and `history` equal the log document's, and its `asOf` and
+   `supersedes` match its entry as in route A, step 4; for a snapshot's
    declaration, its `feedId`, `asOf`, `methodologyHash`, `mode`,
    `merkleRoot`, `signingKeyId`, `supersedes` and `history` equal the
    archive's values. Its `publisher` is the publisher party from discovery.
@@ -556,7 +564,7 @@ Then:
    message text, at the start of the `cause`. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`
    comes only when vetting changes while the check is in flight, and
    counts too. The declaration is not checkable by disclosure, and only the
-   publisher can change that (by vetting 0.4.0); nothing in the feed says
+   publisher can change that (by vetting 0.5.0); nothing in the feed says
    in advance whether it has. The refusal does not say whose participant
    lacks the package: a checker whose own participant does not vet it gets
    the same refusal, so vet it before checking. Report the declaration as
