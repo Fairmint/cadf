@@ -95,6 +95,28 @@ A **series** is one asset's metric with one set of dimensions in one unit, where
 the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
 ([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
 
+## Writing to a file or a warehouse
+
+A sink takes the items a sync made usable. `@fairmint/cadf/sinks` (Node.js) appends them to a CSV
+file (`csvFileSink`, columns `ITEM_CSV_COLUMNS`) or a JSONL file (`jsonlFileSink`, one canonical
+item per line); both skip an `item_id` already in the file, so a sync repeated after a crash adds
+nothing. `ItemSink`, `itemCsvRow` and `itemJsonlLine` are browser-safe, for another destination.
+Write the items, then save the state:
+
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { jsonlFileSink } from "@fairmint/cadf/sinks";
+
+const feed = followFeed("https://feed.example.com");
+const sink = await jsonlFileSink("items.jsonl");
+const { newlyEffective } = await feed.sync();
+await sink.write(newlyEffective);
+```
+
+A correction is appended as a new row (`revision` 2 and up, `replaces` set): the file is a log of
+what was verified, and the replaced row stays. How the columns map to warehouse tables, types and
+the effective value of a series is in [`data-platform-mapping.md`](data-platform-mapping.md).
+
 ## Deadlines, cancelling and progress
 
 Every request has a deadline, 30 seconds by default (`timeoutMs`; `Infinity` for none), body

@@ -45,6 +45,8 @@ Set `BASE_URL` to a publisher's feed; to try the consumer without one, use the
 
 - [`docs/consuming.md`](docs/consuming.md): the consumer guide (reading an item, state, deadlines,
   checking on Canton).
+- [`docs/data-platform-mapping.md`](docs/data-platform-mapping.md): CSV and JSONL sinks, and how
+  items map to warehouse tables, keys, types and corrections.
 - [Demo site](https://fairmint.github.io/cadf/): runs this consumer in your browser against a live
   feed, or any publisher's URL, and gives ready-to-run code for it.
 - [`spec/VERIFY.md`](spec/VERIFY.md): how to verify a feed by hand, with plain HTTP and no SDK.
@@ -252,6 +254,7 @@ no Node built-in.
 | --- | --- |
 | `@fairmint/cadf` | The consumer (same as `/consumer`) |
 | `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`). Browser-safe |
+| `@fairmint/cadf/sinks` | `csvFileSink` and `jsonlFileSink`: append verified items to a file, skipping ones already written. Their `ItemSink` interface and the row formats are in the consumer. Node.js |
 | `@fairmint/cadf/testing` | `createTestFeed`: an example feed served in memory, for testing a consumer offline. Browser-safe (its optional local server needs Node.js) |
 | `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, the history log's leaves and consistency proofs, Ed25519 item signing, key ids and the document types. Browser-safe |
 | `@fairmint/cadf/publisher` | The methodology, the adapter interfaces, the snapshot run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters, and the metric-source kit |
@@ -276,7 +279,7 @@ byte-identical.
 | [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, log, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.2/` |
 | [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction, history log) |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
-| [`docs/`](docs/) | Guides for consuming and operating a feed (informative) |
+| [`docs/`](docs/) | Guides for consuming, loading into a warehouse and operating a feed (informative) |
 | [`src/`](src/), [`examples/`](examples/) | The `@fairmint/cadf` SDK and CLI, and runnable examples |
 | [`daml/`](daml/), [`daml-js/`](daml-js/) | The `CadfDeclaration` contract with its tests, and its generated JS bindings |
 | [`demo/`](demo/README.md) | The [demo site](https://fairmint.github.io/cadf/) |

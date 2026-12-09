@@ -5,6 +5,7 @@ exports[`package entries > . exports its documented names 1`] = `
   "ConsumerError",
   "DEFAULT_TIMEOUT_MS",
   "DISCOVERY_PATH",
+  "ITEM_CSV_COLUMNS",
   "ItemStore",
   "MethodologyCache",
   "START_CURSOR",
@@ -15,6 +16,9 @@ exports[`package entries > . exports its documented names 1`] = `
   "followFeed",
   "initialPollState",
   "isJsonObject",
+  "itemCsvHeader",
+  "itemCsvRow",
+  "itemJsonlLine",
   "itemSeriesKey",
   "latestBySeries",
   "logConsistencyErrors",
@@ -44,6 +48,7 @@ exports[`package entries > ./consumer exports its documented names 1`] = `
   "ConsumerError",
   "DEFAULT_TIMEOUT_MS",
   "DISCOVERY_PATH",
+  "ITEM_CSV_COLUMNS",
   "ItemStore",
   "MethodologyCache",
   "START_CURSOR",
@@ -54,6 +59,9 @@ exports[`package entries > ./consumer exports its documented names 1`] = `
   "followFeed",
   "initialPollState",
   "isJsonObject",
+  "itemCsvHeader",
+  "itemCsvRow",
+  "itemJsonlLine",
   "itemSeriesKey",
   "latestBySeries",
   "logConsistencyErrors",
@@ -282,6 +290,13 @@ exports[`package entries > ./server exports its documented names 1`] = `
   "signingKeys",
   "strongEtag",
   "toJsonText",
+]
+`;
+
+exports[`package entries > ./sinks exports its documented names 1`] = `
+[
+  "csvFileSink",
+  "jsonlFileSink",
 ]
 `;
 

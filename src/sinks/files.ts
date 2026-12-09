@@ -1,0 +1,133 @@
+import { appendFile, readFile, truncate } from "node:fs/promises";
+import {
+  ITEM_CSV_COLUMNS,
+  type ItemSink,
+  itemCsvHeader,
+  itemCsvRow,
+  itemJsonlLine,
+} from "../consumer/sink.js";
+import type { CadfItem } from "../core/types.js";
+
+/** A CSV text as records, and the offset just past the last record that ends in a line break. */
+function parseCsv(text: string): { records: string[][]; end: number } {
+  const records: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  let end = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(field);
+      field = "";
+    } else if (c === "\n" || (c === "\r" && text[i + 1] === "\n")) {
+      if (c === "\r") i++;
+      row.push(field);
+      records.push(row);
+      row = [];
+      field = "";
+      end = i + 1;
+    } else field += c;
+  }
+  return { records, end };
+}
+
+async function readIfExists(path: string): Promise<string> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return "";
+    throw e;
+  }
+}
+
+/** Cuts `path` back to the first `end` characters of `text` when a torn last record follows. */
+async function dropTornTail(path: string, text: string, end: number): Promise<void> {
+  if (end < text.length) await truncate(path, Buffer.byteLength(text.slice(0, end)));
+}
+
+/**
+ * A sink appending to `path`. `ids` are the item ids already in it, and
+ * `prefix` is written before the first record of an empty file (a CSV header).
+ * Calls run one after another.
+ */
+function appender(
+  path: string,
+  ids: Set<string>,
+  prefix: string,
+  format: (item: CadfItem) => string,
+): ItemSink {
+  let prefixed = prefix === "";
+  let queue: Promise<unknown> = Promise.resolve();
+  const write = async (items: readonly CadfItem[]): Promise<number> => {
+    const fresh = new Map<string, CadfItem>();
+    for (const item of items) if (!ids.has(item.item_id)) fresh.set(item.item_id, item);
+    if (fresh.size === 0) return 0;
+    const text = [...fresh.values()].map(format).join("");
+    await appendFile(path, prefixed ? text : prefix + text);
+    prefixed = true;
+    for (const id of fresh.keys()) ids.add(id);
+    return fresh.size;
+  };
+  return {
+    write(items) {
+      const next = queue.then(() => write(items));
+      queue = next.catch(() => {});
+      return next;
+    },
+  };
+}
+
+/**
+ * Appends items to a JSONL file, one canonical item per line
+ * (`itemJsonlLine`). An item whose `item_id` is already in the file is
+ * skipped, so a sync repeated after a crash adds no duplicate; a correction
+ * is a new line carrying `replaces`, and the line it corrects stays. A last
+ * line without its line break, left by a write that crashed, is cut off.
+ * It throws on a file that is not JSONL of CADF items. The ids are held in
+ * memory, and only one sink at a time may write a file.
+ */
+export async function jsonlFileSink(path: string): Promise<ItemSink> {
+  const text = await readIfExists(path);
+  const end = text.lastIndexOf("\n") + 1;
+  const ids = new Set<string>();
+  for (const [n, line] of text.slice(0, end).split("\n").entries()) {
+    if (line.trim() === "") continue;
+    let id: unknown;
+    try {
+      id = (JSON.parse(line) as { item_id?: unknown } | null)?.item_id;
+    } catch {}
+    if (typeof id !== "string") throw new Error(`${path}: line ${n + 1} is not a CADF item`);
+    ids.add(id);
+  }
+  await dropTornTail(path, text, end);
+  return appender(path, ids, "", itemJsonlLine);
+}
+
+/**
+ * Appends items to a CSV file (RFC 4180, `ITEM_CSV_COLUMNS`, one header
+ * record), with the idempotence of `jsonlFileSink`, keyed on the `item_id`
+ * column. It throws on a file whose header is not the current columns, so a
+ * file is never extended with rows of another layout.
+ */
+export async function csvFileSink(path: string): Promise<ItemSink> {
+  const text = await readIfExists(path);
+  const { records, end } = parseCsv(text);
+  const [header, ...rows] = records;
+  if (header !== undefined && header.join(",") !== ITEM_CSV_COLUMNS.join(","))
+    throw new Error(`${path}: the header is not the CADF item columns`);
+  await dropTornTail(path, text, end);
+  return appender(
+    path,
+    new Set(rows.map((r) => r[0] ?? "")),
+    header ? "" : itemCsvHeader(),
+    itemCsvRow,
+  );
+}
