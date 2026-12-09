@@ -83,11 +83,15 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
   }
   s.stats.items = s.items.size;
   s.stats.declarations = s.declarations.size;
+  const notChecked = options.ledger
+    ? "the ledger check did not reach it"
+    : "no ledger check was requested (--ledger)";
   return {
     target: options.baseUrl,
     ok: !s.r.failed,
     findings: s.r.findings,
     counts: s.r.counts,
+    snapshots: s.snapshotAnchors(notChecked),
     stats: s.stats,
     heads: s.heads,
   };

@@ -175,6 +175,9 @@ contract are in [`docs/operating.md`](docs/operating.md#the-job).
 The `cadf validate` command checks a live feed against the spec: discovery, the newest page and a
 walk from it, the Atom feed, the archives, the history log, the methodology, every item's signature
 and inclusion proof, and the profile rules.
+The report says, for each snapshot, whether it is anchored on Canton: anchored, not anchored, or
+couldn't check (the `snapshots` member of `--json`; every snapshot is "couldn't check" without
+`--ledger`). A snapshot confirmed through the active declaration's history log counts as anchored.
 
 ```sh
 npx @fairmint/cadf validate <base-url> [--state <file>] [--ledger [--disclosure]] [--since <cursor>]

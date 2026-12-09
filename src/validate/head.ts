@@ -27,16 +27,20 @@ export type HeadCheck =
   | {
       readonly status: "failed";
       readonly problems: readonly string[];
-      /** The head is archived: a new one usually arrived after the log was read. */
-      readonly archived?: true;
+      /**
+       * The ledger says the head is archived (route A), or refused the check
+       * (route B, which cannot tell archived from forged): a new head usually
+       * arrived after the log was read.
+       */
+      readonly maybeMoved?: true;
     }
   /** Not checkable this way through no fault of the feed (an unvetted check package). */
   | { readonly status: "uncheckable"; readonly reason: string };
 
 /**
  * Looks the log's head up on the ledger: it must be active and match the
- * log document's `head` (`headMatchErrors`). An archived head usually means a
- * new one arrived after the log was read: read the log again.
+ * log document's `head` (`headMatchErrors`). An archived or refused head may
+ * mean a new one arrived after the log was read: read the log again.
  */
 export async function confirmHead(
   fetcher: DeclarationFetcher,
@@ -61,10 +65,11 @@ export async function confirmHead(
       return {
         status: "failed",
         problems: ["the head is archived: a new head may have arrived since the log was read"],
-        archived: true,
+        maybeMoved: true,
       };
     case "rejected":
-      return failed(`the head: ${lookup.reason}`);
+      // Route B reports an archived declaration as a refusal.
+      return { status: "failed", problems: [`the head: ${lookup.reason}`], maybeMoved: true };
     case "uncheckable":
       return { status: "uncheckable", reason: lookup.reason };
     case "active": {

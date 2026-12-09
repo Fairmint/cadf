@@ -11,7 +11,7 @@ import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
 import type { FeedLog, RecordedHead } from "./log.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
-import { type CheckId, Reporter } from "./report.js";
+import { type AnchorStatus, type CheckId, Reporter, type SnapshotAnchor } from "./report.js";
 import { type Parsed, parseDocument } from "./schemas.js";
 import type { ValidateOptions } from "./validator.js";
 
@@ -57,6 +57,11 @@ export class Session {
    * serving the same snapshot cannot replace this feed's entry and skip its checks.
    */
   readonly declarations = new Map<string, DeclarationEntry>();
+  /** The on-ledger result of each snapshot, by feed id and contract id; the last one set stands. */
+  private readonly anchors = new Map<
+    string,
+    Omit<SnapshotAnchor, "feed_id" | "date" | "revision" | "contract_id">
+  >();
   /** The snapshots each archive read served, by feed id, then date. */
   readonly archives = new Map<string, Map<string, readonly ArchiveSnapshot[]>>();
   readonly methodologies = new Map<string, MethodologyEntry>();
@@ -92,6 +97,44 @@ export class Session {
       declarationKey(entry.feedId, entry.snapshot.declaration.contract_id),
       entry,
     );
+  }
+
+  /** Records whether the snapshot is anchored on Canton; a later call for it replaces the earlier. */
+  anchor(
+    entry: DeclarationEntry,
+    anchored: AnchorStatus,
+    detail: string,
+    via?: "declaration" | "log",
+  ): void {
+    this.anchors.set(declarationKey(entry.feedId, entry.snapshot.declaration.contract_id), {
+      anchored,
+      detail,
+      ...(via ? { via } : {}),
+    });
+  }
+
+  /** Every snapshot with its result; one the on-ledger check never reached is `unchecked`. */
+  snapshotAnchors(reason: string): SnapshotAnchor[] {
+    return [...this.declarations.values()]
+      .map((e): SnapshotAnchor => {
+        const cid = e.snapshot.declaration.contract_id;
+        return {
+          feed_id: e.feedId,
+          date: e.date,
+          revision: e.snapshot.revision,
+          contract_id: cid,
+          ...(this.anchors.get(declarationKey(e.feedId, cid)) ?? {
+            anchored: "unchecked",
+            detail: reason,
+          }),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.feed_id.localeCompare(b.feed_id) ||
+          a.date.localeCompare(b.date) ||
+          Number(a.revision) - Number(b.revision),
+      );
   }
 
   /** Keeps the feed's head from being recorded this run, for `reason`. */
