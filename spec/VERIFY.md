@@ -15,6 +15,9 @@ check names the section of the specification it relies on.
 | Any party on Canton | A party that can submit on a participant connected to the declarations' synchronizer | The same for the head or each declaration, by exercising the declaration's check choice through explicit disclosure, but not the fork check ([Check a declaration on Canton](#check-a-declaration-on-canton), route B) |
 | A reviewer | Read access to the publisher's restricted record and source data | That each published value follows from the true values under the rule, and that the true values follow from the source data ([Recompute a value](#recompute-a-value)) |
 
+[SPEC section 16](SPEC.md#16-enforcement-boundary) states what each guarantee rests on and what
+no check here can detect.
+
 The reference tool runs every public check and, with `--ledger`, the
 declaration check:
 

@@ -315,7 +315,8 @@ from a public repository, so releases carry none until both are made public.
 ## Contributing
 
 Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, checks and how to
-propose spec or profile changes. Report security issues privately, as
+propose spec or profile changes, and [`GOVERNANCE.md`](GOVERNANCE.md) for who approves changes to
+the standard. Report security issues privately, as
 [`SECURITY.md`](SECURITY.md) describes. This project follows a
 [code of conduct](CODE_OF_CONDUCT.md).
 
