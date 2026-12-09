@@ -82,12 +82,14 @@ export {
   profileRef,
 } from "./profiles.js";
 export {
+  type AnchorStatus,
   CHECKS,
   type CheckCounts,
   type CheckId,
   type Finding,
   type FindingStatus,
   formatReport,
+  type SnapshotAnchor,
   type ValidationReport,
 } from "./report.js";
 export { type DocumentKind, type Parsed, parseDocument, validateDocument } from "./schemas.js";

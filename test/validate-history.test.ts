@@ -16,6 +16,7 @@ import {
 import { canonicalize, type JsonValue } from "../src/core/canonical-json.js";
 import { logLeafHash, logRoot } from "../src/core/log.js";
 import type { ArchiveSnapshot, LogDocument } from "../src/core/types.js";
+import { disclosureDeclarationFetcher } from "../src/validate/disclosure-fetcher.js";
 import type { HttpClient } from "../src/validate/http.js";
 import type {
   DeclarationFetcher,
@@ -27,6 +28,7 @@ import type { RecordedHead } from "../src/validate/log.js";
 import { formatReport } from "../src/validate/report.js";
 import { type ValidateOptions, validateFeed } from "../src/validate/validator.js";
 import { BASE, equivocate, fakePublisher, resign } from "./consumer/publisher.js";
+import { FakeDisclosureLedger, type SubmitBody } from "./fixtures/disclosure-ledger.js";
 
 function httpOver(fetch: FetchLike): HttpClient {
   return {
@@ -1071,6 +1073,100 @@ describe("validateFeed on a feed with a log", () => {
         "pass the head of example-equity is active and holds the log's root and size",
       );
       expect(report.heads).toEqual([]);
+    });
+
+    it("follows the feed's advance during a disclosure check (route B) to the new head", async () => {
+      const { publisher, archive, log, run } = setup();
+      const moved = structuredClone(log);
+      const newHead = `00${"ef".repeat(32)}`;
+      const newRoot = "99".repeat(32);
+      for (const e of moved.entries) e.active = false;
+      const added = {
+        as_of: "2026-12-31T23:59:59Z",
+        revision: "3",
+        merkle_root: newRoot,
+      };
+      moved.entries.push({ log_index: "2", ...added, contract_id: newHead, active: true });
+      const history = {
+        size: "3",
+        root: logRoot(
+          moved.entries.map((e) => ({
+            feedId: moved.feed_id,
+            asOf: e.as_of,
+            revision: e.revision,
+            merkleRoot: e.merkle_root,
+          })),
+        ),
+        previous: log.head.contract_id,
+      };
+      const newBlob = "aWxsdXN0cmF0aXZlIGJsb2IgcjM=";
+      moved.head = {
+        ...moved.head,
+        contract_id: newHead,
+        merkle_root: newRoot,
+        created_event_blob: newBlob,
+        history,
+      };
+      // A participant that hosts the checker, holds the old head and, once the publisher has
+      // advanced, refuses it as inactive (LOCAL_VERDICT_INACTIVE_CONTRACTS) and holds the new one.
+      const participant = new FakeDisclosureLedger();
+      const checker = `example-checker::1220${"cd".repeat(32)}`;
+      participant.hosted.add(checker);
+      const served = archive.snapshots[1] as ArchiveSnapshot;
+      const contract = (blob: string, declaration: LedgerDeclaration) => ({
+        blob,
+        templateId: log.head.template_id as string,
+        synchronizerId: log.head.synchronizer_id as string,
+        active: true,
+        declaration,
+      });
+      participant.contracts.set(
+        log.head.contract_id,
+        contract(log.head.created_event_blob as string, onLedger(served, log)),
+      );
+      participant.contracts.set(
+        newHead,
+        contract(newBlob, {
+          ...onLedger(served, log),
+          merkleRoot: newRoot,
+          supersedes: served.declaration.contract_id,
+          history,
+        }),
+      );
+      const checked: string[] = [];
+      const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+        const cid = (JSON.parse(String(init?.body)) as SubmitBody).commands.commands[0]
+          ?.ExerciseCommand?.contractId;
+        if (cid) checked.push(cid);
+        // The publisher advances while the old head is being checked.
+        if (cid === log.head.contract_id) {
+          publisher.model.log = moved as unknown as JsonObject;
+          const old = participant.contracts.get(cid);
+          if (old) old.active = false;
+        }
+        return participant.fetch(input, init);
+      }) as typeof fetch;
+      const fetcher = disclosureDeclarationFetcher({
+        url: "http://ledger.invalid/",
+        checker,
+        fetchImpl,
+        commandId: () => "cadf-check-test",
+      });
+      const report = await run({ ledger: fetcher, verbose: true });
+      // The old head was refused (the served synchronizer, then without it), then the new one passed.
+      expect(checked).toEqual([log.head.contract_id, log.head.contract_id, newHead]);
+      expect(findings(report, "log")).toContainEqual(
+        "pass read again after its head moved, the log of example-equity extends the one read first",
+      );
+      expect(findings(report, "ledger")).toContainEqual(
+        "pass the head of example-equity is active and holds the log's root and size",
+      );
+      expect(findings(report, "ledger").filter((f) => f.startsWith("fail the head"))).toEqual([]);
+      // Both snapshots read are now covered by the new head's log.
+      expect(report.snapshots.map((a) => [a.revision, a.anchored, a.via])).toEqual([
+        ["1", "anchored", "log"],
+        ["2", "anchored", "log"],
+      ]);
     });
 
     it("keeps the failure when a refused head is still the log's head after reading it again (route B)", async () => {

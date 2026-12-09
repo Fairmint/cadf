@@ -94,6 +94,10 @@ describe("cadf validate against a fixture feed", () => {
     expect(r.counts["item.signature"].pass).toBe(10);
     expect(r.counts["item.anchor"].pass).toBe(10);
     expect(r.counts.ledger.pass).toBe(4);
+    // A feed that keeps every declaration active anchors each snapshot through its own.
+    expect(r.snapshots.map((a) => [a.anchored, a.via])).toEqual(
+      Array(4).fill(["anchored", "declaration"]),
+    );
     expect(r.counts["feed.etag"].pass).toBeGreaterThanOrEqual(2);
     expect(r.counts.correction.fail).toBe(0);
   });
@@ -103,6 +107,8 @@ describe("cadf validate against a fixture feed", () => {
     const r = await validateFeed({ baseUrl: `${server.base}/.well-known/canton-asset-feed.json` });
     if (!r.ok) throw new Error(formatReport(r));
     expect(r.counts.ledger.skip).toBe(1);
+    expect(r.snapshots.length).toBeGreaterThan(0);
+    expect(r.snapshots.every((a) => a.anchored === "unchecked")).toBe(true);
     // The newest page holds the latest snapshot; the archive brings the rest of its date.
     expect(r.stats.items).toBe(3);
   });
@@ -191,6 +197,32 @@ describe("cadf validate against a fixture feed", () => {
     const r = await validate(model, { ledger: true });
     expectFailure(r, "ledger", /is archived/);
     expect(fails(r).map((f) => f.subject)).toEqual([cid]);
+    expect(r.snapshots.filter((a) => a.anchored !== "anchored")).toEqual([
+      expect.objectContaining({ contract_id: cid, anchored: "not_anchored" }),
+    ]);
+  });
+
+  it("couldn't check a snapshot whose ledger lookup failed", async () => {
+    const model = await buildModel(server.base);
+    server.model = model;
+    const cid = must(model.snapshots[1]).declaration.contract_id;
+    const ledger = modelLedger(() => server.model);
+    const r = await validateFeed({
+      baseUrl: server.base,
+      since: "start",
+      ledger: {
+        ...ledger,
+        async fetchDeclaration(contractId, context) {
+          if (contractId === cid) throw new Error("connection reset");
+          return ledger.fetchDeclaration(contractId, context);
+        },
+      },
+    });
+    expectFailure(r, "ledger", /ledger lookup failed: connection reset/);
+    expect(r.snapshots.find((a) => a.contract_id === cid)).toMatchObject({
+      anchored: "unchecked",
+      detail: "the ledger lookup failed",
+    });
   });
 
   it("fails a ledger declaration with another root", async () => {
