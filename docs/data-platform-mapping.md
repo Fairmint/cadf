@@ -162,7 +162,7 @@ select * from (
     order by revision desc
   ) as rn
   from cadf_item i
-) where rn = 1;
+) ranked where rn = 1;
 ```
 
 Rank by `revision`, not by following `replaces`: a consumer that was away while two corrections were

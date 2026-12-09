@@ -56,7 +56,7 @@ async function dropTornTail(path: string, text: string, end: number): Promise<vo
 /**
  * A sink appending to `path`. `ids` are the item ids already in it, and
  * `prefix` is written before the first record of an empty file (a CSV header).
- * Calls run one after another.
+ * Calls run one after another, and after a failed append every call throws.
  */
 function appender(
   path: string,
@@ -65,13 +65,23 @@ function appender(
   format: (item: CadfItem) => string,
 ): ItemSink {
   let prefixed = prefix === "";
+  let failed = false;
   let queue: Promise<unknown> = Promise.resolve();
   const write = async (items: readonly CadfItem[]): Promise<number> => {
+    // A failed append may have left part of a record. Appending after it would
+    // glue the next record onto it, so only a reopened sink, which cuts the
+    // torn tail off, may write again.
+    if (failed) throw new Error(`${path}: an earlier write failed; open a new sink to resume`);
     const fresh = new Map<string, CadfItem>();
     for (const item of items) if (!ids.has(item.item_id)) fresh.set(item.item_id, item);
     if (fresh.size === 0) return 0;
     const text = [...fresh.values()].map(format).join("");
-    await appendFile(path, prefixed ? text : prefix + text);
+    try {
+      await appendFile(path, prefixed ? text : prefix + text);
+    } catch (e) {
+      failed = true;
+      throw e;
+    }
     prefixed = true;
     for (const id of fresh.keys()) ids.add(id);
     return fresh.size;
@@ -91,8 +101,9 @@ function appender(
  * skipped, so a sync repeated after a crash adds no duplicate; a correction
  * is a new line carrying `replaces`, and the line it corrects stays. A last
  * line without its line break, left by a write that crashed, is cut off.
- * It throws on a file that is not JSONL of CADF items. The ids are held in
- * memory, and only one sink at a time may write a file.
+ * It throws on a file that is not JSONL of CADF items. After a write fails,
+ * the sink refuses further writes: open a new one to resume. The ids are held
+ * in memory, and only one sink at a time may write a file.
  */
 export async function jsonlFileSink(path: string): Promise<ItemSink> {
   const text = await readIfExists(path);

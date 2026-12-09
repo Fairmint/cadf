@@ -2,7 +2,7 @@
  * The CSV and JSONL formats and the file sinks, on the items a real sync of
  * the example feed verified.
  */
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -129,6 +129,16 @@ describe("jsonlFileSink", () => {
     expect(await readFile(path, "utf8")).toBe(items.map(itemJsonlLine).join(""));
   });
 
+  it("refuses to write after a failed append, and a new sink resumes", async () => {
+    const items = (await verifiedItems()).slice(0, 2);
+    const path = join(dir, "missing", "items.jsonl");
+    const sink = await jsonlFileSink(path);
+    await expect(sink.write(items)).rejects.toThrow(/ENOENT/);
+    await mkdir(join(dir, "missing"));
+    await expect(sink.write(items)).rejects.toThrow(/open a new sink/);
+    expect(await (await jsonlFileSink(path)).write(items)).toBe(2);
+  });
+
   it("refuses a file that is not CADF items", async () => {
     const path = join(dir, "other.jsonl");
     await writeFile(path, '{"a":1}\n');
@@ -158,6 +168,14 @@ describe("csvFileSink", () => {
     const resumed = await csvFileSink(path);
     expect(await resumed.write([awkward])).toBe(0);
     expect(await readFile(path, "utf8")).toBe(itemCsvHeader() + itemCsvRow(awkward));
+  });
+
+  it("rewrites a header a crash left unfinished", async () => {
+    const item = await firstItem();
+    const path = join(dir, "items.csv");
+    await writeFile(path, itemCsvHeader().slice(0, 20));
+    expect(await (await csvFileSink(path)).write([item])).toBe(1);
+    expect(await readFile(path, "utf8")).toBe(itemCsvHeader() + itemCsvRow(item));
   });
 
   it("refuses a file with other columns", async () => {
