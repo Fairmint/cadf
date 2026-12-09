@@ -1,10 +1,11 @@
 # The reference publisher service (docs/publishing.md): `docker build -t cadf .`, then run it with the
 # CADF_* variables and a volume at CADF_STATE_DIR. Your methodology file and sources module go into
-# the image (copy them in a derived image) or are mounted; CADF_METHODOLOGY and CADF_SOURCES name them.
+# the image (copy them in a derived image) or are mounted, under /app either way: a sources module
+# outside /app cannot resolve `@fairmint/cadf`. CADF_METHODOLOGY and CADF_SOURCES name them.
 FROM node:24-slim AS build
 WORKDIR /app
 RUN npm install --global bun@1.4.4
-COPY package.json bun.lock ./
+COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src

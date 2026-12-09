@@ -76,6 +76,15 @@ describe("pqsDeclarationFetcher.fetchDeclaration", () => {
       { template_fqn: "pkg:Other:Thing", creation_package_id: PKG, payload: {} },
     ]);
     expect(await other.fetcher.fetchDeclaration("00abc", ctx)).toEqual({ status: "not_found" });
+    // Same entity name in another package, or a module that only ends the same way.
+    for (const fqn of [`other-pkg:${TEMPLATE}`, `cadf-declaration:X${TEMPLATE}`]) {
+      const lookalike = recording([
+        { template_fqn: fqn, creation_package_id: PKG, payload: payload("f") },
+      ]);
+      expect(await lookalike.fetcher.fetchDeclaration("00abc", ctx), fqn).toEqual({
+        status: "not_found",
+      });
+    }
   });
 
   it("fails on a row that is not a PQS contract row, and on a driver error", async () => {

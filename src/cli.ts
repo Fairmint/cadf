@@ -119,7 +119,14 @@ export async function main(
     out.stdout(`${USAGE}\n`);
     return 0;
   }
-  if (positionals[0] === "serve" && positionals.length === 1) return serve(env, out);
+  if (positionals[0] === "serve") {
+    // `serve` is configured from the environment only; a validate option here is a mistake.
+    if (positionals.length !== 1 || Object.keys(values).length > 0) {
+      out.stderr(`cadf serve takes no arguments or options\n${USAGE}\n`);
+      return 2;
+    }
+    return serve(env, out);
+  }
   if (positionals[0] !== "validate" || positionals.length !== 2 || !positionals[1]) {
     out.stderr(`${USAGE}\n`);
     return 2;

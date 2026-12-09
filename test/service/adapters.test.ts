@@ -40,4 +40,16 @@ describe("cadf serve", () => {
     expect(stderr).toContain("CADF_METHODOLOGY is required");
     expect(stderr).toContain("CADF_BASE_URL is required");
   });
+
+  it("refuses arguments and validate options, which it would otherwise ignore", async () => {
+    for (const argv of [
+      ["serve", "x"],
+      ["serve", "--json"],
+    ]) {
+      let stderr = "";
+      const code = await main(argv, {}, { stdout: () => {}, stderr: (t) => (stderr += t) });
+      expect(code, argv.join(" ")).toBe(2);
+      expect(stderr).toContain("cadf serve takes no arguments or options");
+    }
+  });
 });

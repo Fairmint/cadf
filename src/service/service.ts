@@ -207,18 +207,23 @@ export async function startService(
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : config.port;
 
-  // Runs of one feed must not overlap: one chain of sweeps, each after the one before.
-  let last: Promise<unknown> = Promise.resolve();
+  // Runs of one feed must not overlap. A sweep asked for while one runs gets that run's
+  // result instead of queueing another: a run slower than the interval would otherwise
+  // pile up timer sweeps without bound.
+  let running: Promise<JobResult | null> | null = null;
   const sweep = (now: Date = new Date()): Promise<JobResult | null> => {
-    const run = last.then(async () => {
+    if (running) return running;
+    const run = (async () => {
       try {
         return await runJob(deps, now);
       } catch (error) {
         opts.log.error("cadf job failed", { error: error instanceof Error ? error.name : "error" });
         return null;
+      } finally {
+        running = null;
       }
-    });
-    last = run;
+    })();
+    running = run;
     return run;
   };
   const timer =
@@ -231,7 +236,7 @@ export async function startService(
     sweep,
     async close() {
       if (timer) clearInterval(timer);
-      await last;
+      await running;
       server.closeAllConnections();
       await new Promise<void>((done, fail) => server.close((e) => (e ? fail(e) : done())));
     },

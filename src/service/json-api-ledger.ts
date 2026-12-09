@@ -18,6 +18,12 @@ export interface JsonApiLedgerOptions {
  * carries the response body, which holds the Canton error code
  * (`DUPLICATE_COMMAND`, `CONTRACT_NOT_FOUND`, ...) the anchor reads to recover
  * a retried command.
+ *
+ * `getActiveContracts` uses the plain HTTP `/v2/state/active-contracts`, not the
+ * streaming one: the participant refuses an answer longer than its
+ * `http-list-max-elements-limit`, so anchoring fails loudly, never on a cut
+ * list, once the party holds more active declarations than that. A feed with a
+ * log keeps about one active, so the limit counts feeds, not days.
  */
 export function jsonApiLedger(opts: JsonApiLedgerOptions): DeclarationLedgerApi {
   const doFetch = opts.fetchImpl ?? platformFetch;

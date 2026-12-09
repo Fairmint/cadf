@@ -246,7 +246,7 @@ else if (log && !log.ok) console.warn("log or head failed", log.problems);
 else if (head?.status === "uncheckable") console.warn("head not checkable", head.reason);
 ```
 
-A consumer that already runs the [Participant Query Store](https://docs.canton.network/sdks-tools/development-tools/pqs)
+A consumer that already runs the [Participant Query Store](https://docs.canton.network/appdev/reference/pqs-sql-reference)
 (PQS) reads the declarations from its database instead. `pqsDeclarationFetcher` takes the one thing
 it needs from you, a `query(sql, params)` function (a `pg` pool's `query` fits), so the package
 adds no Postgres driver. It calls PQS's SQL API, `lookup_contract` and `active`, and is a

@@ -60,11 +60,14 @@ discovery URL to your CNS entry ([SPEC 9.1](../spec/SPEC.md#91-discovery)).
 
 The [`Dockerfile`](../Dockerfile) builds the service from this repository and runs `cadf serve`.
 Mount a volume at `CADF_STATE_DIR` (`/var/lib/cadf`) so the store survives a restart, and put your
-methodology and sources module in the image or mount them:
+methodology and sources module in the image or mount them. Either way they go under `/app`: the
+image links `@fairmint/cadf` into `/app/node_modules`, so a sources module elsewhere cannot import
+it.
 
 ```sh
 docker build -t cadf .
-docker run -p 8080:8080 -v cadf-state:/var/lib/cadf --env-file .env cadf
+docker run -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
+  -e CADF_METHODOLOGY=feed/methodology.json -e CADF_SOURCES=feed/sources.mjs --env-file .env cadf
 ```
 
 `/healthz` answers 200 while the process is up; it says nothing about the last run, which the logs
@@ -110,6 +113,12 @@ It leaves out what a deployment decides for itself:
   ([Operating, "Freezes"](operating.md#freezes)).
 - **Alert delivery.** Alerts go to the log through `logAlertSink`, which leaves restricted values
   out. Route the log to your channel, or wrap `AlertSink` for one.
+- **A small active set.** Before every write the anchor lists the publisher party's active
+  declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an
+  answer longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413).
+  A feed with a log keeps about one active declaration, so the limit counts the party's feeds, not
+  its days; past it anchoring fails, never silently. A publisher beyond it gives
+  `CantonDeclarationLedger` a `DeclarationLedgerApi` that reads the streaming endpoint.
 - **One instance per feed.** Runs must not overlap. The service runs one at a time, but a second
   process on the same state would fork the log; the store refuses that, and the run fails.
 

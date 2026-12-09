@@ -86,8 +86,9 @@ export function pqsDeclarationFetcher(opts: PqsDeclarationFetcherOptions): Decla
     async fetchDeclaration(contractId) {
       const row = (await opts.query(LOOKUP_SQL, [contractId]))[0];
       if (!row || !isRecord(row)) return { status: "not_found" };
-      // A contract of another template is not a declaration, whatever its id.
-      if (!text(row, "template_fqn").endsWith(DECLARATION_TEMPLATE)) return { status: "not_found" };
+      // A contract of another template is not a declaration, whatever its id. The name must
+      // match whole: a suffix test would take `other-pkg:XCadf.Declaration:CadfDeclaration`.
+      if (text(row, "template_fqn") !== PQS_TEMPLATE) return { status: "not_found" };
       const archived = row.archived_at_offset !== null && row.archived_at_offset !== undefined;
       return {
         status: archived ? "archived" : "active",

@@ -92,6 +92,20 @@ describe("startService", () => {
     expect((await syncedValues(config.baseUrl)).verified).toBe(3);
   });
 
+  it("gives a sweep asked for during a run that run's result, and runs nothing twice", async () => {
+    const config = await fixture(false);
+    const ledger = new MemoryLedger({ now: () => new Date() });
+    const service = await startService(config, { env: {}, log: quiet, autoSweep: false, ledger });
+    running.push(service);
+    const first = service.sweep();
+    const second = service.sweep();
+    expect(second).toBe(first);
+    expect((await first)?.snapshots).toHaveLength(3);
+    // Once the run is over, a new sweep runs again and finds nothing left to publish.
+    expect((await service.sweep())?.snapshots).toEqual([]);
+    expect(ledger.declarations.length).toBe(3);
+  });
+
   it("refuses a methodology that names a source the module does not export", async () => {
     const config = await fixture(true);
     const empty = join(dirname(config.stateDir), "empty-sources.mjs");
