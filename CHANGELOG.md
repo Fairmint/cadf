@@ -11,6 +11,10 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- SPEC 5.7, observer changes: a dropped observer loses automatic visibility, not the means to
+  confirm. Like any party, it confirms a snapshot through the active head by explicit disclosure;
+  what it recorded shows that a later log did not drop a snapshot it was shown. Wording only.
+
 ## 0.11.0
 
 Not backward compatible: **cadf-declaration 0.5.0** makes a feed's log a strict chain, and

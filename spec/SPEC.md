@@ -526,8 +526,12 @@ creates a copy with the new observers, every other field unchanged,
 publisher that drops one observer and adds another first removes, then
 adds in a later transaction, both before the next declaration: the
 dropped observer sees the removal and nothing after it, not who joins and
-no later declaration. Once the removal is pruned it can confirm the
-snapshots it was shown only through what it recorded (below). The copy is
+no later declaration. It loses automatic visibility, not the means to
+confirm: like any party, it confirms a snapshot through the active head,
+whose log commits to every snapshot, by explicit disclosure of the head's
+served blob (section 15). What it recorded still matters: only an earlier
+root it kept shows that a later log did not drop or change a snapshot it
+was shown (below). The copy is
 the same snapshot under the same log and adds no entry (section 5.7); the
 next declaration names it as `previous`. Rebuilding from Canton, a
 declaration whose `history` equals that of the declaration it replaced is
