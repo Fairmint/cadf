@@ -4,7 +4,7 @@
  */
 import type { PathStep } from "./merkle.js";
 
-export const SPEC_VERSION = "0.2";
+export const SPEC_VERSION = "0.3";
 
 /** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign. */
 export const DECIMAL_RE = /^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/;
@@ -52,6 +52,16 @@ export function isExtensionKey(key: string): boolean {
 export const DIMENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_.-]*$/;
 /** Suppression rule list: `name[-param]` joined by `; `. */
 export const SUPPRESSION_RE = /^[a-z][a-z_]*(-[0-9.]+)?(; [a-z][a-z_]*(-[0-9.]+)?)*$/;
+
+/**
+ * What a metric measures (SPEC.md section 3.3). A `point` is a level at the
+ * snapshot cutoff and is never added. A `flow` is an amount over the item's
+ * period `[period_start, period_end)` and is additive over distinct periods.
+ */
+export type MetricKind = "point" | "flow";
+
+/** A flow period boundary: UTC midnight, `YYYY-MM-DDT00:00:00Z` (SPEC.md section 3.3). */
+export const PERIOD_BOUNDARY_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T00:00:00Z$/;
 
 export type Trust = "declared" | "recomputed" | "proven";
 export type Visibility = "public" | "restricted";
@@ -131,7 +141,9 @@ export interface CadfItem {
   value: string;
   unit: string;
   as_of: string;
+  /** Flows only: the start of the period the value covers, included (UTC midnight). */
   period_start?: string;
+  /** Flows only: the end of the period the value covers, excluded (UTC midnight). */
   period_end?: string;
   dimensions: Record<string, string>;
   trust: Trust;
@@ -300,7 +312,14 @@ export interface LogDocumentEntry {
   as_of: string;
   revision: string;
   merkle_root: string;
+  /** The declaration that anchored the entry's snapshot. */
   contract_id: string;
+  /**
+   * The declarations that replaced it through observer changes, oldest
+   * first (SPEC.md 6); absent when none did.
+   */
+  observer_changes?: string[];
+  /** Whether the entry's newest declaration (the last observer change, else `contract_id`) is active. */
   active: boolean;
 }
 

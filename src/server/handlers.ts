@@ -87,8 +87,16 @@ function packageIdOf(ctx: FeedServerContext): string {
   return ctx.config.declarationPackageId ?? DECLARATION_PACKAGE_ID;
 }
 
-function keepsLog(ctx: FeedServerContext): boolean {
-  return (ctx.config.history ?? "log") === "log";
+/**
+ * Whether the feed keeps a log: configured so, or it has a log head anyway. A
+ * feed never returns to keep active (SPEC.md section 6), so a log on the
+ * reader overrides a `keep-active` configuration.
+ */
+async function keepsLog(ctx: FeedServerContext): Promise<boolean> {
+  return (
+    (ctx.config.history ?? "log") === "log" ||
+    (await ctx.reader.feedLog(ctx.bundled.feedId)) !== null
+  );
 }
 
 /** Paging settings a feed cannot serve with (a page that never advances, or a settle time that is not a time). */
@@ -309,7 +317,7 @@ async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput
     // The methodology the newest items cite (an operator freeze has its own version), else the file's.
     methodologyUrl: latest?.methodologyUrl ?? urls.methodology(ctx.bundled.name),
     mode: ctx.config.mode,
-    history: keepsLog(ctx) ? "log" : "keep-active",
+    history: (await keepsLog(ctx)) ? "log" : "keep-active",
   };
 }
 
@@ -349,10 +357,7 @@ export async function archiveResponse(
     throw new FeedHttpError(400, "invalid_date", `${date} is not a calendar date`);
   }
   const feed = ctx.bundled.feedId;
-  const [snapshots, log] = await Promise.all([
-    ctx.reader.snapshotsOn(feed, date),
-    keepsLog(ctx) ? readLog(ctx) : Promise.resolve(null),
-  ]);
+  const [snapshots, log] = await Promise.all([ctx.reader.snapshotsOn(feed, date), readLog(ctx)]);
   if (snapshots.length === 0)
     throw new FeedHttpError(404, "archive_not_found", `no published snapshot for ${date}`);
   const doc = buildArchive(
@@ -384,17 +389,17 @@ async function headBlob(ctx: FeedServerContext, served: ServedLog): Promise<stri
   return servedBlob(log.head.mode, log.head.createdEventBlob, own?.items ?? null);
 }
 
-/** The log of a feed that keeps one, or 404 `log_not_found`. */
+/** The log of a feed that has one, or 404 `log_not_found`. */
 async function feedLogOf(ctx: FeedServerContext, feedId: string): Promise<ServedLog> {
-  if (!keepsLog(ctx))
-    throw new FeedHttpError(
-      404,
-      "log_not_found",
-      `feed ${feedId} keeps every declaration active and has no log`,
-    );
   const served = await readLog(ctx);
-  if (!served) throw new FeedHttpError(404, "log_not_found", `feed ${feedId} has no log head yet`);
-  return served;
+  if (served) return served;
+  throw new FeedHttpError(
+    404,
+    "log_not_found",
+    (ctx.config.history ?? "log") === "log"
+      ? `feed ${feedId} has no log head yet`
+      : `feed ${feedId} keeps every declaration active and has no log`,
+  );
 }
 
 /**

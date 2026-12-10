@@ -43,6 +43,29 @@ Discovery is read again on every sync, which costs one request: a publisher adds
 rotates, and items signed with the new key fail against a discovery document read before. If you
 call the parts below yourself, call `discover()` at the start of every sync too.
 
+## Starting from a CNS name
+
+A publisher may write its discovery URL to its CNS entry ([SPEC 9.1](../spec/SPEC.md#91-discovery)).
+`discoverByCns` reads the entry from a Scan API you trust (over https; plain http only for a
+loopback host), runs `discover` on the entry's `url` and throws unless the document's publisher is
+the entry's owner, so the host is bound to the party. Pass the result's `url` and `cns` to
+`followFeed`: each sync reads discovery again and throws, before reading any page, unless its
+publisher is still the entry's owner.
+
+```js
+import { discoverByCns, followFeed } from "@fairmint/cadf";
+
+const found = await discoverByCns("fairmint.unverified.cns", "https://scan.sv-1.example.net");
+const feed = followFeed(found.url, { feedId: "example-equity", cns: found.cns });
+```
+
+If you call `syncFeed` yourself, pass the `discoverByCns` result as its `discovery` at each sync,
+never a document read by a separate `discover` call.
+
+`cadf validate --cns <name> --scan-url <url>` does the same before its usual checks. The signing keys
+still come from the host: the binding says the host speaks for the party, not that the party
+signed what it serves (the ledger check does).
+
 ## Testing your integration
 
 `@fairmint/cadf/testing` publishes the spec's example feed in memory and serves it, with real
@@ -86,14 +109,67 @@ and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.m
 | `value` | A decimal string such as `"1600000000"` or `"-12.5"`. Keep it a string, or parse it with a decimal library: `parseFloat` loses precision on amounts and share counts |
 | `unit` | The value's unit |
 | `as_of` | The snapshot instant |
-| `release.value_as_of` | The date of the data. It can be earlier than `as_of` when the value has a lag or is held under its release rule |
+| `period_start`, `period_end` | A flow only: the value is the amount over `[period_start, period_end)`, UTC midnights, start included and end excluded ([SPEC 3.3](../spec/SPEC.md#33-points-and-flows)). A point has neither |
+| `release.value_as_of` | The date of the data. It can be earlier than `as_of` when the value has a lag or is held under its release rule. For a flow, the last day of its period |
 | `release.next_release_not_before` | The earliest date the value can change, or null when it is frozen |
 | `replaces` | Set on a correction: the item it replaces, which is no longer effective |
 
 A **series** is one asset's metric with one set of dimensions in one unit, where the asset is its
 `id_scheme` and `id` together: `itemSeriesKey(item)` returns that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
-the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
+the newest of each: a point's newest `as_of`, a flow's newest period at its latest revision
+([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). A repeated value with an unchanged `value_as_of` means "not released since"
 ([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
+
+### Points and flows
+
+Every metric is a **point** or a **flow**; its methodology entry says which (`kind`), and a flow's
+items carry a period. A point is a level at the cutoff (holders at the end of the day): never add
+points. A flow is an amount over its period (shares issued during it): flows add up, but only over
+distinct periods ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). On a day its rule does not release,
+the snapshot repeats the last period under a new `item_id` (a hold), so **never sum a flow by
+`as_of`**: a held period would count once per day. Read it by period:
+
+<!-- prelude
+import { followFeed } from "@fairmint/cadf";
+declare const feed: ReturnType<typeof followFeed>;
+-->
+```ts
+import { flowPeriods, seriesOf, sumFlow } from "@fairmint/cadf";
+
+for (const items of seriesOf(feed.items()).values()) {
+  if (items[0]?.period_start === undefined) continue; // a point
+  // One amount per distinct period (its latest revision held), oldest first.
+  for (const p of flowPeriods(items)) console.log(p.period_start, p.period_end, p.value);
+  // The amount over a range of whole periods; throws when the range splits a period
+  // or covers time no released period covers (before the series, a gap, not yet released).
+  console.log(sumFlow(items, "2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z"));
+}
+```
+
+A series' periods are contiguous from its first `period_start` to its last `period_end`. Before
+the first there is no data, not zero; after the last, the time is not yet released.
+
+## Writing to a file or a warehouse
+
+A sink takes the items a sync made usable. `@fairmint/cadf/sinks` (Node.js) appends them to a CSV
+file (`csvFileSink`, columns `ITEM_CSV_COLUMNS`) or a JSONL file (`jsonlFileSink`, one canonical
+item per line); both skip an `item_id` already in the file, so a sync repeated after a crash adds
+nothing. `ItemSink`, `itemCsvRow` and `itemJsonlLine` are browser-safe, for another destination.
+Write the items, then save the state:
+
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { jsonlFileSink } from "@fairmint/cadf/sinks";
+
+const feed = followFeed("https://feed.example.com");
+const sink = await jsonlFileSink("items.jsonl");
+const { newlyEffective } = await feed.sync();
+await sink.write(newlyEffective);
+```
+
+A correction is appended as a new row (`revision` 2 and up, `replaces` set): the file is a log of
+what was verified, and the replaced row stays. How the columns map to warehouse tables, types and
+the effective value of a series is in [`data-platform-mapping.md`](data-platform-mapping.md).
 
 ## Deadlines, cancelling and progress
 
@@ -154,7 +230,7 @@ const current = store.items(); // verified, unconflicted, corrections applied
 | --- | --- | --- |
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
 | Poll | `pollFeed(feed, state, { discovery })` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304`. Checks each page's envelope as `cadf validate` does (the feed schema without its items, and its feed, network, publisher, signing key and spec version against discovery) and throws on one that fails. Every entry of `items` is returned, one that is not an object included: it is that item's own failure in `verifyItem`, and the rest of the page syncs |
-| Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the release block and the profile |
+| Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, Ed25519 signature under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the kind and period against that entry, the release block and the profile |
 | Check the log | `verifyLog(feed, { discovery, heads, ledger })` | VERIFY "Check the log", in a feed with a log (discovery `history` `log`): reads `log_url`, rebuilds the log to its head's `history.root`, checks that it extends every head recorded before (`heads`, kept from `SyncResult.heads`) and, with a `ledger` fetcher, confirms the head on Canton; a route A fetcher that reads archived declarations (`readsArchived`) also checks that the head's `previous`, while the participant still holds it, is a prefix of the log (route A step 3), one that lists active declarations also runs the fork check, and a listing that fails fails the log. A feed with recorded heads whose discovery now says `keep-active` fails: a feed with a log never returns to keep active. Its `candidateHeads` add the head before any snapshot is checked: persist `SyncResult.heads` instead |
 | Check a date | `verifyArchive(feed, date, { discovery, bind, log })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot (an archived item of another feed fails its snapshot, a snapshot problem, not only that item), and each item in `bind` matched to the archived item under the declaration its anchor names. With the checked `log`, each snapshot's `log_index` entry, `log_proof` and `consistency_proof`, and every log entry of the date served (a document problem). A document problem fails every binding |
 | Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
@@ -216,7 +292,7 @@ the ledger and active. That takes a party on Canton, in one of two ways
 | Notified of a new snapshot by | Its own ledger stream: each new declaration reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new date or revision is the signal |
 | Confirms by | Reading the head (`/v2/events/events-by-contract-id`), route A. It can read an archived declaration too, until its participant prunes it | Exercising `CadfDeclaration_Check` with the head's `created_event_blob` as a disclosed contract, route B. Only an active declaration passes: in a feed with a log, the head |
 | Costs | A read | One transaction per check (traffic); the publisher's participant sees who checked |
-| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.4.0, the package the check runs (pinned by package id) |
+| Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.5.0, the package the check runs (pinned by package id) |
 | Reference tool | `cadf validate --ledger` | `cadf validate --ledger --disclosure` |
 
 In a feed with a log, one check of the head covers every snapshot: the head is active, and its log
@@ -246,19 +322,45 @@ else if (log && !log.ok) console.warn("log or head failed", log.problems);
 else if (head?.status === "uncheckable") console.warn("head not checkable", head.reason);
 ```
 
+A consumer that already runs the [Participant Query Store](https://docs.canton.network/appdev/reference/pqs-sql-reference)
+(PQS) reads the declarations from its database instead. `pqsDeclarationFetcher` takes the one thing
+it needs from you, a `query(sql, params)` function (a `pg` pool's `query` fits), so the package
+adds no Postgres driver. It calls PQS's SQL API, `lookup_contract` and `active`, and is a
+route A reader: it sees what the participant PQS follows sees, active or archived until pruned.
+
+<!-- prelude
+declare const pool: {
+  query(sql: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+}; // a pg Pool
+-->
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { pqsDeclarationFetcher } from "@fairmint/cadf/validate";
+
+const ledger = pqsDeclarationFetcher({
+  query: async (sql, params) => (await pool.query(sql, [...params])).rows,
+});
+const feed = followFeed("https://feed.example.com", { ledger });
+```
+
+PQS stores a transaction's ledger effective time, not its record time, so this reader does not
+compare a declaration's create against the served `update_id` and `record_time`; the lookup says
+so in its warnings. Everything else is checked as with the JSON API: template and package,
+publisher, feed, root and `history`, and the fork check.
+
 `SyncResult.log` is null when the sync checked no archive (no new or held item) or the feed keeps
 no log. For a feed that keeps every declaration active, look each snapshot's declaration up and
 compare it with the archived snapshot that names it, as
 [`demo/examples/canton-ledger.mjs`](../demo/examples/canton-ledger.mjs) does with
 `declarationMatchErrors`.
 
-Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.4.0,
+Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.5.0,
 Canton's routing refuses the check before submission, with `INVALID_PRESCRIBED_SYNCHRONIZER_ID`
 (when the feed serves `synchronizer_id`) or `NO_SYNCHRONIZER_FOR_SUBMISSION`, whose cause says
 some packages are not known to all informees: the feed cannot be checked by disclosure, only the
 publisher can change that, and `cadf validate --ledger --disclosure` reports the head as not
 checked rather than as a setup error. It recognizes that reason by Canton's message text; a routing
 refusal for any other reason is reported as a failed lookup. A checker whose own participant does not
-vet 0.4.0 gets the same refusal, so vet it before checking. The check also confirms the
+vet 0.5.0 gets the same refusal, so vet it before checking. The check also confirms the
 declaration's package only when the feed serves `template_id`; without it the validator fails the
 package check, and route A is the way to check.

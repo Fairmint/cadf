@@ -10,8 +10,9 @@
  * snapshot is never re-keyed on resume. The ledger
  * command id is derived from feed, date and revision, so a retried anchor
  * cannot create a second declaration. In a feed with a log, the `log` step
- * fixes the snapshot's log position and how its declaration follows the
- * previous one before the anchor submits anything (see `log.ts`).
+ * first gives the head the configured observers (observer changes, each its
+ * own ledger command), then fixes the snapshot's log position and the
+ * head it advances before the anchor submits anything (see `log.ts`).
  *
  * Nothing here names a metric: the methodology lists the metrics and their
  * rules, and each metric's `source_key` selects a registered `MetricSource`.
@@ -37,6 +38,7 @@ import {
   addDays,
   dayCutoff,
   daysBetween,
+  flowPeriod,
   isReleaseDay,
   nextReleaseDate,
   snapshotAsOf,
@@ -53,19 +55,22 @@ import {
   valueDate,
 } from "../rules/engine.js";
 import { PublisherError } from "./errors.js";
-import { archiveLogMembers, checkLogMode, planLog, settleLog } from "./log.js";
+import { archiveLogMembers, planLog, settleLog } from "./log.js";
 import { declarationCommandId, methodologyHash } from "./methodology.js";
 import type {
   AnchorOutput,
   ArchiveOutput,
   CommitOutput,
   ComputeOutput,
+  ComputeRequest,
   DecideOutput,
   DeclarationArgs,
   Methodology,
   MethodologyMetric,
   MetricDecision,
+  MetricSourceRegistry,
   MetricValue,
+  Period,
   PublisherAdapters,
   PublisherConfig,
   SignOutput,
@@ -103,10 +108,54 @@ function itemSeries(item: HashedItem | CadfItem): string {
   return seriesKey({ key: item.metric, dimensions: item.dimensions });
 }
 
-function checkSourceValue(metric: MethodologyMetric, value: MetricValue): void {
+/**
+ * What is wrong with a source registry for a methodology: a `source_key` with
+ * no source, or a metric whose kind its source does not compute. Empty when
+ * every metric can be computed.
+ */
+export function checkSources(methodology: Methodology, sources: MetricSourceRegistry): string[] {
+  const problems: string[] = [];
+  for (const metric of methodology.metrics) {
+    const source = sources[metric.source_key];
+    if (!source) {
+      problems.push(`no metric source registered for ${metric.source_key}`);
+    } else if (!Array.isArray(source.kinds) || !source.kinds.includes(metric.kind)) {
+      problems.push(
+        `${seriesKey(metric)} is a ${metric.kind}, and source ${metric.source_key} computes ${Array.isArray(source.kinds) && source.kinds.length > 0 ? source.kinds.join(" and ") : "no kind"}`,
+      );
+    }
+  }
+  return [...new Set(problems)];
+}
+
+/** What the publisher expects a value to echo: its cutoff, and a flow's period start. */
+interface Expected {
+  cutoff: string;
+  period_start?: string;
+}
+
+function sameInstant(a: unknown, b: string): boolean {
+  return typeof a === "string" && Date.parse(a) === Date.parse(b);
+}
+
+function checkSourceValue(metric: MethodologyMetric, expected: Expected, value: MetricValue): void {
   const where = `source ${metric.source_key} for ${seriesKey(metric)}`;
   if (value.metric_key !== metric.key) {
     throw new PublisherError(`${where} returned metric ${value.metric_key}`);
+  }
+  if (!sameInstant(value.cutoff, expected.cutoff)) {
+    throw new PublisherError(
+      `${where} returned cutoff ${String(value.cutoff)}, not ${expected.cutoff}`,
+    );
+  }
+  if (expected.period_start === undefined) {
+    if (value.period_start !== undefined) {
+      throw new PublisherError(`${where} returned a period_start for a point`);
+    }
+  } else if (!sameInstant(value.period_start, expected.period_start)) {
+    throw new PublisherError(
+      `${where} returned period_start ${String(value.period_start)}, not ${expected.period_start}`,
+    );
   }
   if (!isDecimal(value.value)) throw new PublisherError(`${where} returned a non-decimal value`);
   for (const c of value.contributions ?? []) {
@@ -138,29 +187,118 @@ function thresholdInputs(m: Methodology): Set<string> {
   return out;
 }
 
+/** The effective item of a series in the earlier revisions of a date, and whether it released. */
+interface EarlierItem {
+  item: HashedItem;
+  released: boolean;
+}
+
+/** For a correction: each series' effective item in the revisions of `key.date` before `key.revision`. */
+async function earlierItems(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+): Promise<Map<string, EarlierItem>> {
+  const out = new Map<string, EarlierItem>();
+  for (let rev = 1; rev < key.revision; rev++) {
+    const state = await ctx.adapters.store.loadSnapshot({ ...key, revision: rev });
+    for (const item of state?.decide?.items ?? []) {
+      const series = itemSeries(item);
+      const decision = state?.decide?.decisions.find((d) => d.metric_key === series);
+      out.set(series, { item, released: decision?.action === "release" });
+    }
+  }
+  return out;
+}
+
 /**
- * Computes the true value of every metric the rules read. A frozen metric is
- * held whatever its value (`decideMetric`), so its source is not called (a
- * failing source then cannot block the snapshot an operator froze it to
- * unblock) and it is decided with no true value, unless a metric that is not
- * frozen reads it as its holdout's `threshold_by`.
+ * The period a flow's compute covers on this snapshot, or null for none:
+ * frozen, not a release day, or nothing new (`flowPeriod`). A correction
+ * recomputes the period of the item it replaces, never a new one (SPEC.md 8).
  */
-async function stepCompute(ctx: PublisherContext, key: SnapshotKey): Promise<ComputeOutput> {
+async function computePeriod(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+  metric: MethodologyMetric,
+  earlier: ReadonlyMap<string, EarlierItem> | null,
+): Promise<Period | null> {
+  const series = seriesKey(metric);
+  if (isFrozen(ctx.methodology, metric) || !isReleaseDay(metric.rule.schedule, key.date)) {
+    return null;
+  }
+  if (earlier) {
+    const replaced = earlier.get(series);
+    if (!replaced?.released) return null;
+    const { period_start: start, period_end: end } = replaced.item;
+    if (start === undefined || end === undefined) {
+      throw new PublisherError(`correction of ${series}: the item it replaces has no period`);
+    }
+    return { start, end };
+  }
+  if (metric.series_start === undefined) {
+    throw new PublisherError(`${series} is a flow and has no series_start`);
+  }
+  const previous = await ctx.adapters.store.loadPreviousRelease(key.feed_id, series, key.date);
+  return flowPeriod(metric.rule, metric.series_start, key.date, previous);
+}
+
+/**
+ * Computes the true value of every metric the rules read: a point's level at
+ * the end of its value date, a flow's amount over the period it would
+ * release. A frozen metric is held whatever its value (`decideMetric`), so
+ * its source is not called (a failing source then cannot block the snapshot
+ * an operator froze it to unblock) and it is decided with no true value,
+ * unless a metric that is not frozen reads it as its holdout's
+ * `threshold_by` (always a point). A flow is computed only when it can
+ * release: on a release day, unfrozen, with a new period. `flows: false`
+ * skips flows (the preview).
+ */
+async function stepCompute(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+  options: { flows?: boolean } = {},
+): Promise<ComputeOutput> {
   const { methodology: m, adapters } = ctx;
+  const problems = checkSources(m, adapters.sources);
+  if (problems.length > 0) throw new PublisherError(problems.join("; "));
   const needed = thresholdInputs(m);
+  const earlier = key.revision > 1 ? await earlierItems(ctx, key) : null;
   const values: MetricValue[] = [];
   for (const metric of m.metrics) {
-    const vd = valueDate(metric.rule, key.date);
-    if (metric.series_start !== undefined && vd < metric.series_start) continue;
-    if (isFrozen(m, metric) && !needed.has(seriesKey(metric))) continue;
-    const source = adapters.sources[metric.source_key];
-    if (!source) throw new PublisherError(`no metric source registered for ${metric.source_key}`);
-    const value = await source.compute(metric.key, dayCutoff(vd), metric.source_params);
-    checkSourceValue(metric, value);
+    let request: ComputeRequest;
+    let expected: Expected;
+    if (metric.kind === "flow") {
+      if (options.flows === false) continue;
+      const period = await computePeriod(ctx, key, metric, earlier);
+      if (!period) continue;
+      request = {
+        kind: "flow",
+        metric_key: metric.key,
+        period: { start: new Date(period.start), end: new Date(period.end) },
+        params: metric.source_params,
+      };
+      expected = { cutoff: period.end, period_start: period.start };
+    } else {
+      const vd = valueDate(metric.rule, key.date);
+      if (metric.series_start !== undefined && vd < metric.series_start) continue;
+      if (isFrozen(m, metric) && !needed.has(seriesKey(metric))) continue;
+      request = {
+        kind: "point",
+        metric_key: metric.key,
+        cutoff: dayCutoff(vd),
+        params: metric.source_params,
+      };
+      expected = { cutoff: `${addDays(vd, 1)}T00:00:00Z` };
+    }
+    // checkSources found every source above.
+    const source = adapters.sources[metric.source_key] as MetricSourceRegistry[string];
+    const value = await source.compute(request);
+    checkSourceValue(metric, expected, value);
+    const { period_start: _echoed, ...rest } = value;
     values.push({
-      ...value,
+      ...rest,
       metric_key: seriesKey(metric),
-      cutoff: `${addDays(vd, 1)}T00:00:00Z`,
+      cutoff: expected.cutoff,
+      ...(expected.period_start !== undefined ? { period_start: expected.period_start } : {}),
       value: normalizeDecimal(value.value),
       ...(value.contributions
         ? {
@@ -179,19 +317,6 @@ async function stepCompute(ctx: PublisherContext, key: SnapshotKey): Promise<Com
   };
 }
 
-/** Finds, in earlier revisions of the same date, the item id a correction replaces. */
-async function replacedItemIds(
-  ctx: PublisherContext,
-  key: SnapshotKey,
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  for (let rev = 1; rev < key.revision; rev++) {
-    const state = await ctx.adapters.store.loadSnapshot({ ...key, revision: rev });
-    for (const item of state?.decide?.items ?? []) out.set(itemSeries(item), item.item_id);
-  }
-  return out;
-}
-
 async function stepDecide(
   ctx: PublisherContext,
   key: SnapshotKey,
@@ -202,19 +327,35 @@ async function stepDecide(
   const releasedAt = isoSeconds(adapters.clock.now());
   const hash = compute.methodology_sha256;
   const byKey = new Map(compute.values.map((v) => [v.metric_key, v]));
-  const replaces = key.revision > 1 ? await replacedItemIds(ctx, key) : new Map<string, string>();
+  const replaces = key.revision > 1 ? await earlierItems(ctx, key) : new Map<string, EarlierItem>();
   const decisions: MetricDecision[] = [];
   const items: HashedItem[] = [];
   for (const metric of metricsOf(m, only)) {
     const series = seriesKey(metric);
     const thresholdBy = metric.rule.large_change_holdout?.threshold_by ?? null;
+    const previous = await adapters.store.loadPreviousRelease(key.feed_id, series, key.date);
+    if (metric.kind === "flow" && previous?.period_start !== undefined) {
+      // SPEC.md 4.4: a flow's series_start never changes once it is released,
+      // and its first release started at it.
+      const first = previous.first_period_start;
+      if (first === undefined) {
+        throw new PublisherError(
+          `${series}: the store returned a flow release without its first_period_start`,
+        );
+      }
+      if (first !== `${metric.series_start}T00:00:00Z`) {
+        throw new PublisherError(
+          `${series}: series_start ${metric.series_start} differs from its first released period, which starts ${first}; a released flow keeps its series_start`,
+        );
+      }
+    }
     const result = decideMetric({
       metric,
       frozen: isFrozen(m, metric),
       date: key.date,
       value: byKey.get(series) ?? null,
       thresholdByValue: thresholdBy === null ? null : (byKey.get(thresholdBy)?.value ?? null),
-      previous: await adapters.store.loadPreviousRelease(key.feed_id, series, key.date),
+      previous,
       releasedAt,
     });
     decisions.push(result.decision);
@@ -241,6 +382,9 @@ async function stepDecide(
       value: result.decision.published_value,
       unit: metric.unit,
       as_of: snapshotAsOf(key.date),
+      ...(result.decision.period_start !== undefined && result.decision.period_end !== undefined
+        ? { period_start: result.decision.period_start, period_end: result.decision.period_end }
+        : {}),
       dimensions: { ...metric.dimensions },
       trust: metric.trust,
       release: result.release,
@@ -255,7 +399,17 @@ async function stepDecide(
       const replaced = replaces.get(series);
       if (!replaced)
         throw new PublisherError(`correction of ${series}: no earlier item to replace`);
-      item.replaces = replaced;
+      if (
+        metric.kind === "flow" &&
+        (!replaced.released ||
+          replaced.item.period_start !== item.period_start ||
+          replaced.item.period_end !== item.period_end)
+      ) {
+        throw new PublisherError(
+          `correction of ${series}: a flow correction recomputes the period its item released`,
+        );
+      }
+      item.replaces = replaced.item.item_id;
     }
     items.push(item);
   }
@@ -295,12 +449,15 @@ function savedCommitment(commit: CommitOutput): Commitment {
   };
 }
 
-/** The declaration a snapshot creates, from its saved steps. */
+/**
+ * The declaration a snapshot creates, from its saved steps; once anchored,
+ * in the mode and under the key its anchor step recorded.
+ */
 export function declarationArgs(ctx: PublisherContext, state: SnapshotState): DeclarationArgs {
   const { decide, commit, compute } = state;
   if (!decide || !commit || !compute)
     throw new PublisherError("declaration needs decide and commit");
-  const mode = ctx.config.mode;
+  const mode = state.anchor?.mode ?? ctx.config.mode;
   const plan = state.log;
   if (!plan) throw new PublisherError("declaration needs the log step");
   const logged = plan.history === "log" ? plan : null;
@@ -319,7 +476,7 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
             ...commit.padding.map((p) => fullModeEntry(p.salt, "")),
           ]
         : [],
-    signing_key_id: ctx.adapters.signer.keyId,
+    signing_key_id: state.anchor?.signing_key_id ?? ctx.adapters.signer.keyId,
     supersedes: state.supersedes,
     observers: logged ? [...logged.observers] : [...(ctx.config.observers ?? [])],
     history: logged ? { ...logged.declaration_history } : null,
@@ -331,9 +488,13 @@ async function stepAnchor(ctx: PublisherContext, state: SnapshotState): Promise<
   const args = declarationArgs(ctx, state);
   const plan = state.log;
   const { ledger } = ctx.adapters;
+  if (plan?.history === "log" && plan.action === "extend")
+    throw new PublisherError(
+      `snapshot ${state.key.date} r${state.key.revision} was planned to extend the head, which this version no longer does; finish it with @fairmint/cadf 0.10`,
+    );
   const ref =
-    plan?.history === "log" && plan.action !== "create" && args.history?.previous
-      ? await ledger.advanceDeclaration(args.history.previous, args, commandId, plan.action)
+    plan?.history === "log" && plan.action === "advance" && args.history?.previous
+      ? await ledger.advanceDeclaration(args.history.previous, args, commandId)
       : await ledger.createDeclaration(args, commandId);
   if (!TIMESTAMP_RE.test(ref.record_time)) {
     throw new PublisherError(`ledger returned a malformed record time ${ref.record_time}`);
@@ -457,6 +618,18 @@ async function runKey(
   only?: ReadonlySet<string>,
 ): Promise<SnapshotResult> {
   const { store } = ctx.adapters;
+  if (key.revision === 1) {
+    // The rules read the releases before this date; a later date decided
+    // already would leave this one's flow periods overlapping it (SPEC.md 4.4).
+    // A past date changes only through a correction. Checked before opening,
+    // so a refused date leaves nothing behind.
+    const latest = await store.latestDecidedDate(key.feed_id);
+    if (latest !== null && latest > key.date && !(await store.loadSnapshot(key))?.decide) {
+      throw new PublisherError(
+        `snapshot ${key.date}: ${latest} is already decided; a date is decided only after every earlier one, and a past date changes only through a correction`,
+      );
+    }
+  }
   let state = await store.openSnapshot(key, supersedes);
   const save = async <S extends StepName>(step: S, output: StepOutputs[S]): Promise<void> => {
     await store.saveStep(key, step, output);
@@ -503,10 +676,7 @@ async function runKey(
     await save("log", plan);
     if (plan.history === "log") state = { ...state, log_index: plan.log_index };
   }
-  if (!state.anchor) {
-    checkLogMode(ctx, state);
-    await save("anchor", await stepAnchor(ctx, state));
-  }
+  if (!state.anchor) await save("anchor", await stepAnchor(ctx, state));
   if (!state.publish) await settleLog(ctx, state);
   if (!state.sign) await save("sign", await stepSign(ctx, state));
   if (!state.archive) await save("archive", await stepArchive(ctx, state));
@@ -519,7 +689,8 @@ async function runKey(
 /**
  * Runs (or resumes) revision 1 of the snapshot for `date`. A late run
  * publishes the missed day: `as_of` is the day described, and the
- * declaration's record time shows when it was made.
+ * declaration's record time shows when it was made. Refused once a later date
+ * is decided: dates are decided oldest first.
  */
 export async function runSnapshot(ctx: PublisherContext, date: string): Promise<SnapshotResult> {
   return runKey(ctx, { feed_id: ctx.methodology.feed_id, date, revision: 1 }, null);
@@ -671,10 +842,15 @@ export async function runCorrection(
     throw new PublisherError(`revision ${latest.key.revision} has no declaration`);
   // Check before opening the new revision, so a refused correction leaves no
   // unfinished revision behind for the date.
-  const earlier = await replacedItemIds(ctx, latest.key);
-  for (const item of latest.decide?.items ?? []) earlier.set(itemSeries(item), item.item_id);
+  const earlier = await earlierItems(ctx, { ...latest.key, revision: latest.key.revision + 1 });
   for (const s of series) {
-    if (!earlier.has(s)) throw new PublisherError(`correction of ${s}: no earlier item to replace`);
+    const replaced = earlier.get(s);
+    if (!replaced) throw new PublisherError(`correction of ${s}: no earlier item to replace`);
+    if (known.get(s)?.kind === "flow" && !replaced.released) {
+      throw new PublisherError(
+        `correction of ${s}: its item on ${date} repeats an earlier period; only the item that released a period can be corrected`,
+      );
+    }
   }
   return runKey(
     ctx,
@@ -691,10 +867,12 @@ export function snapshotReport(state: SnapshotState): DecisionReport {
 }
 
 /**
- * Restricted preview of what each metric's next release would publish if
+ * Restricted preview of what each point's next release would publish if
  * the true values stayed as they are at `date` (for example, a week before a
  * quarter ends, what the quarter start would release). Uses the snapshot's
- * saved compute step when there is one, otherwise computes. Saves nothing.
+ * saved compute step when there is one, otherwise computes the points. Saves
+ * nothing. Flows are skipped: the preview lets a person mark contributors
+ * before a holdout or `max_share` applies, and both are invalid on a flow.
  */
 export async function previewNextReleases(
   ctx: PublisherContext,
@@ -706,11 +884,12 @@ export async function previewNextReleases(
   const compute =
     saved?.compute && saved.compute.methodology_sha256 === methodologyHash(m)
       ? saved.compute
-      : await stepCompute(ctx, key);
+      : await stepCompute(ctx, key, { flows: false });
   const byKey = new Map(compute.values.map((v) => [v.metric_key, v]));
   const now = isoSeconds(adapters.clock.now());
   const previews: ReleasePreview[] = [];
   for (const metric of m.metrics) {
+    if (metric.kind === "flow") continue;
     const series = seriesKey(metric);
     const releaseDate = nextReleaseDate(metric.rule.schedule, date);
     const thresholdBy = metric.rule.large_change_holdout?.threshold_by ?? null;

@@ -7,12 +7,16 @@
  */
 export {
   correctionErrors,
+  correctionPeriodErrors,
   itemDeclarationErrors,
   itemIdErrors,
+  itemPeriodErrors,
   itemSignatureErrors,
+  type MethodologyDocumentOptions,
   methodologyDocumentErrors,
   methodologyErrors,
   methodologyHashErrors,
+  methodologyRuleErrors,
   releaseProblems,
   snapshotChainErrors,
   snapshotCorrectionErrors,
@@ -73,6 +77,11 @@ export {
   KNOWN_DECLARATION_PACKAGES,
 } from "./packages.js";
 export {
+  type PqsDeclarationFetcherOptions,
+  type PqsQuery,
+  pqsDeclarationFetcher,
+} from "./pqs-fetcher.js";
+export {
   bundledProfiles,
   checkItemProfile,
   type ProfileCheck,
@@ -82,13 +91,23 @@ export {
   profileRef,
 } from "./profiles.js";
 export {
+  type AnchorStatus,
   CHECKS,
   type CheckCounts,
   type CheckId,
   type Finding,
   type FindingStatus,
   formatReport,
+  type SnapshotAnchor,
   type ValidationReport,
 } from "./report.js";
 export { type DocumentKind, type Parsed, parseDocument, validateDocument } from "./schemas.js";
+export {
+  flowSeriesProblems,
+  type SeriesFinding,
+  type SeriesInput,
+  type SeriesProblems,
+  type SeriesSnapshot,
+  seriesName,
+} from "./series.js";
 export { type ValidateOptions, validateFeed } from "./validator.js";

@@ -16,6 +16,7 @@ import {
 import { canonicalize, type JsonValue } from "../src/core/canonical-json.js";
 import { logLeafHash, logRoot } from "../src/core/log.js";
 import type { ArchiveSnapshot, LogDocument } from "../src/core/types.js";
+import { disclosureDeclarationFetcher } from "../src/validate/disclosure-fetcher.js";
 import type { HttpClient } from "../src/validate/http.js";
 import type {
   DeclarationFetcher,
@@ -24,8 +25,10 @@ import type {
   ListedDeclaration,
 } from "../src/validate/ledger.js";
 import type { RecordedHead } from "../src/validate/log.js";
+import { formatReport } from "../src/validate/report.js";
 import { type ValidateOptions, validateFeed } from "../src/validate/validator.js";
 import { BASE, equivocate, fakePublisher, resign } from "./consumer/publisher.js";
+import { FakeDisclosureLedger, type SubmitBody } from "./fixtures/disclosure-ledger.js";
 
 function httpOver(fetch: FetchLike): HttpClient {
   return {
@@ -52,7 +55,7 @@ function onLedger(s: ArchiveSnapshot, log: LogDocument): LedgerDeclaration {
     observers: [],
     feedId: log.feed_id,
     asOf: s.as_of,
-    specVersion: "0.2",
+    specVersion: "0.3",
     profiles: ["equity/0.1"],
     methodologyHash: s.methodology_sha256,
     mode: "Root",
@@ -111,7 +114,7 @@ describe("validateFeed on a feed with a log", () => {
     const { log, run } = setup();
     const report = await run();
     expect(report.counts.log.fail).toBe(0);
-    expect(report.counts["item.log"]).toMatchObject({ pass: 6, fail: 0 });
+    expect(report.counts["item.log"]).toMatchObject({ pass: 8, fail: 0 });
     // The log document's ETag, schema and rebuild, the consistency route's schema and
     // proof, then each of the two snapshots.
     expect(report.counts.log.pass).toBe(7);
@@ -431,13 +434,16 @@ describe("validateFeed on a feed with a log", () => {
         expect.stringMatching(/^fail items\/1 \(no item_id\) is not a valid served item$/),
       );
       expect(findings(report, "item.id").filter((f) => f.includes("share this id"))).toEqual([]);
-      // Each is named by its place on the page.
-      const page = `${BASE}/example-equity/feed.json?since=i${publisher.model.items.length - 2}`;
+      // Each is named by its place on the page that served it.
+      const size = publisher.model.pageSize;
+      const places = [2, 1].map((back) => {
+        const at = publisher.model.items.length - back;
+        const from = at - (at % size);
+        return `${BASE}/example-equity/feed.json?since=i${from}#items/${at - from}`;
+      });
       expect(
-        report.findings
-          .filter((f) => f.check === "item.schema" && f.subject.startsWith(page))
-          .map((f) => f.subject),
-      ).toEqual(expect.arrayContaining([`${page}#items/0`, `${page}#items/1`]));
+        report.findings.filter((f) => f.check === "item.schema").map((f) => f.subject),
+      ).toEqual(expect.arrayContaining(places));
     });
 
     it("finds an item that fails its schema in the Atom feed of the newest page", async () => {
@@ -668,7 +674,7 @@ describe("validateFeed on a feed with a log", () => {
         publisher.model.raw.set(
           "/decoy-feed/feed.json",
           JSON.stringify({
-            spec_version: "0.2",
+            spec_version: "0.3",
             feed_id: "decoy-feed",
             publisher: { ...log.publisher, signing_key_id: "cadf-test-vector-key-0" },
             network: "devnet",
@@ -817,7 +823,7 @@ describe("validateFeed on a feed with a log", () => {
     const report = await run();
     expect(pages).toEqual(["?start=1"]);
     expect(report.counts.log.fail).toBe(0);
-    expect(report.counts["item.log"]).toMatchObject({ pass: 6, fail: 0 });
+    expect(report.counts["item.log"]).toMatchObject({ pass: 8, fail: 0 });
   });
 
   it("fails a log entry the archive of its date does not serve", async () => {
@@ -989,7 +995,21 @@ describe("validateFeed on a feed with a log", () => {
       expect(report.heads).toEqual([]);
     });
 
-    it("checks the archives read against a log read again after its head moved", async () => {
+    // Route A reports the old head archived; route B (disclosure) only knows the ledger refused the check.
+    const oldHeadAnswers: [string, DeclarationLookup][] = [
+      ["archived (route A)", { status: "archived", template_id: "" }],
+      [
+        "refused (route B)",
+        {
+          status: "rejected",
+          reason: "the ledger refused the check (LOCAL_VERDICT_INACTIVE_CONTRACTS)",
+        },
+      ],
+    ];
+
+    it.each(
+      oldHeadAnswers,
+    )("checks the archives read against a log read again after its head moved, the old head %s", async (_, oldHead) => {
       const { publisher, archive, log, run } = setup();
       const moved = structuredClone(log);
       const newHead = `00${"cd".repeat(32)}`;
@@ -1040,7 +1060,7 @@ describe("validateFeed on a feed with a log", () => {
         async fetchDeclaration(contractId) {
           if (contractId === log.head.contract_id) {
             publisher.model.log = moved as unknown as JsonObject;
-            return { status: "archived", template_id: "" };
+            return oldHead;
           }
           return read.get(contractId) ?? { status: "not_found" };
         },
@@ -1056,6 +1076,228 @@ describe("validateFeed on a feed with a log", () => {
         "pass the head of example-equity is active and holds the log's root and size",
       );
       expect(report.heads).toEqual([]);
+    });
+
+    it("follows the feed's advance during a disclosure check (route B) to the new head", async () => {
+      const { publisher, archive, log, run } = setup();
+      const moved = structuredClone(log);
+      const newHead = `00${"ef".repeat(32)}`;
+      const newRoot = "99".repeat(32);
+      for (const e of moved.entries) e.active = false;
+      const added = {
+        as_of: "2026-12-31T23:59:59Z",
+        revision: "3",
+        merkle_root: newRoot,
+      };
+      moved.entries.push({ log_index: "2", ...added, contract_id: newHead, active: true });
+      const history = {
+        size: "3",
+        root: logRoot(
+          moved.entries.map((e) => ({
+            feedId: moved.feed_id,
+            asOf: e.as_of,
+            revision: e.revision,
+            merkleRoot: e.merkle_root,
+          })),
+        ),
+        previous: log.head.contract_id,
+      };
+      const newBlob = "aWxsdXN0cmF0aXZlIGJsb2IgcjM=";
+      moved.head = {
+        ...moved.head,
+        contract_id: newHead,
+        merkle_root: newRoot,
+        created_event_blob: newBlob,
+        history,
+      };
+      // A participant that hosts the checker, holds the old head and, once the publisher has
+      // advanced, refuses it as inactive (LOCAL_VERDICT_INACTIVE_CONTRACTS) and holds the new one.
+      const participant = new FakeDisclosureLedger();
+      const checker = `example-checker::1220${"cd".repeat(32)}`;
+      participant.hosted.add(checker);
+      const served = archive.snapshots[1] as ArchiveSnapshot;
+      const contract = (blob: string, declaration: LedgerDeclaration) => ({
+        blob,
+        templateId: log.head.template_id as string,
+        synchronizerId: log.head.synchronizer_id as string,
+        active: true,
+        declaration,
+      });
+      participant.contracts.set(
+        log.head.contract_id,
+        contract(log.head.created_event_blob as string, onLedger(served, log)),
+      );
+      participant.contracts.set(
+        newHead,
+        contract(newBlob, {
+          ...onLedger(served, log),
+          merkleRoot: newRoot,
+          supersedes: served.declaration.contract_id,
+          history,
+        }),
+      );
+      const checked: string[] = [];
+      const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+        const cid = (JSON.parse(String(init?.body)) as SubmitBody).commands.commands[0]
+          ?.ExerciseCommand?.contractId;
+        if (cid) checked.push(cid);
+        // The publisher advances while the old head is being checked.
+        if (cid === log.head.contract_id) {
+          publisher.model.log = moved as unknown as JsonObject;
+          const old = participant.contracts.get(cid);
+          if (old) old.active = false;
+        }
+        return participant.fetch(input, init);
+      }) as typeof fetch;
+      const fetcher = disclosureDeclarationFetcher({
+        url: "http://ledger.invalid/",
+        checker,
+        fetchImpl,
+        commandId: () => "cadf-check-test",
+      });
+      const report = await run({ ledger: fetcher, verbose: true });
+      // The old head was refused (the served synchronizer, then without it), then the new one passed.
+      expect(checked).toEqual([log.head.contract_id, log.head.contract_id, newHead]);
+      expect(findings(report, "log")).toContainEqual(
+        "pass read again after its head moved, the log of example-equity extends the one read first",
+      );
+      expect(findings(report, "ledger")).toContainEqual(
+        "pass the head of example-equity is active and holds the log's root and size",
+      );
+      expect(findings(report, "ledger").filter((f) => f.startsWith("fail the head"))).toEqual([]);
+      // Both snapshots read are now covered by the new head's log.
+      expect(report.snapshots.map((a) => [a.revision, a.anchored, a.via])).toEqual([
+        ["1", "anchored", "log"],
+        ["2", "anchored", "log"],
+      ]);
+    });
+
+    it("keeps the failure when a refused head is still the log's head after reading it again (route B)", async () => {
+      const { archive, log, run } = setup();
+      const refused = new Map<string, DeclarationLookup>([
+        [log.head.contract_id, { status: "rejected", reason: "the ledger refused the check" }],
+      ]);
+      const report = await run({ ledger: ledger(refused), verbose: true });
+      expect(findings(report, "ledger")).toContainEqual(
+        "fail the head: the ledger refused the check",
+      );
+      expect(findings(report, "log").filter((f) => f.includes("read again"))).toEqual([]);
+      expect(archive.snapshots).toHaveLength(2);
+      expect(report.heads).toEqual([]);
+    });
+
+    describe("anchored on Canton, per snapshot", () => {
+      const anchors = (r: Report) =>
+        r.snapshots.map((a) => [a.date, a.revision, a.anchored, a.via ?? null]);
+
+      it("is unchecked without --ledger", async () => {
+        const { run } = setup();
+        const report = await run();
+        expect(report.snapshots.map((a) => a.anchored)).toEqual(["unchecked", "unchecked"]);
+        expect(report.snapshots[0]?.detail).toMatch(/--ledger/);
+        expect(formatReport(report)).toContain("COULDN'T CHECK");
+      });
+
+      it("anchors the head through its declaration and an archived snapshot through the head's log", async () => {
+        const { archive, log, run } = setup();
+        const report = await run({ ledger: ledger(lookups(archive, log), []) });
+        expect(anchors(report)).toEqual([
+          ["2026-12-31", "1", "anchored", "log"],
+          ["2026-12-31", "2", "anchored", "declaration"],
+        ]);
+        expect(report.snapshots.map((a) => a.contract_id)).toEqual(
+          archive.snapshots.map((x) => x.declaration.contract_id),
+        );
+        expect(formatReport(report)).toMatch(
+          /ANCHORED +example-equity 2026-12-31 r1: .*history log/,
+        );
+      });
+
+      it("does not anchor a snapshot whose entry is not in the head's log, nor any when the head failed", async () => {
+        const { archive, log, run } = setup();
+        const first = archive.snapshots[0] as ArchiveSnapshot;
+        first.declaration.log_index = "1";
+        const report = await run({ ledger: ledger(lookups(archive, log), []) });
+        expect(anchors(report)).toEqual([
+          ["2026-12-31", "1", "not_anchored", null],
+          ["2026-12-31", "2", "anchored", "declaration"],
+        ]);
+        expect(formatReport(report)).toContain("NOT ANCHORED");
+
+        const gone = setup();
+        const archived = new Map<string, DeclarationLookup>([
+          [gone.log.head.contract_id, { status: "archived", template_id: "" }],
+        ]);
+        const failed = await gone.run({ ledger: ledger(archived, []) });
+        expect(failed.snapshots.map((a) => a.anchored)).toEqual(["not_anchored", "not_anchored"]);
+      });
+
+      it("couldn't check when the head is not checkable by this route", async () => {
+        const { log, run } = setup();
+        const unvetted = new Map<string, DeclarationLookup>([
+          [log.head.contract_id, { status: "uncheckable", reason: "package not vetted" }],
+        ]);
+        const report = await run({ ledger: ledger(unvetted) });
+        expect(report.snapshots.map((a) => a.anchored)).toEqual(["unchecked", "unchecked"]);
+        expect(report.snapshots[0]?.detail).toContain("package not vetted");
+      });
+
+      it("anchors a covered snapshot through the log when its own lookup throws (route A)", async () => {
+        const { archive, log, run } = setup();
+        const first = (archive.snapshots[0] as ArchiveSnapshot).declaration.contract_id;
+        const base = ledger(lookups(archive, log), []);
+        const report = await run({
+          ledger: {
+            ...base,
+            readsArchived: true,
+            async fetchDeclaration(contractId, context) {
+              if (contractId === first) throw new Error("connection reset");
+              return base.fetchDeclaration(contractId, context);
+            },
+          },
+        });
+        expect(anchors(report)).toEqual([
+          ["2026-12-31", "1", "anchored", "log"],
+          ["2026-12-31", "2", "anchored", "declaration"],
+        ]);
+        expect(report.findings).toContainEqual(
+          expect.objectContaining({
+            subject: first,
+            status: "fail",
+            message: "ledger lookup failed: connection reset",
+          }),
+        );
+      });
+
+      it("anchors a snapshot through its own active declaration when the log lists it active", async () => {
+        const { archive, log, run } = setup();
+        const first = archive.snapshots[0] as ArchiveSnapshot;
+        const listed = log.entries.find((e) => e.contract_id === first.declaration.contract_id);
+        if (!listed) throw new Error("no log entry for the first snapshot");
+        listed.active = true;
+        const read = lookups(archive, log);
+        read.set(first.declaration.contract_id, {
+          status: "active",
+          template_id: log.head.template_id ?? null,
+          declaration: onLedger(first, log),
+        });
+        const report = await run({ ledger: ledger(read, []) });
+        expect(report.snapshots[0]).toMatchObject({ anchored: "anchored", via: "declaration" });
+      });
+
+      it("is in the JSON form of the report", async () => {
+        const { archive, log, run } = setup();
+        const report = await run({ ledger: ledger(lookups(archive, log), []) });
+        expect(JSON.parse(JSON.stringify(report)).snapshots[0]).toEqual({
+          feed_id: "example-equity",
+          date: "2026-12-31",
+          revision: "1",
+          contract_id: archive.snapshots[0]?.declaration.contract_id,
+          anchored: "anchored",
+          via: "log",
+          detail: expect.any(String),
+        });
+      });
     });
 
     it("skips the fork check when the fetcher cannot list (route B)", async () => {
@@ -1080,6 +1322,29 @@ describe("validateFeed on a feed with a log", () => {
         ]),
       );
       expect(archive.snapshots).toHaveLength(2);
+    });
+
+    it("couldn't check the covered snapshots when the head lookup throws (route B)", async () => {
+      const { log, run } = setup();
+      const fetcher: DeclarationFetcher = {
+        async fetchDeclaration() {
+          throw new Error("connection reset");
+        },
+      };
+      const report = await run({ ledger: fetcher, verbose: true });
+      const ledgerFindings = findings(report, "ledger");
+      expect(ledgerFindings).toContainEqual(
+        "skip declaration for 2026-12-31 r1 is in the head's log, but the head lookup failed",
+      );
+      expect(ledgerFindings.filter((f) => f.includes("the head failed its check"))).toEqual([]);
+      expect(report.snapshots.map((a) => a.anchored)).toEqual(["unchecked", "unchecked"]);
+      expect(report.snapshots[0]?.detail).toContain("connection reset");
+      expect(report.findings.filter((f) => f.subject === log.head.contract_id)).toContainEqual(
+        expect.objectContaining({
+          status: "fail",
+          message: "ledger lookup failed: connection reset",
+        }),
+      );
     });
 
     it("warns when the log lists a declaration as active that the ledger reports archived", async () => {

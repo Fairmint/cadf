@@ -1,6 +1,6 @@
 /**
  * The optional on-ledger check of `cadf validate --ledger` (SPEC.md section
- * 12, step 6): is the declaration that commits a snapshot (the head, in a
+ * 12, step 7): is the declaration that commits a snapshot (the head, in a
  * feed with a log) active, and does it name the root, methodology hash and
  * signing key the feed serves?
  *

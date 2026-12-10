@@ -3,7 +3,7 @@
  * follow each interface's contract exactly (idempotent saves that refuse a
  * different second write, a log with one writer per feed, a ledger
  * idempotent by command id that checks what `CadfDeclaration_Advance` and
- * `CadfDeclaration_Extend` check, an archive that never overwrites) and serve
+ * `CadfDeclaration_ChangeObservers` check, an archive that never overwrites) and serve
  * as the model for persistent adapters.
  */
 import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
@@ -22,6 +22,7 @@ import {
   type LedgerClient,
   type LogRecord,
   type MetricValue,
+  type ObserverChange,
   type PreviousRelease,
   type SnapshotKey,
   type SnapshotState,
@@ -56,11 +57,45 @@ export class LogConflictError extends Error {
   }
 }
 
+/** Everything a `MemoryStore` holds, as JSON-safe data (`MemoryStore.export`). */
+export interface MemoryStoreState {
+  snapshots: SnapshotState[];
+  logs: Record<string, string[]>;
+  archived: string[];
+  /** Per snapshot id; absent in a state saved before observer changes were kept. */
+  observer_changes?: Record<string, ObserverChange[]>;
+}
+
 export class MemoryStore implements Store {
   private readonly snapshots = new Map<string, SnapshotState>();
   /** Per feed, the snapshot ids of its log in order. */
   private readonly logs = new Map<string, string[]>();
   private readonly archived = new Set<string>();
+  /** Per snapshot id, the observer changes of its log entry. */
+  private readonly observerChanges = new Map<string, ObserverChange[]>();
+
+  /** The store's state, for an adapter that persists it after every write. */
+  export(): MemoryStoreState {
+    return structuredClone({
+      snapshots: [...this.snapshots.values()],
+      logs: Object.fromEntries(this.logs),
+      archived: [...this.archived],
+      observer_changes: Object.fromEntries(this.observerChanges),
+    });
+  }
+
+  /** Replaces the store's state with one `export` returned. */
+  restore(state: MemoryStoreState): void {
+    this.snapshots.clear();
+    this.logs.clear();
+    this.archived.clear();
+    this.observerChanges.clear();
+    for (const s of state.snapshots) this.snapshots.set(snapshotId(s.key), structuredClone(s));
+    for (const [feed, ids] of Object.entries(state.logs)) this.logs.set(feed, [...ids]);
+    for (const id of state.archived) this.archived.add(id);
+    for (const [id, changes] of Object.entries(state.observer_changes ?? {}))
+      this.observerChanges.set(id, structuredClone(changes));
+  }
 
   private withLogIndex(state: SnapshotState): SnapshotState {
     const index = this.logs.get(state.key.feed_id)?.indexOf(snapshotId(state.key)) ?? -1;
@@ -153,19 +188,44 @@ export class MemoryStore implements Store {
       const contractId = state.anchor?.contract_id ?? null;
       const history: DeclarationHistory | null =
         state.log?.history === "log" ? { ...state.log.declaration_history } : null;
+      const changes = structuredClone(this.observerChanges.get(id) ?? []);
+      const newest = changes.at(-1)?.contract_id ?? contractId;
       return {
         log_index: index,
         key: { ...state.key },
         merkle_root: (state.commit as { root: string }).root,
         contract_id: contractId,
         history,
-        active: contractId !== null && !this.archived.has(`${feedId}|${contractId}`),
+        observer_changes: changes,
+        active: newest !== null && !this.archived.has(`${feedId}|${newest}`),
       };
     });
   }
 
   async markArchived(feedId: string, contractIds: readonly string[]): Promise<void> {
     for (const id of contractIds) this.archived.add(`${feedId}|${id}`);
+  }
+
+  async saveObserverChange(
+    feedId: string,
+    logIndex: number,
+    replaced: string,
+    change: ObserverChange,
+  ): Promise<void> {
+    const id = this.logs.get(feedId)?.[logIndex];
+    const anchored = id ? this.snapshots.get(id)?.anchor?.contract_id : undefined;
+    if (!id || !anchored) throw new Error(`log entry ${logIndex} of ${feedId} is not anchored`);
+    const changes = this.observerChanges.get(id) ?? [];
+    const at = changes.findIndex((c) => c.contract_id === change.contract_id);
+    if (at >= 0) {
+      if (!same(changes[at], change) || (changes[at - 1]?.contract_id ?? anchored) !== replaced)
+        throw new Error(`observer change ${change.contract_id} is already saved differently`);
+      return;
+    }
+    const newest = changes.at(-1)?.contract_id ?? anchored;
+    if (newest !== replaced)
+      throw new Error(`log entry ${logIndex} of ${feedId} is now ${newest}, not ${replaced}`);
+    this.observerChanges.set(id, [...changes, structuredClone(change)]);
   }
 
   async anchoredSnapshots(feedId: string): Promise<SnapshotState[]> {
@@ -186,6 +246,14 @@ export class MemoryStore implements Store {
       );
   }
 
+  async latestDecidedDate(feedId: string): Promise<string | null> {
+    return (
+      this.sorted(feedId)
+        .filter((s) => s.decide !== undefined)
+        .at(-1)?.key.date ?? null
+    );
+  }
+
   async loadPreviousRelease(
     feedId: string,
     metricKey: string,
@@ -194,10 +262,11 @@ export class MemoryStore implements Store {
     const byDate = new Map<string, { decide: DecideOutput }[]>();
     for (const s of this.sorted(feedId)) {
       if (s.key.date >= beforeDate || !s.decide) continue;
+      // A correction counts once anchored: a hold recorded after it repeats it, one before it does not.
+      if (s.key.revision > 1 && !s.anchor) continue;
       byDate.set(s.key.date, [...(byDate.get(s.key.date) ?? []), { decide: s.decide }]);
     }
-    const dates = [...byDate.entries()].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));
-    for (const [date, revisions] of dates) {
+    const effective = (date: string, revisions: { decide: DecideOutput }[]) => {
       // Effective decision: the latest revision that decided this series.
       let found: PreviousRelease | null = null;
       for (const { decide } of revisions) {
@@ -218,11 +287,20 @@ export class MemoryStore implements Store {
           value_as_of: item.release.value_as_of,
           released_at: item.release.released_at,
           ...(decision.counted ? { counted: structuredClone(decision.counted) } : {}),
+          ...(item.period_start !== undefined ? { period_start: item.period_start } : {}),
+          ...(item.period_end !== undefined ? { period_end: item.period_end } : {}),
         };
       }
-      if (found) return found;
-    }
-    return null;
+      return found;
+    };
+    const releases = [...byDate.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([date, revisions]) => effective(date, revisions))
+      .filter((r): r is PreviousRelease => r !== null);
+    const latest = releases.at(-1);
+    if (!latest) return null;
+    const first = releases[0]?.period_start;
+    return first === undefined ? latest : { ...latest, first_period_start: first };
   }
 
   async loadMetricValue(
@@ -244,7 +322,7 @@ export interface MemoryDeclaration {
   commandId: string;
   args: DeclarationArgs;
   ref: DeclarationRef;
-  /** False once archived, by `CadfDeclaration_Advance` or `archiveDeclaration`. */
+  /** False once archived: by `CadfDeclaration_Advance`, an observer change or `archiveDeclaration`. */
   active: boolean;
 }
 
@@ -269,6 +347,8 @@ export class InactiveDeclarationError extends Error {
  */
 function assertFollows(currentId: string, current: DeclarationArgs, next: DeclarationArgs): void {
   if (next.feed_id !== current.feed_id) throw new Error("next must be for the same feed");
+  if (!same(next.observers, current.observers))
+    throw new Error("next must have the same observers");
   const h = next.history;
   if (!h) throw new Error("next must carry a history");
   if (h.previous !== currentId) throw new Error("next must name this declaration as previous");
@@ -279,13 +359,13 @@ function assertFollows(currentId: string, current: DeclarationArgs, next: Declar
 
 /**
  * A ledger of declarations with an active set. Every write is idempotent by
- * command id; advance and extend check what the template checks.
+ * command id; advance and observer changes check what the template checks.
  */
 export class MemoryLedger implements LedgerClient {
   readonly declarations: MemoryDeclaration[] = [];
   /** Command ids of archives already done. */
   readonly archives = new Set<string>();
-  /** Number of write calls (create, advance, extend), duplicates included. */
+  /** Number of write calls (create, advance, observer change), duplicates included. */
   calls = 0;
   /** Simulates a reply lost after the ledger committed the next write. */
   loseNextReply = false;
@@ -343,7 +423,6 @@ export class MemoryLedger implements LedgerClient {
     current: string,
     next: DeclarationArgs,
     commandId: string,
-    choice: "advance" | "extend",
   ): Promise<DeclarationRef> {
     this.calls++;
     const replayed = this.replay(commandId, next);
@@ -351,8 +430,29 @@ export class MemoryLedger implements LedgerClient {
     const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
     if (!from) throw new InactiveDeclarationError(current);
     assertFollows(current, from.args, next);
-    if (choice === "advance") from.active = false;
+    from.active = false;
     return this.reply(this.create(next, commandId));
+  }
+
+  async changeObservers(
+    current: string,
+    declaration: DeclarationArgs,
+    observers: readonly string[],
+    commandId: string,
+  ): Promise<DeclarationRef> {
+    this.calls++;
+    const replayed = this.replay(commandId, { ...declaration, observers: [...observers] });
+    if (replayed) return replayed;
+    const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
+    if (!from) throw new InactiveDeclarationError(current);
+    if (!from.args.history) throw new Error("only a declaration with a history changes observers");
+    const before = from.args.observers;
+    const removes = observers.every((o) => before.includes(o));
+    const adds = before.every((o) => observers.includes(o));
+    if (!removes && !adds)
+      throw new Error("an observer change either removes observers or adds them");
+    from.active = false;
+    return this.reply(this.create({ ...from.args, observers: [...observers] }, commandId));
   }
 
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {

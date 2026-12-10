@@ -26,7 +26,7 @@ import { exampleMethodology, feedEnv } from "../helpers/feed.js";
 const FEED = "example-equity";
 const ONBOARDED = "example.com/companies_onboarded_count";
 const VALUATION = "equity/valuation_usd";
-const LEDGER = "example.com/ledger_transactions_count";
+const LEDGER = "example.com/ledger_transactions_submitted";
 
 function rec(
   kind: "series" | "tag",
@@ -61,21 +61,21 @@ function change(over: Partial<FreezeChange> = {}): FreezeChange {
 
 /**
  * Values computed by the reference publisher's freeze code before it moved
- * into this package, recomputed for the example methodology of spec 0.2.
+ * into this package, recomputed for the example methodology of spec 0.3.
  * Declarations name the frozen methodology, so these change only with it.
  */
 const REPLAY = {
   tag_customer: {
     name: "example-equity-0.1.freeze-d33c407faa49",
-    hash: "e9565247e095f1c3776fda033ba2b755efeecf0134755365c533844b19a44210",
+    hash: "46ee40f7f359ec511936423ffae48317895edc5b7b72a0a5e74f6b5be0298fed",
   },
   series_onboarded: {
     name: "example-equity-0.1.freeze-9cf68c4e6454",
-    hash: "ba272443c60dd1cf1968837bd60cf862bddaaea3f7ad09829676a7bb16d03670",
+    hash: "d2a82d8cdf052d18a74ae3e18ab953ada179a7df5b7386191ab0ba2fa4704958",
   },
   both: {
     name: "example-equity-0.1.freeze-909f2b2ac4e3",
-    hash: "d86f4bb83028ecbc8824467974f78ecf44475622b46111c38f62ee9184fae8f3",
+    hash: "fa440cec6f3897bcbcd3571d54c74dcc97c9963d89a756fdfbe49333a5a8591d",
   },
 };
 
@@ -292,7 +292,7 @@ describe("job replay under a freeze", () => {
     expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-15-r1");
     expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-03-r2");
     expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
-      "f10e30fc01ce02af064e887c79c733a9b2dd8565d5aa091724b1720945ccccb9",
+      "4e25257641ea7312c7e1a01ccd3491e9e8e368763d40f915518278dc4e6b6fdd",
     );
   }, 60_000);
 });

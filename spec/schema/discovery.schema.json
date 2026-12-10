@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.2/discovery.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.3/discovery.schema.json",
   "title": "CADF discovery document (/.well-known/canton-asset-feed.json)",
   "type": "object",
   "required": [
@@ -14,7 +14,7 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "const": "0.2" },
+    "spec_version": { "const": "0.3" },
     "publisher": {
       "type": "object",
       "required": ["party_id", "display_name"],

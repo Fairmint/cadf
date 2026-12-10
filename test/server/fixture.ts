@@ -8,6 +8,7 @@ import { sha256Hex, utf8 } from "../../src/core/bytes.js";
 import { canonicalize } from "../../src/core/canonical-json.js";
 import { ed25519SeedSigner } from "../../src/core/signing.js";
 import {
+  dailySumSource,
   datedListSource,
   fixtureSource,
   ManualClock,
@@ -92,7 +93,10 @@ export async function publishedFeed(feedId?: string): Promise<FeedFixture> {
         dated_list: datedListSource,
         "example.valuations": count(1_234_567_890, 13_579),
         "example.holders": count(4_321, 3),
-        "example.ledger_activity": count(987_654, 3),
+        "example.share_issuances": dailySumSource((_k, date) =>
+          String(1_000 + 10 * Number(date.slice(8, 10))),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store,
       ledger,

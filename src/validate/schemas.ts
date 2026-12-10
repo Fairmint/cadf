@@ -14,7 +14,7 @@ import { SCHEMAS } from "./spec.generated.js";
  * Base URI of the 0.x schemas. The demo site serves a copy of each schema at its id, but the
  * validator never fetches them: it uses the copies bundled with the package.
  */
-export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.2/";
+export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.3/";
 
 export const SCHEMA_FILES = {
   common: "common.schema.json",

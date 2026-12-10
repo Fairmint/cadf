@@ -170,7 +170,7 @@ export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublish
         const page = model.items.slice(from, from + model.pageSize);
         const to = from + page.length;
         const body = canonicalize({
-          spec_version: "0.2",
+          spec_version: "0.3",
           feed_id: "example-equity",
           publisher: example("feed.json").publisher as JsonValue,
           network: "devnet",

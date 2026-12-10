@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/cadf",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, browser-safe consumer, Canton anchor and feed job",
   "license": "Apache-2.0",
   "type": "module",
@@ -69,6 +69,11 @@
       "import": "./dist/runtime/index.js",
       "default": "./dist/runtime/index.js"
     },
+    "./sinks": {
+      "types": "./dist/sinks/index.d.ts",
+      "import": "./dist/sinks/index.js",
+      "default": "./dist/sinks/index.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js",
@@ -92,6 +97,9 @@
     "daml-js",
     "spec",
     "vectors",
+    "examples/publisher-service/.env.example",
+    "examples/publisher-service/methodology.json",
+    "examples/publisher-service/sources.mjs",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"

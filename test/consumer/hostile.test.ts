@@ -29,7 +29,7 @@ const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
 
 function page(over: Record<string, JsonValue>): string {
   return canonicalize({
-    spec_version: "0.2",
+    spec_version: "0.3",
     feed_id: "example-equity",
     publisher: example("feed.json").publisher as JsonValue,
     network: "devnet",
@@ -238,7 +238,7 @@ describe("items that do not verify", () => {
     expect(run.archives).toEqual([]);
     expect(run.items.every((i) => !i.archiveChecked)).toBe(true);
     expect(publisher.log.some((l) => l.includes("/archive/"))).toBe(false);
-    expect(store.effective()).toHaveLength(5);
+    expect(store.effective()).toHaveLength(7);
   });
 
   it("a methodology URL is fetched only for an item whose signature passed", async () => {
@@ -305,7 +305,7 @@ describe("items that do not verify", () => {
       state: first.state,
       fetch: publisher.fetch,
     });
-    expect(later.newlyEffective).toHaveLength(5);
+    expect(later.newlyEffective).toHaveLength(7);
   });
 });
 
@@ -365,7 +365,7 @@ describe("forged copies under a key id nobody published", () => {
     }
     expect(store.pending()).toEqual([]);
     expect(store.rejected()).toHaveLength(2);
-    expect(store.effective()).toHaveLength(5);
+    expect(store.effective()).toHaveLength(7);
   });
 });
 

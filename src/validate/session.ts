@@ -11,7 +11,7 @@ import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
 import type { FeedLog, RecordedHead } from "./log.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
-import { type CheckId, Reporter } from "./report.js";
+import { type AnchorStatus, type CheckId, Reporter, type SnapshotAnchor } from "./report.js";
 import { type Parsed, parseDocument } from "./schemas.js";
 import type { ValidateOptions } from "./validator.js";
 
@@ -57,6 +57,11 @@ export class Session {
    * serving the same snapshot cannot replace this feed's entry and skip its checks.
    */
   readonly declarations = new Map<string, DeclarationEntry>();
+  /** The on-ledger result of each snapshot, by feed id and contract id; the last one set stands. */
+  private readonly anchors = new Map<
+    string,
+    Omit<SnapshotAnchor, "feed_id" | "date" | "revision" | "contract_id">
+  >();
   /** The snapshots each archive read served, by feed id, then date. */
   readonly archives = new Map<string, Map<string, readonly ArchiveSnapshot[]>>();
   readonly methodologies = new Map<string, MethodologyEntry>();
@@ -74,8 +79,11 @@ export class Session {
   discovery: DiscoveryDocument | null = null;
   /** The publisher base URL that `/keys/<id>` is under. */
   keysBase = "";
+  /** `opts.baseUrl`, or the URL `opts.cns` resolved to. */
+  baseUrl = "";
 
   constructor(readonly opts: ValidateOptions) {
+    this.baseUrl = opts.baseUrl ?? "";
     this.r = new Reporter(opts.verbose ?? false);
     this.http = opts.http ?? fetchHttpClient();
     this.heads = [...(opts.recordedHeads ?? [])];
@@ -94,6 +102,44 @@ export class Session {
     );
   }
 
+  /** Records whether the snapshot is anchored on Canton; a later call for it replaces the earlier. */
+  anchor(
+    entry: DeclarationEntry,
+    anchored: AnchorStatus,
+    detail: string,
+    via?: "declaration" | "log",
+  ): void {
+    this.anchors.set(declarationKey(entry.feedId, entry.snapshot.declaration.contract_id), {
+      anchored,
+      detail,
+      ...(via ? { via } : {}),
+    });
+  }
+
+  /** Every snapshot with its result; one the on-ledger check never reached is `unchecked`. */
+  snapshotAnchors(reason: string): SnapshotAnchor[] {
+    return [...this.declarations.values()]
+      .map((e): SnapshotAnchor => {
+        const cid = e.snapshot.declaration.contract_id;
+        return {
+          feed_id: e.feedId,
+          date: e.date,
+          revision: e.snapshot.revision,
+          contract_id: cid,
+          ...(this.anchors.get(declarationKey(e.feedId, cid)) ?? {
+            anchored: "unchecked",
+            detail: reason,
+          }),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.feed_id.localeCompare(b.feed_id) ||
+          a.date.localeCompare(b.date) ||
+          Number(a.revision) - Number(b.revision),
+      );
+  }
+
   /** Keeps the feed's head from being recorded this run, for `reason`. */
   withholdHead(feedId: string, reason: string): void {
     const reasons = this.headWithheld.get(feedId);
@@ -105,7 +151,7 @@ export class Session {
   async getJson(
     check: CheckId,
     url: string,
-    opts: { etag?: CheckId } = {},
+    opts: { etag?: CheckId; numbers?: "allow" } = {},
   ): Promise<{ value: JsonValue; text: string; res: HttpResponse } | null> {
     let res: HttpResponse;
     try {
@@ -124,12 +170,14 @@ export class Session {
     }
     let value: JsonValue;
     try {
-      value = parseStrictJson(res.body);
+      value = parseStrictJson(res.body, opts.numbers ? { numbers: opts.numbers } : {});
     } catch (e) {
       this.r.fail(
         check,
         url,
-        `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
+        opts.numbers
+          ? `not a JSON document: ${errorText(e)}`
+          : `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
       );
       return null;
     }

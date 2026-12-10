@@ -13,7 +13,9 @@
  *    replacing the latest earlier revision, each root rebuilt from its items
  *    and padding leaves, and each snapshot's entry, history and proofs
  *    against the log.
- * 6. Optionally (`ledger`), on Canton: in a feed with a log, the head is
+ * 6. Flow series over consecutive snapshots read: each item a hold or a
+ *    release, periods contiguous from `series_start` (`flowSeriesProblems`).
+ * 7. Optionally (`ledger`), on Canton: in a feed with a log, the head is
  *    active and holds the log's root and size, no other active declaration
  *    forks the log, and each archived snapshot is covered by the head;
  *    otherwise each declaration is still active and names the same root,
@@ -23,7 +25,7 @@
  */
 import type { DiscoveryFeed } from "../core/types.js";
 import { checkArchive } from "./check-archive.js";
-import { checkDiscovery, loadMethodology } from "./check-discovery.js";
+import { checkCnsBinding, checkDiscovery, loadMethodology, resolveCns } from "./check-discovery.js";
 import { checkAtom, walkFeed } from "./check-feed.js";
 import { checkItem } from "./check-item.js";
 import { checkLedger } from "./check-ledger.js";
@@ -33,11 +35,18 @@ import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { ValidationReport } from "./report.js";
+import { flowSeriesProblems } from "./series.js";
 import { Session } from "./session.js";
 
 export interface ValidateOptions {
-  /** The feed's base URL, or the discovery document's URL. */
-  baseUrl: string;
+  /** The feed's base URL, or the discovery document's URL. Exactly one of `baseUrl` and `cns`. */
+  baseUrl?: string;
+  /**
+   * Start from a CNS name instead (SPEC.md 9.1): its entry is read from the
+   * Scan API at `scanUrl`, its `url` is the discovery URL, and the discovery
+   * document must name the entry's owner as its publisher.
+   */
+  cns?: { name: string; scanUrl: string };
   http?: HttpClient;
   /** Enables the on-ledger check. */
   ledger?: DeclarationFetcher;
@@ -64,9 +73,13 @@ export interface ValidateOptions {
 
 /** Validates the feed(s) served at `options.baseUrl`. */
 export async function validateFeed(options: ValidateOptions): Promise<ValidationReport> {
+  if ((options.baseUrl === undefined) === (options.cns === undefined))
+    throw new TypeError("validateFeed takes exactly one of baseUrl and cns");
   const s = new Session(options);
-  const d = await checkDiscovery(s);
+  const entry = options.cns ? await resolveCns(s, options.cns) : null;
+  const d = options.cns && !entry ? null : await checkDiscovery(s);
   if (d) {
+    if (entry) checkCnsBinding(s, entry, d);
     // A feed listed twice is checked once, as first listed (`checkDiscovery` withholds its head).
     const feeds = d.feeds.filter(
       (f, i) =>
@@ -78,16 +91,20 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     if (options.feedId === undefined) checkDroppedFeeds(s, d.feeds);
     for (const feed of feeds) await checkFeed(s, feed);
     if (options.ledger) await checkLedger(s, options.ledger);
-    else s.r.skip("ledger", options.baseUrl, "not requested (--ledger)");
+    else s.r.skip("ledger", s.baseUrl, "not requested (--ledger)");
     recordVerifiedHeads(s);
   }
   s.stats.items = s.items.size;
   s.stats.declarations = s.declarations.size;
+  const notChecked = options.ledger
+    ? "the ledger check did not reach it"
+    : "no ledger check was requested (--ledger)";
   return {
-    target: options.baseUrl,
+    target: options.cns ? `cns:${options.cns.name}` : s.baseUrl,
     ok: !s.r.failed,
     findings: s.r.findings,
     counts: s.r.counts,
+    snapshots: s.snapshotAnchors(notChecked),
     stats: s.stats,
     heads: s.heads,
   };
@@ -142,4 +159,31 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   }
   // Archives add items too: check every copy this feed's walk and archives served.
   for (const seen of s.feedItems(feed.feed_id)) await checkItem(s, seen, feed);
+  checkSeries(s, feed);
+}
+
+/**
+ * VERIFY "Check the release rules" for flows, over the archives read. It
+ * reads only methodologies the item checks already read, never a new URL.
+ */
+function checkSeries(s: Session, feed: DiscoveryFeed): void {
+  const log = s.logs.get(feed.feed_id);
+  let problems: ReturnType<typeof flowSeriesProblems>;
+  try {
+    problems = flowSeriesProblems({
+      archives: s.archives.get(feed.feed_id) ?? new Map(),
+      ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
+      methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
+    });
+  } catch (e) {
+    // A schema-valid rule can still be out of date range (a lag of a billion days).
+    s.r.fail("series", feed.feed_id, `flow series could not be checked: ${(e as Error).message}`);
+    return;
+  }
+  const { errors, warnings, compared } = problems;
+  for (const e of errors) s.r.fail("series", e.subject, e.message);
+  // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
+  if (errors.length === 0 && warnings.length === 0 && compared > 0)
+    s.r.pass("series", feed.feed_id, "flow series are contiguous");
+  for (const w of warnings) s.r.warn("series", w.subject, w.message);
 }

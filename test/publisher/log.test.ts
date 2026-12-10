@@ -13,6 +13,8 @@ import {
   LogConflictError,
   logEntryOf,
   MemoryStore,
+  newestDeclaration,
+  observerChangeCommandId,
   type PublisherContext,
   PublisherError,
   runCorrection,
@@ -54,10 +56,16 @@ async function checkChain(env: FeedEnv & { store: MemoryStore }): Promise<void> 
   const entries = log.map((r) => logEntryOf(r.key, r.merkle_root));
   const leaves = entries.map(logLeafHash);
   const withHistory = env.ledger.declarations.filter((d) => d.args.history !== null);
-  let previous: { id: string; size: number; root: string } | null = null;
+  let previous: { id: string; size: number; root: string; previous: string | null } | null = null;
   for (const d of withHistory) {
     const h = must(d.args.history);
     const size = Number(h.size);
+    if (previous && size === previous.size) {
+      // An observer change: the same declaration under other observers.
+      expect([h.root, h.previous]).toEqual([previous.root, previous.previous]);
+      previous = { id: d.ref.contract_id, size, root: h.root, previous: h.previous };
+      continue;
+    }
     expect(h.root).toBe(logRoot(entries.slice(0, size)));
     expect(entries[size - 1]?.merkleRoot).toBe(d.args.merkle_root);
     if (previous) {
@@ -66,11 +74,11 @@ async function checkChain(env: FeedEnv & { store: MemoryStore }): Promise<void> 
       const proof = consistencyProof(leaves, previous.size, size);
       expect(verifyConsistency(previous.size, size, previous.root, h.root, proof)).toBe(true);
     }
-    previous = { id: d.ref.contract_id, size, root: h.root };
+    previous = { id: d.ref.contract_id, size, root: h.root, previous: h.previous };
   }
   const head = must(log.at(-1));
   expect(previous?.size).toBe(log.length);
-  expect(previous?.id).toBe(head.contract_id);
+  expect(previous?.id).toBe(newestDeclaration(head));
   for (const record of log.filter((r) => r.history !== null)) {
     const text = must(env.archive.text(archiveSnapshotKey(record.key)));
     const snap = JSON.parse(text) as ArchiveSnapshot;
@@ -184,88 +192,90 @@ describe("history log: root mode", () => {
   });
 });
 
-describe("history log: full mode", () => {
-  it("extends when an observer is dropped, and that declaration stays active", async () => {
+describe("history log: observer changes", () => {
+  it("removes, then adds, before publishing; a dropped observer sees nothing later", async () => {
     const env = setup({ mode: "full", observers: ["obs-a", "obs-b"] });
     await runThrough(env.ctx, day(1));
-    env.ctx.config.observers = ["obs-a"];
+    env.ctx.config.observers = ["obs-a", "obs-c"];
     await runSnapshot(env.ctx, day(2));
     await runSnapshot(env.ctx, day(3));
-    const plans = await Promise.all(
-      [1, 2, 3].map(async (n) => {
-        const s = await env.store.loadSnapshot({ feed_id: FEED, date: day(n), revision: 1 });
-        return s?.log?.history === "log" ? s.log.action : null;
-      }),
-    );
-    expect(plans).toEqual(["advance", "extend", "advance"]);
     const log = await env.store.loadLog(FEED);
-    // The last declaration obs-b observes stays active beside the head.
-    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([
-      log[1]?.contract_id,
-      log[3]?.contract_id,
+    const changes = must(log[1]).observer_changes;
+    expect(changes.map((c) => c.observers)).toEqual([["obs-a"], ["obs-a", "obs-c"]]);
+    expect(changes.map((c) => c.command_id)).toEqual([
+      observerChangeCommandId(FEED, must(log[1]?.contract_id), "remove"),
+      observerChangeCommandId(FEED, must(changes[0]).contract_id, "add"),
     ]);
-    expect(log.map((r) => r.active)).toEqual([false, true, false, true]);
+    const removal = env.ledger.declarations.findIndex(
+      (d) => d.ref.contract_id === changes[0]?.contract_id,
+    );
+    const seenByB = env.ledger.declarations.flatMap((d, i) =>
+      d.args.observers.includes("obs-b") ? [i] : [],
+    );
+    expect(Math.max(...seenByB)).toBeLessThan(removal);
+    expect(must(log[2]).observer_changes).toEqual([]);
+    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([log[3]?.contract_id]);
+    expect(env.ledger.active()[0]?.args.observers).toEqual(["obs-a", "obs-c"]);
     await checkChain(env);
   });
-});
 
-describe("history log: a mode change on resume", () => {
-  it("refuses to anchor a snapshot in another mode than its log step was planned in", async () => {
-    const env = setup({ mode: "root", observers: ["obs-a", "obs-b"] });
-    await runThrough(env.ctx, day(1));
-    env.ctx.config.observers = ["obs-a"];
+  it("resumes an interrupted change without repeating its removal", async () => {
+    const env = setup({ observers: ["obs-a", "obs-b"] });
+    await runSnapshot(env.ctx, day(0));
+    env.ctx.config.observers = ["obs-c"];
     const ledger = env.ctx.adapters.ledger;
-    const submitted: string[] = [];
     let down = true;
     env.ctx.adapters.ledger = ledgerWith(ledger, {
-      advanceDeclaration: async (current, next, id, choice) => {
-        submitted.push(`${choice} ${next.mode}`);
-        if (down) throw new Error("ledger down");
-        return ledger.advanceDeclaration(current, next, id, choice);
+      changeObservers: async (current, declaration, observers, id) => {
+        if (id.includes("-observers-add-") && down) throw new Error("ledger down");
+        return ledger.changeObservers(current, declaration, observers, id);
       },
     });
-    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(/ledger down/);
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/ledger down/);
     down = false;
-    env.ctx.config.mode = "full";
-    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(/planned in root mode/);
-    env.ctx.config.mode = "root";
-    const r = await runSnapshot(env.ctx, day(2));
-    expect(r.state.log).toMatchObject({ action: "advance", mode: "root" });
-    expect(submitted).toEqual(["advance root", "advance root"]);
+    await runSnapshot(env.ctx, day(1));
+    const log = await env.store.loadLog(FEED);
+    expect(must(log[0]).observer_changes.map((c) => c.observers)).toEqual([[], ["obs-c"]]);
+    expect(env.ledger.declarations).toHaveLength(4);
     await checkChain(env);
+  });
+
+  it("does nothing when the observers are unchanged", async () => {
+    const env = setup({ observers: ["obs-a"] });
+    await runThrough(env.ctx, day(2));
+    const log = await env.store.loadLog(FEED);
+    expect(log.flatMap((r) => r.observer_changes)).toEqual([]);
+    expect(env.ledger.declarations).toHaveLength(3);
   });
 });
 
-describe("history log: settling a resumed snapshot", () => {
-  it("keeps or archives earlier declarations by the anchored mode, not the run's", async () => {
-    const env = setup({ history: "keep-active", mode: "full", observers: ["obs-a", "obs-b"] });
-    await runThrough(env.ctx, day(1));
-    const legacy = env.ledger.declarations.map((d) => d.ref.contract_id);
-    expect(legacy).toHaveLength(2);
-    env.ctx.config.history = "log";
-    env.ctx.config.observers = ["obs-a"];
-    // Anchored in full mode, then the run stops before publishing.
-    const signer = env.ctx.adapters.signer;
-    env.ctx.adapters.signer = {
-      keyId: signer.keyId,
-      alg: signer.alg,
-      sign: async () => {
-        throw new Error("signer down");
+describe("history log: a snapshot planned to extend the head", () => {
+  it("is refused at anchoring: only the version that planned it finishes it", async () => {
+    const env = setup();
+    await runSnapshot(env.ctx, day(0));
+    const ledger = env.ctx.adapters.ledger;
+    env.ctx.adapters.ledger = ledgerWith(ledger, {
+      advanceDeclaration: async () => {
+        throw new Error("ledger down");
       },
-      publicKey: () => signer.publicKey(),
-    };
-    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(/signer down/);
-    env.ctx.adapters.signer = signer;
-    env.ctx.config.mode = "root";
-    const r = await runSnapshot(env.ctx, day(2));
-    expect(r.state.anchor?.mode).toBe("full");
-    expect(r.state.log).toMatchObject({ action: "extend", mode: "full" });
-    // A full-mode head without obs-b keeps every declaration obs-b was shown.
-    const head = must(env.ledger.declarations.at(-1)).ref.contract_id;
-    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([...legacy, head]);
-    expect(env.ledger.archives.size).toBe(0);
-    const log = await env.store.loadLog(FEED);
-    expect(log.map((record) => record.active)).toEqual([true, true, true]);
+    });
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/ledger down/);
+    env.ctx.adapters.ledger = ledger;
+    const key = { feed_id: FEED, date: day(1), revision: 1 };
+    const state = must(await env.store.loadSnapshot(key));
+    const plan = must(state.log);
+    if (plan.history !== "log") throw new Error("expected a log plan");
+    // As @fairmint/cadf 0.10 saved it when a full-mode feed dropped an observer.
+    env.ctx.adapters.store = storeWith(env.store, {
+      openSnapshot: async (k, s) => {
+        const opened = await env.store.openSnapshot(k, s);
+        return k.date === day(1) ? { ...opened, log: { ...plan, action: "extend" } } : opened;
+      },
+    });
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(
+      /planned to extend the head, which this version no longer does/,
+    );
+    expect(env.ledger.declarations).toHaveLength(1);
   });
 });
 
@@ -310,6 +320,25 @@ describe("history log: a feed whose declarations predate it", () => {
         .sort(),
     );
     expect(log.map((r) => r.history === null)).toEqual([true, true, true, true, true, false]);
+    await checkChain(env);
+  });
+
+  it("refuses a first logged declaration whose observers differ from those it advances", async () => {
+    const env = setup({ history: "keep-active", mode: "full", observers: ["obs-a", "obs-b"] });
+    await runThrough(env.ctx, day(1));
+    env.ctx.config.history = "log";
+    env.ctx.config.observers = ["obs-a"];
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(
+      /keeps the observers of \S+ \(obs-a, obs-b\)/,
+    );
+    expect(env.ledger.declarations).toHaveLength(2);
+    env.ctx.config.observers = ["obs-a", "obs-b"];
+    await runSnapshot(env.ctx, day(2));
+    env.ctx.config.observers = ["obs-a"];
+    await runSnapshot(env.ctx, day(3));
+    const log = await env.store.loadLog(FEED);
+    expect(must(log[2]).observer_changes.map((c) => c.observers)).toEqual([["obs-a"]]);
+    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([log[3]?.contract_id]);
     await checkChain(env);
   });
 });
@@ -378,9 +407,9 @@ describe("feed job with a log", () => {
     const ledger = env.ctx.adapters.ledger;
     let down = true;
     env.ctx.adapters.ledger = ledgerWith(ledger, {
-      advanceDeclaration: async (current, next, id, choice) => {
+      advanceDeclaration: async (current, next, id) => {
         if (next.supersedes !== null && down) throw new Error("ledger timeout");
-        return ledger.advanceDeclaration(current, next, id, choice);
+        return ledger.advanceDeclaration(current, next, id);
       },
     });
     const tasks: CorrectionTask[] = [

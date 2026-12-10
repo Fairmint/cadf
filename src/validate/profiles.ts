@@ -150,7 +150,7 @@ export function checkItemProfile(
     if (declared.kind === "flow" && !flow)
       errors.push(`${item.metric} is a flow and needs period_start and period_end`);
     if (declared.kind === "point" && flow)
-      errors.push(`${item.metric} is a point metric and has no period`);
+      errors.push(`${item.metric} is a point and must not carry a period`);
     if (declared.sunset !== undefined && item.as_of.slice(0, 10) > declared.sunset) {
       warnings.push(`${item.metric} was sunset on ${declared.sunset}`);
     }

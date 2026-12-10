@@ -1,6 +1,6 @@
 /**
  * An item's own checks (VERIFY "Check an item": id, correction, signature,
- * anchor, release, methodology, profile): everything about an item but its
+ * anchor, release, methodology, kind and period, profile): everything about an item but its
  * binding to a snapshot and the log. One definition for the validator and the
  * consumer: an item that fails only these never holds a feed's head back
  * (VERIFY "Check the log" step 4).
@@ -11,6 +11,7 @@ import type { Methodology } from "../publisher/types.js";
 import {
   correctionErrors,
   itemIdErrors,
+  itemPeriodErrors,
   itemSignatureErrors,
   methodologyDocumentErrors,
   methodologyErrors,
@@ -43,6 +44,12 @@ export interface OwnChecks {
     /** The hash mismatch, or else the metric missing from the methodology. */
     readonly item: readonly string[];
   } | null;
+  /**
+   * The kind and period against the methodology entry (VERIFY step 8, I1 to
+   * I4). Null when not checked: the methodology was not read or does not
+   * hash to the item's hash.
+   */
+  readonly period: readonly string[] | null;
   readonly profile: ProfileCheck;
 }
 
@@ -56,13 +63,15 @@ export interface OwnCheckContext {
 export async function ownItemChecks(item: CadfItem, context: OwnCheckContext): Promise<OwnChecks> {
   const signature = itemSignatureErrors(item, context.keys);
   const inclusion = verifyItemAnchor(item);
+  const m = signature.length === 0 ? await methodologyChecks(item, context) : null;
   return {
     id: itemIdErrors(item, context.feedId),
     correction: correctionErrors(item),
     signature,
     anchor: inclusion.ok ? [] : [`wrong root: ${inclusion.reason}`],
     release: releaseProblems(item),
-    methodology: signature.length === 0 ? await methodologyChecks(item, context) : null,
+    methodology: m?.checks ?? null,
+    period: m?.period ?? null,
     profile: checkItemProfile(item, context.profiles),
   };
 }
@@ -70,15 +79,22 @@ export async function ownItemChecks(item: CadfItem, context: OwnCheckContext): P
 async function methodologyChecks(
   item: CadfItem,
   context: OwnCheckContext,
-): Promise<NonNullable<OwnChecks["methodology"]>> {
+): Promise<{ checks: NonNullable<OwnChecks["methodology"]>; period: string[] | null }> {
   const m = await context.methodology(item.evidence.methodology);
-  if (!m.ok) return { unreadable: m.problem, document: [], item: [] };
+  if (!m.ok) return { checks: { unreadable: m.problem, document: [], item: [] }, period: null };
   const hash = methodologyHashErrors(item, m.sha256);
-  if (hash.length > 0) return { unreadable: null, document: [], item: hash };
+  if (hash.length > 0)
+    return { checks: { unreadable: null, document: [], item: hash }, period: null };
   return {
-    unreadable: null,
-    document: methodologyDocumentErrors(m.methodology, context.feedId),
-    item: methodologyErrors(item, m.methodology),
+    checks: {
+      unreadable: null,
+      document: methodologyDocumentErrors(m.methodology, {
+        feedId: context.feedId,
+        profiles: context.profiles,
+      }),
+      item: methodologyErrors(item, m.methodology),
+    },
+    period: itemPeriodErrors(item, m.methodology),
   };
 }
 
@@ -97,6 +113,7 @@ export function ownChecksPassed(c: OwnChecks): boolean {
     c.release.errors.length === 0 &&
     c.methodology !== null &&
     methodologyProblems(c.methodology).length === 0 &&
+    (c.period?.length ?? 0) === 0 &&
     (!c.profile.known || c.profile.errors.length === 0)
   );
 }

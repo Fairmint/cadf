@@ -9,11 +9,24 @@ import { fromBase64 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds, itemLeafHash, makeItemId, verifyItemSignature } from "../core/item.js";
 import { merkleRoot } from "../core/merkle.js";
-import type { ArchiveSnapshot, CadfItem, SigningKey } from "../core/types.js";
-import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
+import {
+  type ArchiveSnapshot,
+  type CadfItem,
+  isExtensionKey,
+  PERIOD_BOUNDARY_RE,
+  type SigningKey,
+} from "../core/types.js";
+import {
+  compareInstants,
+  compareUtcTimestamps,
+  isCalendarDate,
+  isUtcTimestamp,
+} from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
+import { addDays } from "../rules/dates.js";
 import { isFrozen, suppressionString } from "../rules/engine.js";
+import { bundledProfiles, type ProfileDefinition } from "./profiles.js";
 
 /** Parses `<base>:<date>[:rN]` item ids. */
 export function parseRevision(
@@ -152,21 +165,101 @@ function sameDims(a: Record<string, string>, b: Record<string, string>): boolean
   return canonicalize(a) === canonicalize(b);
 }
 
+/** What `methodologyDocumentErrors` checks a methodology against. */
+export interface MethodologyDocumentOptions {
+  /** The feed whose items cite it; its `feed_id` must be this. Unchecked when absent. */
+  readonly feedId?: string;
+  /** Profiles by `<profile>/<version>` for M1. Default: the bundled profiles. */
+  readonly profiles?: ReadonlyMap<string, ProfileDefinition>;
+}
+
 /**
- * A methodology document names `feedId` (when given) and lists each series,
- * a metric key with its dimensions, once: an item could not say which entry
- * it follows otherwise.
+ * A methodology document names the feed (when `options.feedId` is given),
+ * lists each series, a metric key with its dimensions, once (an item could
+ * not say which entry it follows otherwise), and its entries pass VERIFY
+ * "Check an item" step 7's checks M1 to M3 (`methodologyRuleErrors`).
  */
-export function methodologyDocumentErrors(m: Methodology, feedId?: string): string[] {
+export function methodologyDocumentErrors(
+  m: Methodology,
+  options: MethodologyDocumentOptions = {},
+): string[] {
   const errors: string[] = [];
-  if (feedId !== undefined && m.feed_id !== feedId)
-    errors.push(`methodology feed_id ${m.feed_id} is not ${feedId}`);
+  if (options.feedId !== undefined && m.feed_id !== options.feedId)
+    errors.push(`methodology feed_id ${m.feed_id} is not ${options.feedId}`);
   const series = new Set<string>();
   for (const metric of m.metrics) {
     const key = `${metric.key} ${canonicalize(metric.dimensions)}`;
     if (series.has(key))
       errors.push(`metric ${metric.key} is listed twice with the same dimensions`);
     series.add(key);
+  }
+  return [...errors, ...methodologyRuleErrors(m, options.profiles)];
+}
+
+function isRecord(value: unknown): value is { readonly [key: string]: unknown } {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * VERIFY "Check an item" step 7, M1 to M3 (SPEC 3.3, 4.4 and 10), on each
+ * methodology entry:
+ *
+ * - M1: `kind` is `point` or `flow`; for a profile key, `kind` and `unit`
+ *   equal the profile's (a profile `profiles` does not hold is not checked).
+ * - M2: a flow has `series_start`, `never_decrease` false, and no
+ *   `round_down`, `large_change_holdout` or `max_share`.
+ * - M3: a holdout's `threshold_by`, when set, names a point of the same
+ *   methodology.
+ *
+ * It reads the document defensively, so a publisher can name these rules in
+ * words for a document that also fails its schema.
+ */
+export function methodologyRuleErrors(
+  value: unknown,
+  profiles: ReadonlyMap<string, ProfileDefinition> = bundledProfiles(),
+): string[] {
+  const metrics = isRecord(value) && Array.isArray(value.metrics) ? value.metrics : [];
+  const entries = metrics.filter(isRecord);
+  const errors: string[] = [];
+  for (const metric of entries) {
+    const key = String(metric.key);
+    const kind = metric.kind;
+    if (kind !== "point" && kind !== "flow") {
+      errors.push(`${key}: kind must be point or flow`);
+    } else if (typeof metric.key === "string" && !isExtensionKey(metric.key)) {
+      const profile = typeof metric.profile === "string" ? profiles.get(metric.profile) : undefined;
+      const declared = profile?.metrics.find((x) => x.key === metric.key);
+      if (declared && declared.kind !== kind)
+        errors.push(
+          `${key}: kind ${kind} is not the profile's ${declared.kind} (${String(metric.profile)})`,
+        );
+      if (declared && declared.unit !== metric.unit)
+        errors.push(
+          `${key}: unit ${String(metric.unit)} is not the profile's ${declared.unit} (${String(metric.profile)})`,
+        );
+    }
+    const rule = isRecord(metric.rule) ? metric.rule : {};
+    if (kind === "flow") {
+      if (metric.series_start === undefined) errors.push(`${key}: a flow needs series_start`);
+      for (const part of [
+        "round_down",
+        "never_decrease",
+        "large_change_holdout",
+        "max_share",
+      ] as const) {
+        const off = part === "never_decrease" ? false : null;
+        if (rule[part] !== undefined && rule[part] !== off)
+          errors.push(`${key}: ${part} is defined on points and must be off on a flow`);
+      }
+    }
+    const holdout = rule.large_change_holdout;
+    const by = isRecord(holdout) ? holdout.threshold_by : null;
+    if (typeof by === "string") {
+      const named = entries.filter((x) => x.key === by);
+      if (named.length === 0) errors.push(`${key}: threshold_by names unknown metric ${by}`);
+      else if (named.some((x) => x.kind !== "point"))
+        errors.push(`${key}: threshold_by names the flow ${by}`);
+    }
   }
   return errors;
 }
@@ -189,9 +282,7 @@ export function methodologyHashErrors(item: CadfItem, sha256: string): string[] 
  * with its unit, profile, trust, aggregation, schedule, rule and asset.
  */
 export function methodologyErrors(item: CadfItem, m: Methodology): string[] {
-  const metric: MethodologyMetric | undefined = m.metrics.find(
-    (x) => x.key === item.metric && sameDims(x.dimensions, item.dimensions),
-  );
+  const metric = methodologyEntry(item, m);
   if (!metric)
     return [`${item.metric} with these dimensions is not a metric of methodology ${m.name}`];
   const errors: string[] = [];
@@ -221,6 +312,92 @@ export function methodologyErrors(item: CadfItem, m: Methodology): string[] {
   if (canonicalize(asset) !== canonicalize(item.asset))
     errors.push("asset differs from the methodology's");
   return errors;
+}
+
+/** The methodology entry an item follows: its metric key and dimensions. */
+function methodologyEntry(
+  item: Pick<CadfItem, "metric" | "dimensions">,
+  m: Methodology,
+): MethodologyMetric | undefined {
+  return m.metrics.find((x) => x.key === item.metric && sameDims(x.dimensions, item.dimensions));
+}
+
+/** True for a period boundary on the grid: `YYYY-MM-DDT00:00:00Z` with a real date. */
+function onGrid(boundary: string): boolean {
+  return PERIOD_BOUNDARY_RE.test(boundary) && isCalendarDate(boundary.slice(0, 10));
+}
+
+/**
+ * VERIFY "Check an item" step 8, I1 to I4 (SPEC 3.3 and 4.4): the item's
+ * kind and period against the entry of `m` (already checked against the
+ * item's hash) for its metric and dimensions. Empty when `m` has no such
+ * entry or the entry's kind is neither point nor flow: `methodologyErrors`
+ * and M1 report those.
+ *
+ * - I1: a period (`period_start` and `period_end`) exactly when the kind is flow;
+ * - I2: both boundaries on the UTC-midnight grid, the start before the end;
+ * - I3: the end not after the snapshot's cutoff, the start not before `series_start`;
+ * - I4: `release.value_as_of` the last day of the period.
+ *
+ * I5, a correction keeps its period, needs the replaced item:
+ * `correctionPeriodErrors`.
+ */
+export function itemPeriodErrors(
+  item: Pick<
+    CadfItem,
+    "metric" | "dimensions" | "as_of" | "period_start" | "period_end" | "release"
+  >,
+  m: Methodology,
+): string[] {
+  const metric = methodologyEntry(item, m);
+  if (!metric || (metric.kind !== "point" && metric.kind !== "flow")) return [];
+  const start = item.period_start;
+  const end = item.period_end;
+  if (metric.kind === "point")
+    return start === undefined && end === undefined
+      ? []
+      : [`${item.metric} is a point and must not carry a period`];
+  if (start === undefined || end === undefined)
+    return [`${item.metric} is a flow and needs period_start and period_end`];
+  if (!onGrid(start) || !onGrid(end))
+    return [`period ${start}/${end} is not on the UTC-midnight grid`];
+  if (start >= end) return [`period ${start}/${end} is empty or reversed`];
+  const errors: string[] = [];
+  const date = item.as_of.slice(0, 10);
+  if (isCalendarDate(date)) {
+    const cutoff = `${addDays(date, 1)}T00:00:00Z`;
+    if (end > cutoff) errors.push(`period_end ${end} is after the snapshot cutoff ${cutoff}`);
+  }
+  const seriesStart = metric.series_start;
+  if (seriesStart !== undefined && start < `${seriesStart}T00:00:00Z`)
+    errors.push(`period_start ${start} is before series_start ${seriesStart}`);
+  const last = addDays(end.slice(0, 10), -1);
+  if (item.release.value_as_of !== last)
+    errors.push(
+      `value_as_of ${item.release.value_as_of} is not the last day of period ${start}/${end}`,
+    );
+  return errors;
+}
+
+/**
+ * VERIFY "Check an item" step 8, I5 (SPEC 8): a correction has the period of
+ * the item it replaces, or no period when that item has none. A flow
+ * correction is also released after the item it replaces, so the latest
+ * `released_at` of a period is its latest revision (SPEC 9.6).
+ */
+export function correctionPeriodErrors(
+  item: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
+  replaced: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
+): string[] {
+  if (item.period_start !== replaced.period_start || item.period_end !== replaced.period_end)
+    return [`correction ${item.item_id} changed the period of ${replaced.item_id}`];
+  if (item.period_start === undefined && item.period_end === undefined) return [];
+  const order = compareInstants(item.release.released_at, replaced.release.released_at);
+  return order !== null && order <= 0
+    ? [
+        `correction ${item.item_id} was released at ${item.release.released_at}, not after ${replaced.item_id} at ${replaced.release.released_at}`,
+      ]
+    : [];
 }
 
 /**
@@ -324,30 +501,34 @@ export function snapshotChainErrors(
  * id for the same metric and dimensions, an id that one of `previous` (the
  * date's earlier snapshots, in revision order) holds. Without this, a
  * correction that skips a revision leaves two revisions of one value
- * effective at once.
+ * effective at once. A correction also keeps the period of the item it
+ * replaces (VERIFY "Check an item" step 8, I5; SPEC 8).
  */
 export function snapshotCorrectionErrors(
   s: ArchiveSnapshot,
   previous: readonly ArchiveSnapshot[],
 ): string[] {
   if (previous.length === 0) return [];
-  const latest = new Map<string, string>();
+  const latest = new Map<string, CadfItem>();
   for (const p of previous)
     for (const item of p.items) {
       const rev = parseRevision(item.item_id);
-      if (rev) latest.set(rev.base, item.item_id);
+      if (rev) latest.set(rev.base, item);
     }
   const errors: string[] = [];
   for (const item of s.items) {
     const rev = parseRevision(item.item_id);
     if (!rev) continue;
     const expected = latest.get(rev.base);
-    if (expected === undefined)
+    if (expected === undefined) {
       errors.push(`${item.item_id} corrects an item that no earlier snapshot of the date holds`);
-    else if (item.replaces !== expected)
+      continue;
+    }
+    if (item.replaces !== expected.item_id)
       errors.push(
-        `${item.item_id} replaces ${item.replaces ?? "nothing"}; the latest earlier revision is ${expected}`,
+        `${item.item_id} replaces ${item.replaces ?? "nothing"}; the latest earlier revision is ${expected.item_id}`,
       );
+    errors.push(...correctionPeriodErrors(item, expected));
   }
   return errors;
 }

@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CADF_DECLARATION_PACKAGE_ID,
-  CADF_DECLARATION_TEMPLATE_ID,
   CantonDeclarationLedger,
-  type CreateArguments,
-  type DeclarationLedgerApi,
   LedgerAnchorError,
 } from "../../src/canton/index.js";
 import {
@@ -15,169 +12,14 @@ import {
   normalizeRecordTime,
 } from "../../src/canton/ledger.js";
 import type { DeclarationArgs } from "../../src/publisher/index.js";
-
-const PUBLISHER = "example-publisher::1220test";
-const PACKAGE_TEMPLATE = `${"c".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
-const SYNCHRONIZER = "example-synchronizer::1220test";
-
-const ARGS: DeclarationArgs = {
-  feed_id: "example-equity",
-  as_of: "2026-12-01T00:00:00Z",
-  spec_version: "0.2",
-  profiles: ["equity/0.1"],
-  methodology_sha256: "a".repeat(64),
-  mode: "root",
-  merkle_root: "b".repeat(64),
-  items: [],
-  signing_key_id: "example-equity-ed25519-0011223344556677",
-  supersedes: null,
-  observers: [],
-  history: null,
-};
-
-interface Created {
-  contractId: string;
-  offset: number;
-  updateId: string;
-  commandId: string;
-  recordTime: string;
-  args: CreateArguments;
-  active: boolean;
-}
-
-/**
- * Whether a v2 transaction format asks for created-event blobs for `party`, as
- * the participant decides: without one (the endpoint's default format), no blob.
- */
-function asksForBlob(format: unknown, party: string): boolean {
-  const filters = (format as { eventFormat?: { filtersByParty?: Record<string, unknown> } })
-    ?.eventFormat?.filtersByParty?.[party] as { cumulative?: unknown[] } | undefined;
-  return (filters?.cumulative ?? []).some((f) => {
-    const id = (f as { identifierFilter?: Record<string, { value?: unknown }> }).identifierFilter;
-    const value = (id?.WildcardFilter ?? id?.TemplateFilter)?.value as
-      | { includeCreatedEventBlob?: unknown }
-      | undefined;
-    return value?.includeCreatedEventBlob === true;
-  });
-}
-
-/** A ledger that keeps active contracts and deduplicates command ids, like a participant. */
-class FakeLedger implements DeclarationLedgerApi {
-  readonly created: Created[] = [];
-  submits = 0;
-  updateReads = 0;
-  /** Simulates a reply lost after the contract was created. */
-  loseNextReply = false;
-  /** Simulates the deduplication period having expired (no duplicate rejection). */
-  dedupExpired = false;
-  recordTime = "2026-12-01T00:31:10.123456Z";
-  /** The template id the ledger reports for a create. */
-  templateId = PACKAGE_TEMPLATE;
-  /** The synchronizer the ledger reports for a transaction, or none. */
-  synchronizerId: string | null = SYNCHRONIZER;
-
-  /** Package preferences of every submit. */
-  readonly preferences: string[][] = [];
-
-  async submitAndWaitForTransaction(
-    params: Parameters<DeclarationLedgerApi["submitAndWaitForTransaction"]>[0],
-  ) {
-    this.submits++;
-    this.preferences.push(params.packageIdSelectionPreference);
-    const command = params.commands[0];
-    if (!command) throw new Error("bad command");
-    if (!this.dedupExpired && this.created.some((c) => c.commandId === params.commandId)) {
-      throw new Error(
-        "DUPLICATE_COMMAND(10,abc): A command with the given command id has already been successfully processed",
-      );
-    }
-    const archived: Created[] = [];
-    let next: CreateArguments | null = null;
-    if ("CreateCommand" in command) {
-      if (command.CreateCommand.templateId !== CADF_DECLARATION_TEMPLATE_ID) {
-        throw new Error("bad command");
-      }
-      next = command.CreateCommand.createArguments;
-    } else {
-      const { contractId, choice, choiceArgument } = command.ExerciseCommand;
-      const target = this.created.find((c) => c.contractId === contractId && c.active);
-      if (!target) throw new Error(`CONTRACT_NOT_FOUND(11,abc): ${contractId}`);
-      if (choice === "Archive" || choice === "CadfDeclaration_Advance") archived.push(target);
-      if ("next" in choiceArgument) next = choiceArgument.next;
-    }
-    for (const a of archived) a.active = false;
-    const c = next === null ? null : this.create(params.commandId, next);
-    if (this.loseNextReply) {
-      this.loseNextReply = false;
-      throw new Error("socket hang up");
-    }
-    if (c === null)
-      return { transaction: { updateId: "1220arch", recordTime: this.recordTime, events: [] } };
-    const blob = params.actAs.every((party) => asksForBlob(params.transactionFormat, party));
-    return { transaction: this.tx(c, blob) };
-  }
-
-  private create(commandId: string, args: CreateArguments): Created {
-    const n = this.created.length + 1;
-    const c: Created = {
-      contractId: `00cid${n}`,
-      offset: 100 + n,
-      updateId: `1220upd${n}`,
-      commandId,
-      recordTime: this.recordTime,
-      args: structuredClone(args),
-      active: true,
-    };
-    this.created.push(c);
-    return c;
-  }
-
-  private event(c: Created, blob = true) {
-    return {
-      CreatedEvent: {
-        contractId: c.contractId,
-        templateId: this.templateId,
-        createArgument: c.args,
-        ...(blob ? { createdEventBlob: `blob-${c.contractId}` } : {}),
-        offset: c.offset,
-      },
-    };
-  }
-
-  private tx(c: Created, blob = true) {
-    return {
-      updateId: c.updateId,
-      commandId: c.commandId,
-      recordTime: c.recordTime,
-      effectiveAt: c.recordTime,
-      offset: c.offset,
-      ...(this.synchronizerId ? { synchronizerId: this.synchronizerId } : {}),
-      events: [this.event(c, blob)],
-    };
-  }
-
-  /** `includeCreatedEventBlob` of each active-contracts read. */
-  readonly activeBlobRequests: boolean[] = [];
-
-  async getActiveContracts(params: Parameters<DeclarationLedgerApi["getActiveContracts"]>[0]) {
-    this.activeBlobRequests.push(params.includeCreatedEventBlob);
-    return this.created
-      .filter((c) => c.active)
-      .map((c) => ({
-        contractEntry: {
-          JsActiveContract: { createdEvent: this.event(c).CreatedEvent, synchronizerId: "s" },
-        },
-      }));
-  }
-
-  async getUpdateByOffset(params: Parameters<DeclarationLedgerApi["getUpdateByOffset"]>[0]) {
-    this.updateReads++;
-    const c = this.created.find((x) => x.offset === params.offset);
-    if (!c) throw new Error("not found");
-    const blob = asksForBlob(params.updateFormat.includeTransactions, PUBLISHER);
-    return { update: { Transaction: { value: this.tx(c, blob) } } };
-  }
-}
+import {
+  ARGS,
+  asksForBlob,
+  FakeLedger,
+  PACKAGE_TEMPLATE,
+  PUBLISHER,
+  SYNCHRONIZER,
+} from "../helpers/fake-canton-ledger.js";
 
 describe("CantonDeclarationLedger submit format", () => {
   it("asks the submit for the created-event blob, so a first create needs no recovery", async () => {
@@ -224,7 +66,7 @@ describe("CantonDeclarationLedger", () => {
       observers: [],
       feedId: "example-equity",
       asOf: "2026-12-01T00:00:00Z",
-      specVersion: "0.2",
+      specVersion: "0.3",
       profiles: ["equity/0.1"],
       methodologyHash: "a".repeat(64),
       mode: "Full",
@@ -448,31 +290,61 @@ describe("CantonDeclarationLedger history log", () => {
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
     const next = nextOf(head.contract_id, "2", "2026-12-02");
-    const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2", "advance");
+    const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2");
     expect(ref.contract_id).toBe("00cid2");
     const active = await ledger.activeDeclarations("example-equity");
     expect(active.map((d) => d.contract_id)).toEqual(["00cid2"]);
     expect(active[0]?.history).toEqual(next.history);
     // A retry past deduplication finds the successor instead of exercising again.
     fake.dedupExpired = true;
-    expect(await ledger.advanceDeclaration(head.contract_id, next, "cmd-2", "advance")).toEqual(
-      ref,
+    expect(await ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).toEqual(ref);
+    expect(fake.submits).toBe(2);
+  });
+
+  it("refuses to advance a declaration that another command already followed", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    // A successor created without consuming the head, as an earlier release's Extend did.
+    await ledger.createDeclaration(nextOf(head.contract_id, "2", "2026-12-02"), "cmd-other");
+    const next = { ...nextOf(head.contract_id, "2", "2026-12-03"), merkle_root: "d".repeat(64) };
+    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
+      /already follows 00cid1; command cmd-2 would fork the log/,
     );
     expect(fake.submits).toBe(2);
   });
 
-  it("extends: keeps the current declaration active", async () => {
+  it("refuses to advance past a successor with a shorter log than the new one", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    await ledger.advanceDeclaration(
-      head.contract_id,
-      nextOf(head.contract_id, "2", "2026-12-02"),
-      "cmd-2",
-      "extend",
+    // The successor ends before the new entry, so it looks earlier by size; it still follows the head.
+    await ledger.createDeclaration(nextOf(head.contract_id, "2", "2026-12-02"), "cmd-other");
+    const next = { ...nextOf(head.contract_id, "3", "2026-12-03"), merkle_root: "d".repeat(64) };
+    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
+      /already follows 00cid1; command cmd-2 would fork the log/,
     );
-    const active = await ledger.activeDeclarations("example-equity");
-    expect(active.map((d) => d.contract_id)).toEqual(["00cid1", "00cid2"]);
+    expect(fake.submits).toBe(2);
+  });
+
+  it("refuses to advance past a successor that the new declaration's supersedes chain names", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    const successor = await ledger.createDeclaration(
+      nextOf(head.contract_id, "2", "2026-12-02"),
+      "cmd-other",
+    );
+    // A correction of the successor, advanced from the head as if the successor were not there.
+    const next = {
+      ...nextOf(head.contract_id, "2", "2026-12-02"),
+      merkle_root: "d".repeat(64),
+      supersedes: successor.contract_id,
+    };
+    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
+      /already follows 00cid1; command cmd-2 would fork the log/,
+    );
+    expect(fake.submits).toBe(2);
   });
 
   it("recovers an advance whose reply was lost: the head is consumed, its successor is ours", async () => {
@@ -481,9 +353,9 @@ describe("CantonDeclarationLedger history log", () => {
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
     const next = nextOf(head.contract_id, "2", "2026-12-02");
     fake.loseNextReply = true;
-    await expect(
-      ledger.advanceDeclaration(head.contract_id, next, "cmd-2", "advance"),
-    ).rejects.toThrow("socket hang up");
+    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
+      "socket hang up",
+    );
     fake.dedupExpired = true;
     // The active-set read misses the successor once, so the submit runs and the
     // ledger rejects it because the head is no longer active.
@@ -496,7 +368,7 @@ describe("CantonDeclarationLedger history log", () => {
       }
       return realAcs(params);
     };
-    const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2", "advance");
+    const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2");
     expect(ref.contract_id).toBe("00cid2");
     expect(fake.created).toHaveLength(2);
   });
@@ -511,7 +383,6 @@ describe("CantonDeclarationLedger history log", () => {
         head.contract_id,
         nextOf(head.contract_id, "2", "2026-12-02"),
         "cmd-2",
-        "advance",
       ),
     ).rejects.toThrow(/no longer active and command cmd-2 created no declaration/);
   });
@@ -519,13 +390,11 @@ describe("CantonDeclarationLedger history log", () => {
   it("anchors a correction while an older revision of its date stays active and is pruned", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    // D r1 is extended (an observer was dropped), so it stays active.
+    // An earlier release's Extend left D r1 active under its successor.
     const r1 = await ledger.createDeclaration(FIRST, "cmd-d-r1");
-    const day2 = await ledger.advanceDeclaration(
-      r1.contract_id,
+    const day2 = await ledger.createDeclaration(
       nextOf(r1.contract_id, "2", "2026-12-02"),
       "cmd-d2-r1",
-      "extend",
     );
     const r2: DeclarationArgs = {
       ...ARGS,
@@ -533,7 +402,7 @@ describe("CantonDeclarationLedger history log", () => {
       supersedes: r1.contract_id,
       history: { size: "3", root: "3".repeat(64), previous: day2.contract_id },
     };
-    const r2Ref = await ledger.advanceDeclaration(day2.contract_id, r2, "cmd-d-r2", "advance");
+    const r2Ref = await ledger.advanceDeclaration(day2.contract_id, r2, "cmd-d-r2");
     const day3 = await ledger.advanceDeclaration(
       r2Ref.contract_id,
       {
@@ -541,7 +410,6 @@ describe("CantonDeclarationLedger history log", () => {
         history: { size: "4", root: "4".repeat(64), previous: r2Ref.contract_id },
       },
       "cmd-d3-r1",
-      "advance",
     );
     // The participant pruned every update before the newest head.
     const read = fake.getUpdateByOffset.bind(fake);
@@ -555,7 +423,7 @@ describe("CantonDeclarationLedger history log", () => {
       supersedes: r2Ref.contract_id,
       history: { size: "5", root: "5".repeat(64), previous: day3.contract_id },
     };
-    const r3Ref = await ledger.advanceDeclaration(day3.contract_id, r3, "cmd-d-r3", "advance");
+    const r3Ref = await ledger.advanceDeclaration(day3.contract_id, r3, "cmd-d-r3");
     expect(r3Ref.contract_id).toBe("00cid5");
   });
 
@@ -565,7 +433,7 @@ describe("CantonDeclarationLedger history log", () => {
       publisherParty: PUBLISHER,
     });
     await expect(
-      ledger.advanceDeclaration("00a", nextOf("00b", "2", "2026-12-02"), "cmd-2", "advance"),
+      ledger.advanceDeclaration("00a", nextOf("00b", "2", "2026-12-02"), "cmd-2"),
     ).rejects.toThrow(/must name 00a as previous/);
   });
 

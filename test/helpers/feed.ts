@@ -6,6 +6,7 @@
 import { ed25519SeedSigner, type Signer, sha256Hex, utf8 } from "../../src/core/index.js";
 import {
   type Contribution,
+  dailySumSource,
   datedListSource,
   fixtureSource,
   type LedgerClient,
@@ -76,7 +77,10 @@ export function feedEnv(
           };
         }),
         "example.holders": count(12_000, 37),
-        "example.ledger_activity": count(500, 3),
+        "example.share_issuances": dailySumSource((_k, date) =>
+          String(1_000 + 10 * Number(date.slice(8, 10))),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store,
       ledger: opts.ledger ? opts.ledger(ledger) : ledger,

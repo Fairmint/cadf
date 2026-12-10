@@ -132,13 +132,14 @@ describe("pollFeed", () => {
     expect(first.items.map((i) => (isJsonObject(i) ? i.item_id : null))).toEqual(
       exampleItems().map((i) => i.item_id),
     );
-    expect(first.pages).toBe(3);
-    expect(first.state).toEqual({ cursor: "i6", etag: null });
+    expect(first.pages).toBe(4);
+    expect(first.state).toEqual({ cursor: "i8", etag: null });
     expect(first.supersessions).toHaveLength(1);
     expect(publisher.log.filter((l) => l.startsWith("/example-equity/"))).toEqual([
       "/example-equity/feed.json?since=start",
       "/example-equity/feed.json?since=i2",
       "/example-equity/feed.json?since=i4",
+      "/example-equity/feed.json?since=i6",
     ]);
   });
 
@@ -154,7 +155,7 @@ describe("pollFeed", () => {
     const cached = await pollFeed(feed, idle.state, { fetch: publisher.fetch, discovery });
     expect(cached.notModified).toBe(true);
     expect(cached.state).toEqual(idle.state);
-    expect(publisher.log).toEqual(["/example-equity/feed.json?since=i6 (If-None-Match)"]);
+    expect(publisher.log).toEqual(["/example-equity/feed.json?since=i8 (If-None-Match)"]);
 
     // Something is published: the conditional request gets 200 and the new items.
     const extra = await resign({ ...item(exampleItems(), 0), value: "7" });
@@ -162,7 +163,7 @@ describe("pollFeed", () => {
     const fresh = await pollFeed(feed, cached.state, { fetch: publisher.fetch, discovery });
     expect(fresh.notModified).toBe(false);
     expect(fresh.items).toEqual([extra]);
-    expect(fresh.state).toEqual({ cursor: "i7", etag: null });
+    expect(fresh.state).toEqual({ cursor: "i9", etag: null });
   });
 
   it("stops at maxPages with the state after the last page read", async () => {
@@ -171,7 +172,7 @@ describe("pollFeed", () => {
     expect(part.complete).toBe(false);
     expect(part.items).toHaveLength(4);
     const rest = await pollFeed(feed, part.state, { fetch: publisher.fetch, discovery });
-    expect(rest.items).toHaveLength(2);
+    expect(rest.items).toHaveLength(4);
     expect(rest.complete).toBe(true);
   });
 
@@ -291,6 +292,33 @@ describe("verifyItem", () => {
     expect(unit.checks.methodology.problems.join()).toMatch(/unit usd/);
   });
 
+  it("checks the kind and period against the methodology, as a failure that is not retried", async () => {
+    const { context } = await setup();
+    const flow = exampleItems().find((x) => x.period_start !== undefined);
+    if (!flow) throw new Error("no flow in the example feed");
+    expect((await verifyItem(flow, context)).checks.period.status).toBe("pass");
+
+    const release = flow.release as JsonObject;
+    const late = await verifyItem(
+      await resign({ ...flow, release: { ...release, value_as_of: "2026-12-30" } }),
+      context,
+    );
+    expect(late.checks.period.problems).toEqual([
+      `value_as_of 2026-12-30 is not the last day of period ${flow.period_start}/${flow.period_end}`,
+    ]);
+    expect(late.ok).toBe(false);
+    expect(late.retryable).toBe(false);
+
+    const point = item(exampleItems(), 0);
+    const withPeriod = await verifyItem(
+      await resign({ ...point, period_start: flow.period_start, period_end: flow.period_end }),
+      context,
+    );
+    expect(withPeriod.checks.period.problems).toEqual([
+      `${point.metric} is a point and must not carry a period`,
+    ]);
+  });
+
   it("fails a methodology it cannot read, and reads it again next time", async () => {
     const publisher = fakePublisher();
     publisher.model.raw.set("/methodology/example-equity-0.1", "{");
@@ -326,7 +354,7 @@ describe("verifyArchive", () => {
     expect(a.ok, JSON.stringify([a.problems, a.snapshots, a.bindings])).toBe(true);
     expect(a.url).toBe(`${BASE}/example-equity/archive/2026-12-31`);
     expect(a.snapshots.map((s) => s.revision)).toEqual(["1", "2"]);
-    expect(a.bindings).toHaveLength(6);
+    expect(a.bindings).toHaveLength(8);
   });
 
   const snapshot = (p: FakePublisher, i: number) => {
@@ -425,16 +453,16 @@ describe("syncFeed", () => {
       methodologies,
     });
     expect(run.items.every((i) => i.verification.ok && i.archiveProblems.length === 0)).toBe(true);
-    expect(run.items.map((i) => i.added.outcome)).toEqual(Array(6).fill("added"));
+    expect(run.items.map((i) => i.added.outcome)).toEqual(Array(8).fill("added"));
     expect(run.unconfirmedSupersessions).toEqual([]);
     const effective = store.effective().map((i) => i.itemId);
     const replaced = "example-equity:example.com/companies_onboarded_count:all:2026-12-31";
-    expect(effective).toHaveLength(5);
+    expect(effective).toHaveLength(7);
     expect(effective).not.toContain(replaced);
     expect(effective).toContain(`${replaced}:r2`);
     expect(store.replacementsOf(replaced)).toEqual([`${replaced}:r2`]);
 
-    // The methodology was fetched once for six items.
+    // The methodology was fetched once for seven items.
     expect(publisher.log.filter((l) => l.startsWith("/methodology/"))).toHaveLength(1);
 
     const again = await syncFeed({
@@ -470,7 +498,7 @@ describe("syncFeed after a network failure", () => {
     const first = await syncFeed({ discovery, feed, store, state: null, fetch: flaky });
     expect(first.items.every((i) => i.archiveProblems.length > 0)).toBe(true);
     expect(store.effective()).toEqual([]);
-    expect(store.pending()).toHaveLength(6);
+    expect(store.pending()).toHaveLength(8);
 
     // Still down: nothing changes, and nothing is lost.
     const stillDown = await syncFeed({ discovery, feed, store, state: first.state, fetch: flaky });
@@ -479,9 +507,9 @@ describe("syncFeed after a network failure", () => {
     down = false;
     const later = await syncFeed({ discovery, feed, store, state: stillDown.state, fetch: flaky });
     expect(later.items).toEqual([]);
-    expect(later.upgraded).toHaveLength(6);
+    expect(later.upgraded).toHaveLength(8);
     expect(store.pending()).toEqual([]);
-    expect(store.effective()).toHaveLength(5);
+    expect(store.effective()).toHaveLength(7);
   });
 
   it("reverify: false leaves unverified copies alone", async () => {
@@ -717,7 +745,7 @@ describe("ItemStore holds its own frozen snapshot", () => {
       fetch: publisher.fetch,
     });
     expect(run.items).toEqual([]);
-    expect(run.upgraded).toHaveLength(6);
+    expect(run.upgraded).toHaveLength(8);
     expect(store.effective().every((s) => s.raw.value !== "999")).toBe(true);
   });
 });
@@ -828,7 +856,7 @@ describe("verifyArchive checks the document and every archived item", () => {
         fetch: publisher.fetch,
       });
       expect(again.upgraded).toEqual([]);
-      expect(store.pending()).toHaveLength(6);
+      expect(store.pending()).toHaveLength(8);
     }
   });
 

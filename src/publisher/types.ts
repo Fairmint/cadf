@@ -20,6 +20,7 @@ import type {
   DeclarationHistory,
   HashedItem,
   HistoryMode,
+  MetricKind,
   Network,
   PublicationMode,
   Trust,
@@ -32,7 +33,7 @@ export type { Signer } from "../core/signing.js";
 /* ------------------------------------------------------------------ */
 
 /** Methodology file format version. */
-export const METHODOLOGY_FORMAT = "0.1";
+export const METHODOLOGY_FORMAT = "0.2";
 
 /** When a release is allowed. */
 export type Schedule =
@@ -87,6 +88,8 @@ export interface ReleaseRule {
 export interface MethodologyMetric {
   /** Metric key from the profile, or a DNS-prefixed extension key. */
   key: string;
+  /** `point` or `flow` (SPEC.md section 3.3). For a profile key, the profile's kind. */
+  kind: MetricKind;
   unit: string;
   /** Profile and version, for example `equity/0.1`. */
   profile: string;
@@ -102,7 +105,7 @@ export interface MethodologyMetric {
   aggregation: Aggregation;
   /** Free labels; `freeze_tags` at file level freezes every metric carrying one. */
   tags: string[];
-  /** First date the series has data for, if later than the feed's start. */
+  /** First date the series has data for, if later than the feed's start. Required for a flow. */
   series_start?: string;
   rule: ReleaseRule;
 }
@@ -147,11 +150,42 @@ export interface InputHash {
   sha256: string;
 }
 
-/** A metric's true value at a cutoff. Restricted. */
+/** Parameters a methodology entry passes to its source (`source_params`). */
+export type SourceParams = { [key: string]: CadfJson };
+
+/**
+ * A flow's period `[start, end)`: both RFC 3339 UTC midnights
+ * (`YYYY-MM-DDT00:00:00Z`), start before end (SPEC.md section 3.3).
+ */
+export interface Period {
+  readonly start: string;
+  readonly end: string;
+}
+
+/**
+ * What the publisher asks a source for. A point is a level at the exclusive
+ * `cutoff` (the start of the day after the value date). A flow is the amount
+ * over `period`, start included, end excluded.
+ */
+export type ComputeRequest =
+  | { kind: "point"; metric_key: string; cutoff: Date; params: SourceParams }
+  | {
+      kind: "flow";
+      metric_key: string;
+      period: { start: Date; end: Date };
+      params: SourceParams;
+    };
+
+/** A metric's true value: a level at a cutoff, or an amount over a period. Restricted. */
 export interface MetricValue {
   metric_key: string;
-  /** The instant the value describes (exclusive cutoff), RFC 3339 UTC. */
+  /**
+   * The exclusive cutoff, RFC 3339 UTC: for a point, the instant the level
+   * describes; for a flow, the end of its period.
+   */
   cutoff: string;
+  /** A flow's period start, RFC 3339 UTC; absent on a point. */
+  period_start?: string;
   /** Decimal string. */
   value: string;
   contributions?: Contribution[];
@@ -161,15 +195,18 @@ export interface MetricValue {
 }
 
 /**
- * Computes one kind of metric. Registered by `source_key`; one source may
- * serve many metric keys.
+ * Computes metric values. Registered by `source_key`; one source may serve
+ * many metric keys. `kinds` lists the kinds it computes: the publisher never
+ * sends it a request of another kind, and refuses a methodology that binds a
+ * metric of another kind to it.
+ *
+ * A point value echoes the request's `cutoff`. A flow value echoes the
+ * period: `period_start` is its start and `cutoff` its end. The publisher
+ * refuses a value that does not.
  */
 export interface MetricSource {
-  compute(
-    metricKey: string,
-    cutoff: Date,
-    params: { [key: string]: CadfJson },
-  ): Promise<MetricValue>;
+  readonly kinds: readonly MetricKind[];
+  compute(request: ComputeRequest): Promise<MetricValue>;
 }
 
 export type MetricSourceRegistry = Readonly<Record<string, MetricSource>>;
@@ -219,7 +256,7 @@ export type DecisionOutcome =
   | "held_out"
   /** `never_decrease` kept a higher previous value. */
   | "decrease_held"
-  /** `min_contributors` was not met, so the counted values did not move. */
+  /** `min_contributors` was not met: a point's counted values did not move; a flow is held. */
   | "min_contributors_not_met"
   /** The schedule does not allow a release in this snapshot. */
   | "not_release_day"
@@ -227,6 +264,8 @@ export type DecisionOutcome =
   | "frozen"
   /** No true value for the value date (before `series_start`). */
   | "no_value"
+  /** A flow whose value date is not after its last released period: there is nothing new to release. */
+  | "no_new_period"
   /** The rule needs per-contributor values and the source returned none: held, fail closed. */
   | "rule_input_missing"
   /** Never released: no item in this snapshot. */
@@ -248,6 +287,9 @@ export interface MetricDecision {
   /** Contributors kept at their previous value, with the rule that held them. */
   held_out?: { contributor_id: string; rule: string }[];
   outcomes?: DecisionOutcome[];
+  /** A flow's published period (released or repeated); absent on a point and when absent. */
+  period_start?: string;
+  period_end?: string;
 }
 
 export interface DecideOutput {
@@ -272,9 +314,10 @@ export interface CommitOutput {
 
 /**
  * How a declaration enters the feed's log: `create` for a feed's first
- * declaration, `advance` (consuming `CadfDeclaration_Advance`) or `extend`
- * (non-consuming `CadfDeclaration_Extend`, when a full-mode feed drops an
- * observer) from the declaration before it.
+ * declaration, `advance` (`CadfDeclaration_Advance`, which archives the head)
+ * for every later one. `extend` is only in a plan saved by `@fairmint/cadf`
+ * 0.10, which kept the head active; such a snapshot is refused at its anchor
+ * step (finish it with 0.10 before upgrading).
  */
 export type LogAction = "create" | "advance" | "extend";
 
@@ -292,13 +335,12 @@ export type LogOutput =
       /** The `history` the declaration is created with (its entry is the last). */
       declaration_history: DeclarationHistory;
       action: LogAction;
-      /** The declaration's observers, which the next declaration's action is decided against. */
-      observers: string[];
       /**
-       * The publication mode `action` was decided under; the snapshot is
-       * anchored only in this mode.
+       * The declaration's observers: the head's, which an advance keeps
+       * (observers change only through `changeObservers`), or the configured
+       * ones for a feed's first declaration.
        */
-      mode: PublicationMode;
+      observers: string[];
     };
 
 export interface DeclarationRef {
@@ -366,6 +408,15 @@ export type SnapshotState = {
   log_index?: number;
 } & Partial<StepOutputs>;
 
+/**
+ * A declaration that replaced the head through `CadfDeclaration_ChangeObservers`:
+ * the same snapshot and history, other observers, no log entry.
+ */
+export interface ObserverChange extends DeclarationRef {
+  command_id: string;
+  observers: string[];
+}
+
 /** One entry of a feed's log as the store holds it (`Store.loadLog`). */
 export interface LogRecord {
   log_index: number;
@@ -376,7 +427,13 @@ export interface LogRecord {
   contract_id: string | null;
   /** The declaration's `history` as created; null for one created without (before the log). */
   history: DeclarationHistory | null;
-  /** True while the declaration is anchored and the publisher has not archived or advanced past it. */
+  /** The declarations that replaced it through observer changes, oldest first. */
+  observer_changes: ObserverChange[];
+  /**
+   * True while its newest declaration (the last observer change, else
+   * `contract_id`) is anchored and the publisher has not archived or
+   * advanced past it.
+   */
   active: boolean;
 }
 
@@ -389,6 +446,15 @@ export interface PreviousRelease {
   value_as_of: string;
   released_at: string;
   counted?: Contribution[];
+  /** A flow's released period; absent on a point. */
+  period_start?: string;
+  period_end?: string;
+  /**
+   * A flow's first released period's `period_start`, which is its
+   * `series_start` (SPEC.md 4.4); absent on a point. Required on a flow: the
+   * publisher refuses a methodology whose `series_start` differs from it.
+   */
+  first_period_start?: string;
 }
 
 /**
@@ -415,14 +481,24 @@ export interface Store {
    * The latest release of the series `metricKey` (see `seriesKey`) in snapshots
    * dated before `beforeDate` whose decide step is saved, each date read at its
    * effective revision (a correction's decision replaces the earlier one). A
-   * saved decision never changes, so a decided snapshot counts even before it
-   * is published.
+   * saved decision never changes, so a decided revision 1 snapshot counts even
+   * before it is published. A correction (revision 2 or later) counts only
+   * once its anchor step is saved: a hold repeats the latest revision recorded
+   * on the ledger before it (SPEC.md 4.4), and a correction decided but not
+   * yet anchored, for example after a failure, is recorded after the hold.
    */
   loadPreviousRelease(
     feedId: string,
     metricKey: string,
     beforeDate: string,
   ): Promise<PreviousRelease | null>;
+  /**
+   * The latest snapshot date of the feed with a saved decide step (any
+   * revision), or null. A new date is decided only after every earlier one:
+   * the release rules read the releases before it, so deciding an older date
+   * after a later one would, for a flow, overlap the later period.
+   */
+  latestDecidedDate(feedId: string): Promise<string | null>;
   /**
    * Drops the saved compute step of a snapshot whose decide step is not saved,
    * returning it to `open`, so it can be computed again: a correction refused
@@ -460,10 +536,24 @@ export interface Store {
   loadLog(feedId: string): Promise<LogRecord[]>;
   /**
    * Records that these declarations are no longer active: the publisher
-   * advanced past them or archived them. Idempotent; ids the log does not
-   * hold are ignored.
+   * advanced past them or archived them. An id is an entry's newest
+   * declaration (`contract_id`, or its last observer change). Idempotent; ids
+   * the log does not hold are ignored.
    */
   markArchived(feedId: string, contractIds: readonly string[]): Promise<void>;
+  /**
+   * Appends `change` to the observer changes of the log entry at `logIndex`,
+   * whose newest declaration `replaced` it replaced: that declaration is no
+   * longer active, the change is. Saving the same change again is a no-op;
+   * the store must refuse (throw) a change of an entry whose newest
+   * declaration is not `replaced`.
+   */
+  saveObserverChange(
+    feedId: string,
+    logIndex: number,
+    replaced: string,
+    change: ObserverChange,
+  ): Promise<void>;
   /**
    * Every snapshot of the feed whose anchor step is saved, in any order. Read
    * only when a feed starts its log, to enter its earlier snapshots into it.
@@ -513,15 +603,27 @@ export interface ActiveDeclaration {
 export interface LedgerClient {
   createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef>;
   /**
-   * Creates `next` from the active declaration `current`, through
-   * `CadfDeclaration_Advance` (archives `current` in the same transaction) or
-   * `CadfDeclaration_Extend` (keeps it active).
+   * Creates `next` from the active declaration `current` through
+   * `CadfDeclaration_Advance`, which archives `current` in the same
+   * transaction. `next` has `current`'s observers.
    */
   advanceDeclaration(
     current: string,
     next: DeclarationArgs,
     commandId: string,
-    choice: "advance" | "extend",
+  ): Promise<DeclarationRef>;
+  /**
+   * Replaces the active declaration `current`, whose arguments are
+   * `declaration`, with a copy whose observers are `observers`, through
+   * `CadfDeclaration_ChangeObservers` (cadf-declaration 0.5.0 and later), in
+   * a transaction of its own. The change either removes observers or adds
+   * them.
+   */
+  changeObservers(
+    current: string,
+    declaration: DeclarationArgs,
+    observers: readonly string[],
+    commandId: string,
   ): Promise<DeclarationRef>;
   /** Archives a declaration. A declaration that is no longer active is left as it is. */
   archiveDeclaration(contractId: string, commandId: string): Promise<void>;
@@ -547,7 +649,11 @@ export interface PublisherConfig {
   padToTreeSize: number;
   /** The URL a methodology version is served at (`feedUrls(base, feedId).methodology`). */
   methodologyUrl: (name: string) => string;
-  /** Observer parties of each declaration, resolved from configuration. Default none. */
+  /**
+   * Observer parties of the feed's declarations, resolved from configuration.
+   * Default none. In a feed with a log, a change reaches the head through
+   * observer changes before the next snapshot is planned (`changeObservers`).
+   */
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
   feedStart?: string;

@@ -4,8 +4,9 @@
 -- | Daml Script tests for CadfDeclaration: both modes, a correction, observer
 -- visibility, publisher authority, every `ensure` rule, the check choice a
 -- party that is not an observer exercises through explicit disclosure,
--- advancing a feed's one active declaration over its history log, and
--- extending the log while keeping the current declaration active.
+-- advancing a feed's one active declaration over its history log (through
+-- either choice, each consuming it, so it has one successor at most), and
+-- changing a declaration's observers in a step of its own.
 module Cadf.DeclarationTest where
 
 import Daml.Script
@@ -15,7 +16,6 @@ import DA.Action (foldlA)
 import DA.Date (Month (..), date)
 import DA.Time (time)
 import DA.Optional (fromSomeNote, isSome)
-import qualified DA.List
 import qualified DA.Text
 
 import Cadf.Declaration
@@ -333,7 +333,7 @@ testAdvanceFromNoHistory = do
   gone === None
 
 -- | The two choices that create a feed's next declaration. Both apply the
--- same rules to `next`.
+-- same rules to `next`, and both consume the current one.
 data Step = Advance | Extend
   deriving (Eq, Show)
 
@@ -347,9 +347,9 @@ stepCmd Extend cid next = exerciseCmd cid CadfDeclaration_Extend with next
 testNextRules : Script ()
 testNextRules = forA_ [Advance, Extend] \step -> do
   Parties{..} <- setupParties
-  first <- submit publisher do createCmd (firstInLog publisher [])
-  other <- submit publisher do createCmd ((firstInLog publisher []) with merkleRoot = rootB)
-  let valid = nextInLog publisher [] first 1
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  other <- submit publisher do createCmd ((firstInLog publisher [observer]) with merkleRoot = rootB)
+  let valid = nextInLog publisher [observer] first 1
       withHistory f = valid with history = fmap f valid.history
       mustFail next = submitMustFail publisher do stepCmd step first next
   -- Another publisher, even one the current publisher could create for: the
@@ -357,6 +357,10 @@ testNextRules = forA_ [Advance, Extend] \step -> do
   mustFail valid with publisher = observer
   -- Another feed
   mustFail valid with feedId = "another-feed"
+  -- Other observers: dropping, adding or replacing one is an observer change
+  mustFail valid with observers = []
+  mustFail valid with observers = [observer, outsider]
+  mustFail valid with observers = [outsider]
   -- No history
   mustFail valid with history = None
   -- Previous names no declaration, or another one
@@ -384,50 +388,53 @@ testNextAuthority = forA_ [Advance, Extend] \step -> do
   submitMustFail observer do stepCmd step first next
   submitMustFail (actAs outsider <> disclose disclosure) do stepCmd step first next
 
--- | Extending creates the next declaration and keeps the current one
--- active: a full-mode feed dropping an observer leaves that observer its last
--- declaration, while the remaining observer sees both.
-testExtend : Script ()
-testExtend = do
+-- | Extending archives the current declaration and creates the next one in
+-- the same transaction, as advancing does. Its signature stays 0.4.0's
+-- (nonconsuming), so the archive is its first child event.
+testExtendConsumes : Script ()
+testExtendConsumes = do
   Parties{..} <- setupParties
-  let current = (fullDeclaration publisher [observer, outsider]) with
-        history = (firstInLog publisher []).history
-  first <- submit publisher do createCmd current
-  let next = (nextInLog publisher [observer] first 1) with
-        mode = Full
-        items = current.items
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  let next = nextInLog publisher [observer] first 1
   tree <- submitTree publisher do exerciseCmd first CadfDeclaration_Extend with next
   case tree.rootEvents of
     [ExercisedEvent ex] -> do
       ex.choice === "CadfDeclaration_Extend"
       case ex.childEvents of
-        [CreatedEvent _] -> pure ()
-        events -> abort ("expected one create, got " <> show (length events) <> " child events")
+        [ExercisedEvent archived, CreatedEvent _] -> do
+          archived.choice === "Archive"
+          fromAnyContractId @CadfDeclaration archived.contractId === Some first
+        events -> abort ("expected an archive and a create, got " <> show (length events) <> " child events")
     events -> abort ("expected one exercise, got " <> show (length events) <> " root events")
-  byDropped <- query @CadfDeclaration outsider
-  map snd byDropped === [current]
-  byKept <- query @CadfDeclaration observer
-  length byKept === 2
-  assertMsg "the remaining observer sees both" (all (`elem` map snd byKept) [current, next])
+  gone <- queryContractId observer first
+  gone === None
+  active <- query @CadfDeclaration observer
+  map snd active === [next]
 
--- | An extended declaration can still advance or extend, and so can the one
--- extended from it: each step only checks its own `next`. The log of the
--- declaration left active is a prefix of the new one's, which validators
--- check off the ledger.
-testExtendThenAdvance : Script ()
-testExtendThenAdvance = do
+-- | A declaration has one successor at most: once either choice created
+-- one, a second step from the same declaration fails, whichever choice it
+-- uses, and so do two steps in one transaction. The log cannot fork through
+-- the choices.
+testOneSuccessor : Script ()
+testOneSuccessor = forA_ [(a, b) | a <- [Advance, Extend], b <- [Advance, Extend]] \(firstStep, secondStep) -> do
   Parties{..} <- setupParties
   first <- submit publisher do createCmd (firstInLog publisher [])
-  second <- submit publisher do
-    exerciseCmd first CadfDeclaration_Extend with next = nextInLog publisher [] first 1
-  third <- submit publisher do
-    exerciseCmd second CadfDeclaration_Advance with next = nextInLog publisher [] second 2
+  let next = nextInLog publisher [] first 1
+      fork = next with merkleRoot = rootA
+  successor <- submit publisher do stepCmd firstStep first next
+  submitMustFail publisher do stepCmd secondStep first fork
   active <- query @CadfDeclaration publisher
-  DA.List.sort (map fst active) === DA.List.sort [first, third]
-  fmap (fmap (.size) . (.history)) (lookup third active) === Some (Some 3)
+  map fst active === [successor]
+  again <- submit publisher do createCmd (firstInLog publisher [])
+  let nextOfAgain = nextInLog publisher [] again 1
+      forkOfAgain = nextOfAgain with merkleRoot = rootA
+  submitMustFail publisher $
+    stepCmd firstStep again nextOfAgain *> stepCmd secondStep again forkOfAgain
+  stillActive <- queryContractId publisher again
+  assertMsg "a refused transaction leaves the declaration active" (isSome stillActive)
 
--- | A declaration without a history extends into a log of any size, and
--- stays active.
+-- | A declaration without a history (every declaration created before
+-- 0.3.0) extends into a log of any size, and is archived as it does.
 testExtendFromNoHistory : Script ()
 testExtendFromNoHistory = do
   Parties{..} <- setupParties
@@ -436,25 +443,96 @@ testExtendFromNoHistory = do
     exerciseCmd legacy CadfDeclaration_Extend with next = nextInLog publisher [] legacy 14
   stored <- queryContractId publisher newCid
   fmap (fmap (.size) . (.history)) stored === Some (Some 15)
-  stillActive <- queryContractId publisher legacy
-  stillActive === Some (rootDeclaration publisher [])
+  gone <- queryContractId publisher legacy
+  gone === None
 
--- | After an extend, the declaration left active still passes a check
--- through its disclosure, and so does the new one.
-testCheckAfterExtend : Script ()
-testCheckAfterExtend = do
+-- | An observer change replaces the declaration with a copy that differs in
+-- its observers only: the same snapshot and the same history, so the log
+-- gains no entry. The copy advances like any head.
+testChangeObservers : Script ()
+testChangeObservers = do
   Parties{..} <- setupParties
-  first <- submit publisher do createCmd (firstInLog publisher [])
+  let current = firstInLog publisher [observer]
+  first <- submit publisher do createCmd current
+  changed <- submit publisher do
+    exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = [observer, outsider]
+  gone <- queryContractId publisher first
+  gone === None
+  stored <- queryContractId outsider changed
+  stored === Some (current with observers = [observer, outsider])
+  let next = nextInLog publisher [observer, outsider] changed 1
+  advanced <- submit publisher do exerciseCmd changed CadfDeclaration_Advance with next
+  seen <- queryContractId outsider advanced
+  seen === Some next
+
+-- | Only the publisher changes observers; a declaration without a history
+-- does not change them (it is its own proof, by contract id); and a change
+-- either removes observers or adds them, never both, so an observer being
+-- dropped never sees who joins.
+testChangeObserversRules : Script ()
+testChangeObserversRules = do
+  Parties{..} <- setupParties
+  third <- allocateParty "Third"
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  let change ps = exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = ps
+  submitMustFail observer do change []
+  submitMustFail (actAs outsider <> disclose disclosure) do change [observer, outsider]
+  submitMustFail publisher do change [outsider]
+  submitMustFail publisher do change [third, outsider]
+  legacy <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  submitMustFail publisher do
+    exerciseCmd legacy CadfDeclaration_ChangeObservers with newObservers = []
+  stillActive <- queryContractId publisher first
+  assertMsg "a refused change leaves the declaration active" (isSome stillActive)
+  -- Control: a removal and then an addition each pass.
+  removed <- submit publisher do change []
+  _ <- submit publisher do
+    exerciseCmd removed CadfDeclaration_ChangeObservers with newObservers = [outsider]
+  pure ()
+
+-- | Dropping an observer: the removal first, then the addition, each in its
+-- own transaction, then the next declaration. The dropped observer loses the
+-- head and sees neither the declaration naming the observer added after it
+-- nor any later one; the observer added sees the head from its addition on.
+testDropObserverThenPublish : Script ()
+testDropObserverThenPublish = do
+  Parties{..} <- setupParties
+  added <- allocateParty "Added"
+  first <- submit publisher do createCmd (firstInLog publisher [observer, outsider])
+  removed <- submit publisher do
+    exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = [observer]
+  byDropped <- query @CadfDeclaration outsider
+  map fst byDropped === []
+  withAdded <- submit publisher do
+    exerciseCmd removed CadfDeclaration_ChangeObservers with newObservers = [observer, added]
+  next <- submit publisher do
+    exerciseCmd withAdded CadfDeclaration_Advance with next = nextInLog publisher [observer, added] withAdded 1
+  forA_ [withAdded, next] \cid -> do
+    seen <- queryContractId outsider cid
+    seen === None
+  byDroppedAfter <- query @CadfDeclaration outsider
+  map fst byDroppedAfter === []
+  byAdded <- query @CadfDeclaration added
+  map fst byAdded === [next]
+  byKept <- query @CadfDeclaration observer
+  map fst byKept === [next]
+
+-- | A check through the disclosure of a declaration an observer change
+-- replaced fails; the copy's passes.
+testCheckAfterObserverChange : Script ()
+testCheckAfterObserverChange = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
   oldDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
-  let next = nextInLog publisher [] first 1
-  newCid <- submit publisher do exerciseCmd first CadfDeclaration_Extend with next
-  checkedOld <- submit (actAs outsider <> disclose oldDisclosure) do
+  changed <- submit publisher do
+    exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = []
+  submitMustFail (actAs outsider <> disclose oldDisclosure) do
     exerciseCmd first CadfDeclaration_Check with checker = outsider
-  checkedOld === firstInLog publisher []
-  newDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher newCid
-  checkedNew <- submit (actAs outsider <> disclose newDisclosure) do
-    exerciseCmd newCid CadfDeclaration_Check with checker = outsider
-  checkedNew === next
+  newDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher changed
+  checked <- submit (actAs outsider <> disclose newDisclosure) do
+    exerciseCmd changed CadfDeclaration_Check with checker = outsider
+  checked === firstInLog publisher []
 
 -- | After an advance, a check through the old declaration's disclosure fails
 -- and one through the new declaration's passes: the active declaration is
@@ -485,7 +563,11 @@ testHistoryEnsureRules = do
   mustFail (withHistory \h -> h with root = "")
   mustFail (withHistory \h -> h with root = DA.Text.take 63 logRootA)
   mustFail (withHistory \h -> h with root = DA.Text.asciiToUpper rootA)
-  -- Control
-  _ <- submit publisher do createCmd valid
+  -- Only a feed's first declaration has no previous: a log of several
+  -- entries created directly must still link back.
+  mustFail (withHistory \h -> h with size = 2)
+  -- Control: a first declaration, and one that links back.
+  first <- submit publisher do createCmd valid
+  _ <- submit publisher do createCmd (nextInLog publisher [] first 41)
   pure ()
 

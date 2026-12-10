@@ -1,5 +1,5 @@
 {
-  "spec_version": "0.2",
+  "spec_version": "0.3",
   "publisher": {
     "party_id": "example-publisher::1220<namespace>",
     "display_name": "Example Registry"
@@ -34,6 +34,6 @@
   "declaration_template": {
     "package_name": "cadf-declaration",
     "template": "Cadf.Declaration:CadfDeclaration",
-    "package_id": "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a"
+    "package_id": "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090"
   }
 }

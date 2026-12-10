@@ -4,10 +4,11 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../src/core/bytes.js";
 import { canonicalize } from "../src/core/canonical-json.js";
-import { signItem } from "../src/core/item.js";
+import { makeItemId, signItem } from "../src/core/item.js";
 import { type ArchiveDeclaration, type CadfItem, isExtensionKey } from "../src/core/types.js";
 import {
   archiveSnapshotKey,
+  dailySumSource,
   datedListSource,
   fixtureSource,
   ManualClock,
@@ -15,11 +16,13 @@ import {
   MemoryLedger,
   type MemoryLedgerOptions,
   MemoryStore,
+  type Methodology,
   type PublisherContext,
   parseMethodology,
   runCorrection,
   runThrough,
 } from "../src/publisher/index.js";
+import { addDays } from "../src/rules/dates.js";
 import { loadMethodology } from "../src/validate/check-discovery.js";
 import {
   bundledProfiles,
@@ -39,6 +42,7 @@ import { Session } from "../src/validate/session.js";
 import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import {
   buildModel,
+  buildSnapshot,
   discoveryFor,
   type FeedModel,
   type FixtureServer,
@@ -49,6 +53,7 @@ import {
   must,
   PACKAGE_ID,
   PARTY,
+  type SnapshotSpec,
   startFixtureServer,
   TEMPLATE_ID,
 } from "./fixtures/feed-server.js";
@@ -94,6 +99,10 @@ describe("cadf validate against a fixture feed", () => {
     expect(r.counts["item.signature"].pass).toBe(10);
     expect(r.counts["item.anchor"].pass).toBe(10);
     expect(r.counts.ledger.pass).toBe(4);
+    // A feed that keeps every declaration active anchors each snapshot through its own.
+    expect(r.snapshots.map((a) => [a.anchored, a.via])).toEqual(
+      Array(4).fill(["anchored", "declaration"]),
+    );
     expect(r.counts["feed.etag"].pass).toBeGreaterThanOrEqual(2);
     expect(r.counts.correction.fail).toBe(0);
   });
@@ -103,6 +112,8 @@ describe("cadf validate against a fixture feed", () => {
     const r = await validateFeed({ baseUrl: `${server.base}/.well-known/canton-asset-feed.json` });
     if (!r.ok) throw new Error(formatReport(r));
     expect(r.counts.ledger.skip).toBe(1);
+    expect(r.snapshots.length).toBeGreaterThan(0);
+    expect(r.snapshots.every((a) => a.anchored === "unchecked")).toBe(true);
     // The newest page holds the latest snapshot; the archive brings the rest of its date.
     expect(r.stats.items).toBe(3);
   });
@@ -168,7 +179,7 @@ describe("cadf validate against a fixture feed", () => {
     ]);
     const model = await buildModel(server.base, {
       methodology,
-      extraDay2: [
+      extraFromDay2: [
         { metric: "equity/valuation_usd", value: "250000000", dimensions: { company: "acme" } },
       ],
     });
@@ -191,6 +202,32 @@ describe("cadf validate against a fixture feed", () => {
     const r = await validate(model, { ledger: true });
     expectFailure(r, "ledger", /is archived/);
     expect(fails(r).map((f) => f.subject)).toEqual([cid]);
+    expect(r.snapshots.filter((a) => a.anchored !== "anchored")).toEqual([
+      expect.objectContaining({ contract_id: cid, anchored: "not_anchored" }),
+    ]);
+  });
+
+  it("couldn't check a snapshot whose ledger lookup failed", async () => {
+    const model = await buildModel(server.base);
+    server.model = model;
+    const cid = must(model.snapshots[1]).declaration.contract_id;
+    const ledger = modelLedger(() => server.model);
+    const r = await validateFeed({
+      baseUrl: server.base,
+      since: "start",
+      ledger: {
+        ...ledger,
+        async fetchDeclaration(contractId, context) {
+          if (contractId === cid) throw new Error("connection reset");
+          return ledger.fetchDeclaration(contractId, context);
+        },
+      },
+    });
+    expectFailure(r, "ledger", /ledger lookup failed: connection reset/);
+    expect(r.snapshots.find((a) => a.contract_id === cid)).toMatchObject({
+      anchored: "unchecked",
+      detail: "the ledger lookup failed",
+    });
   });
 
   it("fails a ledger declaration with another root", async () => {
@@ -340,6 +377,19 @@ describe("profile rules", () => {
     expect(() => parseProfile(text)).not.toThrow();
     expect(() => parseProfile(text.replace(/^\{/, '{"version":"9",'))).toThrow(/duplicate/);
     expect(() => parseProfile(text.replace(/^\{/, '{"x":1,'))).toThrow(/numbers/);
+  });
+
+  it("compare a profile key's kind with the item's period", async () => {
+    const item = await base();
+    const period = { period_start: "2026-12-31T00:00:00Z", period_end: "2027-01-01T00:00:00Z" };
+    const issued = { ...item, metric: "equity/shares_issued", unit: "shares" };
+    expect(checkItemProfile({ ...issued, ...period }, profiles).errors).toEqual([]);
+    expect(checkItemProfile(issued, profiles).errors).toEqual([
+      "equity/shares_issued is a flow and needs period_start and period_end",
+    ]);
+    expect(
+      checkItemProfile({ ...item, metric: "equity/holders_count", ...period }, profiles).errors,
+    ).toEqual(["equity/holders_count is a point and must not carry a period"]);
   });
 
   it("accept extension keys outside the profile vocabulary", async () => {
@@ -499,7 +549,10 @@ async function publisherRunModel(
         dated_list: datedListSource,
         "example.valuations": count(900_000_000),
         "example.holders": count(12_000),
-        "example.ledger_activity": count(500),
+        "example.share_issuances": dailySumSource((_k, date) =>
+          String(1_000 + 10 * Number(date.slice(8, 10))),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store,
       ledger,
@@ -774,7 +827,7 @@ describe("ledger JSON API fetcher", () => {
     observers: [],
     feedId: "example-equity",
     asOf: "2027-01-01T23:59:59Z",
-    specVersion: "0.2",
+    specVersion: "0.3",
     profiles: ["equity/0.1"],
     methodologyHash: "a".repeat(64),
     mode: "Root",
@@ -885,5 +938,219 @@ describe("a methodology URL shared by feeds", () => {
     expect(failed.map((f) => [f.check, f.message])).toEqual([
       ["methodology", "methodology feed_id example-equity is not other-feed"],
     ]);
+  });
+});
+
+describe("flows", () => {
+  const SHIPPED = "example.com/widgets_shipped";
+  const flowMethodology = (rule: Partial<Methodology["metrics"][number]["rule"]> = {}) =>
+    fixtureMethodology([
+      {
+        key: SHIPPED,
+        kind: "flow",
+        unit: "count",
+        profile: "equity/0.1",
+        source_key: "fixture.widgets",
+        source_params: {},
+        description: "Widgets shipped in the period, for the fixture.",
+        dimensions: {},
+        trust: "declared",
+        aggregation: "publisher",
+        tags: ["publisher"],
+        series_start: "2027-01-01",
+        rule: {
+          schedule: "daily",
+          lag_days: "0",
+          round_down: null,
+          never_decrease: false,
+          large_change_holdout: null,
+          max_share: null,
+          // A gate lets the fixture's flow hold on a release day (SPEC 4.4).
+          min_contributors: "2",
+          freeze: false,
+          ...rule,
+        },
+      },
+    ]);
+  type Value = SnapshotSpec["values"][number];
+  const point: Value = { metric: "example.com/cap_tables_count", value: "30" };
+  const shipped = (value: string, start: string, end: string, extra: Partial<Value> = {}) => ({
+    metric: SHIPPED,
+    value,
+    period: [start, end] as const,
+    ...extra,
+  });
+  /** Released on 2027-01-01, held on 2027-01-02, released over both days since on 2027-01-03. */
+  const series = (): SnapshotSpec[] => [
+    { date: "2026-12-31", values: [point] },
+    { date: "2027-01-01", values: [point, shipped("4", "2027-01-01", "2027-01-02")] },
+    {
+      date: "2027-01-02",
+      values: [
+        point,
+        shipped("4", "2027-01-01", "2027-01-02", { releasedAt: "2027-01-02T00:31:00Z" }),
+      ],
+    },
+    { date: "2027-01-03", values: [point, shipped("9", "2027-01-02", "2027-01-04")] },
+  ];
+
+  async function flowModel(
+    specs: SnapshotSpec[],
+    m: Methodology = flowMethodology(),
+    pageSize = 4,
+  ): Promise<FeedModel> {
+    const built: Awaited<ReturnType<typeof buildSnapshot>>[] = [];
+    for (const spec of specs) {
+      const r1 = [...built].reverse().find((b) => b.snapshot.as_of.startsWith(spec.date));
+      built.push(
+        await buildSnapshot(server.base, m, {
+          ...spec,
+          ...(spec.revision && r1 ? { supersedes: r1.snapshot.declaration.contract_id } : {}),
+        }),
+      );
+    }
+    return {
+      discovery: await discoveryFor(server.base, m, [keyA]),
+      methodologies: new Map([[`/methodology/${m.name}`, canonicalize(m)]]),
+      snapshots: built.map((b) => b.snapshot),
+      ledger: new Map(
+        built.map((b) => [
+          b.snapshot.declaration.contract_id,
+          { status: "active" as const, template_id: TEMPLATE_ID, declaration: b.ledger },
+        ]),
+      ),
+      pageSize,
+    };
+  }
+
+  const findings = (r: ValidationReport, status: Finding["status"], check: Finding["check"]) =>
+    r.findings.filter((f) => f.status === status && f.check === check).map((f) => f.message);
+  const id = (date: string, revision = 1) =>
+    makeItemId({ feedId: "example-equity", metric: SHIPPED, date, revision });
+
+  it("pass a series of releases and holds, each period starting where the last ended", async () => {
+    const r = await validate(await flowModel(series()));
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.counts.series).toMatchObject({ pass: 1, fail: 0, warn: 0 });
+    expect(r.counts["item.period"].fail).toBe(0);
+  });
+
+  it("fail a gap between two releases (S2)", async () => {
+    const specs = series();
+    must(specs[3]).values = [point, shipped("9", "2027-01-03", "2027-01-04")];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} released 2027-01-03T00:00:00Z/2027-01-04T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z`,
+    ]);
+    expect(fails(r).find((f) => f.check === "series")?.subject).toBe(id("2027-01-03"));
+  });
+
+  it("fail a first release that does not start at series_start (S1)", async () => {
+    const specs = series();
+    must(specs[1]).values = [point];
+    must(specs[2]).values = [point];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} first released 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z, not from its series_start 2027-01-01`,
+    ]);
+  });
+
+  it("fail a hold of a flow whose rule releases on that day (S5)", async () => {
+    const r = await validate(
+      await flowModel(series(), flowMethodology({ min_contributors: null })),
+    );
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} held 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-02, but its rule releases a period ending 2027-01-03T00:00:00Z on that snapshot`,
+    ]);
+  });
+
+  it("fail a series missing from a snapshot (S6)", async () => {
+    const specs = series();
+    must(specs[2]).values = [point];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "series")).toEqual([
+      `series ${SHIPPED} is missing from the snapshot of 2027-01-02`,
+    ]);
+  });
+
+  it("fail a release made while frozen (S4)", async () => {
+    const r = await validate(await flowModel(series(), flowMethodology({ freeze: true })));
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} released 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-01 while frozen`,
+      `flow ${SHIPPED} released 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z on 2027-01-03 while frozen`,
+    ]);
+  });
+
+  it("fail an item whose value_as_of is not its period's last day (I4)", async () => {
+    const specs = series();
+    must(specs[3]).values = [
+      point,
+      shipped("9", "2027-01-02", "2027-01-04", { valueAsOf: "2027-01-02" }),
+    ];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "item.period")).toEqual([
+      "value_as_of 2027-01-02 is not the last day of period 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z",
+    ]);
+  });
+
+  it("fail a correction that moves its period (I5)", async () => {
+    const specs = series();
+    specs.splice(2, 0, {
+      date: "2027-01-01",
+      revision: 2,
+      values: [
+        shipped("5", "2027-01-01", "2027-01-03", {
+          valueAsOf: "2027-01-01",
+          releasedAt: "2027-01-02T00:10:00Z",
+          replaces: id("2027-01-01"),
+        }),
+      ],
+      recordTime: "2027-01-02T00:10:30Z",
+    });
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "correction")).toEqual([
+      `correction ${id("2027-01-01", 2)} changed the period of ${id("2027-01-01")}`,
+    ]);
+  });
+
+  it("fail a methodology whose holdout names a flow (M3)", async () => {
+    const m = flowMethodology();
+    must(m.metrics[0]).rule = {
+      ...must(m.metrics[0]).rule,
+      large_change_holdout: {
+        threshold_by: SHIPPED,
+        steps: [{ at_least: "0", threshold: "10" }],
+        exempt: [],
+      },
+    };
+    const r = await validate(await flowModel(series(), m));
+    expect(findings(r, "fail", "methodology")).toEqual([
+      `example.com/companies_onboarded_count: threshold_by names the flow ${SHIPPED}`,
+    ]);
+  });
+
+  it("fail, not crash, when a schema-valid lag puts the release end out of date range", async () => {
+    const r = await validate(
+      await flowModel(series(), flowMethodology({ lag_days: "1000000000" })),
+    );
+    expect(findings(r, "fail", "series")).toEqual([
+      expect.stringMatching(/^flow series could not be checked: /),
+    ]);
+  });
+
+  it("report a series read in part as not checked, never as a gap", async () => {
+    const specs: SnapshotSpec[] = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map(
+      (date) => ({ date, values: [point, shipped("1", date, addDays(date, 1))] }),
+    );
+    server.model = await flowModel(specs, flowMethodology(), 2);
+    // The first page from the start and the newest page: 2027-01-01 and 2027-01-04 only.
+    const r = await validateFeed({ baseUrl: server.base, since: "start", maxPages: 1 });
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(findings(r, "warn", "series")).toEqual([
+      `series ${SHIPPED} not checked between 2027-01-01 and 2027-01-04`,
+    ]);
+    expect(r.counts.series.fail).toBe(0);
+    // Nothing was compared, so nothing passes.
+    expect(r.counts.series.pass).toBe(0);
   });
 });

@@ -11,20 +11,243 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
-- **Consumer:** with a route A fetcher (`readsArchived`), `verifyLog` and `syncFeed` read the
-  head's `previous` while the participant holds it and fail the log, recording no head, when its
-  history is not a prefix of the head's log (VERIFY route A step 3), as `cadf validate --ledger`
-  already did. Shared as `previousCheck` in `validate/head`.
-- **Publisher:** a history-log `log` step records the publication `mode` it was planned in, and a
-  resumed run in another mode refuses to anchor it, so a root-mode Advance past a dropped observer
-  is never resumed as a full-mode one. `settleLog` keeps or archives earlier declarations by the
-  anchored mode.
-- **Validator:** a methodology URL shared by several feeds has its `feed_id` checked for each feed
-  that cites it, not only the first one read, and each item citing another feed's methodology
-  fails `item.methodology`, as the consumer's `verifyItem` fails it.
-- **CLI:** `--state` is written to `<file>.tmp` and renamed over the file, so a failed write no
-  longer truncates the saved heads; it prints the report, then exits 2 with
-  `--state <file> could not be written`.
+## 0.11.0
+
+Not backward compatible: **cadf-declaration 0.5.0** makes a feed's log a strict chain, and
+observer changes become their own step. The publisher pins 0.5.0 (package id `2c451fa9…`):
+vet it on the publisher's and every observer's participant before upgrading.
+
+### Not backward compatible: points and flows (spec 0.3)
+
+Every document carries `spec_version` `0.3`, and readers refuse 0.2. Every metric is now a point
+or a flow, and a flow's period follows one rule that anyone can check.
+
+- Spec: new SPEC 3.3 (points and flows, the UTC-midnight period grid, the cutoff, edge rules),
+  4.4 (flow release and hold: a release covers `[P, V+1)` from the previous release's end or
+  `series_start`), flow corrections (section 8), Atom `entry/updated` is `as_of` for every item
+  (9.3), and 9.6 (reading flows: one value per period, add distinct periods only). VERIFY adds the
+  methodology checks M1 to M3, the item checks I1 to I5 (a new step 8 of "Check an item"; the log
+  binding is now step 9), flow rows in "Check the release rules", and "Read flows".
+- Methodology format 0.2 (`cadf_methodology`): every entry states `kind` (`point` or `flow`). A
+  flow needs `series_start` and cannot set `round_down` (rounded periods would not add up),
+  `never_decrease`, `large_change_holdout` or `max_share`; a holdout's `threshold_by` must name
+  a point. A released flow's `series_start` never changes in a later version.
+- Spec: a flow is held only when its schedule does not release, it is frozen, a
+  `min_contributors` gate fails, or E is not after P; otherwise it MUST release, and a publisher
+  that cannot compute the period yet delays the snapshot. A hold repeats the latest revision of
+  its period recorded on the ledger before it. A flow correction corrects a release, never a hold,
+  and is released after the item it replaces. A series stays in every snapshot while its
+  methodology lists it, and keeps its kind and unit across methodology versions (a new kind or
+  unit is a new key).
+- Schemas: `period_start` and `period_end` must be UTC midnights (`$defs/periodBoundary`).
+  Schema ids moved to `https://fairmint.github.io/cadf/schema/0.3/`.
+- Types: `SPEC_VERSION` is `"0.3"`, `METHODOLOGY_FORMAT` is `"0.2"`, `MethodologyMetric.kind` is
+  required, and the core entry point exports `MetricKind` and `PERIOD_BOUNDARY_RE`.
+- Examples and vectors: the example methodology's `example.com/ledger_transactions_count`
+  becomes the flow `example.com/ledger_transactions_submitted`; the snapshot vector and the feed
+  and archive examples carry it as a held flow, also shown alone in `spec/examples/item-flow.json`.
+  It also publishes the equity profile flow `equity/shares_issued` daily from its `series_start`
+  (2026-12-31), released in the snapshot vector and in `createTestFeed`.
+- Sources: `MetricSource.compute` takes one `ComputeRequest`, a point (`cutoff`) or a flow
+  (`period`, `[start, end)` as `Date`s), with `metric_key` and `params`; every source states the
+  `kinds` it computes. A flow value echoes its period (`period_start`, and `cutoff` its end); the
+  publisher refuses a value that does not echo its request, a point value with a `period_start`,
+  and (`checkSources`, also at `cadf serve` startup) a metric bound to a source of another kind.
+  `lazySource(kinds, load)` states the kinds before it loads and refuses a loaded source that
+  states others. `datedListSource` and `fixtureSource` compute points; the new `dailySumSource`
+  computes a flow from one amount per UTC day, so adjacent periods add up by construction.
+  `periodLabel` writes a period as `<start>/<end>`.
+- Publisher: a flow releases `[P, V+1)` (`flowPeriod`), with `value_as_of` the period's last day
+  (`periodValueAsOf`); its source is called only when it can release (a release day, not frozen,
+  a new period). A hold (schedule, freeze, a `min_contributors` gate, or no new period after a
+  raised `lag_days`, the new outcome `no_new_period`) repeats the last release's value, period,
+  `value_as_of` and `released_at`. `min_contributors` on a flow counts contributors with a
+  non-zero amount in the period. A flow correction recomputes the period of the item it replaces;
+  correcting a held flow item is refused. A methodology that moves a released flow's
+  `series_start`, earlier or later, is refused at the decide step. A gated flow whose source
+  returns no per-contributor values is not held: deciding it throws, so the snapshot waits. A
+  date is no longer decided after a later one (a run, a backfill or a lowered `feedStart`): the
+  run refuses it, since its flow periods would overlap the later one's.
+  `previewNextReleases` and `previewNextRelease` cover points only.
+- Types: `ComputeRequest`, `Period`, `SourceParams` (now in `types`), `DayAmount`;
+  `MetricValue.period_start`, `PreviousRelease.period_start`/`period_end` and
+  `MetricDecision.period_start`/`period_end`. A `Store` must return the period of a flow's
+  previous release from `loadPreviousRelease`, with `first_period_start` (its first released
+  period's start), and count a correction (revision 2 or later)
+  only once its anchor step is saved: a hold decided while a correction is decided but not yet
+  anchored then repeats the revision before it, as the validator expects (`MemoryStore` does).
+  A `Store` must also implement `latestDecidedDate(feedId)`.
+  `lagDays` moved to the rules' date helpers (same
+  export).
+- `checkMethodology` names the flow rules in words (a flow without `series_start`, or with
+  `round_down`, `never_decrease`, a holdout or `max_share`), refuses a `threshold_by` that names a flow, and
+  refuses a profile key whose kind or unit differs from the bundled profile's.
+- Examples: `examples/publish-and-serve.ts` and `examples/publisher-service` publish the flow
+  `example.com/widgets_shipped` beside their point, from a source written against the period.
+- Validator and consumer: the methodology checks M1 to M3 run in `methodologyDocumentErrors`
+  (now `(m, { feedId, profiles })`) through the new `methodologyRuleErrors`, which
+  `checkMethodology` shares, so both report the same texts. The item checks I1 to I4 are the new
+  `itemPeriodErrors`, run by `ownItemChecks`: `cadf validate` reports them as the new check
+  `item.period`, and the consumer's `verifyItem` gains `checks.period`, a failure that is not
+  retried. I5 is `correctionPeriodErrors`, run in `snapshotCorrectionErrors`; it also requires a
+  flow correction to be released after the item it replaces. The new `flowSeriesProblems` (S1 to
+  S9) checks each series over the consecutive snapshots read, as the new check `series`: first
+  release, holds that repeat the latest revision recorded before them, contiguous releases, the
+  release end and day, holds only for a reason the rule allows, a series missing from a snapshot
+  (points too), an unchanged `series_start`, corrections of releases only that pass the release rule they cite,
+  and an unchanged kind and unit. A series is taken as new only when every earlier snapshot was
+  read or the snapshot before lists it, and an item is a release only when compared with the
+  item before it, never because it ends at E (a hold can, after a raised `lag_days`). A series with an
+  unread snapshot in between is a warning (`series <series> not checked between <d1> and <d2>`),
+  never a gap, and the check passes only when it compared a pair and left nothing unchecked
+  (`SeriesProblems.compared`). The profile check's text for
+  a point with a period is now `<key> is a point and must not carry a period`.
+- Vectors: `vectors/flows.json` holds methodologies, items and series of snapshots, valid and
+  invalid, across methodology versions, each with the exact problems VERIFY's M1 to M3, I1 to
+  I5 and S1 to S9 report, and `reading_checks`: the amount a reader takes per period and over
+  ranges (SPEC 9.6).
+- Consumer: `flowPeriods(items)` reads one flow series as one amount per distinct period, oldest
+  first: the period's item with the latest `release.released_at` stands (SPEC 9.6), which is its
+  latest revision the reader holds, directly or through a hold, so a held period counts once.
+  `sumFlow(items, from, to)` adds the periods in `[from, to)` and throws on a range off the grid,
+  one that splits a period (or names a day that does not exist), overlapping periods, or time no released period covers. Both are
+  exported from the package root and `/consumer` with the type `FlowPeriod`. `latestBySeries`
+  (and `FeedFollower.latest()`) gives a flow's newest period at its latest `released_at`, not
+  the item with the newest `as_of`, so a hold published before a correction no longer wins.
+- Server: every Atom `entry/updated` is the item's `as_of` (a flow's was its `period_end`). A
+  flow's `entry/summary` states only its period, such as `for 9 Dec 2026 (UTC)` or
+  `for 1 Oct – 31 Dec 2026 (UTC)`, and never claims the value is held.
+- Demo: a flow is charted as one bar per distinct period, as wide as the days it covers, and the
+  card, the table and the tooltip show its period.
+- Registry: the four `fairmint.com/canton_*` keys registered as points measured one day's
+  activity, so they are retired, never reused, and replaced by the flows
+  `fairmint.com/canton_transactions_submitted`, `canton_traffic_consumed`,
+  `canton_coin_spent_on_traffic` and `canton_app_rewards_redeemed`. Fairmint's feed becomes the new
+  feed `fairmint` (methodology `fairmint-v1`); `fairmint-equity` is retired. The registry gains a
+  "Retired keys" table format, the naming rule (a flow SHOULD be a past-participle event, the unit
+  only in `unit`) and the retirement rule, also in `GOVERNANCE.md`, `CONTRIBUTING.md` and the
+  profile template: before 1.0 a key MAY be retired in a minor version; from 1.0 it is deprecated
+  with a sunset first. The equity profile (still 0.1) defines `equity/shares_issued` over
+  `[period_start, period_end)`.
+
+### Contract (cadf-declaration 0.5.0, ENG-3491)
+
+- `CadfDeclaration_Extend` now archives the declaration it follows, like
+  `CadfDeclaration_Advance`, so a declaration has at most one successor through the choices and
+  a second extend fails on the ledger. (A choice cannot change from nonconsuming to consuming in
+  a smart contract upgrade, so the choice stays nonconsuming and its body archives `self`.)
+- The next declaration must keep its predecessor's observers, and a history of more than one entry
+  must name its `previous` (an `ensure` rule: only a feed's first declaration starts a log).
+- New `CadfDeclaration_ChangeObservers`: replaces a declaration with a history by a copy with
+  other observers. The snapshot and history are unchanged and the log gains no entry. One change
+  either removes observers or adds them, never both.
+- The ledger still cannot stop the sole signatory from creating a second chain directly (Canton
+  3.x has no contract keys); the validator's fork check still catches it.
+- Rollout: vet 0.5.0 on the publisher's and every observer's participant, then unvet 0.4.0 and
+  0.3.0 on the publisher's participant, so 0.4.0's non-archiving extend can no longer run.
+
+### Publisher
+
+- Before the next snapshot, the publisher changes the head's observers in separate
+  transactions, removals first, then additions, then the advance, so a dropped observer never
+  sees who joins or any later declaration. It does see the copy its removal creates.
+- It keeps exactly one active declaration per feed with a log, archiving any earlier one still
+  active, including a head a 0.4.0 extend left active.
+- `CantonDeclarationLedger` refuses to advance, or change the observers of, a declaration
+  another command already followed ("would fork the log"), and refuses observer changes until
+  the pinned release supports them.
+- Moving a feed with earlier declarations onto a log requires the configured observers to match
+  the newest earlier declaration's: move first, then change the observers.
+- Breaking: `LedgerClient.advanceDeclaration` no longer takes a choice argument;
+  `LedgerClient.changeObservers` and `Store.saveObserverChange` are new and required; `LogRecord`
+  gains `observer_changes`; `LogOutput` no longer has `mode` (a saved plan 0.10 made to extend
+  the head, or to advance it with observers other than the head's, cannot finish here: finish it
+  with 0.10 before upgrading or unvetting 0.4.0). The entry point exports
+  `newestDeclaration`, `observerChangeCommandId` and the type `ObserverChange`.
+- Log documents list each entry's `observer_changes` (`spec/schema/log.schema.json`). The head is
+  the last entry's newest declaration, and the next entry's `previous` names it.
+- Server: discovery reports `log`, and the log route serves the log, whenever a feed has one,
+  whatever its configured history (ENG-3499).
+
+### Validator
+
+- The head and each declaration checked on the ledger must match their log entry's date and
+  revision, and a correction's `supersedes` must name the same date's previous revision
+  (ENG-3491). The fork check fails an active declaration an observer change already replaced.
+- Per-snapshot anchoring (ENG-3500): `cadf validate` and `validateFeed` report, for each
+  snapshot, `anchored`, `not_anchored` or `unchecked`, with what confirmed it (`via:
+  "declaration"` or `"log"`) and a one-line reason, in a new `snapshots` member of the report,
+  in `--json` and in the text report. Without `--ledger`, every snapshot is `unchecked`. New
+  exported types `AnchorStatus` and `SnapshotAnchor`.
+- The disclosure check (route B) no longer fails the head when the publisher advances during the
+  run (ENG-3499): when the ledger refuses the head, the log is read once more, and if it extends
+  the first one its new head is checked instead.
+- Breaking: `HeadCheck.archived` is now `HeadCheck.maybeMoved`, set for archived and refused
+  heads (exported from `@fairmint/cadf/consumer` and `@fairmint/cadf/validate`). A failed head
+  sets `lookupFailed` when the ledger could not be read, and the snapshots it covers are then
+  `unchecked`, not `not_anchored`.
+- `pqsDeclarationFetcher` (and `PqsQuery`): a `DeclarationFetcher` that reads declarations from
+  a Participant Query Store database through a caller-supplied `query(sql, params)` (ENG-3502).
+  It does not compare the create's update id and record time: PQS has no record time.
+- A methodology URL shared by several feeds has its `feed_id` checked for each feed that cites
+  it, and each item citing another feed's methodology fails `item.methodology`.
+- CLI: `--state` is written to `<file>.tmp` and renamed over the file, so a failed write no
+  longer truncates the saved heads; it prints the report, then exits 2 with `--state <file> could
+  not be written`.
+
+### Consumer and sinks (ENG-3392)
+
+- With a route A fetcher (`readsArchived`), `verifyLog` and `syncFeed` read the head's `previous`
+  while the participant holds it and fail the log when its history is not a prefix of the head's
+  log (VERIFY route A step 3), as `cadf validate --ledger` already did (`previousCheck` in
+  `validate/head`).
+- `ItemSink`, `ITEM_CSV_COLUMNS`, `itemCsvHeader`, `itemCsvRow` and `itemJsonlLine`
+  (browser-safe): CSV is RFC 4180 with CRLF and a stable column order, `dimensions` as canonical
+  JSON; JSONL is one canonical (RFC 8785) item per line.
+- New Node.js entry `@fairmint/cadf/sinks` with `csvFileSink` and `jsonlFileSink`, which append
+  `newlyEffective` items to a file, skip an `item_id` already there, cut off a record a crash
+  left unfinished, refuse a file of another layout, and refuse further writes after a failed
+  append until a new sink is opened.
+  A JSONL line must pass the served-item schema, and a CSV row must have every column and an
+  `item_id`, before its id is reserved.
+
+### Publisher service (ENG-3502)
+
+- `cadf serve`, a reference publisher service: a methodology file and a sources module in, a
+  served, Canton-anchored feed out. Configured from `CADF_*` variables, with a file-backed store
+  and archive, a Dockerfile, `examples/publisher-service/` and `docs/publishing.md`. Without
+  `CADF_LEDGER_JSON_API_URL` it runs as an in-memory demo, which it refuses on MainNet.
+- `MemoryStore.export()` and `restore()`.
+- Fairmint's seven `fairmint.com/` extension metric keys registered under
+  `extensions/fairmint.com/`.
+
+### CNS discovery (ENG-3394)
+
+- New `discoverByCns(name, scanUrl, options)` and `lookupCnsEntry` (consumer): resolve a CNS (ANS)
+  name through a Scan API (`/v0/ans-entries/by-name/<name>`), take the entry's `url` as the
+  discovery URL and refuse a discovery document whose publisher is not the entry's owner (or whose
+  `publisher.cns_name` differs from the name). Expired entries and non-`https` urls are refused.
+- `cadf validate --cns <name> --scan-url <url>` (and `validateFeed({ cns })`; `baseUrl` is now
+  optional, exactly one of the two) starts from a CNS name and adds the owner check to `discovery`.
+  When that check fails, no feed of the document records a head in the report (`--state`).
+- `followFeed(found.url, { cns: found.cns })` repeats the owner check on the discovery document
+  each sync reads, before any page. Both CNS paths refuse a Scan URL that is not `https` (plain
+  `http` only for a loopback host) before asking it.
+- SPEC 9.1 names the CNS field (`url` holds the discovery URL) and how a consumer resolves it;
+  section 16 now says the host is bound to the party when the consumer starts from a CNS name.
+- docs: how a publisher creates the CNS entry (publishing.md) and how a consumer starts from one
+  (consuming.md).
+
+### Docs
+
+- SPEC section 16, "Enforcement boundary" (ENG-3376): for each guarantee, whether the contract,
+  a validator, a reader of the declarations, a reviewer or publisher trust alone enforces it, and
+  what no check detects.
+- `GOVERNANCE.md`, governance document v1 (grant section 2.11, ENG-3383): repository layout,
+  review group (Fairmint a member, Blockworks pending confirmation), one publisher approval plus
+  one consumer approval once a consumer is a member, immutable definitions, extension graduation, deprecation, ownership.
+- `docs/data-platform-mapping.md` (ENG-3392): items to warehouse tables, keys, types, time,
+  rounding and corrections.
 
 ## 0.10.0
 

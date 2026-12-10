@@ -20,6 +20,7 @@ import type {
   HashedItem,
 } from "../../src/core/types.js";
 import { type Methodology, methodologyHash } from "../../src/publisher/index.js";
+import { addDays } from "../../src/rules/dates.js";
 import { isFrozen, suppressionString } from "../../src/rules/engine.js";
 import {
   comparePositions,
@@ -247,6 +248,7 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
   };
   const metric = (key: string, source: string) => ({
     key,
+    kind: "point" as const,
     unit: "count",
     profile: "equity/0.1",
     source_key: source,
@@ -259,10 +261,10 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
     rule,
   });
   return {
-    cadf_methodology: "0.1",
+    cadf_methodology: "0.2",
     name: "fixture-equity-0.1",
     feed_id: FEED_ID,
-    spec_version: "0.2",
+    spec_version: "0.3",
     description: "Validator fixture methodology.",
     asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
     freeze_tags: [],
@@ -284,9 +286,16 @@ export interface SnapshotSpec {
     value: string;
     dimensions?: Record<string, string>;
     replaces?: string;
+    /** A flow's period, `[start date, end date)`; its `value_as_of` defaults to the period's last day. */
+    period?: readonly [string, string];
+    valueAsOf?: string;
+    /** Default: the day after `date` at 00:31:00Z. */
+    releasedAt?: string;
   }[];
   padding?: number;
   signer?: Signer;
+  /** The declaration's record time. Default: the day after `date` at 00:31:10Z. */
+  recordTime?: string;
 }
 
 function nextDay(date: string): string {
@@ -320,12 +329,15 @@ export async function buildSnapshot(
       value: v.value,
       unit: metric.unit,
       as_of: `${spec.date}T23:59:59Z`,
+      ...(v.period
+        ? { period_start: `${v.period[0]}T00:00:00Z`, period_end: `${v.period[1]}T00:00:00Z` }
+        : {}),
       dimensions: v.dimensions ?? {},
       trust: metric.trust,
       release: {
         schedule: metric.rule.schedule,
-        value_as_of: spec.date,
-        released_at: `${after}T00:31:00Z`,
+        value_as_of: v.valueAsOf ?? (v.period ? addDays(v.period[1], -1) : spec.date),
+        released_at: v.releasedAt ?? `${after}T00:31:00Z`,
         next_release_not_before: nextDay(after),
       },
       privacy: {
@@ -347,7 +359,7 @@ export async function buildSnapshot(
   const decl = {
     contract_id: `00${digest}`,
     update_id: `1220${sha256Hex(utf8(digest))}`,
-    record_time: `${after}T00:31:10Z`,
+    record_time: spec.recordTime ?? `${after}T00:31:10Z`,
     mode: "root" as const,
   };
   const items: CadfItem[] = [];
@@ -378,7 +390,7 @@ export async function buildSnapshot(
       observers: [],
       feedId: FEED_ID,
       asOf: `${spec.date}T23:59:59Z`,
-      specVersion: "0.2",
+      specVersion: "0.3",
       profiles: ["equity/0.1"],
       methodologyHash: mHash,
       mode: "Root",
@@ -397,7 +409,7 @@ export async function discoveryFor(
   keys: Signer[],
 ): Promise<DiscoveryDocument> {
   return {
-    spec_version: "0.2",
+    spec_version: "0.3",
     publisher: { party_id: PARTY, display_name: "Example Registry" },
     network: "devnet",
     feeds: [
@@ -435,8 +447,11 @@ export async function discoveryFor(
 
 export interface ModelOptions {
   methodology?: Methodology;
-  /** Extra values on the second day (for example a company-level item). */
-  extraDay2?: SnapshotSpec["values"];
+  /**
+   * Extra values from the second day on (for example a company-level item):
+   * once released, a series is in every later snapshot.
+   */
+  extraFromDay2?: SnapshotSpec["values"];
   /** Signer for every snapshot (default key A). */
   signer?: Signer;
   /** Keys listed in discovery (default key A). */
@@ -462,7 +477,7 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
   });
   const d2 = await buildSnapshot(base, m, {
     date: "2027-01-02",
-    values: [...day("2027-01-02", 1), ...(opts.extraDay2 ?? [])],
+    values: [...day("2027-01-02", 1), ...(opts.extraFromDay2 ?? [])],
     signer,
   });
   const d2r2 = await buildSnapshot(base, m, {
@@ -485,7 +500,7 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
   });
   const d3 = await buildSnapshot(base, m, {
     date: "2027-01-03",
-    values: day("2027-01-03", 2),
+    values: [...day("2027-01-03", 2), ...(opts.extraFromDay2 ?? [])],
     signer,
   });
   const snaps = [d1, d2, d2r2, d3];

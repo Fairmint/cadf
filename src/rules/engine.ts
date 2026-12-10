@@ -6,7 +6,6 @@
  */
 
 import type { Release } from "../core/types.js";
-import { UINT_RE } from "../core/types.js";
 import type {
   Contribution,
   DecisionOutcome,
@@ -19,7 +18,14 @@ import type {
   PreviousRelease,
   ReleaseRule,
 } from "../publisher/types.js";
-import { addDays, isReleaseDay, nextReleaseDate, nextReleaseNotBefore } from "./dates.js";
+import {
+  addDays,
+  isReleaseDay,
+  lagDays,
+  nextReleaseDate,
+  nextReleaseNotBefore,
+  periodValueAsOf,
+} from "./dates.js";
 import { decCmp, decMul, decRoundDown, decSub, decSum, normalizeDecimal } from "./decimal.js";
 
 /** Series key of a metric: its key, plus `:<k=v,...>` (sorted) when it has dimensions. */
@@ -36,12 +42,6 @@ export function isFrozen(
   metric: MethodologyMetric,
 ): boolean {
   return metric.rule.freeze || metric.tags.some((t) => methodology.freeze_tags.includes(t));
-}
-
-/** Lag of a rule in days. */
-export function lagDays(rule: ReleaseRule): number {
-  if (!UINT_RE.test(rule.lag_days)) throw new Error("lag_days must be an unsigned integer string");
-  return Number(rule.lag_days);
 }
 
 /** The date whose data a snapshot for `date` publishes under this rule. */
@@ -95,12 +95,18 @@ export function holdoutThreshold(
 }
 
 export interface RuleInput {
+  /** The methodology entry; its `kind` selects the point or the flow rules. */
   metric: MethodologyMetric;
   /** From `isFrozen`. */
   frozen: boolean;
   /** Snapshot date `YYYY-MM-DD`. */
   date: string;
-  /** True value for `valueDate(rule, date)`, or null when none was computed. */
+  /**
+   * The true value, or null when none was computed. A point's is the level
+   * at the end of `valueDate(rule, date)`. A flow's is the amount over the
+   * period it would release (`flowPeriod`), `[period_start, cutoff)`; null
+   * when there is no new period.
+   */
   value: MetricValue | null;
   /** True value of the holdout's `threshold_by` metric in this snapshot, or null. */
   thresholdByValue: string | null;
@@ -220,8 +226,22 @@ function usesContributors(rule: ReleaseRule): boolean {
   );
 }
 
-/** Decides one metric series for one snapshot. */
+/** Decides one metric series for one snapshot, by the point or flow rules of its kind. */
 export function decideMetric(input: RuleInput): RuleResult {
+  if (input.previous) {
+    const hasPeriod =
+      input.previous.period_start !== undefined || input.previous.period_end !== undefined;
+    if (hasPeriod !== (input.metric.kind === "flow")) {
+      throw new Error(
+        `${seriesKey(input.metric)} is a ${input.metric.kind}, but its previous release ${hasPeriod ? "has a" : "has no"} period`,
+      );
+    }
+  }
+  return input.metric.kind === "flow" ? decideFlow(input) : decidePoint(input);
+}
+
+/** SPEC.md 4.2 and 4.3: a level, held at its last release between releases. */
+function decidePoint(input: RuleInput): RuleResult {
   const { metric, frozen, date, value, previous } = input;
   const rule = metric.rule;
   const suppression = suppressionString(rule, frozen);
@@ -361,6 +381,126 @@ export function decideMetric(input: RuleInput): RuleResult {
   };
 }
 
+/**
+ * SPEC.md 4.4: an amount over `[period_start, period_end)`. A release
+ * publishes the value over the period the source computed, unrounded so
+ * adjacent periods add up (`round_down` is invalid on a flow); a hold repeats the value, period, `value_as_of` and
+ * `released_at` of the series' last release.
+ */
+function decideFlow(input: RuleInput): RuleResult {
+  const { metric, frozen, date, value, previous } = input;
+  const rule = metric.rule;
+  const suppression = suppressionString(rule, frozen);
+  const nextNotBefore = frozen ? null : nextReleaseNotBefore(rule.schedule, date);
+  const series = seriesKey(metric);
+  const trueValue = value ? normalizeDecimal(value.value) : null;
+
+  const hold = (reason: string, outcomes: DecisionOutcome[]): RuleResult => {
+    if (!previous) {
+      return {
+        decision: {
+          metric_key: series,
+          action: "hold",
+          reason: `${reason}; never released, absent`,
+          true_value: trueValue,
+          published_value: null,
+          outcomes: [...outcomes, "absent"],
+        },
+        release: null,
+        suppression,
+      };
+    }
+    const { period_start, period_end } = previous;
+    if (period_start === undefined || period_end === undefined) {
+      throw new Error(`the previous release of flow ${series} has no period`);
+    }
+    return {
+      decision: {
+        metric_key: series,
+        action: "hold",
+        reason,
+        true_value: trueValue,
+        published_value: previous.published_value,
+        outcomes,
+        period_start,
+        period_end,
+      },
+      release: {
+        schedule: rule.schedule,
+        value_as_of: previous.value_as_of,
+        released_at: previous.released_at,
+        next_release_not_before: nextNotBefore,
+      },
+      suppression,
+    };
+  };
+
+  if (frozen) return hold("freeze: held at the last released period", ["frozen"]);
+  if (!isReleaseDay(rule.schedule, date)) {
+    return hold(`${rule.schedule}: not a release day`, ["not_release_day"]);
+  }
+  if (!value || trueValue === null) {
+    return previous
+      ? hold("no new period: the value date is not after the last released period", [
+          "no_new_period",
+        ])
+      : hold("no true value for the value date", ["no_value"]);
+  }
+  if (value.period_start === undefined) {
+    throw new Error(`the true value of flow ${series} has no period_start`);
+  }
+  const period = { start: value.period_start, end: value.cutoff };
+
+  if (rule.min_contributors !== null) {
+    if (!value.contributions) {
+      // SPEC 4.4: a flow is held only when its gate failed; an unevaluated gate
+      // did not, so the snapshot waits until the amount can be decided.
+      throw new Error(
+        `${series} is a flow with min_contributors and the source returned no per-contributor values; it cannot be held for that`,
+      );
+    }
+    const seen = new Set<string>();
+    let active = 0;
+    for (const c of value.contributions) {
+      if (seen.has(c.contributor_id)) throw new Error(`duplicate contributor ${c.contributor_id}`);
+      seen.add(c.contributor_id);
+      if (decCmp(c.value, "0") !== 0) active++;
+    }
+    if (decCmp(String(active), rule.min_contributors) < 0) {
+      return hold(`min_contributors-${rule.min_contributors}: ${active} contributed`, [
+        "min_contributors_not_met",
+      ]);
+    }
+  }
+
+  if (rule.round_down !== null) {
+    throw new Error(`${series} is a flow and must not set round_down (SPEC 4.4)`);
+  }
+  const published = trueValue;
+  return {
+    decision: {
+      metric_key: series,
+      action: "release",
+      reason: `${rule.schedule}: release day; period ${period.start}/${period.end}`,
+      true_value: trueValue,
+      published_value: published,
+      outcomes: [
+        "released",
+        previous && decCmp(published, previous.published_value) === 0 ? "unchanged" : "changed",
+      ],
+      period_start: period.start,
+      period_end: period.end,
+    },
+    release: {
+      schedule: rule.schedule,
+      value_as_of: periodValueAsOf(period),
+      released_at: input.releasedAt,
+      next_release_not_before: nextNotBefore,
+    },
+    suppression,
+  };
+}
+
 export interface ReleasePreview {
   metricKey: string;
   /** Snapshot date of the next release the schedule allows. */
@@ -373,8 +513,13 @@ export interface ReleasePreview {
  * Restricted preview: what the next release would publish if today's true
  * values held until then. Sent before a quarter ends so a person can mark a
  * contributor public or agreed in time. `input.date` is today's snapshot date.
+ * Points only: the rules a person acts on before a release (a holdout,
+ * `max_share`) are invalid on a flow.
  */
 export function previewNextRelease(input: RuleInput): ReleasePreview {
+  if (input.metric.kind === "flow") {
+    throw new Error(`${seriesKey(input.metric)} is a flow; previews are for points`);
+  }
   const releaseDate = nextReleaseDate(input.metric.rule.schedule, input.date);
   const result = decideMetric({ ...input, date: releaseDate });
   return {

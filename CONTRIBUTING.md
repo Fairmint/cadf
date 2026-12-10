@@ -8,6 +8,9 @@ vectors) and its reference SDK, so a change is one of three kinds:
   "Spec or profile proposal" template, so the change can be discussed before it is written.
 - **Profile key or extension**: see [below](#profiles-and-extensions).
 
+Changes to the standard (the spec, profiles, vectors) are approved as [`GOVERNANCE.md`](GOVERNANCE.md)
+says.
+
 Security issues are never reported in public issues: see [`SECURITY.md`](SECURITY.md).
 
 By contributing, you agree that your contribution is licensed under the
@@ -88,6 +91,15 @@ name it controls. Registering it here lets others find and reuse it. Open a pull
 `extensions/<dns-name>/README.md`, with one row per key: the key, unit, kind (point or flow),
 dimensions and a one-sentence definition. An extension that two publishers use, or that consumers
 ask for, is a good candidate for a profile key; the extension key keeps its meaning.
+
+For every key, profile or extension: the kind is `point` (a level at the cutoff) or `flow` (an
+amount over the item's period), and the methodology entry that publishes the key states the same
+kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
+unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
+counts things MAY end in `_count`; keys registered before this rule (such as
+`equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired in a minor version; from 1.0
+it is deprecated first, with a sunset date, and retired at the sunset. A retired key moves to a
+**Retired keys** table ([format](extensions/README.md#retired-keys)) and is never used again.
 
 ## Spec changes
 

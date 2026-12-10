@@ -7,6 +7,16 @@ import * as damlTypes from '@daml/types';
 
 import * as pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69 from '../../deps/ghc-stdlib-DA-Internal-Template-1.0.0';
 
+export declare type CadfDeclaration_ChangeObservers = {
+  newObservers: damlTypes.Party[];
+};
+
+export declare const CadfDeclaration_ChangeObservers:
+  damlTypes.Serializable<CadfDeclaration_ChangeObservers> & {
+  }
+;
+
+
 export declare type CadfDeclaration_Extend = {
   next: CadfDeclaration;
 };
@@ -56,8 +66,9 @@ export declare type CadfDeclaration = {
 export declare interface CadfDeclarationInterface {
   CadfDeclaration_Extend: damlTypes.Choice<CadfDeclaration, CadfDeclaration_Extend, damlTypes.ContractId<CadfDeclaration>, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
   CadfDeclaration_Advance: damlTypes.Choice<CadfDeclaration, CadfDeclaration_Advance, damlTypes.ContractId<CadfDeclaration>, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
-  Archive: damlTypes.Choice<CadfDeclaration, pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive, {}, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
   CadfDeclaration_Check: damlTypes.Choice<CadfDeclaration, CadfDeclaration_Check, CadfDeclaration, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
+  Archive: damlTypes.Choice<CadfDeclaration, pkg9e70a8b3510d617f8a136213f33d6a903a10ca0eeec76bb06ba55d1ed9680f69.DA.Internal.Template.Archive, {}, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
+  CadfDeclaration_ChangeObservers: damlTypes.Choice<CadfDeclaration, CadfDeclaration_ChangeObservers, damlTypes.ContractId<CadfDeclaration>, undefined> & damlTypes.ChoiceFrom<damlTypes.Template<CadfDeclaration, undefined>>;
 }
 export declare const CadfDeclaration:
   damlTypes.Template<CadfDeclaration, undefined, '#cadf-declaration:Cadf.Declaration:CadfDeclaration'> &

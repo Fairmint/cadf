@@ -7,6 +7,8 @@
 export {
   archiveCommandId,
   logEntryOf,
+  newestDeclaration,
+  observerChangeCommandId,
   pendingLogEntry,
 } from "./log.js";
 export {
@@ -29,6 +31,7 @@ export {
 export {
   archiveSnapshotKey,
   type CorrectionOptions,
+  checkSources,
   isSnapshotComplete,
   nextCorrectionRevision,
   type PublisherContext,
@@ -47,13 +50,20 @@ export {
   hashInput,
   lazySource,
   onlyParams,
+  periodLabel,
   requiredParam,
   SourceInputMissingError,
   SourceNotReadyError,
   type SourceParams,
   stringListParam,
 } from "./source-helpers.js";
-export { datedListSource, type FixtureValue, fixtureSource } from "./sources.js";
+export {
+  type DayAmount,
+  dailySumSource,
+  datedListSource,
+  type FixtureValue,
+  fixtureSource,
+} from "./sources.js";
 export {
   type ActiveDeclaration,
   type AnchorOutput,
@@ -62,6 +72,7 @@ export {
   type Clock,
   type CommitOutput,
   type ComputeOutput,
+  type ComputeRequest,
   type Contribution,
   type DecideOutput,
   type DecisionOutcome,
@@ -82,6 +93,8 @@ export {
   type MetricSource,
   type MetricSourceRegistry,
   type MetricValue,
+  type ObserverChange,
+  type Period,
   type PreviousRelease,
   type PublisherAdapters,
   type PublisherConfig,

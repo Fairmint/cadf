@@ -1,5 +1,5 @@
 import type { ArchiveDocument } from "@fairmint/cadf/consumer";
-import { AreaChart } from "@mantine/charts";
+import { AreaChart, BarChart } from "@mantine/charts";
 import {
   Accordion,
   Anchor,
@@ -15,6 +15,7 @@ import {
 } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { type ReactNode, useState } from "react";
+import { type BarShapeProps, Rectangle } from "recharts";
 import { ANCHOR_AS_SERVED, LEDGER_CHECK_URL, whoCanCheck } from "../lib/canton";
 import {
   compactValue,
@@ -22,12 +23,21 @@ import {
   dimensionsLabel,
   formatDate,
   formatDay,
+  formatPeriod,
   formatTimestamp,
   formatValue,
   heldState,
   shorten,
+  valueDate,
 } from "../lib/format";
-import { type Point, pointProblems, type Series, zeroBasedDomain } from "../lib/series";
+import {
+  type FlowBarRow,
+  flowBars,
+  type Point,
+  pointProblems,
+  type Series,
+  zeroBasedDomain,
+} from "../lib/series";
 import { Breakable } from "./Breakable";
 import { InfoTip } from "./InfoTip";
 
@@ -142,6 +152,69 @@ function PointDetails({
   );
 }
 
+/** The value and the date or period it is for, as a chart tooltip. */
+function ChartTip({ when, exact, unit }: { when: string; exact: string; unit: string }) {
+  return (
+    <Paper withBorder shadow="md" p="xs">
+      <Text size="xs" c="dimmed">
+        {when}
+      </Text>
+      <Text size="sm">{formatValue(exact, unit)}</Text>
+    </Paper>
+  );
+}
+
+/**
+ * A flow as bars (SPEC 9.6): one per distinct period, as wide as the days it
+ * covers. Adding the bars gives the amount over their range; the days of a
+ * held period are not counted again.
+ */
+function FlowChart({ points, unit }: { points: readonly Point[]; unit: string }) {
+  const rows = flowBars(points, formatPeriod);
+  return (
+    <BarChart
+      h={220}
+      data={rows as FlowBarRow[]}
+      dataKey="date"
+      series={[{ name: "value", label: "Value", color: "blue.6" }]}
+      barChartProps={{ barCategoryGap: 0, barGap: 0 }}
+      barProps={{
+        // A period's bar starts on its first day and spans every day it covers.
+        shape: (props: BarShapeProps) => {
+          const span = (props.payload as FlowBarRow | undefined)?.span ?? 1;
+          return (
+            <Rectangle
+              x={props.x + 1}
+              y={props.y}
+              width={Math.max(1, props.width * span - 2)}
+              height={props.height}
+              fill={props.fill}
+            />
+          );
+        },
+      }}
+      tooltipProps={{
+        filterNull: false,
+        content: ({ payload }) => {
+          const row = payload?.[0]?.payload as FlowBarRow | undefined;
+          if (!row?.period || row.exact === null) return null;
+          return <ChartTip when={row.period} exact={row.exact} unit={unit} />;
+        },
+      }}
+      xAxisProps={{
+        padding: { left: 16, right: 16 },
+        tickFormatter: (date: string) => formatDay(date.slice(0, 10)),
+      }}
+      yAxisProps={{
+        domain: zeroBasedDomain(points.filter((p) => p.effective).map((p) => Number(p.item.value))),
+        tickFormatter: (n: number) => compactValue(n, unit),
+        width: 56,
+        allowDecimals: unit !== "count",
+      }}
+    />
+  );
+}
+
 /** A metric's chart, its values by date and, for the picked date, the proof behind it. */
 export function MetricDetail({
   series,
@@ -176,7 +249,9 @@ export function MetricDetail({
       title={title}
     >
       <Stack gap="md">
-        {points.length > 1 ? (
+        {series?.kind === "flow" && points.length > 0 ? (
+          <FlowChart points={points} unit={unit} />
+        ) : points.length > 1 ? (
           <AreaChart
             h={220}
             data={points.map((p) => ({
@@ -197,14 +272,7 @@ export function MetricDetail({
                   | { fullDate: string; value: number | null; exact: string }
                   | undefined;
                 if (!row || row.value === null) return null;
-                return (
-                  <Paper withBorder shadow="md" p="xs">
-                    <Text size="xs" c="dimmed">
-                      {row.fullDate}
-                    </Text>
-                    <Text size="sm">{formatValue(row.exact, unit)}</Text>
-                  </Paper>
-                );
+                return <ChartTip when={row.fullDate} exact={row.exact} unit={unit} />;
               },
             }}
             xAxisProps={{
@@ -225,7 +293,7 @@ export function MetricDetail({
           <Table highlightOnHover tabularNums>
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Date</Table.Th>
+                <Table.Th>{series?.kind === "flow" ? "Period" : "Date"}</Table.Th>
                 <Table.Th ta="right">Value</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -244,7 +312,7 @@ export function MetricDetail({
                       aria-pressed={p === point}
                       onClick={() => setPicked(p.key)}
                     >
-                      {formatDate(p.item.release.value_as_of)}
+                      {valueDate(p.item)}
                     </UnstyledButton>
                     {p.item.replaces ? (
                       <Text span size="xs" c="dimmed" ml="xs">
@@ -269,7 +337,7 @@ export function MetricDetail({
         {point ? (
           <div>
             <Text size="sm" fw={500} mb="xs">
-              {formatDate(point.item.release.value_as_of)}
+              {valueDate(point.item)}
             </Text>
             <PointDetails
               point={point}

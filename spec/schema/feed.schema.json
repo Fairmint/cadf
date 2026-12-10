@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.2/feed.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.3/feed.schema.json",
   "title": "CADF feed document (/feed.json)",
   "type": "object",
   "required": [
@@ -16,7 +16,7 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "const": "0.2" },
+    "spec_version": { "const": "0.3" },
     "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
     "publisher": {
       "type": "object",

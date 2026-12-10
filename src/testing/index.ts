@@ -20,6 +20,7 @@ import { ed25519SeedSigner } from "../core/signing.js";
 import type { CadfItem } from "../core/types.js";
 import {
   type Contribution,
+  dailySumSource,
   datedListSource,
   type FixtureValue,
   fixtureSource,
@@ -121,8 +122,9 @@ function changedValue(item: CadfItem): CadfItem {
 
 /**
  * Example values for each source the example methodology names: counts that
- * grow day by day, and a valuation split over six companies (so the max
- * share rule applies). `overrides` holds corrected values by metric and date.
+ * grow day by day, a valuation split over six companies (so the max share
+ * rule applies), and daily amounts for the flows. `overrides` holds corrected
+ * values by metric and date (for a flow, that day's amount).
  */
 function exampleSources(start: string, overrides: Map<string, string>) {
   const day = (date: string) => Math.max(0, daysBetween(start, date));
@@ -159,7 +161,8 @@ function exampleSources(start: string, overrides: Map<string, string>) {
     dated_list: datedListSource,
     "example.valuations": fixtureSource(lookup(valuations)),
     "example.holders": count(12_000, 37),
-    "example.ledger_activity": count(500, 3),
+    "example.share_issuances": dailySumSource(lookup((date) => String(25_000 + day(date) * 500))),
+    "example.ledger_activity": dailySumSource(lookup((date) => String(400 + day(date) * 3))),
   };
 }
 

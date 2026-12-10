@@ -57,6 +57,32 @@ export function formatDay(date: string): string {
   return d ? DAY.format(d) : date;
 }
 
+/**
+ * A flow period `[start, end)` (SPEC 3.3) by the days it covers: `Dec 9, 2026`
+ * for one day, `Oct 1 – Dec 31, 2026` for several. The last day is the day
+ * before `end`. Anything that is not a period boundary is shown unchanged.
+ */
+export function formatPeriod(start: string, end: string): string {
+  const first = utcDay(start);
+  const after = utcDay(end);
+  if (!first || !after) return `${start} – ${end}`;
+  const last = new Date(after.getTime() - 86_400_000);
+  if (last.getTime() <= first.getTime()) return DATE.format(first);
+  const from =
+    first.getUTCFullYear() === last.getUTCFullYear() ? DAY.format(first) : DATE.format(first);
+  return `${from} – ${DATE.format(last)}`;
+}
+
+/**
+ * The date a value is for, in words: a flow's period (SPEC 9.6), or a point's
+ * `release.value_as_of`.
+ */
+export function valueDate(item: CadfItem): string {
+  return item.period_start !== undefined && item.period_end !== undefined
+    ? formatPeriod(item.period_start, item.period_end)
+    : formatDate(item.release.value_as_of);
+}
+
 /** A number for a chart axis: `1.2K`, `$3.4M`. */
 export function compactValue(n: number, unit: string): string {
   const number = COMPACT.format(n);

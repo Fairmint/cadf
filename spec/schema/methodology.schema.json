@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.2/methodology.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.3/methodology.schema.json",
   "title": "CADF methodology file",
   "description": "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
   "type": "object",
@@ -16,10 +16,10 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "cadf_methodology": { "const": "0.1" },
+    "cadf_methodology": { "const": "0.2" },
     "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
     "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
-    "spec_version": { "const": "0.2" },
+    "spec_version": { "const": "0.3" },
     "description": { "type": "string" },
     "asset": { "$ref": "common.schema.json#/$defs/asset" },
     "freeze_tags": { "$ref": "#/$defs/tags" },
@@ -51,6 +51,7 @@
       "type": "object",
       "required": [
         "key",
+        "kind",
         "unit",
         "profile",
         "source_key",
@@ -65,6 +66,10 @@
       "additionalProperties": false,
       "properties": {
         "key": { "$ref": "common.schema.json#/$defs/metricKey" },
+        "kind": {
+          "enum": ["point", "flow"],
+          "description": "point: a level at the cutoff, never added. flow: an amount over the item's period, additive (SPEC.md section 3.3)."
+        },
         "unit": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "profile": { "$ref": "common.schema.json#/$defs/profileRef" },
         "source_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:/-]*$" },
@@ -77,6 +82,21 @@
         "tags": { "$ref": "#/$defs/tags" },
         "series_start": { "$ref": "common.schema.json#/$defs/date" },
         "rule": { "$ref": "#/$defs/rule" }
+      },
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
+      "then": {
+        "$comment": "A flow needs series_start, no round_down (a rounded period would not add up with its neighbours) and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
+        "required": ["series_start"],
+        "properties": {
+          "rule": {
+            "properties": {
+              "round_down": { "const": null },
+              "never_decrease": { "const": false },
+              "large_change_holdout": { "const": null },
+              "max_share": { "const": null }
+            }
+          }
+        }
       }
     },
     "positiveDecimal": {

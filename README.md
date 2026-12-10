@@ -43,8 +43,15 @@ Set `BASE_URL` to a publisher's feed; to try the consumer without one, use the
 `followFeed(url, { state })` to resume where the last sync stopped. Each `sync()` returns
 `newlyEffective`, the items that became usable: forward those to a database or a queue. The consumer runs in Node.js 22+, browsers and workers.
 
+A metric is a **point** (a level at the cutoff, never added) or a **flow** (an amount over the
+item's period `[period_start, period_end)`). Read a flow by period with `flowPeriods(items)` and
+`sumFlow(items, from, to)`, never by `as_of`: a held period repeats under a new item each day
+([consuming](docs/consuming.md#points-and-flows)).
+
 - [`docs/consuming.md`](docs/consuming.md): the consumer guide (reading an item, state, deadlines,
   checking on Canton).
+- [`docs/data-platform-mapping.md`](docs/data-platform-mapping.md): CSV and JSONL sinks, and how
+  items map to warehouse tables, keys, types and corrections.
 - [Demo site](https://fairmint.github.io/cadf/): runs this consumer in your browser against a live
   feed, or any publisher's URL, and gives ready-to-run code for it.
 - [`spec/VERIFY.md`](spec/VERIFY.md): how to verify a feed by hand, with plain HTTP and no SDK.
@@ -72,7 +79,9 @@ const { newlyEffective } = await feed.sync(); // the correction
 
 [`examples/publish-and-serve.ts`](examples/publish-and-serve.ts) is the whole loop in one runnable
 file: a methodology, a metric source, a week of snapshots over the in-memory adapters, the feed
-served on `node:http`, and the consumer reading it back. Start there.
+served on `node:http`, and the consumer reading it back. Start there. To run a feed for real, `cadf serve`
+is a deployable publisher service (a Dockerfile, a durable store, the Canton anchor and the server,
+configured from the environment): [`docs/publishing.md`](docs/publishing.md).
 
 Which metrics a feed publishes, and their release rules, are configuration: a methodology file
 (see [`spec/examples/methodology.json`](spec/examples/methodology.json)). Adding or retuning a
@@ -101,17 +110,86 @@ each handler from your own framework, are in [`docs/operating.md`](docs/operatin
 
 ### Write a metric source
 
-A `MetricSource` turns one day's inputs into a metric value. `@fairmint/cadf/publisher` has the
-parts most sources share:
+A `MetricSource` computes metric values for the publisher. It states the `kinds` it computes, and
+each request is one of them:
+
+- a **point** (`kind: "point"`): the level at `request.cutoff`, the exclusive end of the value date
+  (holders of record at the end of the day). The value echoes the cutoff.
+- a **flow** (`kind: "flow"`): the amount over `request.period`, `[start, end)` on UTC midnights
+  (shares issued during the period). The value echoes the period: `period_start` is its start and
+  `cutoff` its end. Count only what happened inside the period, never a running total, so the
+  amounts of adjacent periods add up ([SPEC 3.3](spec/SPEC.md#33-points-and-flows)).
+
+The publisher refuses a value that does not echo its request, and a methodology that binds a
+metric to a source of another kind.
+
+<!-- prelude
+declare function countHolders(site: string, cutoff: Date): Promise<string>;
+declare function countIssued(from: Date, to: Date): Promise<string>;
+-->
+```ts
+import {
+  cutoffIso,
+  dailySumSource,
+  hashInput,
+  type MetricSource,
+  periodLabel,
+  requiredParam,
+} from "@fairmint/cadf/publisher";
+
+// A point: the level at the cutoff.
+export const holders: MetricSource = {
+  kinds: ["point"],
+  async compute(request) {
+    if (request.kind !== "point") throw new Error("holders computes points");
+    const site = String(requiredParam(request.params, "site", "holders"));
+    const count = await countHolders(site, request.cutoff); // your query here
+    return {
+      metric_key: request.metric_key,
+      cutoff: cutoffIso(request.cutoff),
+      value: count,
+      input_hashes: [hashInput(`holders:${site}`, { count })],
+    };
+  },
+};
+
+// A flow: the amount over [start, end).
+export const issued: MetricSource = {
+  kinds: ["flow"],
+  async compute(request) {
+    if (request.kind !== "flow") throw new Error("issued computes flows");
+    const { start, end } = request.period;
+    const count = await countIssued(start, end); // issued_at >= start and issued_at < end
+    return {
+      metric_key: request.metric_key,
+      cutoff: cutoffIso(end),
+      period_start: cutoffIso(start),
+      value: count,
+      input_hashes: [hashInput(`issuances@${periodLabel(request.period)}`, { count })],
+    };
+  },
+};
+
+// A flow summed from one amount per UTC day: adjacent periods add up by construction.
+export const issuedDaily = dailySumSource(async (_metricKey, date) => {
+  const from = new Date(`${date}T00:00:00Z`);
+  return countIssued(from, new Date(from.getTime() + 86_400_000));
+});
+```
+
+`@fairmint/cadf/publisher` has the parts most sources share:
 
 - strict `source_params` readers (`onlyParams`, `requiredParam`, `enumParam`, `stringListParam`,
   `boundedIntParam`) that refuse unknown or malformed parameters;
-- `hashInput` and `cutoffIso` for the evidence a reviewer checks;
-- `lazySource`, to open a connection on first use;
+- `hashInput`, `cutoffIso` and `periodLabel` for the evidence a reviewer checks; label a flow's
+  inputs `<input>@<start>/<end>`;
+- `dailySumSource`, a flow summed from daily amounts, and `fixtureSource`, a point from a function
+  of the date, for tests and replays;
+- `lazySource(kinds, load)`, to open a connection on first use;
 - `SourceNotReadyError` (the inputs are not there yet: the job retries the day later) and
   `SourceInputMissingError` (they never will be: the run fails and alerts).
 
-The example has a complete source in about 15 lines.
+The example has a complete point source and flow source.
 
 ### Anchor on Canton
 
@@ -175,6 +253,9 @@ contract are in [`docs/operating.md`](docs/operating.md#the-job).
 The `cadf validate` command checks a live feed against the spec: discovery, the newest page and a
 walk from it, the Atom feed, the archives, the history log, the methodology, every item's signature
 and inclusion proof, and the profile rules.
+The report says, for each snapshot, whether it is anchored on Canton: anchored, not anchored, or
+couldn't check (the `snapshots` member of `--json`; every snapshot is "couldn't check" without
+`--ledger`). A snapshot confirmed through the active declaration's history log counts as anchored.
 
 ```sh
 npx @fairmint/cadf validate <base-url> [--state <file>] [--ledger [--disclosure]] [--since <cursor>]
@@ -189,13 +270,13 @@ printed first).
 
 | Option | Effect |
 | --- | --- |
-| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing. A feed's head is added once its log, ledger and fork checks, the ledger and prefix check of each declaration looked up (with `--ledger`), every feed page walked (read, and its envelope discovery's), every archive and snapshot checked and the binding of every copy of an item the feed served whose own checks passed all passed (VERIFY "Check the log" step 4). An archive that cannot be read holds it back when it was asked for with `--date` or the log has an entry of its date; an item failing only its own checks, or a failure in another feed, does not. When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), no feed of that document records a head; a feed listed twice is checked as first listed. A feed with recorded heads that discovery no longer lists fails, and its heads are kept. The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the saved heads. Use the same file on every scheduled run |
+| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing. A feed's head is added once its log, ledger and fork checks, the ledger and prefix check of each declaration looked up (with `--ledger`), every feed page walked (read, and its envelope discovery's), every archive and snapshot checked and the binding of every copy of an item the feed served whose own checks passed all passed (VERIFY "Check the log" step 4). An archive that cannot be read holds it back when it was asked for with `--date` or the log has an entry of its date; an item failing only its own checks, or a failure in another feed, does not. When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), or with `--cns` its publisher is not the CNS entry's owner, no feed of that document records a head; a feed listed twice is checked as first listed. A feed with recorded heads that discovery no longer lists fails, and its heads are kept. The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the saved heads. Use the same file on every scheduled run |
 | `--since <cursor>` | Also walk the feed from this cursor to the end; `--since start` walks the whole history (SPEC 9.2) |
 | `--date <YYYY-MM-DD>` | Also check this archive date (repeatable) |
 | `--feed <feed_id>` | Only this feed of the discovery document |
 | `--profile <file>` | An extra `profile.json` (repeatable) |
 | `--max-pages <n>` | Page limit per walk (default 1000) |
-| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A). In a feed with a log: the head is active with the log's root and size, no other active declaration forks the log, and each snapshot's entry is in the head's log. In a feed that keeps every declaration active: each declaration |
+| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A). In a feed with a log: the head is active with the log's root and size, no other active declaration forks the log, and each declaration's entry, the head's included, is in the head's log with its date and revision. In a feed that keeps every declaration active: each declaration |
 | `--disclosure` | With `--ledger`: check as any party instead, by exercising `CadfDeclaration_Check` with the served blob as a disclosed contract (VERIFY route B). One transaction per head, or per declaration in a feed without a log; no fork check |
 | `--json` | Print the report as JSON |
 | `--verbose` | List passed checks too |
@@ -216,9 +297,9 @@ printed first).
 Checking by disclosure (`--disclosure`):
 
 - Any party on a participant connected to the declarations' synchronizer can check, provided that
-  participant and the publisher's both vet cadf-declaration 0.4.0, the package the check runs.
+  participant and the publisher's both vet cadf-declaration 0.5.0, the package the check runs.
 - Each check is a transaction, and the publisher's participant sees which party checked.
-- If the publisher's participant has not vetted 0.4.0, Canton refuses the check and the head (or
+- If the publisher's participant has not vetted 0.5.0, Canton refuses the check and the head (or
   each declaration) is reported as not checked.
 - A disclosure check confirms only an active declaration: the publisher's participant refuses one
   of a declaration that was advanced. In a feed with a log that is the head, served in the log
@@ -251,7 +332,8 @@ no Node built-in.
 | Import | Contents |
 | --- | --- |
 | `@fairmint/cadf` | The consumer (same as `/consumer`) |
-| `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`). Browser-safe |
+| `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`); series helpers, `flowPeriods` and `sumFlow` for flows. Browser-safe |
+| `@fairmint/cadf/sinks` | `csvFileSink` and `jsonlFileSink`: append verified items to a file, skipping ones already written. Their `ItemSink` interface and the row formats are in the consumer. Node.js |
 | `@fairmint/cadf/testing` | `createTestFeed`: an example feed served in memory, for testing a consumer offline. Browser-safe (its optional local server needs Node.js) |
 | `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, the history log's leaves and consistency proofs, Ed25519 item signing, key ids and the document types. Browser-safe |
 | `@fairmint/cadf/publisher` | The methodology, the adapter interfaces, the snapshot run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters, and the metric-source kit |
@@ -273,10 +355,10 @@ byte-identical.
 | --- | --- |
 | [`spec/SPEC.md`](spec/SPEC.md) | The specification (0.x draft) |
 | [`spec/VERIFY.md`](spec/VERIFY.md) | How anyone checks an item, a snapshot, a declaration and the release rules |
-| [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, log, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.2/` |
-| [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction, history log) |
+| [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, log, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.3/` |
+| [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction, history log, flow checks) |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
-| [`docs/`](docs/) | Guides for consuming and operating a feed (informative) |
+| [`docs/`](docs/) | Guides for consuming, loading into a warehouse, publishing and operating a feed (informative) |
 | [`src/`](src/), [`examples/`](examples/) | The `@fairmint/cadf` SDK and CLI, and runnable examples |
 | [`daml/`](daml/), [`daml-js/`](daml-js/) | The `CadfDeclaration` contract with its tests, and its generated JS bindings |
 | [`demo/`](demo/README.md) | The [demo site](https://fairmint.github.io/cadf/) |
@@ -315,7 +397,8 @@ from a public repository, so releases carry none until both are made public.
 ## Contributing
 
 Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, checks and how to
-propose spec or profile changes. Report security issues privately, as
+propose spec or profile changes, and [`GOVERNANCE.md`](GOVERNANCE.md) for who approves changes to
+the standard. Report security issues privately, as
 [`SECURITY.md`](SECURITY.md) describes. This project follows a
 [code of conduct](CODE_OF_CONDUCT.md).
 

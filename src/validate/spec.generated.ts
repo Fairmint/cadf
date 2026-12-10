@@ -3,14 +3,14 @@
 export const SCHEMAS: Readonly<Record<string, unknown>> = {
   "archive.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/archive.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/archive.schema.json",
     title: "CADF archive document (/archive/<date>)",
     type: "object",
     required: ["spec_version", "feed_id", "date", "snapshots"],
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.2",
+        const: "0.3",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -193,7 +193,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "common.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/common.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/common.schema.json",
     title: "CADF 0.x shared definitions",
     $comment:
       "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
@@ -216,6 +216,12 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         type: "string",
         pattern:
           "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+      },
+      periodBoundary: {
+        type: "string",
+        pattern: "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T00:00:00Z$",
+        description:
+          "A flow period boundary: UTC midnight, whole seconds, no fraction (SPEC.md section 3.3).",
       },
       hash: {
         type: "string",
@@ -424,7 +430,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "discovery.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/discovery.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/discovery.schema.json",
     title: "CADF discovery document (/.well-known/canton-asset-feed.json)",
     type: "object",
     required: [
@@ -439,7 +445,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.2",
+        const: "0.3",
       },
       publisher: {
         type: "object",
@@ -577,7 +583,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "feed.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/feed.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/feed.schema.json",
     title: "CADF feed document (/feed.json)",
     type: "object",
     required: [
@@ -594,7 +600,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.2",
+        const: "0.3",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -659,10 +665,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "item.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/item.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/item.schema.json",
     title: "CADF item",
     description:
-      "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither.",
+      "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow item carries period_start and period_end, a point item neither. The schema checks only that both or neither are present and that each is a UTC midnight; a validator checks the rest against the methodology (SPEC.md sections 3.3 and 4.4; VERIFY.md 'Check an item' step 8): the period is present exactly when the methodology entry's kind is flow, each boundary is a real calendar date, period_start is before period_end, period_end is not after the snapshot cutoff, period_start is not before the entry's series_start, and release.value_as_of is the day before period_end.",
     type: "object",
     required: [
       "item_id",
@@ -713,10 +719,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         $ref: "common.schema.json#/$defs/timestamp",
       },
       period_start: {
-        $ref: "common.schema.json#/$defs/timestamp",
+        $ref: "common.schema.json#/$defs/periodBoundary",
       },
       period_end: {
-        $ref: "common.schema.json#/$defs/timestamp",
+        $ref: "common.schema.json#/$defs/periodBoundary",
       },
       dimensions: {
         $ref: "common.schema.json#/$defs/dimensions",
@@ -890,7 +896,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "log.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/log.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/log.schema.json",
     title: "CADF log document (/<feed_id>/log)",
     description:
       "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
@@ -907,7 +913,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.2",
+        const: "0.3",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -1013,6 +1019,14 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             contract_id: {
               $ref: "common.schema.json#/$defs/nonEmpty",
             },
+            observer_changes: {
+              type: "array",
+              minItems: 1,
+              uniqueItems: true,
+              items: {
+                $ref: "common.schema.json#/$defs/nonEmpty",
+              },
+            },
             active: {
               type: "boolean",
             },
@@ -1053,7 +1067,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "methodology.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/methodology.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/methodology.schema.json",
     title: "CADF methodology file",
     description:
       "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
@@ -1071,7 +1085,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       cadf_methodology: {
-        const: "0.1",
+        const: "0.2",
       },
       name: {
         type: "string",
@@ -1081,7 +1095,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         $ref: "common.schema.json#/$defs/feedId",
       },
       spec_version: {
-        const: "0.2",
+        const: "0.3",
       },
       description: {
         type: "string",
@@ -1139,6 +1153,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         type: "object",
         required: [
           "key",
+          "kind",
           "unit",
           "profile",
           "source_key",
@@ -1154,6 +1169,11 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         properties: {
           key: {
             $ref: "common.schema.json#/$defs/metricKey",
+          },
+          kind: {
+            enum: ["point", "flow"],
+            description:
+              "point: a level at the cutoff, never added. flow: an amount over the item's period, additive (SPEC.md section 3.3).",
           },
           unit: {
             type: "string",
@@ -1192,6 +1212,37 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           },
           rule: {
             $ref: "#/$defs/rule",
+          },
+        },
+        if: {
+          required: ["kind"],
+          properties: {
+            kind: {
+              const: "flow",
+            },
+          },
+        },
+        then: {
+          $comment:
+            "A flow needs series_start, no round_down (a rounded period would not add up with its neighbours) and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
+          required: ["series_start"],
+          properties: {
+            rule: {
+              properties: {
+                round_down: {
+                  const: null,
+                },
+                never_decrease: {
+                  const: false,
+                },
+                large_change_holdout: {
+                  const: null,
+                },
+                max_share: {
+                  const: null,
+                },
+              },
+            },
           },
         },
       },
@@ -1311,7 +1362,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "profile.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.2/profile.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.3/profile.schema.json",
     title: "CADF profile (machine-readable part)",
     type: "object",
     required: ["profile", "version", "status", "kind", "asset_class", "metrics"],
@@ -1404,7 +1455,7 @@ export const PROFILES: Readonly<Record<string, unknown>> = {
         kind: "flow",
         dimensions: {},
         description:
-          "Quantity issued across all registers in the period from period_start to period_end.",
+          "Quantity issued across all registers in [period_start, period_end): the start included, the end excluded.",
       },
       {
         key: "equity/holders_count",

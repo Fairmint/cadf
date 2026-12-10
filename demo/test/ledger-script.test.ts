@@ -44,7 +44,7 @@ function contractsOf(pub: FakePublisher): Map<string, JsonObject> {
         observers: [],
         feedId: archive.feed_id ?? null,
         asOf: s.as_of ?? null,
-        specVersion: "0.2",
+        specVersion: "0.3",
         profiles: [],
         methodologyHash: s.methodology_sha256 ?? null,
         mode: "Root",

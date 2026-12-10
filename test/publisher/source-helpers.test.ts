@@ -8,6 +8,7 @@ import {
   lazySource,
   type MetricSource,
   onlyParams,
+  periodLabel,
   requiredParam,
   SourceInputMissingError,
   SourceNotReadyError,
@@ -73,23 +74,75 @@ describe("source helpers", () => {
   it("builds a lazy source once and retries a failed load", async () => {
     let loads = 0;
     const inner: MetricSource = {
-      compute: async (metricKey, cutoff) => ({
-        metric_key: metricKey,
-        cutoff: cutoffIso(cutoff),
+      kinds: ["point"],
+      compute: async (request) => ({
+        metric_key: request.metric_key,
+        cutoff: request.kind === "point" ? cutoffIso(request.cutoff) : "",
         value: "1",
         input_hashes: [],
       }),
     };
-    const source = lazySource(async () => {
+    const source = lazySource(["point"], async () => {
       loads++;
       if (loads === 1) throw new SourceNotReadyError("connection refused");
       return inner;
     });
-    const cutoff = dayCutoff("2026-06-01");
-    await expect(source.compute("k", cutoff, {})).rejects.toBeInstanceOf(SourceNotReadyError);
-    await Promise.all([source.compute("k", cutoff, {}), source.compute("k", cutoff, {})]);
-    expect(await source.compute("k", cutoff, {})).toMatchObject({ value: "1" });
+    // The kinds are known before the source loads.
+    expect(source.kinds).toEqual(["point"]);
+    expect(loads).toBe(0);
+    const request = {
+      kind: "point" as const,
+      metric_key: "k",
+      cutoff: dayCutoff("2026-06-01"),
+      params: {},
+    };
+    await expect(source.compute(request)).rejects.toBeInstanceOf(SourceNotReadyError);
+    await Promise.all([source.compute(request), source.compute(request)]);
+    expect(await source.compute(request)).toMatchObject({ value: "1" });
     expect(loads).toBe(2);
+  });
+
+  it("refuses a lazy source whose loaded source computes other kinds", async () => {
+    const flowOnly: MetricSource = {
+      kinds: ["flow"],
+      compute: async () => {
+        throw new Error("never called");
+      },
+    };
+    let loads = 0;
+    const source = lazySource(["point"], async () => {
+      loads++;
+      return flowOnly;
+    });
+    const request = {
+      kind: "point" as const,
+      metric_key: "k",
+      cutoff: dayCutoff("2026-06-01"),
+      params: {},
+    };
+    await expect(source.compute(request)).rejects.toThrow(
+      "lazySource: the loaded source computes flow, not point",
+    );
+    // A refused load is not kept: the next call loads again (and is refused again).
+    await expect(source.compute(request)).rejects.toThrow(/computes flow, not point/);
+    expect(loads).toBe(2);
+  });
+
+  it("labels a period as an ISO 8601 interval, and refuses one off the day grid", () => {
+    const period = {
+      start: new Date("2026-12-01T00:00:00Z"),
+      end: new Date("2026-12-04T00:00:00Z"),
+    };
+    expect(periodLabel(period)).toBe("2026-12-01T00:00:00Z/2026-12-04T00:00:00Z");
+    expect(() => periodLabel({ ...period, end: new Date("2026-12-04T06:00:00Z") })).toThrow(
+      "period boundary 2026-12-04T06:00:00.000Z is not a UTC midnight",
+    );
+    expect(() => periodLabel({ ...period, start: new Date("2026-12-01T00:00:00.500Z") })).toThrow(
+      /is not a UTC midnight/,
+    );
+    expect(() => periodLabel({ start: period.end, end: period.start })).toThrow(
+      "period 2026-12-04T00:00:00Z/2026-12-01T00:00:00Z is empty or reversed",
+    );
   });
 
   it("names its errors so subclasses stay recognizable", () => {

@@ -31,7 +31,9 @@
  * 4. `ItemStore`: deduplicates on `item_id`, keeps each copy's status, flags
  *    conflicts between verified copies and applies corrections.
  *
- * `syncFeed` does steps 2 to 4 in one call.
+ * `syncFeed` does steps 2 to 4 in one call. `ItemSink` and the CSV and JSONL
+ * formats say how a verified item is written to a file or a warehouse load;
+ * `@fairmint/cadf/sinks` appends them to files.
  */
 
 export type {
@@ -53,6 +55,7 @@ export {
   logConsistencyUrl,
   type RecordedHead,
 } from "../validate/log.js";
+export { type CnsEntry, type CnsOptions, discoverByCns, lookupCnsEntry } from "./cns.js";
 export {
   archiveUrl,
   DISCOVERY_PATH,
@@ -86,7 +89,21 @@ export {
   type PollState,
   pollFeed,
 } from "./poll.js";
-export { itemSeriesKey, latestBySeries, seriesOf } from "./series.js";
+export {
+  type FlowPeriod,
+  flowPeriods,
+  itemSeriesKey,
+  latestBySeries,
+  seriesOf,
+  sumFlow,
+} from "./series.js";
+export {
+  ITEM_CSV_COLUMNS,
+  type ItemSink,
+  itemCsvHeader,
+  itemCsvRow,
+  itemJsonlLine,
+} from "./sink.js";
 export {
   type AddOptions,
   type AddOutcome,

@@ -3,6 +3,7 @@
  * `cadf validate <base-url>`: validates a served CADF feed. Exit code 0 when
  * every check passes, 1 when any fails, 2 on a usage error or when the
  * --state file cannot be written (the report is printed first).
+ * `cadf serve` runs the reference publisher service (docs/publishing.md).
  *
  * Options:
  *   --state <file>      heads recorded on earlier runs: each feed's log must
@@ -24,6 +25,8 @@
  *   --since <cursor>    also walk the feed from this cursor to the end
  *   --date <YYYY-MM-DD> also check this archive date (repeatable)
  *   --feed <feed_id>    only this feed of the discovery document
+ *   --cns <name> --scan-url <url>
+ *                       start from a CNS name instead of <base-url>
  *   --profile <file>    an extra profile.json (repeatable)
  *   --max-pages <n>     page limit per walk (default 1000)
  *   --json              print the report as JSON
@@ -44,9 +47,13 @@ import { parseProfile } from "./validate/profiles.js";
 import { formatReport } from "./validate/report.js";
 import { type ValidateOptions, validateFeed } from "./validate/validator.js";
 
-const USAGE = `usage: cadf validate <base-url> [--state <file>] [--ledger [--disclosure]] [--since <cursor>]
+const USAGE = `usage: cadf validate (<base-url> | --cns <name> --scan-url <url>) [--state <file>] [--ledger [--disclosure]] [--since <cursor>]
                      [--date <YYYY-MM-DD>]... [--feed <feed_id>] [--profile <profile.json>]...
                      [--max-pages <n>] [--json] [--verbose]
+       cadf serve   (the reference publisher service, configured from CADF_* variables: docs/publishing.md)
+
+--cns starts from a CNS name: the entry is read from the Scan API at --scan-url (SPEC 9.1), its url
+is the discovery URL, and discovery must name the entry's owner as its publisher.
 
 --state names a JSON file of the heads (feed, log size, root) seen on earlier runs. Each feed's log
 must extend every one of them; the file is created if missing. A feed's head is added when its log,
@@ -79,6 +86,8 @@ function parseCliArgs(argv: readonly string[]) {
       since: { type: "string" },
       date: { type: "string", multiple: true },
       feed: { type: "string" },
+      cns: { type: "string" },
+      "scan-url": { type: "string" },
       profile: { type: "string", multiple: true },
       "max-pages": { type: "string" },
       json: { type: "boolean" },
@@ -117,11 +126,30 @@ export async function main(
     out.stdout(`${USAGE}\n`);
     return 0;
   }
-  if (positionals[0] !== "validate" || positionals.length !== 2 || !positionals[1]) {
+  if (positionals[0] === "serve") {
+    // `serve` is configured from the environment only; a validate option here is a mistake.
+    if (positionals.length !== 1 || Object.keys(values).length > 0) {
+      out.stderr(`cadf serve takes no arguments or options\n${USAGE}\n`);
+      return 2;
+    }
+    return serve(env, out);
+  }
+  const byCns = values.cns !== undefined;
+  if (
+    positionals[0] !== "validate" ||
+    positionals.length !== (byCns ? 1 : 2) ||
+    (!byCns && !positionals[1])
+  ) {
     out.stderr(`${USAGE}\n`);
     return 2;
   }
-  const baseUrl = positionals[1];
+  if (
+    byCns !== (values["scan-url"] !== undefined) ||
+    (byCns && (!values.cns || !values["scan-url"]))
+  ) {
+    out.stderr(`--cns <name> and --scan-url <url> go together, in place of <base-url>\n${USAGE}\n`);
+    return 2;
+  }
   for (const d of values.date ?? []) {
     if (!DATE_RE.test(d)) {
       out.stderr(`--date ${d} is not YYYY-MM-DD\n`);
@@ -137,7 +165,10 @@ export async function main(
     out.stderr(`--disclosure needs --ledger\n${USAGE}\n`);
     return 2;
   }
-  const options: ValidateOptions = { baseUrl };
+  const options: ValidateOptions =
+    values.cns !== undefined && values["scan-url"] !== undefined
+      ? { cns: { name: values.cns, scanUrl: values["scan-url"] } }
+      : { baseUrl: positionals[1] };
   try {
     if (values.ledger)
       options.ledger = values.disclosure
@@ -167,6 +198,35 @@ export async function main(
     }
   }
   return report.ok ? 0 : 1;
+}
+
+/**
+ * `cadf serve`: the reference publisher service, configured from the environment
+ * (docs/publishing.md). Runs until SIGINT or SIGTERM.
+ */
+async function serve(env: Env, out: CliOutput): Promise<number> {
+  const { serviceConfigFromEnv } = await import("./service/config.js");
+  const { startService } = await import("./service/service.js");
+  let service: Awaited<ReturnType<typeof startService>>;
+  const line = (level: string) => (message: string, data?: Record<string, unknown>) =>
+    out.stdout(`${JSON.stringify({ level, message, ...data })}\n`);
+  try {
+    service = await startService(serviceConfigFromEnv(env), {
+      env,
+      log: { info: line("info"), warn: line("warn"), error: line("error") },
+    });
+  } catch (e) {
+    out.stderr(`${errorText(e)}\n`);
+    return 2;
+  }
+  out.stdout(
+    `${JSON.stringify({ level: "info", message: "serving", baseUrl: service.baseUrl, port: service.port })}\n`,
+  );
+  await new Promise<void>((done) => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => done());
+  });
+  await service.close();
+  return 0;
 }
 
 /** The `--state` file: `{ "heads": [...] }`. A missing file is an empty state. */

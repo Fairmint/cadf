@@ -1,0 +1,8 @@
+node_modules
+dist
+.git
+demo
+daml
+**/.env
+**/.env.*
+!**/.env.example

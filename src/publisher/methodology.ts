@@ -1,7 +1,7 @@
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, parseStrictJson } from "../core/canonical-json.js";
 import { decCmp } from "../rules/decimal.js";
-import { methodologyDocumentErrors } from "../validate/checks.js";
+import { methodologyDocumentErrors, methodologyRuleErrors } from "../validate/checks.js";
 import { parseDocument } from "../validate/schemas.js";
 import type { Methodology, SnapshotKey } from "./types.js";
 
@@ -25,24 +25,25 @@ export function checkMethodology(value: unknown): string[] {
 function methodologyOf(value: unknown): { methodology: Methodology | null; problems: string[] } {
   const parsed = parseDocument("methodology", value);
   if (!parsed.ok)
-    return { methodology: null, problems: parsed.problems.map((p) => `schema: ${p}`) };
+    return {
+      methodology: null,
+      // The entry rules in words first: the schema refuses the same entries in terms a person has to decode.
+      problems: [...methodologyRuleErrors(value), ...parsed.problems.map((p) => `schema: ${p}`)],
+    };
   const m = parsed.value;
   const problems = methodologyDocumentErrors(m);
-  const metricKeys = new Set(m.metrics.map((x) => x.key));
   for (const metric of m.metrics) {
     const holdout = metric.rule.large_change_holdout;
     if (holdout) {
-      if (holdout.threshold_by !== null && !metricKeys.has(holdout.threshold_by)) {
-        problems.push(`${metric.key}: threshold_by names unknown metric ${holdout.threshold_by}`);
-      } else if (holdout.threshold_by !== null) {
-        // The publisher looks the selecting value up by series key, so the
-        // named metric must be one series: listed once, with no dimensions.
-        const named = m.metrics.filter((x) => x.key === holdout.threshold_by);
-        if (named.length !== 1 || Object.keys(named[0]?.dimensions ?? {}).length > 0) {
-          problems.push(
-            `${metric.key}: threshold_by must name a metric listed once with no dimensions`,
-          );
-        }
+      // The publisher looks the selecting value up by series key, so the
+      // named metric must be one series: listed once, with no dimensions.
+      // M3 (`methodologyRuleErrors`) refuses an unknown metric and a flow.
+      const by = holdout.threshold_by;
+      const named = by === null ? [] : m.metrics.filter((x) => x.key === by);
+      if (named.length > 1 || Object.keys(named[0]?.dimensions ?? {}).length > 0) {
+        problems.push(
+          `${metric.key}: threshold_by must name a metric listed once with no dimensions`,
+        );
       }
       if (holdout.steps[0]?.at_least !== "0") {
         problems.push(`${metric.key}: the first holdout step must start at 0`);

@@ -130,7 +130,7 @@ export function buildLog(args: {
     network: args.network,
     generated_at: h.recordTime,
     head: {
-      contract_id: head.contractId,
+      contract_id: head.observerChanges?.at(-1) ?? head.contractId,
       update_id: h.updateId,
       record_time: h.recordTime,
       mode: h.mode,
@@ -148,6 +148,7 @@ export function buildLog(args: {
       revision: String(e.revision),
       merkle_root: e.merkleRoot,
       contract_id: e.contractId,
+      ...(e.observerChanges?.length ? { observer_changes: [...e.observerChanges] } : {}),
       active: e.active,
     })),
     ...(end < log.entries.length ? { next_start: String(end) } : {}),

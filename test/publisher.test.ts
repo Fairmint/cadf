@@ -7,6 +7,7 @@ import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/typ
 import {
   archiveSnapshotKey,
   type Contribution,
+  dailySumSource,
   datedListSource,
   fixtureSource,
   type LedgerClient,
@@ -121,7 +122,10 @@ function makeEnv(
           };
         }),
         "example.holders": count(12_000, 37),
-        "example.ledger_activity": count(500, 3),
+        "example.share_issuances": dailySumSource(
+          (key, date) => overrides.get(`${key}@${date}`) ?? String(1_000 + 10 * day(date)),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store: opts.store ? opts.store(store) : store,
       ledger: opts.ledger ? opts.ledger(ledger) : ledger,
@@ -157,15 +161,22 @@ describe("end-to-end snapshot (in memory)", () => {
     const items = must(r.state.sign).items;
     expect(items.map((i) => i.metric).sort()).toEqual([
       "equity/holders_count",
+      "equity/shares_issued",
       "equity/valuation_usd",
       "example.com/cap_tables_count",
       "example.com/companies_onboarded_count",
       "example.com/tokenized_securities_count",
     ]);
+    // The flow's first release covers its series start, the snapshot's day.
+    const issued = must(byMetric(items, "equity/shares_issued"));
+    expect(issued.period_start).toBe("2026-12-31T00:00:00Z");
+    expect(issued.period_end).toBe("2027-01-01T00:00:00Z");
+    expect(issued.release.value_as_of).toBe("2026-12-31");
+    expect(byMetric(items, "equity/holders_count")?.period_start).toBeUndefined();
     // The frozen extension metric is never published, and its source is not called.
     expect(
       must(r.state.compute).values.some(
-        (v) => v.metric_key === "example.com/ledger_transactions_count",
+        (v) => v.metric_key === "example.com/ledger_transactions_submitted",
       ),
     ).toBe(false);
     expect(must(r.state.commit).tree_size).toBe(8);
@@ -200,7 +211,7 @@ describe("end-to-end snapshot (in memory)", () => {
     expect(sha256Hex(utf8(mText))).toBe(methodologyHash(env.ctx.methodology));
     const snap = JSON.parse(must(env.archive.text(archiveSnapshotKey(r.key)))) as ArchiveSnapshot;
     const doc: ArchiveDocument = {
-      spec_version: "0.2",
+      spec_version: "0.3",
       feed_id: "example-equity",
       date: "2026-12-31",
       snapshots: [snap],
@@ -210,7 +221,7 @@ describe("end-to-end snapshot (in memory)", () => {
 
     // The restricted report names the decision, not contributors.
     const report = snapshotReport(r.state);
-    expect(report.metrics).toHaveLength(6);
+    expect(report.metrics).toHaveLength(7);
     expect(report.summary.join("\n")).not.toContain("co-");
   });
 
@@ -266,6 +277,7 @@ function crashAfter(step: StepName) {
       loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
       discardCompute: (k) => inner.discardCompute(k),
+      latestDecidedDate: (f) => inner.latestDecidedDate(f),
       ...logMethodsOf(inner),
       async saveStep(k, s, o) {
         await inner.saveStep(k, s, o);
@@ -497,7 +509,7 @@ describe("corrections", () => {
         ) as ArchiveSnapshot,
     );
     const doc: ArchiveDocument = {
-      spec_version: "0.2",
+      spec_version: "0.3",
       feed_id: "example-equity",
       date: "2026-12-31",
       snapshots: snaps,
@@ -517,7 +529,7 @@ describe("corrections", () => {
     const env = makeEnv();
     await runSnapshot(env.ctx, "2026-12-31");
     await expect(
-      runCorrection(env.ctx, "2026-12-31", ["example.com/ledger_transactions_count"]),
+      runCorrection(env.ctx, "2026-12-31", ["example.com/ledger_transactions_submitted"]),
     ).rejects.toThrow(/frozen/);
     // The refusal leaves no unfinished revision behind, so a later valid
     // correction of that date is not blocked.
@@ -566,6 +578,7 @@ describe("corrections", () => {
       loadSnapshot: (k) => store.loadSnapshot(k),
       loadMetricValue: (f, m, d) => store.loadMetricValue(f, m, d),
       discardCompute: (k) => store.discardCompute(k),
+      latestDecidedDate: (f) => store.latestDecidedDate(f),
       saveStep: (k, s, o) => store.saveStep(k, s, o),
       ...logMethodsOf(store),
       async loadPreviousRelease(f, m, d) {
@@ -636,7 +649,7 @@ describe("pre-quarter preview", () => {
 });
 
 describe("frozen metrics", () => {
-  const LEDGER = "example.com/ledger_transactions_count";
+  const LEDGER = "example.com/ledger_transactions_submitted";
   const CAP_TABLES = "example.com/cap_tables_count";
   const VALUATION = "equity/valuation_usd";
 
@@ -653,8 +666,9 @@ describe("frozen metrics", () => {
     env.ctx.adapters.sources = {
       ...env.ctx.adapters.sources,
       [sourceKey]: {
-        compute: async (metricKey) => {
-          calls.push(metricKey);
+        kinds: env.ctx.adapters.sources[sourceKey]?.kinds ?? [],
+        compute: async (request) => {
+          calls.push(request.metric_key);
           throw new Error("source unavailable");
         },
       },
@@ -829,6 +843,7 @@ describe("overlapping runs", () => {
       loadPreviousRelease: (f, m, d) => env.store.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => env.store.loadMetricValue(f, m, d),
       discardCompute: (k) => env.store.discardCompute(k),
+      latestDecidedDate: (f) => env.store.latestDecidedDate(f),
       ...logMethodsOf(env.store),
       async saveStep(k, s, o) {
         if (s === "decide") {
@@ -866,6 +881,7 @@ describe("runThrough over a store without incompleteDates", () => {
         loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
         loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
         discardCompute: (k) => inner.discardCompute(k),
+        latestDecidedDate: (f) => inner.latestDecidedDate(f),
         saveStep: (k, s, o) => inner.saveStep(k, s, o),
         ...logMethodsOf(inner),
       }),
@@ -875,8 +891,9 @@ describe("runThrough over a store without incompleteDates", () => {
     expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
     reads = 0;
     expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
-    expect(reads).toBe(12);
-    // With incompleteDates, only the two new days are read.
+    // Every day, and the head each new snapshot follows (for its observers).
+    expect(reads).toBe(14);
+    // With incompleteDates, only the two new days and their heads are read.
     const fastStore = fast.store;
     let fastReads = 0;
     const load = fastStore.loadSnapshot.bind(fastStore);
@@ -885,6 +902,6 @@ describe("runThrough over a store without incompleteDates", () => {
       return load(k);
     };
     expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
-    expect(fastReads).toBe(2);
+    expect(fastReads).toBe(4);
   });
 });

@@ -54,6 +54,8 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   // Another feed's methodology is reported for its URL too, and fails the item, as `verifyItem` does.
   else s.r.expect("item.methodology", id, methodologyProblems(m));
 
+  if (own.period) s.r.expect("item.period", id, own.period);
+
   for (const w of own.profile.warnings) s.r.warn("item.profile", id, w);
   if (own.profile.known) s.r.expect("item.profile", id, own.profile.errors);
 

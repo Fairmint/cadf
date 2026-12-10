@@ -9,6 +9,10 @@
  * predate the log enters all of them, in anchoring order, ahead of its next
  * snapshot, which advances the newest of them; the others are archived once
  * that declaration is anchored, because the log now commits to them.
+ *
+ * Every declaration after a feed's first keeps the head's observers. The
+ * configured observers reach the head through observer changes when the
+ * next snapshot is planned.
  */
 import { consistencyProof, type LogEntry, logLeafHash } from "../core/log.js";
 import { inclusionPath, merkleRoot } from "../core/merkle.js";
@@ -16,8 +20,8 @@ import type { DeclarationHistory, LogProof } from "../core/types.js";
 import { compareUtcTimestamps } from "../internal/time.js";
 import { snapshotAsOf } from "../rules/dates.js";
 import { LogEntryHeldError, PublisherError } from "./errors.js";
-import type { PublisherContext } from "./run.js";
-import type { LogAction, LogOutput, LogRecord, SnapshotKey, SnapshotState } from "./types.js";
+import { declarationArgs, type PublisherContext } from "./run.js";
+import type { LogOutput, LogRecord, SnapshotKey, SnapshotState } from "./types.js";
 
 function sameKey(a: SnapshotKey, b: SnapshotKey): boolean {
   return a.feed_id === b.feed_id && a.date === b.date && a.revision === b.revision;
@@ -58,6 +62,23 @@ function leavesOf(records: readonly LogRecord[]): string[] {
  */
 export function archiveCommandId(feedId: string, contractId: string): string {
   return `cadf-${feedId}-archive-${contractId.slice(0, 40)}`;
+}
+
+/**
+ * Ledger command id of an observer change of the head `contractId`: stable
+ * per declaration and step, so a retried change never acts twice.
+ */
+export function observerChangeCommandId(
+  feedId: string,
+  contractId: string,
+  step: "remove" | "add",
+): string {
+  return `cadf-${feedId}-observers-${step}-${contractId.slice(0, 40)}`;
+}
+
+/** The newest declaration of a log entry: its last observer change, else the one that anchored it. */
+export function newestDeclaration(record: LogRecord): string | null {
+  return record.observer_changes.at(-1)?.contract_id ?? record.contract_id;
 }
 
 /**
@@ -106,37 +127,79 @@ async function reservePosition(
   return { log, index };
 }
 
-/** Observers of the declaration a snapshot follows. */
-async function observersOf(ctx: PublisherContext, previous: LogRecord): Promise<string[]> {
-  const saved = await ctx.adapters.store.loadSnapshot(previous.key);
-  if (saved?.log?.history === "log") return saved.log.observers;
+/**
+ * Observers of an entry's newest declaration, and the entry's saved snapshot
+ * when it has a log step.
+ */
+async function observersOf(
+  ctx: PublisherContext,
+  record: LogRecord,
+): Promise<{ observers: string[]; state: SnapshotState | null }> {
+  const saved = await ctx.adapters.store.loadSnapshot(record.key);
+  const state = saved?.log?.history === "log" ? saved : null;
+  const change = record.observer_changes.at(-1);
+  if (change) return { observers: change.observers, state };
+  if (state?.log?.history === "log") return { observers: state.log.observers, state };
   // A declaration from before the log: the ledger holds its observers.
-  const active = await ctx.adapters.ledger.activeDeclarations(previous.key.feed_id);
-  const found = active.find((d) => d.contract_id === previous.contract_id);
+  const active = await ctx.adapters.ledger.activeDeclarations(record.key.feed_id);
+  const found = active.find((d) => d.contract_id === record.contract_id);
   if (!found) {
     throw new PublisherError(
-      `declaration ${previous.contract_id} of ${describe(previous.key)} is not active; the log cannot follow it`,
+      `declaration ${record.contract_id} of ${describe(record.key)} is not active; the log cannot follow it`,
     );
   }
-  return found.observers;
+  return { observers: found.observers, state: null };
 }
 
 /**
- * A consuming advance shows the next declaration to the current one's
- * observers, so a full-mode feed advances only when every one of them also
- * observes the next; otherwise it extends and the current stays active.
+ * Gives the head, the anchored `record` whose snapshot is `state`, the
+ * configured observers (SPEC.md section 6, Observer changes): first an
+ * observer change that removes the observers no longer configured, then one
+ * that adds the new ones, each in its own transaction. A dropped observer
+ * sees the removal and nothing after it: not who joins, and no later
+ * declaration. Each change has a command id fixed by the declaration it
+ * replaces and is saved to the store, so an interrupted run resumes it.
+ * Returns the head's newest declaration and its observers.
  */
-async function actionAfter(
+async function changeObservers(
   ctx: PublisherContext,
-  previous: LogRecord,
-  observers: readonly string[],
-): Promise<LogAction> {
-  if (ctx.config.mode === "root") return "advance";
-  const before = await observersOf(ctx, previous);
-  return before.every((o) => observers.includes(o)) ? "advance" : "extend";
+  record: LogRecord,
+  state: SnapshotState,
+  observers: string[],
+): Promise<{ head: string; observers: string[] }> {
+  const feedId = record.key.feed_id;
+  const { store, ledger } = ctx.adapters;
+  let head = newestDeclaration(record) as string;
+  const wanted = ctx.config.observers ?? [];
+  const kept = observers.filter((o) => wanted.includes(o));
+  const steps: { step: "remove" | "add"; observers: string[] }[] = [];
+  if (kept.length < observers.length) steps.push({ step: "remove", observers: kept });
+  const added = wanted.filter((o) => !kept.includes(o));
+  if (added.length > 0) steps.push({ step: "add", observers: [...kept, ...added] });
+  if (steps.length > 0 && !state.anchor) {
+    throw new PublisherError(`the head ${describe(record.key)} has no anchor step`);
+  }
+  for (const { step, observers: next } of steps) {
+    const commandId = observerChangeCommandId(feedId, head, step);
+    const args = { ...declarationArgs(ctx, state), observers };
+    const ref = await ledger.changeObservers(head, args, next, commandId);
+    await store.saveObserverChange(feedId, record.log_index, head, {
+      ...ref,
+      command_id: commandId,
+      observers: next,
+    });
+    head = ref.contract_id;
+    observers = next;
+  }
+  return { head, observers };
 }
 
-/** The `log` step: the snapshot's position in the feed's log and how its declaration enters it. */
+/**
+ * The `log` step: the snapshot's position in the feed's log and how its
+ * declaration enters it. A snapshot that follows a declaration with a history
+ * first gives it the configured observers, so the new declaration, which
+ * must keep its predecessor's observers, has them.
+ */
 export async function planLog(ctx: PublisherContext, state: SnapshotState): Promise<LogOutput> {
   const { key } = state;
   const { store } = ctx.adapters;
@@ -149,7 +212,6 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
   if (!state.commit) throw new PublisherError("the log step needs the commit step");
   const { log, index } = await reservePosition(ctx, key);
   const root = merkleRoot(leavesOf(log.slice(0, index + 1)));
-  const observers = [...(ctx.config.observers ?? [])];
   const previous = log[index - 1];
   if (!previous) {
     return {
@@ -157,41 +219,49 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
       log_index: index,
       declaration_history: { size: "1", root, previous: null },
       action: "create",
-      observers,
-      mode: ctx.config.mode,
+      observers: [...(ctx.config.observers ?? [])],
     };
   }
   if (previous.contract_id === null) {
     throw new LogEntryHeldError(`finish ${describe(previous.key)} before ${describe(key)}`);
   }
+  const current = await observersOf(ctx, previous);
+  if (previous.history === null) {
+    // A declaration from before the log cannot change observers, so a dropped
+    // observer would see the first declaration with a history.
+    if (!sameMembers(current.observers, ctx.config.observers ?? [])) {
+      throw new PublisherError(
+        `the first declaration with a history keeps the observers of ${previous.contract_id} (${current.observers.join(", ") || "none"}); configure those for ${describe(key)}, then change them`,
+      );
+    }
+    return {
+      history: "log",
+      log_index: index,
+      declaration_history: { size: String(index + 1), root, previous: previous.contract_id },
+      action: "advance",
+      observers: current.observers,
+    };
+  }
+  if (!current.state) {
+    throw new PublisherError(`the head ${describe(previous.key)} has no log step`);
+  }
+  const { head, observers } = await changeObservers(
+    ctx,
+    previous,
+    current.state,
+    current.observers,
+  );
   return {
     history: "log",
     log_index: index,
-    declaration_history: {
-      size: String(index + 1),
-      root,
-      previous: previous.contract_id,
-    },
-    action: await actionAfter(ctx, previous, observers),
+    declaration_history: { size: String(index + 1), root, previous: head },
+    action: "advance",
     observers,
-    mode: ctx.config.mode,
   };
 }
 
-/**
- * Before the anchor: a snapshot is anchored in the mode its log step was
- * planned under, since the action depends on it (a root-mode Advance past a
- * dropped observer would show that observer a full-mode declaration).
- */
-export function checkLogMode(ctx: PublisherContext, state: SnapshotState): void {
-  const plan = state.log;
-  if (plan?.history !== "log") return;
-  const { key } = state;
-  const mode = ctx.config.mode;
-  if (plan.mode !== mode)
-    throw new PublisherError(
-      `snapshot ${key.date} r${key.revision} was planned in ${plan.mode} mode; resume it with that mode, not ${mode}`,
-    );
+function sameMembers(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x) => b.includes(x));
 }
 
 /** The archive members of a snapshot in a feed with a log, as of its own declaration. */
@@ -225,9 +295,11 @@ export async function archiveLogMembers(
 
 /**
  * After a snapshot's declaration is anchored: records the declaration it
- * advanced past, and archives the declarations from before the log that the
- * log now commits to. Resumable: each archive has its own command id, and a
- * declaration already gone from the ledger is only recorded.
+ * advanced past, and archives every other declaration of the feed still
+ * active that the log now commits to (those from before the log, and a head
+ * `@fairmint/cadf` 0.10 kept active by extending it), so the head is the
+ * feed's one active declaration. Resumable: each archive has its own command
+ * id, and a declaration already gone from the ledger is only recorded.
  */
 export async function settleLog(ctx: PublisherContext, state: SnapshotState): Promise<void> {
   const plan = state.log;
@@ -237,22 +309,14 @@ export async function settleLog(ctx: PublisherContext, state: SnapshotState): Pr
   const previous = plan.declaration_history.previous;
   if (plan.action === "advance" && previous !== null) await store.markArchived(feedId, [previous]);
   const log = await store.loadLog(feedId);
-  const legacy = log.filter(
-    (r) => r.active && r.history === null && r.contract_id !== null && r.log_index < plan.log_index,
-  );
-  if (legacy.length === 0) return;
-  const active = new Map((await ledger.activeDeclarations(feedId)).map((d) => [d.contract_id, d]));
-  for (const record of legacy) {
-    const id = record.contract_id as string;
-    const declaration = active.get(id);
-    if (declaration) {
-      // An observer the head does not have would lose a full-mode declaration it was shown.
-      const kept =
-        state.anchor.mode === "full" &&
-        !declaration.observers.every((o) => plan.observers.includes(o));
-      if (kept) continue;
-      await ledger.archiveDeclaration(id, archiveCommandId(feedId, id));
-    }
+  const earlier = log
+    .filter((r) => r.active && r.log_index < plan.log_index)
+    .map(newestDeclaration)
+    .filter((id): id is string => id !== null);
+  if (earlier.length === 0) return;
+  const active = new Set((await ledger.activeDeclarations(feedId)).map((d) => d.contract_id));
+  for (const id of earlier) {
+    if (active.has(id)) await ledger.archiveDeclaration(id, archiveCommandId(feedId, id));
     await store.markArchived(feedId, [id]);
   }
 }
