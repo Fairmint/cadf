@@ -11,6 +11,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- Consumer: `discover` (and so `sync()`) refuses a discovery document of another spec version with
+  a `ConsumerError` that names both, `serves spec_version 0.2; this consumer reads 0.3`, instead
+  of a schema error.
 - SPEC 5.7, observer changes: a dropped observer loses automatic visibility, not always the means
   to confirm. While the active head's blob is served (root mode, or a full-mode head whose items
   are all public), it confirms a snapshot through that head by explicit disclosure, like any party;

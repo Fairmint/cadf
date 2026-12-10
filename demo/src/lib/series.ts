@@ -24,6 +24,7 @@ import {
   describeMetric,
   dimensionsLabel,
   formatDate,
+  formatPeriod,
   heldState,
   humanizeKey,
   valueDate,
@@ -360,4 +361,19 @@ export function flowBars(
       rows.push(row(new Date(at).toISOString().slice(0, 10), p, d === 0, span));
   }
   return rows;
+}
+
+/**
+ * A card's sparkline, drawn like the metric's chart: a point series one value
+ * per point; a flow one value per day, each period's amount on every day it
+ * covers (as its bar is as wide as those days, `flowBars`), so a long period
+ * is a plateau, not a spike. A value that cannot be used and a day no period
+ * covers are gaps (null).
+ */
+export function sparklineValues(series: Series): (number | null)[] {
+  if (series.kind === "flow")
+    return flowBars(series.points, formatPeriod).map((r) =>
+      r.exact === null ? null : Number(r.exact),
+    );
+  return series.points.map((p) => (p.effective ? Number(p.item.value) : null));
 }

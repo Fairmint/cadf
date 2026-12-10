@@ -3,11 +3,19 @@
  * with `node` against the synthetic example publisher. Every test has its
  * own publisher, server and data directory.
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import { BASE, type FakePublisher, fakePublisher } from "../../test/consumer/publisher";
-import { dailyJob, quickstart } from "../src/lib/snippets";
+import type { JsonObject } from "../../src/consumer/index";
+import {
+  BASE,
+  exampleItems,
+  type FakePublisher,
+  fakePublisher,
+} from "../../test/consumer/publisher";
+import { dailyJob, flows, quickstart } from "../src/lib/snippets";
 import { consumerProject, type Run, runNode, serve } from "./examples";
 
 const FEED_ID = "example-equity";
@@ -21,6 +29,7 @@ beforeAll(async () => {
   await writeFile(join(project.dir, "cadf-consumer.mjs"), dailyJob(BASE, FEED_ID));
   await writeFile(join(project.dir, "quickstart.mjs"), quickstart(BASE, FEED_ID));
   await writeFile(join(project.dir, "quickstart-one-feed.mjs"), quickstart(BASE, null));
+  await writeFile(join(project.dir, "flows.mjs"), flows(BASE, FEED_ID));
 });
 
 afterAll(async () => {
@@ -64,7 +73,78 @@ describe("the quickstart", () => {
       expect(out.stdout.match(/companies_onboarded_count/g)).toHaveLength(1);
       expect(out.stdout).toMatch(/companies_onboarded_count.*'151'/);
       expect(out.stdout).toMatch(/equity\/valuation_usd.*'1600000000'.*'usd'/);
+      // A flow prints its period, so a held one is never read as today's amount.
+      expect(out.stdout).toMatch(
+        /ledger_transactions_submitted.*'37'.*'2026-12-18T00:00:00Z\/2026-12-19T00:00:00Z'/,
+      );
     }
+  });
+});
+
+describe("the flows example", () => {
+  it("prints each distinct period once and sums them", async () => {
+    const { run } = await scenario("flows");
+    const out = await run("flows.mjs");
+    expect(out.stderr).toBe("");
+    expect(out.code).toBe(0);
+    expect(out.stdout.trim().split("\n")).toEqual([
+      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
+      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
+      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
+      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z total 37",
+    ]);
+  });
+
+  it("reports a series whose verified periods have a gap as not summable, and goes on", async () => {
+    // As feed.items() leaves it when the middle period's only copy did not
+    // verify: the spec example's flows, the ledger series with a later period
+    // and none for Dec 19. followFeed is replaced; the series functions are
+    // the package's own.
+    if (!project) throw new Error("no project");
+    const items = exampleItems();
+    const ledger = items.find((i) => i.metric === "example.com/ledger_transactions_submitted");
+    const shares = items.find((i) => i.metric === "equity/shares_issued");
+    if (!ledger || !shares) throw new Error("the example feed has no flows");
+    const later = {
+      ...ledger,
+      item_id: "example-equity:example.com/ledger_transactions_submitted:all:2026-12-22",
+      as_of: "2026-12-22T23:59:59Z",
+      period_start: "2026-12-20T00:00:00Z",
+      period_end: "2026-12-21T00:00:00Z",
+      value: "5",
+      release: {
+        ...(ledger.release as JsonObject),
+        value_as_of: "2026-12-20",
+        released_at: "2026-12-22T00:31:10Z",
+      },
+    };
+    const dir = await mkdtemp(join(tmpdir(), "cadf-flows-gap-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    const pkg = join(dir, "node_modules/@fairmint/cadf");
+    await mkdir(pkg, { recursive: true });
+    await writeFile(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@fairmint/cadf", type: "module", exports: "./index.js" }),
+    );
+    const real = pathToFileURL(join(project.dir, "node_modules/@fairmint/cadf/index.js")).href;
+    await writeFile(
+      join(pkg, "index.js"),
+      `export { flowPeriods, seriesOf, sumFlow } from ${JSON.stringify(real)};
+const items = ${JSON.stringify([ledger, later, shares])};
+export const followFeed = () => ({ sync: async () => ({ complete: true }), items: () => items });
+`,
+    );
+    await writeFile(join(dir, "flows.mjs"), flows(BASE, FEED_ID));
+    const out = await runNode(dir, "flows.mjs", BASE);
+    expect(out.stderr).toBe("");
+    expect(out.code).toBe(0);
+    expect(out.stdout.trim().split("\n")).toEqual([
+      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
+      "example.com/ledger_transactions_submitted 2026-12-20T00:00:00Z/2026-12-21T00:00:00Z 5",
+      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-21T00:00:00Z total unavailable: 2026-12-19T00:00:00Z/2026-12-20T00:00:00Z has no released period",
+      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
+      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
+    ]);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   cantonLedger,
   cliCommands,
   dailyJob,
+  flows,
   httpRecipe,
   quickstart,
 } from "../lib/snippets";
@@ -31,6 +32,11 @@ const OPTIONS = {
     label: "Quickstart",
     note: "Paste into quickstart.mjs and run it with Node.js 22 or later: it prints the newest verified value of each metric.",
     code: quickstart,
+  },
+  flows: {
+    label: "Flows",
+    note: "Paste into flows.mjs and run it: for each flow it prints every distinct period's amount once and sums them. A held period repeats under new item ids, so a flow is read by period, never added up by as_of.",
+    code: flows,
   },
   daily: {
     label: "Node.js daily job",

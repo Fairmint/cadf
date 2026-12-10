@@ -4,11 +4,16 @@
  * from it or from the items, never from the consumer's own layout.
  */
 
-import type { DiscoveryDocument, DiscoveryFeed, SigningKey } from "../core/types.js";
+import {
+  type DiscoveryDocument,
+  type DiscoveryFeed,
+  type SigningKey,
+  SPEC_VERSION,
+} from "../core/types.js";
 import { DISCOVERY_PATH } from "../internal/protocol.js";
 import { parseDocument } from "../validate/schemas.js";
 import { isJsonDocumentUrl, trimTrailingSlashes } from "../validate/text-scan.js";
-import { ConsumerError, type FetchOptions, getJson } from "./http.js";
+import { ConsumerError, type FetchOptions, getJson, isJsonObject } from "./http.js";
 
 export { DISCOVERY_PATH };
 
@@ -30,7 +35,8 @@ export function discoveryUrl(baseUrl: string): string {
 /**
  * Fetches the discovery document of a publisher base URL (or the discovery
  * URL itself) and checks it: strict parse, the discovery schema, feed ids
- * and key ids listed once. Throws `ConsumerError` otherwise.
+ * and key ids listed once. Throws `ConsumerError` otherwise; a publisher on
+ * another `spec_version` gets an error that names both versions.
  *
  * Call it again at the start of every sync rather than keeping the result:
  * a publisher adds a key when it rotates, and items signed with the new key
@@ -40,6 +46,13 @@ export async function discover(baseUrl: string, options?: FetchOptions): Promise
   const url = discoveryUrl(baseUrl);
   const got = await getJson(url, options);
   if (!got) throw new ConsumerError(`${url} answered 304 to an unconditional request`, url, 304);
+  const served = isJsonObject(got.value) ? got.value.spec_version : undefined;
+  if (typeof served === "string" && served !== SPEC_VERSION)
+    throw new ConsumerError(
+      `${url} serves spec_version ${served}; this consumer reads ${SPEC_VERSION}`,
+      url,
+      200,
+    );
   const parsed = parseDocument("discovery", got.value);
   if (!parsed.ok)
     throw new ConsumerError(

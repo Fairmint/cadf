@@ -123,14 +123,33 @@ export interface HeldState {
   readonly nextRelease: string;
 }
 
+/** `N` from a `min_contributors-N` part of `privacy.suppression` (SPEC 4.3); null without one. */
+export function minContributorsOf(suppression: string): number | null {
+  const m = /(?:^|; )min_contributors-(\d+)(?:;|$)/.exec(suppression);
+  return m ? Number(m[1]) : null;
+}
+
+/** True when `quarter_start` releases on snapshot day `date`: a quarter's last day (SPEC 4.3). */
+function quarterEnd(date: string): boolean {
+  return /-(03-31|06-30|09-30|12-31)$/.test(date);
+}
+
 /**
- * SPEC 4.2: on a day the rule does not release, the item repeats the last
- * released value with its old `value_as_of`. A release on snapshot day D
- * with a lag of N days has `value_as_of` D - N, so an older one is held.
+ * SPEC 4.2 and 4.4: on a day the rule does not release, the item repeats the
+ * last released value with its old `value_as_of`. A release on snapshot day D
+ * with a lag of N days has `value_as_of` D - N, so an older one is held, and
+ * so is a newer one (a raised lag: nothing after it is releasable yet), and
+ * so is a flow whose `released_at` comes before this snapshot's cutoff (a lag
+ * raised by exactly the time since its last release). The
+ * reason is the one the item's own `release` and `privacy.suppression` give:
+ * a freeze, a schedule that does not release on D, a flow's `min_contributors`
+ * gate, or a raised lag.
  */
 export function heldState(item: CadfItem): HeldState {
   const suppression = item.privacy.suppression;
-  const releasedFor = addDays(dateOf(item.as_of), -lagDaysOf(suppression));
+  const lag = lagDaysOf(suppression);
+  const snapshot = dateOf(item.as_of);
+  const releasedFor = addDays(snapshot, -lag);
   const nextRelease = item.release.next_release_not_before ?? "not scheduled (frozen)";
   if (releasedFor === null)
     return {
@@ -138,14 +157,27 @@ export function heldState(item: CadfItem): HeldState {
       reason: `Whether it is held cannot be computed from as_of ${item.as_of} and ${suppression}`,
       nextRelease,
     };
-  const held = item.release.value_as_of < releasedFor;
-  if (!held) return { held: false, reason: null, nextRelease };
-  const frozen = /(?:^|; )freeze(?:;|$)/.test(suppression);
-  const reason = frozen
-    ? `Frozen by the publisher at the value as of ${item.release.value_as_of}`
-    : item.release.schedule === "quarter_start"
-      ? `Released once a quarter; the value as of ${item.release.value_as_of} is repeated until the next release`
-      : `Not released since ${item.release.value_as_of} (${item.release.schedule} schedule)`;
+  const valueAsOf = item.release.value_as_of;
+  const flow = item.period_start !== undefined && item.period_end !== undefined;
+  // A flow whose lag was raised by exactly the time since its last release
+  // has E equal to P (SPEC 4.4): the hold repeats a value_as_of that matches
+  // this snapshot's value date. A release on this snapshot is decided once
+  // the day has ended, so a released_at before the cutoff is an earlier one.
+  const cutoff = `${addDays(snapshot, 1)}T00:00:00Z`;
+  const repeated = flow && Date.parse(item.release.released_at) < Date.parse(cutoff);
+  if (valueAsOf === releasedFor && !repeated) return { held: false, reason: null, nextRelease };
+  const since = formatDate(valueAsOf);
+  const gate = minContributorsOf(suppression);
+  const reason =
+    valueAsOf >= releasedFor
+      ? `Held at the value as of ${since}: a lag of ${plural(lag, "day")} puts this snapshot's value date at ${formatDate(releasedFor)}, which that value already covers`
+      : /(?:^|; )freeze(?:;|$)/.test(suppression)
+        ? `Frozen by the publisher at the value as of ${since}`
+        : item.release.schedule === "quarter_start" && !quarterEnd(snapshot)
+          ? `Released once a quarter; the value as of ${since} is repeated until the next release`
+          : flow && gate !== null
+            ? `Held by its minimum of ${plural(gate, "contributor")}: a period is released only when at least ${gate} have a non-zero amount in it. Not released since ${since}`
+            : `Not released since ${since} (release rule: ${suppression})`;
   return { held: true, reason, nextRelease };
 }
 
