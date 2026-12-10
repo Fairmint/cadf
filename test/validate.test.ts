@@ -1129,6 +1129,15 @@ describe("flows", () => {
     ]);
   });
 
+  it("fail, not crash, when a schema-valid lag puts the release end out of date range", async () => {
+    const r = await validate(
+      await flowModel(series(), flowMethodology({ lag_days: "1000000000" })),
+    );
+    expect(findings(r, "fail", "series")).toEqual([
+      expect.stringMatching(/^flow series could not be checked: /),
+    ]);
+  });
+
   it("report a series read in part as not checked, never as a gap", async () => {
     const specs: SnapshotSpec[] = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map(
       (date) => ({ date, values: [point, shipped("1", date, addDays(date, 1))] }),

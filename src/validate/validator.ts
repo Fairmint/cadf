@@ -168,11 +168,19 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
  */
 function checkSeries(s: Session, feed: DiscoveryFeed): void {
   const log = s.logs.get(feed.feed_id);
-  const { errors, warnings, compared } = flowSeriesProblems({
-    archives: s.archives.get(feed.feed_id) ?? new Map(),
-    ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
-    methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
-  });
+  let problems: ReturnType<typeof flowSeriesProblems>;
+  try {
+    problems = flowSeriesProblems({
+      archives: s.archives.get(feed.feed_id) ?? new Map(),
+      ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
+      methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
+    });
+  } catch (e) {
+    // A schema-valid rule can still be out of date range (a lag of a billion days).
+    s.r.fail("series", feed.feed_id, `flow series could not be checked: ${(e as Error).message}`);
+    return;
+  }
+  const { errors, warnings, compared } = problems;
   for (const e of errors) s.r.fail("series", e.subject, e.message);
   // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
   if (errors.length === 0 && warnings.length === 0 && compared > 0)

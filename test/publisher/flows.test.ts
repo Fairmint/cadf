@@ -522,6 +522,48 @@ describe("publishing a flow", () => {
     });
   });
 
+  it("checks a flow's first release when the snapshot before ran a methodology without it", async () => {
+    // The flow is new in widgets-0.1; the feed's earlier snapshots ran widgets-0.0, which has
+    // only the point. The read starts after the feed's first snapshot.
+    const env = makeEnv(methodologyOf(), "2027-02-27");
+    await runDays(env, "2027-02-27", "2027-03-02");
+    const before = parseMethodology(
+      JSON.stringify({
+        ...widgets({}, { name: "widgets-0.0" }),
+        metrics: [(widgets().metrics as unknown[])[0]],
+      }),
+    );
+    const archives = new Map<string, SeriesSnapshot[]>();
+    for (const s of env.store.list(FEED)) {
+      if (!s.decide || !s.anchor) continue;
+      const items = s.decide.items.map((item) => {
+        if (s.key.date < "2027-03-01")
+          return { ...item, evidence: { ...item.evidence, methodology: "urn:widgets-0.0" } };
+        // A first release that ends past E: S3 must catch it.
+        if (s.key.date === "2027-03-01" && item.metric === FLOW)
+          return { ...item, period_end: "2027-03-03T00:00:00Z" };
+        return item;
+      });
+      archives.set(s.key.date, [
+        {
+          revision: String(s.key.revision),
+          declaration: { record_time: s.anchor.record_time },
+          items,
+        },
+      ]);
+    }
+    const dates = [...archives.keys()];
+    archives.delete("2027-02-27");
+    const found = flowSeriesProblems({
+      archives,
+      snapshotDates: dates,
+      methodology: (url) => (url === "urn:widgets-0.0" ? before : env.ctx.methodology),
+    });
+    expect(found.errors.map((e) => e.message)).toContain(
+      `flow ${FLOW} released 2027-03-01T00:00:00Z/2027-03-03T00:00:00Z on 2027-03-01, but its rule ends that period at 2027-03-02T00:00:00Z`,
+    );
+  });
+
   it("refuses a methodology that moves a released flow's series_start, earlier or later", async () => {
     for (const seriesStart of ["2027-03-05", "2027-03-02", "2027-02-01"]) {
       const env = makeEnv(methodologyOf());

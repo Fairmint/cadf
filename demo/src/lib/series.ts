@@ -192,7 +192,7 @@ export function buildSeries(
           item.release.value_as_of === chosen.release.value_as_of,
       );
       const newest = same.reduce<Point | undefined>(
-        (best, p) => (!best || p.item.as_of > best.item.as_of ? p : best),
+        (best, p) => (!best || Date.parse(p.item.as_of) > Date.parse(best.item.as_of) ? p : best),
         undefined,
       );
       if (newest) return newest;
