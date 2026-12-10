@@ -1,0 +1,179 @@
+-- Copyright 2026 Fairmint and the CADF contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | The on-ledger anchor of one Canton Asset Data Feed (CADF) snapshot.
+--
+-- One template, one declaration per snapshot revision. A correction is a new
+-- declaration whose `supersedes` names the one it corrects.
+--
+-- Every snapshot must stay confirmable on the ledger for the life of the
+-- feed. Since 0.3.0 a declaration can carry a `history`: the root and size of
+-- an append-only log of every snapshot root of the feed so far, its own last.
+-- The publisher then keeps one active declaration per feed and creates the
+-- next one with `CadfDeclaration_Advance`, which archives the current one; a
+-- past snapshot is confirmed through the active declaration's log. A
+-- declaration without a history stays active instead. Since 0.4.0 a full-mode
+-- feed that drops an observer creates the next one with
+-- `CadfDeclaration_Extend` instead, which keeps the current one active: it
+-- stays the dropped observer's last declaration. The log is built and
+-- checked off the ledger (RFC 6962, like the snapshot's own tree); both
+-- choices check the parts the ledger can: same publisher and feed, one entry
+-- more, and a link back to the declaration they follow.
+--
+-- Its one choice, `CadfDeclaration_Check` (since 0.2.0), lets any party read
+-- a declaration on the ledger: a party that is not an observer exercises it
+-- with the declaration as an explicitly disclosed contract (the served
+-- `created_event_blob`). The publisher's participant confirms the exercise
+-- only while the declaration is active, so a successful check proves the
+-- declaration exists, is active and holds the fields it returns. The choice
+-- is nonconsuming and creates nothing.
+module Cadf.Declaration
+  ( Mode (..)
+  , History (..)
+  , CadfDeclaration (..)
+  , CadfDeclaration_Check (..)
+  , CadfDeclaration_Advance (..)
+  , CadfDeclaration_Extend (..)
+  , isSha256Hex
+  ) where
+
+import qualified DA.Text as T
+
+-- | How much of the snapshot the declaration carries.
+data Mode
+  = Root
+    -- ^ Only the Merkle root; `items` is empty.
+  | Full
+    -- ^ The root and every canonical item, in leaf order.
+  deriving (Eq, Show)
+
+-- | The feed's history as of a declaration (since 0.3.0): an append-only log
+-- of the snapshot roots of every declaration of the feed, in order, this
+-- declaration's last.
+data History = History
+  with
+    size : Int
+      -- ^ Number of entries in the log, this declaration's included. At
+      -- least 1.
+    root : Text
+      -- ^ The log's root, 64 lowercase hex characters.
+    previous : Optional (ContractId CadfDeclaration)
+      -- ^ The declaration this one was created from, through
+      -- `CadfDeclaration_Advance` or `CadfDeclaration_Extend`; none for the
+      -- first.
+  deriving (Eq, Show)
+
+-- | True when the text is exactly 64 lowercase hexadecimal characters, the
+-- form of every SHA-256 value in CADF.
+isSha256Hex : Text -> Bool
+isSha256Hex h = T.length h == 64 && all isLowerHex (T.explode h)
+  where
+    isLowerHex c = c `elem` hexDigits
+    hexDigits = T.explode "0123456789abcdef"
+
+-- | Aborts unless `next` may follow `current` (whose contract id is `self`)
+-- in its feed's log: same publisher and feed, a history linking back to
+-- `current`, and, when `current` has a history, exactly one entry more. A
+-- declaration without a history (created before 0.3.0, or kept active for
+-- good) can be followed by a log of any size, which is how a feed's existing
+-- declarations move into one. The log's root is not checked here: validators
+-- check it against the snapshots.
+assertFollows : ContractId CadfDeclaration -> CadfDeclaration -> CadfDeclaration -> Update ()
+assertFollows self current next = do
+  assertMsg "next must have the same publisher" (next.publisher == current.publisher)
+  assertMsg "next must be for the same feed" (next.feedId == current.feedId)
+  nextHistory <- case next.history of
+    Some h -> pure h
+    None -> abort "next must carry a history"
+  assertMsg "next must name this declaration as previous" (nextHistory.previous == Some self)
+  case current.history of
+    Some h -> assertMsg "next's log must be one entry longer" (nextHistory.size == h.size + 1)
+    None -> pure ()
+
+template CadfDeclaration
+  with
+    publisher : Party
+      -- ^ The publisher. Sole signatory.
+    observers : [Party]
+      -- ^ Optional observer parties. Each observer's participant must vet
+      -- this package first.
+    feedId : Text
+      -- ^ Stable id of the feed (`feed_id`).
+    asOf : Time
+      -- ^ The instant the snapshot describes (`as_of`).
+    specVersion : Text
+      -- ^ CADF specification version, for example "0.1".
+    profiles : [Text]
+      -- ^ Profiles the items follow, for example ["equity/0.1"].
+    methodologyHash : Text
+      -- ^ SHA-256 of the methodology file, 64 lowercase hex characters.
+    mode : Mode
+      -- ^ `Root` or `Full`.
+    merkleRoot : Text
+      -- ^ The snapshot's Merkle root, 64 lowercase hex characters.
+    items : [Text]
+      -- ^ Full mode: the canonical items in leaf order. Root mode: empty.
+    signingKeyId : Text
+      -- ^ Id of the key that signs the served items.
+    supersedes : Optional (ContractId CadfDeclaration)
+      -- ^ On a correction, the declaration this one corrects.
+    history : Optional History
+      -- ^ Since 0.3.0: the feed's log as of this declaration. None on a
+      -- declaration that stays active for good.
+  where
+    signatory publisher
+    observer observers
+    ensure
+      feedId /= ""
+        && isSha256Hex methodologyHash
+        && isSha256Hex merkleRoot
+        && (case mode of
+              Root -> null items
+              Full -> not (null items))
+        && (case history of
+              None -> True
+              Some h -> h.size >= 1 && isSha256Hex h.root)
+
+    -- | Returns the declaration as the ledger holds it, to any party.
+    --
+    -- `checker` is the submitting party and the only controller, so any
+    -- party can exercise it; a party that is not a stakeholder supplies the
+    -- declaration as a disclosed contract. Nonconsuming, creates nothing and
+    -- changes nothing: the declaration stays active and unchanged. The
+    -- publisher (signatory) is an informee of every check, so its participant
+    -- sees who checked.
+    nonconsuming choice CadfDeclaration_Check : CadfDeclaration
+      with
+        checker : Party
+          -- ^ The party exercising the check.
+      controller checker
+      do
+        pure this
+
+    -- | Replaces this declaration with the feed's next one (since 0.3.0):
+    -- archives this one and creates `next`, in one transaction. `next` must
+    -- follow this one (`assertFollows`).
+    choice CadfDeclaration_Advance : ContractId CadfDeclaration
+      with
+        next : CadfDeclaration
+          -- ^ The declaration to create in this one's place.
+      controller publisher
+      do
+        assertFollows self this next
+        create next
+
+    -- | Creates the feed's next declaration and keeps this one active (since
+    -- 0.4.0), with the same rules as `CadfDeclaration_Advance`.
+    --
+    -- Used only when a full-mode feed drops an observer: an observer of this
+    -- declaration that is not an observer of `next` would lose its last
+    -- declaration if this one were archived, so it stays active. Every other
+    -- step of a feed advances.
+    nonconsuming choice CadfDeclaration_Extend : ContractId CadfDeclaration
+      with
+        next : CadfDeclaration
+          -- ^ The declaration to create after this one.
+      controller publisher
+      do
+        assertFollows self this next
+        create next

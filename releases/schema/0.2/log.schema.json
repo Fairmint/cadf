@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fairmint.github.io/cadf/schema/0.2/log.schema.json",
+  "title": "CADF log document (/<feed_id>/log)",
+  "description": "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
+  "type": "object",
+  "required": [
+    "spec_version",
+    "feed_id",
+    "publisher",
+    "network",
+    "generated_at",
+    "head",
+    "entries"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "spec_version": {
+      "const": "0.2"
+    },
+    "feed_id": {
+      "$ref": "common.schema.json#/$defs/feedId"
+    },
+    "publisher": {
+      "type": "object",
+      "required": [
+        "party_id",
+        "display_name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "party_id": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "display_name": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "cns_name": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        }
+      }
+    },
+    "network": {
+      "$ref": "common.schema.json#/$defs/network"
+    },
+    "generated_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "head": {
+      "type": "object",
+      "required": [
+        "contract_id",
+        "update_id",
+        "record_time",
+        "mode",
+        "merkle_root",
+        "history",
+        "created_event_blob"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contract_id": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "update_id": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "record_time": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "mode": {
+          "$ref": "common.schema.json#/$defs/mode"
+        },
+        "merkle_root": {
+          "$ref": "common.schema.json#/$defs/hash"
+        },
+        "history": {
+          "$ref": "common.schema.json#/$defs/history"
+        },
+        "created_event_blob": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/base64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_id": {
+          "$ref": "common.schema.json#/$defs/templateId"
+        },
+        "synchronizer_id": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "observers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/nonEmpty"
+          }
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "log_index",
+          "as_of",
+          "revision",
+          "merkle_root",
+          "contract_id",
+          "active"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "log_index": {
+            "$ref": "common.schema.json#/$defs/uint"
+          },
+          "as_of": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          },
+          "revision": {
+            "$ref": "common.schema.json#/$defs/positiveUint"
+          },
+          "merkle_root": {
+            "$ref": "common.schema.json#/$defs/hash"
+          },
+          "contract_id": {
+            "$ref": "common.schema.json#/$defs/nonEmpty"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "next_start": {
+      "$ref": "common.schema.json#/$defs/positiveUint"
+    }
+  },
+  "$defs": {
+    "consistency": {
+      "title": "CADF log consistency document (/<feed_id>/log/consistency?from=<m>)",
+      "description": "The RFC 9162 consistency proof from the log of `from` entries to the head's log of `to` entries (SPEC.md 5.7 and 9.5).",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "head_root",
+        "proof"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "common.schema.json#/$defs/positiveUint"
+        },
+        "to": {
+          "$ref": "common.schema.json#/$defs/positiveUint"
+        },
+        "head_root": {
+          "$ref": "common.schema.json#/$defs/hash"
+        },
+        "proof": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/hash"
+          }
+        }
+      }
+    }
+  }
+}

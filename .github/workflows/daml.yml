@@ -9,14 +9,15 @@
 # - The Daml JS bindings in daml-js/ (`@fairmint/cadf/daml-js`) regenerate
 #   byte-identical from the built DAR.
 # - The DAR upgrades the previous release (smart contract upgrade): that
-#   release is rebuilt from its source commit, must match its row in
+#   release is rebuilt from its source in releases/daml/<version>, must match its row in
 #   daml/README.md, `dpm upgrade-check --both` must pass, and a declaration
 #   created under it must advance, extend and change observers through this one
 #   (daml/upgrade-test). The release DevNet's declarations were created with
 #   (DEVNET_DAML_VERSION) gets the same checks, since a participant that never
-#   vetted the releases between them upgrades straight to this one. Bump
-#   PREVIOUS_DAML_VERSION and PREVIOUS_DAML_COMMIT, and the DAR names in
-#   daml/upgrade-test/daml.yaml, when a version is released.
+#   vetted the releases between them upgrades straight to this one. When a
+#   version is released, copy daml/daml.yaml and daml/daml/ to
+#   releases/daml/<version>, and bump PREVIOUS_DAML_VERSION and the DAR names
+#   in daml/upgrade-test/daml.yaml.
 #
 # The DAR is reproducible: the same source and SDK version give the same bytes,
 # so anyone can rebuild it and compare the SHA-256.
@@ -29,9 +30,9 @@ on:
   push:
     branches: [main]
     tags: ['daml-v*']
-    paths: ['daml/**', 'daml-js/**', 'scripts/codegen-daml-js.ts', '.github/workflows/daml.yml']
+    paths: ['daml/**', 'releases/daml/**', 'daml-js/**', 'scripts/codegen-daml-js.ts', '.github/workflows/daml.yml']
   pull_request:
-    paths: ['daml/**', 'daml-js/**', 'scripts/codegen-daml-js.ts', '.github/workflows/daml.yml']
+    paths: ['daml/**', 'releases/daml/**', 'daml-js/**', 'scripts/codegen-daml-js.ts', '.github/workflows/daml.yml']
   workflow_dispatch:
 
 permissions:
@@ -40,12 +41,10 @@ permissions:
 env:
   # Keep in step with sdk-version in daml/daml.yaml and daml/test/daml.yaml.
   DAML_SDK_VERSION: 3.4.11
-  # The release this version must upgrade, and a commit whose daml/ builds it.
+  # The release this version must upgrade; releases/daml/<version> holds the source that builds it.
   PREVIOUS_DAML_VERSION: 0.4.0
-  PREVIOUS_DAML_COMMIT: d428c760680b7f20fd75e4631a0395a5ec00f8c9
   # The release every DevNet declaration was created under (0.3.0 was never vetted).
   DEVNET_DAML_VERSION: 0.2.0
-  DEVNET_DAML_COMMIT: 31471ff68d113937b69d65dcd013f339a7f6fe40
 
 jobs:
   build-test:
@@ -118,12 +117,10 @@ jobs:
       # must be a valid smart contract upgrade of each.
       - name: Upgrades the previous release and DevNet's release
         run: |
-          for release in "$PREVIOUS_DAML_VERSION:$PREVIOUS_DAML_COMMIT" "$DEVNET_DAML_VERSION:$DEVNET_DAML_COMMIT"; do
-            version="${release%%:*}" commit="${release#*:}"
-            git fetch --no-tags --depth 1 origin "$commit"
+          for version in "$PREVIOUS_DAML_VERSION" "$DEVNET_DAML_VERSION"; do
             prev="$RUNNER_TEMP/release-$version"
             mkdir -p "$prev"
-            git archive "$commit" daml | tar -x -C "$prev"
+            cp -R "releases/daml/$version" "$prev/daml"
             (cd "$prev/daml" && dpm build)
             prev_dar="$prev/daml/.daml/dist/cadf-declaration-$version.dar"
             prev_sha="$(sha256sum "$prev_dar" | cut -d' ' -f1)"

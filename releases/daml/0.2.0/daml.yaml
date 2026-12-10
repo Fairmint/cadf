@@ -1,0 +1,15 @@
+# CadfDeclaration: the on-ledger anchor of a Canton Asset Data Feed snapshot.
+# Depends only on daml-prim and daml-stdlib so the DAR vets on any participant.
+# Tests live in ./test (a separate package) so this DAR has no daml-script
+# dependency.
+sdk-version: 3.4.11
+name: cadf-declaration
+source: daml
+version: 0.2.0
+dependencies:
+  - daml-prim
+  - daml-stdlib
+build-options:
+  - --target=2.1
+  - --ghc-option=-Wunused-binds
+  - --ghc-option=-Wunused-matches
