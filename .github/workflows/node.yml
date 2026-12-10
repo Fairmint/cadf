@@ -179,7 +179,7 @@ jobs:
             -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START="$start" cadf
           items=0
           for _ in $(seq 90); do
-            feed="$(curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json 2>/dev/null | jq -r '.feeds[0].feed_url // empty')"
+            feed="$(curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json 2>/dev/null | jq -r '.feeds[0].feed_url // empty' || true)"
             if [ -n "$feed" ]; then
               items="$(curl -fsS "$feed" 2>/dev/null | jq '.items | length' 2>/dev/null || echo 0)"
               [ "$items" -gt 0 ] && break

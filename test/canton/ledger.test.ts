@@ -327,6 +327,26 @@ describe("CantonDeclarationLedger history log", () => {
     expect(fake.submits).toBe(2);
   });
 
+  it("refuses to advance past a successor that the new declaration's supersedes chain names", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    const successor = await ledger.createDeclaration(
+      nextOf(head.contract_id, "2", "2026-12-02"),
+      "cmd-other",
+    );
+    // A correction of the successor, advanced from the head as if the successor were not there.
+    const next = {
+      ...nextOf(head.contract_id, "2", "2026-12-02"),
+      merkle_root: "d".repeat(64),
+      supersedes: successor.contract_id,
+    };
+    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
+      /already follows 00cid1; command cmd-2 would fork the log/,
+    );
+    expect(fake.submits).toBe(2);
+  });
+
   it("recovers an advance whose reply was lost: the head is consumed, its successor is ours", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
