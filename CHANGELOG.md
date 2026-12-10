@@ -11,20 +11,109 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
-- **Consumer:** with a route A fetcher (`readsArchived`), `verifyLog` and `syncFeed` read the
-  head's `previous` while the participant holds it and fail the log, recording no head, when its
-  history is not a prefix of the head's log (VERIFY route A step 3), as `cadf validate --ledger`
-  already did. Shared as `previousCheck` in `validate/head`.
-- **Publisher:** a history-log `log` step records the publication `mode` it was planned in, and a
-  resumed run in another mode refuses to anchor it, so a root-mode Advance past a dropped observer
-  is never resumed as a full-mode one. `settleLog` keeps or archives earlier declarations by the
-  anchored mode.
-- **Validator:** a methodology URL shared by several feeds has its `feed_id` checked for each feed
-  that cites it, not only the first one read, and each item citing another feed's methodology
-  fails `item.methodology`, as the consumer's `verifyItem` fails it.
-- **CLI:** `--state` is written to `<file>.tmp` and renamed over the file, so a failed write no
-  longer truncates the saved heads; it prints the report, then exits 2 with
-  `--state <file> could not be written`.
+## 0.11.0
+
+Not backward compatible: **cadf-declaration 0.5.0** makes a feed's log a strict chain, and
+observer changes become their own step. Release this only once 0.5.0's SHA-256 and package id
+are recorded (daml/README.md, SPEC section 15) and its entry is in `DECLARATION_RELEASES`: until
+then the code pins 0.4.0 while the docs describe 0.5.0.
+
+### Contract (cadf-declaration 0.5.0, ENG-3491)
+
+- `CadfDeclaration_Extend` now archives the declaration it follows, like
+  `CadfDeclaration_Advance`, so a declaration has at most one successor through the choices and
+  a second extend fails on the ledger. (A choice cannot change from nonconsuming to consuming in
+  a smart contract upgrade, so the choice stays nonconsuming and its body archives `self`.)
+- The next declaration must keep its predecessor's observers, and a history of more than one entry
+  must name its `previous` (an `ensure` rule: only a feed's first declaration starts a log).
+- New `CadfDeclaration_ChangeObservers`: replaces a declaration with a history by a copy with
+  other observers. The snapshot and history are unchanged and the log gains no entry. One change
+  either removes observers or adds them, never both.
+- The ledger still cannot stop the sole signatory from creating a second chain directly (Canton
+  3.x has no contract keys); the validator's fork check still catches it.
+- Rollout: vet 0.5.0 on the publisher's and every observer's participant, then unvet 0.4.0 and
+  0.3.0 on the publisher's participant, so 0.4.0's non-archiving extend can no longer run.
+
+### Publisher
+
+- Before the next snapshot, the publisher changes the head's observers in separate
+  transactions, removals first, then additions, then the advance, so a dropped observer never
+  sees who joins or any later declaration. It does see the copy its removal creates.
+- It keeps exactly one active declaration per feed with a log, archiving any earlier one still
+  active, including a head a 0.4.0 extend left active.
+- `CantonDeclarationLedger` refuses to advance, or change the observers of, a declaration
+  another command already followed ("would fork the log"), and refuses observer changes until
+  the pinned release supports them.
+- Moving a feed with earlier declarations onto a log requires the configured observers to match
+  the newest earlier declaration's: move first, then change the observers.
+- Breaking: `LedgerClient.advanceDeclaration` no longer takes a choice argument;
+  `LedgerClient.changeObservers` and `Store.saveObserverChange` are new and required; `LogRecord`
+  gains `observer_changes`; `LogOutput` no longer has `mode` (a snapshot 0.10 planned to extend
+  is refused at anchoring: finish it with 0.10 before upgrading). The entry point exports
+  `newestDeclaration`, `observerChangeCommandId` and the type `ObserverChange`.
+- Log documents list each entry's `observer_changes` (`spec/schema/log.schema.json`). The head is
+  the last entry's newest declaration, and the next entry's `previous` names it.
+- Server: discovery reports `log`, and the log route serves the log, whenever a feed has one,
+  whatever its configured history (ENG-3499).
+
+### Validator
+
+- The head and each declaration checked on the ledger must match their log entry's date and
+  revision, and a correction's `supersedes` must name the same date's previous revision
+  (ENG-3491). The fork check fails an active declaration an observer change already replaced.
+- Per-snapshot anchoring (ENG-3500): `cadf validate` and `validateFeed` report, for each
+  snapshot, `anchored`, `not_anchored` or `unchecked`, with what confirmed it (`via:
+  "declaration"` or `"log"`) and a one-line reason, in a new `snapshots` member of the report,
+  in `--json` and in the text report. Without `--ledger`, every snapshot is `unchecked`. New
+  exported types `AnchorStatus` and `SnapshotAnchor`.
+- The disclosure check (route B) no longer fails the head when the publisher advances during the
+  run (ENG-3499): when the ledger refuses the head, the log is read once more, and if it extends
+  the first one its new head is checked instead.
+- Breaking: `HeadCheck.archived` is now `HeadCheck.maybeMoved`, set for archived and refused
+  heads (exported from `@fairmint/cadf/consumer` and `@fairmint/cadf/validate`).
+- `pqsDeclarationFetcher` (and `PqsQuery`): a `DeclarationFetcher` that reads declarations from
+  a Participant Query Store database through a caller-supplied `query(sql, params)` (ENG-3502).
+  It does not compare the create's update id and record time: PQS has no record time.
+- A methodology URL shared by several feeds has its `feed_id` checked for each feed that cites
+  it, and each item citing another feed's methodology fails `item.methodology`.
+- CLI: `--state` is written to `<file>.tmp` and renamed over the file, so a failed write no
+  longer truncates the saved heads; it prints the report, then exits 2 with `--state <file> could
+  not be written`.
+
+### Consumer and sinks (ENG-3392)
+
+- With a route A fetcher (`readsArchived`), `verifyLog` and `syncFeed` read the head's `previous`
+  while the participant holds it and fail the log when its history is not a prefix of the head's
+  log (VERIFY route A step 3), as `cadf validate --ledger` already did (`previousCheck` in
+  `validate/head`).
+- `ItemSink`, `ITEM_CSV_COLUMNS`, `itemCsvHeader`, `itemCsvRow` and `itemJsonlLine`
+  (browser-safe): CSV is RFC 4180 with CRLF and a stable column order, `dimensions` as canonical
+  JSON; JSONL is one canonical (RFC 8785) item per line.
+- New Node.js entry `@fairmint/cadf/sinks` with `csvFileSink` and `jsonlFileSink`, which append
+  `newlyEffective` items to a file, skip an `item_id` already there, cut off a record a crash
+  left unfinished, refuse a file of another layout, and refuse further writes after a failed
+  append until a new sink is opened.
+
+### Publisher service (ENG-3502)
+
+- `cadf serve`, a reference publisher service: a methodology file and a sources module in, a
+  served, Canton-anchored feed out. Configured from `CADF_*` variables, with a file-backed store
+  and archive, a Dockerfile, `examples/publisher-service/` and `docs/publishing.md`. Without
+  `CADF_LEDGER_JSON_API_URL` it runs as an in-memory demo, which it refuses on MainNet.
+- `MemoryStore.export()` and `restore()`.
+- Fairmint's seven `fairmint.com/` extension metric keys registered under
+  `extensions/fairmint.com/`.
+
+### Docs
+
+- SPEC section 16, "Enforcement boundary" (ENG-3376): for each guarantee, whether the contract,
+  a validator, a reader of the declarations, a reviewer or publisher trust alone enforces it, and
+  what no check detects.
+- `GOVERNANCE.md`, governance document v1 (grant section 2.11, ENG-3383): repository layout,
+  review group (Fairmint a member, Blockworks pending confirmation), one publisher plus one
+  consumer approval, immutable definitions, extension graduation, deprecation, ownership.
+- `docs/data-platform-mapping.md` (ENG-3392): items to warehouse tables, keys, types, time,
+  rounding and corrections.
 
 ## 0.10.0
 
