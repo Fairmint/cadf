@@ -6,6 +6,8 @@
 #   browser (test/consumer/browser-bundle.test.ts checks the source the same way). (daml.yml checks daml-js/,
 #   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
+# - docker: the publisher service image builds without an operator's .env, serves a demo feed from
+#   the shipped example, and the feed validates.
 # - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
 #   the build) and the static build. pages.yml deploys it from main. biome in check covers demo/ too.
 #
@@ -141,6 +143,46 @@ jobs:
             lookupTemplate(`${packageId}:Cadf.Declaration:CadfDeclaration`);
             console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
           '
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      # An operator's .env next to the example must never reach the image.
+      - name: Build the image
+        run: |
+          echo 'CADF_SIGNING_SEED=must-not-ship' > examples/publisher-service/.env
+          docker build -t cadf .
+          if docker run --rm --entrypoint sh cadf -c 'grep -rl must-not-ship /app'; then
+            echo "::error::the image holds examples/publisher-service/.env"; exit 1
+          fi
+
+      # The image serves a demo feed from the shipped example, and the feed validates.
+      - name: Serve a demo feed and validate it
+        run: |
+          start="$(date -u -d '3 days ago' +%F)"
+          docker run -d --name cadf -p 8080:8080 \
+            -e CADF_METHODOLOGY=examples/publisher-service/methodology.json \
+            -e CADF_SOURCES=examples/publisher-service/sources.mjs \
+            -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START="$start" cadf
+          for _ in $(seq 60); do
+            curl -fsS http://localhost:8080/healthz > /dev/null 2>&1 && \
+              curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json > /dev/null 2>&1 && break
+            sleep 2
+          done
+          docker logs cadf
+          bun install --frozen-lockfile
+          bun run build
+          node dist/cli.js validate http://localhost:8080
 
   demo:
     runs-on: ubuntu-24.04
