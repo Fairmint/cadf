@@ -63,17 +63,10 @@ jobs:
         run: bun run build
 
       # Each schema's $id names its URL on this site, so the published ids resolve.
-      # A deploy replaces the site, so earlier versions are republished from
-      # releases/schema: their URLs never stop resolving.
       - name: Publish the JSON Schemas
         run: |
           mkdir -p demo/dist/schema/0.3
           cp spec/schema/*.schema.json demo/dist/schema/0.3/
-          for dir in releases/schema/*/; do
-            version="$(basename "$dir")"
-            mkdir -p "demo/dist/schema/$version"
-            cp "$dir"*.schema.json "demo/dist/schema/$version/"
-          done
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
