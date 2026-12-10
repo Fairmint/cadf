@@ -343,7 +343,7 @@ export function MetricDetail({
             </Text>
             <PointDetails
               point={point}
-              seriesItems={points.map((p) => p.item)}
+              seriesItems={series?.snapshots ?? []}
               declarations={declarations}
               onShowLedgerCode={onShowLedgerCode}
             />

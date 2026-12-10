@@ -573,6 +573,27 @@ describe("flows (SPEC 9.6)", () => {
     expect(heldLine(released, "2026-12-04T23:59:59Z")).toBe("Dec 2 – Dec 4, 2026");
   });
 
+  it("hold a period a catch-up run released earlier, though the newest snapshot stands for it", () => {
+    // A catch-up run on Dec 11 publishes the Dec 9 snapshot (lag 0, releasing
+    // [Dec 9, Dec 10)) and the Dec 10 one (lag raised to 1, repeating it).
+    const late = "2026-12-11T00:31:10Z";
+    const records = [
+      flowRecord("2026-12-09", "2026-12-09", "2026-12-10", "5", 1, late),
+      flowRecord("2026-12-10", "2026-12-09", "2026-12-10", "5", 1, late),
+    ];
+    const raised = records[1]?.verification.item;
+    if (!raised) throw new Error("no item");
+    raised.privacy = { ...raised.privacy, suppression: "daily; lag_days-1" };
+    const [series] = buildSeries(records, ids(records), methodologies);
+    if (!series) throw new Error("no series");
+    expect(series.points.map((p) => p.item.as_of)).toEqual(["2026-12-10T23:59:59Z"]);
+    expect(series.snapshots.map((i) => i.as_of)).toEqual([
+      "2026-12-09T23:59:59Z",
+      "2026-12-10T23:59:59Z",
+    ]);
+    expect(heldLine(series, "2026-12-10T23:59:59Z")).toBe("Dec 9, 2026 · held");
+  });
+
   it("take the latest revision over a hold published before the correction", () => {
     const records = [
       flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),

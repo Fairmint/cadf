@@ -49,6 +49,12 @@ export interface Series {
   readonly unit: string;
   /** One point per `value_as_of` (a flow: per period), oldest first. */
   readonly points: readonly Point[];
+  /**
+   * Every usable item of the series, each snapshot's included, oldest first:
+   * `points` keeps one per period, so whether a flow's period was already
+   * released (a hold) is read here.
+   */
+  readonly snapshots: readonly CadfItem[];
 }
 
 /** A flow's period as `<start>/<end>`, or null for a point item. */
@@ -206,6 +212,11 @@ export function buildSeries(
     const points = [...byDate.entries()]
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([, candidates]) => standing(candidates));
+    const snapshots = [...byDate.values()]
+      .flat()
+      .filter((p) => p.effective)
+      .map((p) => p.item)
+      .sort((a, b) => Date.parse(a.as_of) - Date.parse(b.as_of));
     // The name comes from a usable copy: a failed one may have been tampered with.
     const first = (points.find((p) => p.effective) ?? points[0]).item;
     const fetched = methodologies.get(first.evidence.methodology);
@@ -224,6 +235,7 @@ export function buildSeries(
       description: info.description,
       unit,
       points,
+      snapshots,
     };
   });
   const shared = (s: { name: string }) => series.filter((o) => o.name === s.name).length > 1;
@@ -249,10 +261,7 @@ export function buildSeries(
 export function heldLine(series: Series, feedLatest: string | undefined): string | null {
   const latest = series.points.filter((p) => p.effective).at(-1)?.item;
   if (!latest) return null;
-  const held = heldState(
-    latest,
-    series.points.map((p) => p.item),
-  ).held;
+  const held = heldState(latest, series.snapshots).held;
   const stale = feedLatest !== undefined && dateOf(latest.as_of) < dateOf(feedLatest);
   if (series.kind === "flow") {
     const state = held === null ? " · held state unknown" : held ? " · held" : "";
