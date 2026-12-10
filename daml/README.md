@@ -167,7 +167,7 @@ CI rebuilds the DAR on every push and fails unless its SHA-256 and package id ar
 | 0.2.0 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
 | 0.3.0 | `cadf-declaration-0.3.0.dar` | `190fcf59f6a62c13eb3607e4b355b381f7fe363709a2cb8de26e91007939b70b` | `61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7` |
 | 0.4.0 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
-| 0.5.0 | `cadf-declaration-0.5.0.dar` | `0000000000000000000000000000000000000000000000000000000000000000` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
+| 0.5.0 | `cadf-declaration-0.5.0.dar` | `24081cd064ee7ae0d2d8c04b743e474e2e1548120d64442a8f2d7630969b5f97` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
 
 0.2.0 adds `CadfDeclaration_Check` and upgrades 0.1.0: fields and `ensure` are unchanged.
 

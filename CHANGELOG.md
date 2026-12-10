@@ -14,9 +14,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 ## 0.11.0
 
 Not backward compatible: **cadf-declaration 0.5.0** makes a feed's log a strict chain, and
-observer changes become their own step. Release this only once 0.5.0's SHA-256 and package id
-are recorded (daml/README.md, SPEC section 15) and its entry is in `DECLARATION_RELEASES`: until
-then the code pins 0.4.0 while the docs describe 0.5.0.
+observer changes become their own step. The publisher pins 0.5.0 (package id `2c451fa9…`):
+vet it on the publisher's and every observer's participant before upgrading.
 
 ### Contract (cadf-declaration 0.5.0, ENG-3491)
 
