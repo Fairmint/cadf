@@ -11,6 +11,19 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+### CNS discovery (ENG-3394)
+
+- New `discoverByCns(name, scanUrl, options)` and `lookupCnsEntry` (consumer): resolve a CNS (ANS)
+  name through a Scan API (`/v0/ans-entries/by-name/<name>`), take the entry's `url` as the
+  discovery URL and refuse a discovery document whose publisher is not the entry's owner (or whose
+  `publisher.cns_name` differs from the name). Expired entries and non-`https` urls are refused.
+- `cadf validate --cns <name> --scan-url <url>` (and `validateFeed({ cns })`; `baseUrl` is now
+  optional, exactly one of the two) starts from a CNS name and adds the owner check to `discovery`.
+- SPEC 9.1 names the CNS field (`url` holds the discovery URL) and how a consumer resolves it;
+  section 16 now says the host is bound to the party when the consumer starts from a CNS name.
+- docs: how a publisher creates the CNS entry (publishing.md) and how a consumer starts from one
+  (consuming.md).
+
 ## 0.11.0
 
 Not backward compatible: **cadf-declaration 0.5.0** makes a feed's log a strict chain, and

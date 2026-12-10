@@ -1,0 +1,134 @@
+/** CNS discovery (SPEC.md 9.1) against a fake Scan answer and the fake publisher. */
+import { describe, expect, it } from "vitest";
+import {
+  ConsumerError,
+  discoverByCns,
+  type FetchLike,
+  lookupCnsEntry,
+} from "../../src/consumer/index.js";
+import { BASE, fakePublisher } from "./publisher.js";
+
+const SCAN = "https://scan.example.net/api/scan";
+const NAME = "example-registry.unverified.cns";
+const PARTY = "example-publisher::1220<namespace>";
+const DISCOVERY_URL = `${BASE}/.well-known/canton-asset-feed.json`;
+
+function scanEntry(entry: Record<string, unknown> = {}) {
+  return {
+    entry: {
+      contract_id: "00abc",
+      user: PARTY,
+      name: NAME,
+      url: DISCOVERY_URL,
+      description: "CADF feeds",
+      expires_at: "2099-01-01T00:00:00Z",
+      ...entry,
+    },
+  };
+}
+
+interface Answer {
+  status: number;
+  body: unknown;
+}
+
+/** The fake publisher, plus a Scan that gives `answer` for any request to it. */
+function withScan(
+  answer: Answer,
+  requested: string[] = [],
+  publisher = fakePublisher(),
+): FetchLike {
+  return async (url, init) => {
+    if (!url.startsWith("https://scan.example.net")) return publisher.fetch(url, init);
+    requested.push(url);
+    return {
+      status: answer.status,
+      headers: { get: () => null },
+      text: async () => JSON.stringify(answer.body),
+    };
+  };
+}
+
+describe("discoverByCns", () => {
+  it("resolves the name through Scan and returns the entry's discovery document", async () => {
+    const requested: string[] = [];
+    const fetch = withScan({ status: 200, body: scanEntry() }, requested);
+    const found = await discoverByCns(NAME, SCAN, { fetch });
+    expect(requested).toEqual([`${SCAN}/v0/ans-entries/by-name/${NAME}`]);
+    expect(found.url).toBe(DISCOVERY_URL);
+    expect(found.document.publisher.party_id).toBe(PARTY);
+    expect(found.cns).toMatchObject({ name: NAME, party: PARTY, url: DISCOVERY_URL });
+  });
+
+  it("adds /api/scan to a Scan root URL", async () => {
+    const requested: string[] = [];
+    const fetch = withScan({ status: 200, body: scanEntry() }, requested);
+    await discoverByCns(NAME, "https://scan.example.net/", { fetch });
+    expect(requested[0]).toBe(`${SCAN}/v0/ans-entries/by-name/${NAME}`);
+  });
+
+  it("refuses a discovery document of another party than the entry's owner", async () => {
+    const fetch = withScan({ status: 200, body: scanEntry({ user: "someone-else::1220ffff" }) });
+    await expect(discoverByCns(NAME, SCAN, { fetch })).rejects.toThrow(
+      /owned by someone-else::1220ffff/,
+    );
+  });
+
+  it("refuses a document that names another CNS name", async () => {
+    const publisher = fakePublisher();
+    (publisher.model.discovery.publisher as Record<string, unknown>).cns_name = "other.cns";
+    const fetch = withScan({ status: 200, body: scanEntry() }, [], publisher);
+    await expect(discoverByCns(NAME, SCAN, { fetch })).rejects.toThrow(/CNS name other\.cns/);
+  });
+
+  it("accepts a document that names the same CNS name", async () => {
+    const publisher = fakePublisher();
+    (publisher.model.discovery.publisher as Record<string, unknown>).cns_name = NAME;
+    const fetch = withScan({ status: 200, body: scanEntry() }, [], publisher);
+    const found = await discoverByCns(NAME, SCAN, { fetch });
+    expect(found.document.publisher.cns_name).toBe(NAME);
+  });
+});
+
+describe("lookupCnsEntry", () => {
+  const lookup = (answer: Answer, now?: Date) =>
+    lookupCnsEntry(NAME, SCAN, { fetch: withScan(answer), ...(now ? { now } : {}) });
+
+  it("ignores fields it does not use, numbers included", async () => {
+    const entry = await lookup({ status: 200, body: scanEntry({ revision: 7 }) });
+    expect(entry.name).toBe(NAME);
+  });
+
+  it("reads the entry", async () => {
+    expect(await lookup({ status: 200, body: scanEntry() })).toEqual({
+      name: NAME,
+      party: PARTY,
+      url: DISCOVERY_URL,
+      description: "CADF feeds",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+  });
+
+  it.each<[string, Answer, RegExp]>([
+    ["an unknown name", { status: 404, body: { error: "not found" } }, /404/],
+    ["an answer for another name", { status: 200, body: scanEntry({ name: "x.cns" }) }, /not/],
+    ["an entry without a user", { status: 200, body: scanEntry({ user: 1 }) }, /lacks/],
+    ["a body without an entry", { status: 200, body: {} }, /no entry/],
+    ["a plain http url", { status: 200, body: scanEntry({ url: "http://feed.example" }) }, /https/],
+    ["a url that is not a URL", { status: 200, body: scanEntry({ url: "nope" }) }, /not a URL/],
+    [
+      "an expired entry",
+      { status: 200, body: scanEntry({ expires_at: "2020-01-01T00:00:00Z" }) },
+      /expired/,
+    ],
+  ])("refuses %s", async (_, answer, message) => {
+    const failure = await lookup(answer).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(ConsumerError);
+    expect((failure as ConsumerError).message).toMatch(message);
+  });
+
+  it("reads expiry against the given time", async () => {
+    const answer = { status: 200, body: scanEntry({ expires_at: "2030-01-01T00:00:00Z" }) };
+    await expect(lookup(answer, new Date("2031-01-01T00:00:00Z"))).rejects.toThrow(/expired/);
+  });
+});

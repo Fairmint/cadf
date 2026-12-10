@@ -55,6 +55,7 @@ export {
   logConsistencyUrl,
   type RecordedHead,
 } from "../validate/log.js";
+export { type CnsEntry, type CnsOptions, discoverByCns, lookupCnsEntry } from "./cns.js";
 export {
   archiveUrl,
   DISCOVERY_PATH,
