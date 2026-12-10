@@ -526,13 +526,15 @@ creates a copy with the new observers, every other field unchanged,
 publisher that drops one observer and adds another first removes, then
 adds in a later transaction, both before the next declaration: the
 dropped observer sees the removal and nothing after it, not who joins and
-no later declaration. It loses automatic visibility, not the means to
-confirm: like any party, it confirms a snapshot through the active head,
-whose log commits to every snapshot, by explicit disclosure of the head's
-served blob (section 15). What it recorded still matters: only an earlier
-root it kept shows that a later log did not drop or change a snapshot it
-was shown (below). The copy is
-the same snapshot under the same log and adds no entry (section 5.7); the
+no later declaration. It loses automatic visibility, not always the
+means to confirm: while the active head's created-event blob is served
+(always in root mode; in full mode only when all its items are public,
+section 9.4), it confirms a snapshot through that head, whose log
+commits to every snapshot, by explicit disclosure like any party
+(section 15). Otherwise it relies on what it recorded. Either way what
+it recorded matters: only an earlier root it kept shows that a later log
+did not drop or change a snapshot it was shown (below). The copy is the
+same snapshot under the same log and adds no entry (section 5.7); the
 next declaration names it as `previous`. Rebuilding from Canton, a
 declaration whose `history` equals that of the declaration it replaced is
 an observer change. A declaration without a history cannot change
