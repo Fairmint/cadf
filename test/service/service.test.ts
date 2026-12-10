@@ -130,6 +130,13 @@ describe("serviceConfigFromEnv", () => {
     );
   });
 
+  it("refuses a sweep interval the timer cannot hold", () => {
+    expect(serviceConfigFromEnv({ ...base, CADF_SWEEP_MINUTES: "35791" }).sweepMinutes).toBe(35791);
+    expect(() => serviceConfigFromEnv({ ...base, CADF_SWEEP_MINUTES: "43200" })).toThrow(
+      "CADF_SWEEP_MINUTES must be a number of minutes from 1 to 35791",
+    );
+  });
+
   it("is a demo without a ledger, never on mainnet", () => {
     expect(serviceConfigFromEnv(base)).toMatchObject({
       demo: true,

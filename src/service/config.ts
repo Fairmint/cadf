@@ -60,6 +60,8 @@ export interface ServiceConfig {
 const HEX_SEED = /^[0-9a-fA-F]{64}$/;
 
 /** Reads the configuration, or throws one `Error` that lists every problem. */
+const MAX_SWEEP_MINUTES = Math.floor(2_147_483_647 / 60_000);
+
 export function serviceConfigFromEnv(env: Env): ServiceConfig {
   const problems: string[] = [];
   const text = (name: string): string | undefined => env[name]?.trim() || undefined;
@@ -88,8 +90,11 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
   if (!Number.isInteger(port) || port < 0 || port > 65535)
     problems.push(`${SERVICE_ENV.port} must be a port number`);
   const sweepMinutes = Number(text(SERVICE_ENV.sweepMinutes) ?? "60");
-  if (!Number.isFinite(sweepMinutes) || sweepMinutes < 1)
-    problems.push(`${SERVICE_ENV.sweepMinutes} must be a number of minutes, 1 or more`);
+  // setInterval treats a delay above 2^31 - 1 ms (about 24.8 days) as 1 ms.
+  if (!Number.isFinite(sweepMinutes) || sweepMinutes < 1 || sweepMinutes > MAX_SWEEP_MINUTES)
+    problems.push(
+      `${SERVICE_ENV.sweepMinutes} must be a number of minutes from 1 to ${MAX_SWEEP_MINUTES}`,
+    );
 
   const settleSeconds = Number(text(SERVICE_ENV.settleSeconds) ?? String(DEFAULT_SETTLE_SECONDS));
   if (!Number.isFinite(settleSeconds) || settleSeconds < 0)

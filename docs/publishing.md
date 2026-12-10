@@ -133,7 +133,7 @@ carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a
 | `CADF_DISPLAY_NAME`, `CADF_FEED_TITLE` | Names shown in discovery and the Atom feed |
 | `CADF_STATE_DIR` | Where the store and the archive live (default `./cadf-state`) |
 | `CADF_HOST`, `CADF_PORT` | Listen address (default `0.0.0.0:8080`) |
-| `CADF_SWEEP_MINUTES` | Minutes between job runs (default 60) |
+| `CADF_SWEEP_MINUTES` | Minutes between job runs (default 60, at most 35791: about 24.8 days) |
 | `CADF_SETTLE_SECONDS` | How long after publishing a snapshot reaches feed pages (default 120; [`ServingConfig.settleSeconds`](operating.md#routes)) |
 | `CADF_CORS` | `1` to let browsers on any origin read the feed |
 
