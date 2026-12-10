@@ -127,6 +127,11 @@ describe("lookupCnsEntry", () => {
     expect((failure as ConsumerError).message).toMatch(message);
   });
 
+  it("reads an entry that never expires (Scan sends expires_at null)", async () => {
+    const entry = await lookup({ status: 200, body: scanEntry({ expires_at: null }) });
+    expect(entry.expiresAt).toBeUndefined();
+  });
+
   it("reads expiry against the given time", async () => {
     const answer = { status: 200, body: scanEntry({ expires_at: "2030-01-01T00:00:00Z" }) };
     await expect(lookup(answer, new Date("2031-01-01T00:00:00Z"))).rejects.toThrow(/expired/);

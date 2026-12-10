@@ -84,6 +84,7 @@ describe("cadf validate --cns usage", () => {
     ["--scan-url without --cns", ["validate", BASE_URL, "--scan-url", SCAN]],
     ["both a base URL and --cns", ["validate", BASE_URL, "--cns", NAME, "--scan-url", SCAN]],
     ["an empty --cns", ["validate", "--cns", "", "--scan-url", SCAN]],
+    ["an empty --scan-url", ["validate", "--cns", NAME, "--scan-url", ""]],
   ])("exits 2 for %s", async (_, argv) => {
     const { code, stderr } = await usage(argv);
     expect(code).toBe(2);

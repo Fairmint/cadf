@@ -143,7 +143,10 @@ export async function main(
     out.stderr(`${USAGE}\n`);
     return 2;
   }
-  if (byCns !== (values["scan-url"] !== undefined) || (byCns && !values.cns)) {
+  if (
+    byCns !== (values["scan-url"] !== undefined) ||
+    (byCns && (!values.cns || !values["scan-url"]))
+  ) {
     out.stderr(`--cns <name> and --scan-url <url> go together, in place of <base-url>\n${USAGE}\n`);
     return 2;
   }

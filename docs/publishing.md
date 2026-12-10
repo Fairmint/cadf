@@ -66,10 +66,11 @@ entry has to host that party as its wallet user, because the party that pays for
 Creating the entry writes to the ledger and spends Canton Coin, so run it once the feed passes
 `cadf validate` and the party and the URL are final. Steps:
 
-1. Pick the name, with the network's suffix (`.unverified.cns` in the stock configuration; the
-   wallet's name-service page shows what the validator expects).
-2. Request the entry from the validator's external API as the wallet user that is the publisher
-   party. `url` must be an `https` URL, which a CADF consumer requires; `description` is free text:
+1. Pick the name. It must end with `.unverified.<ans>`, the DSO's ANS acronym: `.unverified.cns`
+   on the Canton Network.
+2. Request the entry from the validator's ANS API as the wallet user that is the publisher party.
+   `url` must be an `https` URL (a CADF consumer requires it) of at most 255 characters;
+   `description` is free text of at most 140:
 
    ```sh
    curl -sS -X POST "$VALIDATOR_URL/api/validator/v0/entry/create" \
@@ -93,9 +94,9 @@ Creating the entry writes to the ledger and spends Canton Coin, so run it once t
    reference service does not write the name into discovery (`publisher.cns_name`); a publisher
    that does must use the entry's exact name, which a consumer then also checks.
 
-To change the URL later, create a new entry or let the subscription lapse and request it again:
-the entry API has no update. Confirm the current behavior with your validator's version before
-relying on this, and check the `name` and `url` length limits in `ans-rules` before the request.
+The validator's ANS API only creates and lists entries; it cannot change an entry's `url`. To move
+the feed, keep the old URL serving (or redirecting) until the entry lapses and request it again, or
+request a new name.
 
 ## Docker
 

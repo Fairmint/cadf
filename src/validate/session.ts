@@ -175,7 +175,9 @@ export class Session {
       this.r.fail(
         check,
         url,
-        `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
+        opts.numbers
+          ? `not a JSON document: ${errorText(e)}`
+          : `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
       );
       return null;
     }

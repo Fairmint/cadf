@@ -148,7 +148,9 @@ export async function getJson(
     return { value: parseStrictJson(text, numbers ? { numbers } : {}), response };
   } catch (e) {
     throw new ConsumerError(
-      `${url} is not a CADF JSON document (no duplicate members, no numbers): ${errorText(e)}`,
+      numbers
+        ? `${url} is not a JSON document: ${errorText(e)}`
+        : `${url} is not a CADF JSON document (no duplicate members, no numbers): ${errorText(e)}`,
       url,
       response.status,
     );
