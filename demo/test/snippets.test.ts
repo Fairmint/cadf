@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import flowsSource from "../examples/flows.mjs?raw";
 import quickstartSource from "../examples/quickstart.mjs?raw";
 import {
   browserSnippet,
@@ -7,6 +8,7 @@ import {
   cliCommands,
   dailyJob,
   fill,
+  flows,
   httpRecipe,
   quickstart,
   shellQuote,
@@ -17,7 +19,7 @@ const README = readFileSync(new URL("../../README.md", import.meta.url), "utf8")
 
 describe("snippets", () => {
   it("fills every example with the picked feed", () => {
-    for (const snippet of [quickstart, dailyJob, browserSnippet, cantonLedger]) {
+    for (const snippet of [quickstart, flows, dailyJob, browserSnippet, cantonLedger]) {
       const code = snippet("https://publisher.example/cadf", "its-feed");
       expect(code).toContain('"https://publisher.example/cadf";');
       expect(code).toContain('"its-feed";');
@@ -76,5 +78,9 @@ describe("snippets", () => {
   it("the README's and the consuming guide's quickstart is the Code tab's quickstart", () => {
     expect(GUIDE).toContain(`\`\`\`js\n${quickstartSource}\`\`\``);
     expect(README).toContain(`\`\`\`js\n${quickstartSource}\`\`\``);
+  });
+
+  it("the consuming guide's flows example is the Code tab's flows example", () => {
+    expect(GUIDE).toContain(`\`\`\`js\n${flowsSource}\`\`\``);
   });
 });

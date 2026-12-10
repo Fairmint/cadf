@@ -92,6 +92,10 @@ describe("discover", () => {
       [text.replace('"network":"devnet"', '"network":"devnet","network":"mainnet"'), /duplicate/],
       [text.replace('"observer_parties":[]', '"observer_parties":[],"x":1'), /no numbers/],
       [text.replace('"network":"devnet"', '"network":"elsewhere"'), /valid discovery/],
+      [
+        text.replace('"spec_version":"0.3"', '"spec_version":"0.2"'),
+        /serves spec_version 0\.2; this consumer reads 0\.3/,
+      ],
     ] as const) {
       publisher.model.raw.set(path, body);
       await expect(discover(BASE, { fetch: publisher.fetch })).rejects.toThrow(pattern);

@@ -24,8 +24,15 @@ const FEED_ID = "example-equity";
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
 while (!(await feed.sync()).complete);
 // The newest verified value of each metric; an item that failed a check is never here.
+// A flow's value is the amount over its period, which a held flow repeats: print the period.
 console.table(
-  feed.latest().map((i) => ({ metric: i.metric, value: i.value, unit: i.unit, as_of: i.as_of })),
+  feed.latest().map((i) => ({
+    metric: i.metric,
+    value: i.value,
+    unit: i.unit,
+    period: i.period_start && `${i.period_start}/${i.period_end}`,
+    as_of: i.as_of,
+  })),
 );
 ```
 
@@ -37,7 +44,8 @@ daily cron job, and [`demo/examples/browser.mjs`](../demo/examples/browser.mjs) 
 `localStorage`; the [demo site](https://fairmint.github.io/cadf/)'s Code tab shows them filled in for any feed.
 
 A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so retrying
-is safe. Overlapping `sync()` calls run one after another.
+is safe. A publisher on another spec version is refused at discovery with a message that names
+both versions (`serves spec_version 0.2; this consumer reads 0.3`). Overlapping `sync()` calls run one after another.
 
 Discovery is read again on every sync, which costs one request: a publisher adds a key when it
 rotates, and items signed with the new key fail against a discovery document read before. If you
@@ -129,25 +137,44 @@ distinct periods ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). On a day its ru
 the snapshot repeats the last period under a new `item_id` (a hold), so **never sum a flow by
 `as_of`**: a held period would count once per day. Read it by period:
 
-<!-- prelude
-import { followFeed } from "@fairmint/cadf";
-declare const feed: ReturnType<typeof followFeed>;
--->
-```ts
-import { flowPeriods, seriesOf, sumFlow } from "@fairmint/cadf";
+```js
+// npm install @fairmint/cadf, then: node flows.mjs
+import { flowPeriods, followFeed, seriesOf, sumFlow } from "@fairmint/cadf";
 
+const BASE_URL = "https://feed.example.com";
+const FEED_ID = "example-equity";
+
+const feed = followFeed(BASE_URL, { feedId: FEED_ID });
+while (!(await feed.sync()).complete);
+// A flow is an amount over its period. A hold repeats a period under a new item_id, so never
+// add a flow by as_of: read each distinct period once, at its latest revision (SPEC 9.6).
 for (const items of seriesOf(feed.items()).values()) {
-  if (items[0]?.period_start === undefined) continue; // a point
-  // One amount per distinct period (its latest revision held), oldest first.
-  for (const p of flowPeriods(items)) console.log(p.period_start, p.period_end, p.value);
-  // The amount over a range of whole periods; throws when the range splits a period
-  // or covers time no released period covers (before the series, a gap, not yet released).
-  console.log(sumFlow(items, "2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z"));
+  if (items[0].period_start === undefined) continue; // a point: a level, never added up
+  const periods = flowPeriods(items); // oldest first
+  for (const p of periods) console.log(p.item.metric, `${p.period_start}/${p.period_end}`, p.value);
+  // The amount over whole periods, here all of them. sumFlow throws when the range splits a
+  // period or covers time no verified period covers: a period not yet released, or one whose
+  // only copy did not verify, which leaves a gap.
+  const from = periods[0].period_start;
+  const to = periods[periods.length - 1].period_end;
+  let total;
+  try {
+    total = sumFlow(items, from, to);
+  } catch (e) {
+    total = `unavailable: ${e instanceof Error ? e.message : e}`;
+  }
+  console.log(items[0].metric, `${from}/${to}`, "total", total);
 }
 ```
 
-A series' periods are contiguous from its first `period_start` to its last `period_end`. Before
-the first there is no data, not zero; after the last, the time is not yet released.
+This is [`demo/examples/flows.mjs`](../demo/examples/flows.mjs), the demo's Code tab "Flows" option.
+Any range of whole periods works the same, for example a week:
+`sumFlow(items, "2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z")`.
+
+A series' periods are published contiguous from its first `period_start` to its last
+`period_end`. Before the first there is no data, not zero; after the last, the time is not yet
+released. A period whose only copy did not verify, or is conflicted, leaves a gap in what the reader
+holds, and `sumFlow` refuses a range across it.
 
 ## Writing to a file or a warehouse
 

@@ -1,4 +1,4 @@
-import type { ArchiveDocument } from "@fairmint/cadf/consumer";
+import type { ArchiveDocument, CadfItem } from "@fairmint/cadf/consumer";
 import { AreaChart, BarChart } from "@mantine/charts";
 import {
   Accordion,
@@ -66,15 +66,17 @@ function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
 /** Everything about one value: its release and checks, its anchor and the item as served. */
 function PointDetails({
   point,
+  seriesItems,
   declarations,
   onShowLedgerCode,
 }: {
   point: Point;
+  seriesItems: readonly CadfItem[];
   declarations: ReadonlyMap<string, Declaration>;
   onShowLedgerCode: () => void;
 }) {
   const { item } = point;
-  const held = heldState(item);
+  const held = heldState(item, seriesItems);
   const anchor = item.evidence.anchor;
   const declaration = anchor ? declarations.get(anchor.contract_id) : undefined;
   const dims = dimensionsLabel(item.dimensions);
@@ -341,6 +343,7 @@ export function MetricDetail({
             </Text>
             <PointDetails
               point={point}
+              seriesItems={series?.snapshots ?? []}
               declarations={declarations}
               onShowLedgerCode={onShowLedgerCode}
             />

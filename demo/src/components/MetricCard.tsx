@@ -1,7 +1,7 @@
 import { Sparkline } from "@mantine/charts";
 import { Box, Card, Text } from "@mantine/core";
 import { formatValue, valueDate } from "../lib/format";
-import { heldLine, type Series } from "../lib/series";
+import { heldLine, type Series, sparklineValues } from "../lib/series";
 
 /**
  * One metric at a glance: its latest usable value and its history. Click for the details.
@@ -26,6 +26,7 @@ export function MetricCard({
         ? `${failed.length} ${series.kind === "flow" ? "periods" : "dates"} not verified`
         : null;
   const line = [dateLine, notVerified].filter(Boolean);
+  const spark = sparklineValues(series);
   return (
     <Card
       withBorder
@@ -46,15 +47,7 @@ export function MetricCard({
         </Text>
       ) : null}
       <Box mt="auto" pt="md">
-        {series.points.length > 1 ? (
-          <Sparkline
-            h={48}
-            connectNulls={false}
-            data={series.points.map((p) => (p.effective ? Number(p.item.value) : null))}
-          />
-        ) : (
-          <Box h={48} />
-        )}
+        {spark.length > 1 ? <Sparkline h={48} connectNulls={false} data={spark} /> : <Box h={48} />}
       </Box>
     </Card>
   );

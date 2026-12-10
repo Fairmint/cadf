@@ -40,8 +40,46 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
   return { tone: "ok", count: session.effectiveIds().size };
 }
 
+const SERVED_VERSION = /serves spec_version (\S+); this consumer reads (\S+)/;
+const PINNED_VERSION = /\$\.spec_version must equal "([^"]+)"/;
+
+/** Dotted numeric versions compared part by part; null when either is not one. */
+function compareVersions(a: string, b: string): number | null {
+  if (!/^\d+(\.\d+)*$/.test(a) || !/^\d+(\.\d+)*$/.test(b)) return null;
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** The version mismatch that stopped a step, in words; null when that is not the cause. */
+export function versionMismatch(step: Step): string | null {
+  const text = [step.summary, ...step.details].join("\n");
+  const served = SERVED_VERSION.exec(text);
+  if (served) {
+    const [, feed, reader] = served;
+    const order = compareVersions(feed, reader);
+    const who =
+      order === null
+        ? ""
+        : order < 0
+          ? ", so the publisher must upgrade first"
+          : ", so this page must upgrade first";
+    return `The feed serves CADF spec version ${feed} and this page reads ${reader}: a reader checks only its own version${who}.`;
+  }
+  const pinned = PINNED_VERSION.exec(text);
+  return pinned
+    ? `The feed serves a document of another CADF spec version and this page reads ${pinned[1]}.`
+    : null;
+}
+
 /** What to do about the step that stopped a run, in one sentence. */
 export function failureAdvice(step: Step, customUrl: boolean): string {
+  const version = versionMismatch(step);
+  if (version) return version;
   // No answer at all: from a custom publisher, most often a cross-origin refusal.
   if (step.id === "discovery" && customUrl && step.requests.some((r) => r.status === null))
     return "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS).";

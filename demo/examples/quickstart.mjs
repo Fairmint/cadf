@@ -9,6 +9,13 @@ const FEED_ID = "example-equity";
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
 while (!(await feed.sync()).complete);
 // The newest verified value of each metric; an item that failed a check is never here.
+// A flow's value is the amount over its period, which a held flow repeats: print the period.
 console.table(
-  feed.latest().map((i) => ({ metric: i.metric, value: i.value, unit: i.unit, as_of: i.as_of })),
+  feed.latest().map((i) => ({
+    metric: i.metric,
+    value: i.value,
+    unit: i.unit,
+    period: i.period_start && `${i.period_start}/${i.period_end}`,
+    as_of: i.as_of,
+  })),
 );

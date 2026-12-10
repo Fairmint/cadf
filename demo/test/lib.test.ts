@@ -24,7 +24,13 @@ import {
   shorten,
   valueDate,
 } from "../src/lib/format";
-import { buildSeries, flowBars, heldLine, zeroBasedDomain } from "../src/lib/series";
+import {
+  buildSeries,
+  flowBars,
+  heldLine,
+  sparklineValues,
+  zeroBasedDomain,
+} from "../src/lib/series";
 import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
@@ -119,6 +125,7 @@ describe("format", () => {
     ).toBe(false);
     const held = heldState(
       item({
+        as_of: "2026-12-30T23:59:59Z",
         suppression: "quarter_start; round_down-100",
         release: {
           schedule: "quarter_start",
@@ -137,6 +144,68 @@ describe("format", () => {
     );
     expect(frozen.reason).toContain("Frozen");
     expect(frozen.nextRelease).toContain("frozen");
+  });
+
+  it("names the reason a flow is held, with the date formatted (SPEC 4.4)", () => {
+    const flow = (suppression: string, value_as_of: string): CadfItem => ({
+      ...item({ as_of: "2026-12-10T23:59:59Z", suppression, release: { value_as_of } }),
+      period_start: `${value_as_of}T00:00:00Z`,
+      period_end: "2026-12-08T00:00:00Z",
+    });
+    const gated = heldState(flow("daily; min_contributors-2", "2026-12-07"));
+    expect(gated.held).toBe(true);
+    expect(gated.reason).toBe(
+      "Held by its minimum of 2 contributors: a period is released only when at least 2 have a non-zero amount in it. Not released since Dec 7, 2026",
+    );
+    expect(heldState(flow("daily; lag_days-1; freeze", "2026-12-07")).reason).toBe(
+      "Frozen by the publisher at the value as of Dec 7, 2026",
+    );
+    // A raised lag: the value date (Dec 10 - 5) is before the last period's last day.
+    const raised = heldState(flow("daily; lag_days-5", "2026-12-07"));
+    expect(raised.held).toBe(true);
+    expect(raised.reason).toContain(
+      "a lag of 5 days puts this snapshot's value date at Dec 5, 2026",
+    );
+    // Nothing the item says explains it: no schedule is blamed.
+    expect(heldState(flow("daily", "2026-12-07")).reason).toBe(
+      "Not released since Dec 7, 2026 (release rule: daily)",
+    );
+    // Released for this snapshot's value date, and no earlier snapshot carried the period.
+    const released = flow("daily; lag_days-3", "2026-12-07");
+    expect(heldState(released, [released]).held).toBe(false);
+  });
+
+  it("holds a flow whose lag was raised by exactly the time since its release (SPEC 4.4, E = P)", () => {
+    // Lag 0 released [Dec 9, Dec 10) on the snapshot for Dec 9. A raise to lag 1
+    // makes the snapshot for Dec 10 value Dec 9 again: E is not after P, so a hold.
+    const flow = (released_at: string): CadfItem => ({
+      ...item({
+        as_of: "2026-12-10T23:59:59Z",
+        suppression: "daily; lag_days-1",
+        release: { value_as_of: "2026-12-09", released_at },
+      }),
+      period_start: "2026-12-09T00:00:00Z",
+      period_end: "2026-12-10T00:00:00Z",
+    });
+    const held = heldState(flow("2026-12-10T00:31:10Z"));
+    expect(held.held).toBe(true);
+    expect(held.reason).toContain("a lag of 1 day puts this snapshot's value date at Dec 9, 2026");
+    // Released after the cutoff: a release on this snapshot, or a catch-up run that
+    // published the Dec 9 snapshot late. The series' earlier snapshots decide.
+    const late = flow("2026-12-11T00:31:10Z");
+    expect(heldState(late).held).toBeNull();
+    expect(heldState(late, [late]).held).toBe(false);
+    // Catch-up: the Dec 9 snapshot, published on Dec 11, already carried [Dec 9, Dec 10).
+    const dec9 = {
+      ...late,
+      as_of: "2026-12-09T23:59:59Z",
+      privacy: { ...late.privacy, suppression: "daily" },
+    };
+    const repeated = heldState(late, [dec9, late]);
+    expect(repeated.held).toBe(true);
+    expect(repeated.reason).toContain(
+      "a lag of 1 day puts this snapshot's value date at Dec 9, 2026",
+    );
   });
 
   it("names metrics from the methodology, without repeating the name", () => {
@@ -504,6 +573,27 @@ describe("flows (SPEC 9.6)", () => {
     expect(heldLine(released, "2026-12-04T23:59:59Z")).toBe("Dec 2 – Dec 4, 2026");
   });
 
+  it("hold a period a catch-up run released earlier, though the newest snapshot stands for it", () => {
+    // A catch-up run on Dec 11 publishes the Dec 9 snapshot (lag 0, releasing
+    // [Dec 9, Dec 10)) and the Dec 10 one (lag raised to 1, repeating it).
+    const late = "2026-12-11T00:31:10Z";
+    const records = [
+      flowRecord("2026-12-09", "2026-12-09", "2026-12-10", "5", 1, late),
+      flowRecord("2026-12-10", "2026-12-09", "2026-12-10", "5", 1, late),
+    ];
+    const raised = records[1]?.verification.item;
+    if (!raised) throw new Error("no item");
+    raised.privacy = { ...raised.privacy, suppression: "daily; lag_days-1" };
+    const [series] = buildSeries(records, ids(records), methodologies);
+    if (!series) throw new Error("no series");
+    expect(series.points.map((p) => p.item.as_of)).toEqual(["2026-12-10T23:59:59Z"]);
+    expect(series.snapshots.map((i) => i.as_of)).toEqual([
+      "2026-12-09T23:59:59Z",
+      "2026-12-10T23:59:59Z",
+    ]);
+    expect(heldLine(series, "2026-12-10T23:59:59Z")).toBe("Dec 9, 2026 · held");
+  });
+
   it("take the latest revision over a hold published before the correction", () => {
     const records = [
       flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),
@@ -533,6 +623,8 @@ describe("flows (SPEC 9.6)", () => {
     ]);
     // Every day of a period carries its exact value, so its tooltip shows it.
     expect(rows[3]?.exact).toBe("9");
+    // The card's sparkline spans the same days: a plateau over the period, not a spike.
+    expect(series ? sparklineValues(series) : []).toEqual([3, 9, 9, 9, null, 1]);
   });
 
   it("draw one bar per period when periods overlap, and no value for one that cannot be used", () => {
@@ -599,6 +691,33 @@ describe("failureAdvice", () => {
     expect(failureAdvice(step("poll", 200, null), true)).toContain("did not answer");
     expect(failureAdvice(step("discovery", 429), true)).toContain("did not answer");
     expect(failureAdvice(step("poll", 408), false)).toContain("did not answer");
+  });
+
+  it("names a spec version mismatch", () => {
+    const older = {
+      ...step("discovery", 200),
+      summary:
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.3",
+    };
+    expect(failureAdvice(older, true)).toBe(
+      "The feed serves CADF spec version 0.2 and this page reads 0.3: a reader checks only its own version, so the publisher must upgrade first.",
+    );
+    const newer = {
+      ...step("discovery", 200),
+      summary:
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.10; this consumer reads 0.3",
+    };
+    expect(failureAdvice(newer, true)).toBe(
+      "The feed serves CADF spec version 0.10 and this page reads 0.3: a reader checks only its own version, so this page must upgrade first.",
+    );
+    const odd = { ...older, summary: "x serves spec_version draft; this consumer reads 0.3" };
+    expect(failureAdvice(odd, true)).toBe(
+      "The feed serves CADF spec version draft and this page reads 0.3: a reader checks only its own version.",
+    );
+    const page = { ...step("poll", 200), details: ['$.spec_version must equal "0.3"'] };
+    expect(failureAdvice(page, false)).toContain(
+      "another CADF spec version and this page reads 0.3",
+    );
   });
 });
 

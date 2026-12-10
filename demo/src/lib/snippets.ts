@@ -6,6 +6,7 @@
 import browserSource from "../../examples/browser.mjs?raw";
 import consumerSource from "../../examples/cadf-consumer.mjs?raw";
 import cantonLedgerSource from "../../examples/canton-ledger.mjs?raw";
+import flowsSource from "../../examples/flows.mjs?raw";
 import quickstartSource from "../../examples/quickstart.mjs?raw";
 
 /** The values the example files carry: the specification's example publisher. */
@@ -33,6 +34,8 @@ export function fill(source: string, baseUrl: string, feedId: string | null): st
 
 export const quickstart = (baseUrl: string, feedId: string | null) =>
   fill(quickstartSource, baseUrl, feedId);
+
+export const flows = (baseUrl: string, feedId: string | null) => fill(flowsSource, baseUrl, feedId);
 
 export const dailyJob = (baseUrl: string, feedId: string | null) =>
   fill(consumerSource, baseUrl, feedId);
