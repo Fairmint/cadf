@@ -63,21 +63,17 @@ jobs:
         run: bun run build
 
       # Each schema's $id names its URL on this site, so the published ids resolve.
-      # A deploy replaces the site, so earlier versions are republished from the
-      # commit that last published them: their URLs never stop resolving.
+      # A deploy replaces the site, so earlier versions are republished from
+      # releases/schema: their URLs never stop resolving.
       - name: Publish the JSON Schemas
         run: |
           mkdir -p demo/dist/schema/0.3
           cp spec/schema/*.schema.json demo/dist/schema/0.3/
-          publish() {
-            git fetch --quiet --depth=1 origin "$2"
-            mkdir -p "demo/dist/schema/$1"
-            for f in $(git ls-tree --name-only "$2" spec/schema/ | grep '\.schema\.json$'); do
-              git show "$2:$f" > "demo/dist/schema/$1/$(basename "$f")"
-            done
-          }
-          publish 0.1 419b9f1812e3ead96f920a409d7db918608bd0a7
-          publish 0.2 d428c760680b7f20fd75e4631a0395a5ec00f8c9
+          for dir in releases/schema/*/; do
+            version="$(basename "$dir")"
+            mkdir -p "demo/dist/schema/$version"
+            cp "$dir"*.schema.json "demo/dist/schema/$version/"
+          done
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
