@@ -205,5 +205,8 @@ describe("csvFileSink", () => {
     const path = join(dir, "old.csv");
     await writeFile(path, "item_id,value\r\n");
     await expect(csvFileSink(path)).rejects.toThrow(/header is not the CADF item columns/);
+    await writeFile(path, "item_id,value");
+    await expect(csvFileSink(path)).rejects.toThrow(/header is not the CADF item columns/);
+    expect(await readFile(path, "utf8")).toBe("item_id,value");
   });
 });

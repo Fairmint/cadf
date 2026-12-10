@@ -139,6 +139,9 @@ export async function csvFileSink(path: string): Promise<ItemSink> {
   const [header, ...rows] = records;
   if (header !== undefined && header.join(",") !== ITEM_CSV_COLUMNS.join(","))
     throw new Error(`${path}: the header is not the CADF item columns`);
+  // With no complete header, the only tail a crashed write leaves is part of ours.
+  if (header === undefined && !itemCsvHeader().startsWith(text))
+    throw new Error(`${path}: the header is not the CADF item columns`);
   // A row reserves its id only with one cell per column and an id, so a stub row
   // cannot make the sink skip the real item. The count is of records, header first.
   for (const [n, row] of rows.entries())
