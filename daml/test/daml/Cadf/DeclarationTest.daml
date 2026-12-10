@@ -428,9 +428,8 @@ testOneSuccessor = forA_ [(a, b) | a <- [Advance, Extend], b <- [Advance, Extend
   again <- submit publisher do createCmd (firstInLog publisher [])
   let nextOfAgain = nextInLog publisher [] again 1
       forkOfAgain = nextOfAgain with merkleRoot = rootA
-  submitMustFail publisher do
-    _ <- stepCmd firstStep again nextOfAgain
-    stepCmd secondStep again forkOfAgain
+  submitMustFail publisher $
+    stepCmd firstStep again nextOfAgain *> stepCmd secondStep again forkOfAgain
   stillActive <- queryContractId publisher again
   assertMsg "a refused transaction leaves the declaration active" (isSome stillActive)
 
