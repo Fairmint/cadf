@@ -51,6 +51,12 @@ describe("validateFeed from a CNS name", () => {
     const r = await run(withScan(200, { user: "someone-else::1220ffff" }));
     expect(failures(r)).toContainEqual(expect.stringMatching(/owned by someone-else/));
     expect(r.ok).toBe(false);
+    expect(r.heads).toEqual([]);
+  });
+
+  it("records the feed's head when the binding holds", async () => {
+    const r = await run(withScan(200, {}));
+    expect(r.heads.length).toBeGreaterThan(0);
   });
 
   it("fails, and checks nothing else, when Scan has no such entry", async () => {

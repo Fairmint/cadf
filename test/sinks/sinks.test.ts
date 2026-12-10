@@ -145,6 +145,13 @@ describe("jsonlFileSink", () => {
     await expect(jsonlFileSink(path)).rejects.toThrow(/line 1 is not a CADF item/);
   });
 
+  it("refuses a line that is only an item_id, so it reserves no id", async () => {
+    const item = await firstItem();
+    const path = join(dir, "stub.jsonl");
+    await writeFile(path, `${JSON.stringify({ item_id: item.item_id })}\n`);
+    await expect(jsonlFileSink(path)).rejects.toThrow(/line 1 is not a CADF item/);
+  });
+
   it("refuses a file that is not CADF items", async () => {
     const path = join(dir, "other.jsonl");
     await writeFile(path, '{"a":1}\n');
@@ -153,6 +160,16 @@ describe("jsonlFileSink", () => {
 });
 
 describe("csvFileSink", () => {
+  it("refuses a row with too few cells or no id, so it reserves no id", async () => {
+    const item = await firstItem();
+    const short = join(dir, "short.csv");
+    await writeFile(short, `${itemCsvHeader()}${itemCsvRow(item)}${item.item_id}\r\n`);
+    await expect(csvFileSink(short)).rejects.toThrow(/line 3 is not a CADF item/);
+    const blank = join(dir, "blank.csv");
+    await writeFile(blank, itemCsvHeader() + itemCsvRow({ ...item, item_id: "" }));
+    await expect(csvFileSink(blank)).rejects.toThrow(/line 2 is not a CADF item/);
+  });
+
   it("writes the header once and skips items already in the file", async () => {
     const items = await verifiedItems();
     const path = join(dir, "items.csv");

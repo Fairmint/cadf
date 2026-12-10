@@ -1239,6 +1239,33 @@ describe("validateFeed on a feed with a log", () => {
         expect(report.snapshots[0]?.detail).toContain("package not vetted");
       });
 
+      it("anchors a covered snapshot through the log when its own lookup throws (route A)", async () => {
+        const { archive, log, run } = setup();
+        const first = (archive.snapshots[0] as ArchiveSnapshot).declaration.contract_id;
+        const base = ledger(lookups(archive, log), []);
+        const report = await run({
+          ledger: {
+            ...base,
+            readsArchived: true,
+            async fetchDeclaration(contractId, context) {
+              if (contractId === first) throw new Error("connection reset");
+              return base.fetchDeclaration(contractId, context);
+            },
+          },
+        });
+        expect(anchors(report)).toEqual([
+          ["2026-12-31", "1", "anchored", "log"],
+          ["2026-12-31", "2", "anchored", "declaration"],
+        ]);
+        expect(report.findings).toContainEqual(
+          expect.objectContaining({
+            subject: first,
+            status: "fail",
+            message: "ledger lookup failed: connection reset",
+          }),
+        );
+      });
+
       it("anchors a snapshot through its own active declaration when the log lists it active", async () => {
         const { archive, log, run } = setup();
         const first = archive.snapshots[0] as ArchiveSnapshot;

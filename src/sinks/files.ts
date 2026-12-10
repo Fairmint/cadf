@@ -8,6 +8,7 @@ import {
 } from "../consumer/sink.js";
 import { parseStrictJson } from "../core/canonical-json.js";
 import type { CadfItem } from "../core/types.js";
+import { parseDocument } from "../validate/schemas.js";
 
 /** A CSV text as records, and the offset just past the last record that ends in a line break. */
 function parseCsv(text: string): { records: string[][]; end: number } {
@@ -102,7 +103,7 @@ function appender(
  * skipped, so a sync repeated after a crash adds no duplicate; a correction
  * is a new line carrying `replaces`, and the line it corrects stays. A last
  * line without its line break, left by a write that crashed, is cut off.
- * It throws on a file that is not JSONL of CADF items. After a write fails,
+ * It throws on a file with a line that is not a served-schema-valid CADF item. After a write fails,
  * the sink refuses further writes: open a new one to resume. The ids are held
  * in memory, and only one sink at a time may write a file.
  */
@@ -112,12 +113,15 @@ export async function jsonlFileSink(path: string): Promise<ItemSink> {
   const ids = new Set<string>();
   for (const [n, line] of text.slice(0, end).split("\n").entries()) {
     if (line.trim() === "") continue;
-    let id: unknown;
+    // Only a served-schema-valid item may reserve its id, or a stub row would make
+    // the sink skip the real item.
+    let item: CadfItem | undefined;
     try {
-      id = (parseStrictJson(line) as { item_id?: unknown } | null)?.item_id;
+      const parsed = parseDocument("servedItem", parseStrictJson(line));
+      if (parsed.ok) item = parsed.value;
     } catch {}
-    if (typeof id !== "string") throw new Error(`${path}: line ${n + 1} is not a CADF item`);
-    ids.add(id);
+    if (!item) throw new Error(`${path}: line ${n + 1} is not a CADF item`);
+    ids.add(item.item_id);
   }
   await dropTornTail(path, text, end);
   return appender(path, ids, "", itemJsonlLine);
@@ -135,6 +139,11 @@ export async function csvFileSink(path: string): Promise<ItemSink> {
   const [header, ...rows] = records;
   if (header !== undefined && header.join(",") !== ITEM_CSV_COLUMNS.join(","))
     throw new Error(`${path}: the header is not the CADF item columns`);
+  // A row reserves its id only with one cell per column and an id, so a stub row
+  // cannot make the sink skip the real item. The count is of records, header first.
+  for (const [n, row] of rows.entries())
+    if (row.length !== ITEM_CSV_COLUMNS.length || !row[0])
+      throw new Error(`${path}: line ${n + 2} is not a CADF item`);
   await dropTornTail(path, text, end);
   return appender(
     path,

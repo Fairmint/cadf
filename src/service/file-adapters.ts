@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sha256Hex } from "../core/bytes.js";
+import { sha256Hex, utf8 } from "../core/bytes.js";
 import { MemoryStore, type MemoryStoreState } from "../publisher/memory.js";
 import type {
   ArchiveWriter,
@@ -30,9 +30,17 @@ function writeAtomically(file: string, body: string | Uint8Array): void {
  * A `MemoryStore` saved to `<dir>/store.json` after every write and loaded
  * from it on start. A write that returns has been saved, which the publisher
  * relies on: it reserves a log entry before it submits the declaration.
+ *
+ * A write that fails, in the store or in saving it, leaves the state as last
+ * saved: the service retries a failed run on its next sweep, which must not
+ * see a step or observer change that was never saved. Writes run one at a
+ * time, so a rollback never undoes another write that was saved.
  */
 export class FileStore extends MemoryStore {
   private readonly file: string;
+  /** The state as last saved, to roll back to. */
+  private saved: string;
+  private writes: Promise<unknown> = Promise.resolve();
 
   constructor(dir: string) {
     super();
@@ -40,45 +48,52 @@ export class FileStore extends MemoryStore {
     this.file = join(dir, "store.json");
     if (existsSync(this.file))
       this.restore(JSON.parse(readFileSync(this.file, "utf8")) as MemoryStoreState);
+    this.saved = JSON.stringify(this.export());
   }
 
-  private save(): void {
-    writeAtomically(this.file, JSON.stringify(this.export()));
+  private write<T>(change: () => Promise<T>): Promise<T> {
+    const run = this.writes.then(async () => {
+      try {
+        const result = await change();
+        const text = JSON.stringify(this.export());
+        writeAtomically(this.file, text);
+        this.saved = text;
+        return result;
+      } catch (error) {
+        this.restore(JSON.parse(this.saved) as MemoryStoreState);
+        throw error;
+      }
+    });
+    this.writes = run.catch(() => {});
+    return run;
   }
 
-  override async openSnapshot(...args: Parameters<Store["openSnapshot"]>) {
-    const state = await super.openSnapshot(...args);
-    this.save();
-    return state;
+  override openSnapshot(...args: Parameters<Store["openSnapshot"]>) {
+    return this.write(() => super.openSnapshot(...args));
   }
 
-  override async saveStep<S extends StepName>(
+  override saveStep<S extends StepName>(
     key: SnapshotKey,
     step: S,
     output: StepOutputs[S],
   ): Promise<void> {
-    await super.saveStep(key, step, output);
-    this.save();
+    return this.write(() => super.saveStep(key, step, output));
   }
 
-  override async discardCompute(key: SnapshotKey): Promise<void> {
-    await super.discardCompute(key);
-    this.save();
+  override discardCompute(key: SnapshotKey): Promise<void> {
+    return this.write(() => super.discardCompute(key));
   }
 
-  override async appendLog(feedId: string, from: number, keys: readonly SnapshotKey[]) {
-    await super.appendLog(feedId, from, keys);
-    this.save();
+  override appendLog(feedId: string, from: number, keys: readonly SnapshotKey[]) {
+    return this.write(() => super.appendLog(feedId, from, keys));
   }
 
-  override async markArchived(feedId: string, contractIds: readonly string[]) {
-    await super.markArchived(feedId, contractIds);
-    this.save();
+  override markArchived(feedId: string, contractIds: readonly string[]) {
+    return this.write(() => super.markArchived(feedId, contractIds));
   }
 
-  override async saveObserverChange(...args: Parameters<Store["saveObserverChange"]>) {
-    await super.saveObserverChange(...args);
-    this.save();
+  override saveObserverChange(...args: Parameters<Store["saveObserverChange"]>) {
+    return this.write(() => super.saveObserverChange(...args));
   }
 }
 
@@ -92,9 +107,16 @@ export class FileArchive implements ArchiveWriter, ArchiveReader {
     mkdirSync(dir, { recursive: true });
   }
 
-  /** Object keys contain `/`; one flat, encoded file name keeps every object inside `dir`. */
+  /**
+   * Object keys contain `/`; one flat, encoded file name keeps every object
+   * inside `dir`. A name over 200 bytes (a 128-character feed id and
+   * methodology name make 278) would pass the usual 255-byte limit, so it is
+   * named by the key's SHA-256 instead. Short names stay as they were, so
+   * objects already on disk still read back.
+   */
   private path(key: string): string {
-    return join(this.dir, encodeURIComponent(key));
+    const name = encodeURIComponent(key);
+    return join(this.dir, name.length <= 200 ? name : `sha256-${sha256Hex(utf8(key))}`);
   }
 
   async put(key: string, body: Uint8Array, _contentType: string): Promise<{ versionId: string }> {

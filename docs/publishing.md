@@ -142,7 +142,8 @@ The service reads the whole configuration at start and lists every problem at on
 ## What the service keeps, and what it leaves to you
 
 The state directory holds the store (`store.json`, rewritten after every write, so a saved step
-survives a crash) and the archive (one file per object, never overwritten). That fits one instance
+survives a crash, and a write it cannot save is rolled back before the next sweep retries) and the
+archive (one file per object, never overwritten). That fits one instance
 and a feed of years of daily snapshots. A publisher that runs several instances, or wants the
 store in its own database, implements `Store` over it, as the in-memory one models
 ([Operating, "The job"](operating.md#the-job)) and passes it to `runJob` in its own service.

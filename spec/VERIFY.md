@@ -51,8 +51,8 @@ Canton (`snapshots` in `--json`): **anchored** when its own declaration is
 active and matches, or when its entry is in the log of the confirmed head;
 **not anchored** when the declaration is archived, unknown or mismatched
 and no confirmed head's log commits to it; **couldn't check** without
-`--ledger`, or when the ledger check could not tell (a lookup failed, or the
-check package is not vetted).
+`--ledger`, or when the ledger check could not tell (a lookup failed and no
+confirmed head covers it, or the check package is not vetted).
 
 The rest of this page states each check precisely, so that it can be done
 without the reference tool.

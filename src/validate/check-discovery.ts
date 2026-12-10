@@ -48,6 +48,10 @@ export async function resolveCns(
 export function checkCnsBinding(s: Session, entry: CnsEntry, d: DiscoveryDocument): void {
   const problems = cnsBindingProblems(entry, d);
   for (const p of problems) s.r.fail("discovery", `cns:${entry.name}`, p);
+  // `discoverByCns` refuses this document, so no feed of it may record a head (`--state`).
+  if (problems.length > 0)
+    for (const f of d.feeds)
+      s.withholdHead(f.feed_id, `discovery is not bound to CNS ${entry.name}`);
   if (problems.length === 0)
     s.r.pass("discovery", `cns:${entry.name}`, "discovery's publisher is the CNS entry's owner");
 }

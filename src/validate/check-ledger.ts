@@ -195,7 +195,10 @@ async function checkLoggedDeclaration(
   }
   const lookup = await lookUp(s, fetcher, cid, d, entry);
   if (!lookup) {
-    s.anchor(entry, "unchecked", "the ledger lookup failed");
+    // The failure is recorded; a confirmed head whose log holds the entry still anchors it, as
+    // after a `not_found`.
+    if (head.status === "confirmed" && entry.inLog) reportCovered(s, cid, entry, head);
+    else s.anchor(entry, "unchecked", "the ledger lookup failed");
     return;
   }
   if (lookup.status === "uncheckable") {
