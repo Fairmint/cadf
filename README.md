@@ -105,17 +105,86 @@ each handler from your own framework, are in [`docs/operating.md`](docs/operatin
 
 ### Write a metric source
 
-A `MetricSource` turns one day's inputs into a metric value. `@fairmint/cadf/publisher` has the
-parts most sources share:
+A `MetricSource` computes metric values for the publisher. It states the `kinds` it computes, and
+each request is one of them:
+
+- a **point** (`kind: "point"`): the level at `request.cutoff`, the exclusive end of the value date
+  (holders of record at the end of the day). The value echoes the cutoff.
+- a **flow** (`kind: "flow"`): the amount over `request.period`, `[start, end)` on UTC midnights
+  (shares issued during the period). The value echoes the period: `period_start` is its start and
+  `cutoff` its end. Count only what happened inside the period, never a running total, so the
+  amounts of adjacent periods add up ([SPEC 3.3](spec/SPEC.md#33-points-and-flows)).
+
+The publisher refuses a value that does not echo its request, and a methodology that binds a
+metric to a source of another kind.
+
+<!-- prelude
+declare function countHolders(site: string, cutoff: Date): Promise<string>;
+declare function countIssued(from: Date, to: Date): Promise<string>;
+-->
+```ts
+import {
+  cutoffIso,
+  dailySumSource,
+  hashInput,
+  type MetricSource,
+  periodLabel,
+  requiredParam,
+} from "@fairmint/cadf/publisher";
+
+// A point: the level at the cutoff.
+export const holders: MetricSource = {
+  kinds: ["point"],
+  async compute(request) {
+    if (request.kind !== "point") throw new Error("holders computes points");
+    const site = String(requiredParam(request.params, "site", "holders"));
+    const count = await countHolders(site, request.cutoff); // your query here
+    return {
+      metric_key: request.metric_key,
+      cutoff: cutoffIso(request.cutoff),
+      value: count,
+      input_hashes: [hashInput(`holders:${site}`, { count })],
+    };
+  },
+};
+
+// A flow: the amount over [start, end).
+export const issued: MetricSource = {
+  kinds: ["flow"],
+  async compute(request) {
+    if (request.kind !== "flow") throw new Error("issued computes flows");
+    const { start, end } = request.period;
+    const count = await countIssued(start, end); // issued_at >= start and issued_at < end
+    return {
+      metric_key: request.metric_key,
+      cutoff: cutoffIso(end),
+      period_start: cutoffIso(start),
+      value: count,
+      input_hashes: [hashInput(`issuances@${periodLabel(request.period)}`, { count })],
+    };
+  },
+};
+
+// A flow summed from one amount per UTC day: adjacent periods add up by construction.
+export const issuedDaily = dailySumSource(async (_metricKey, date) => {
+  const from = new Date(`${date}T00:00:00Z`);
+  return countIssued(from, new Date(from.getTime() + 86_400_000));
+});
+```
+
+`@fairmint/cadf/publisher` has the parts most sources share:
 
 - strict `source_params` readers (`onlyParams`, `requiredParam`, `enumParam`, `stringListParam`,
   `boundedIntParam`) that refuse unknown or malformed parameters;
-- `hashInput` and `cutoffIso` for the evidence a reviewer checks;
-- `lazySource`, to open a connection on first use;
+- `hashInput`, `cutoffIso` and `periodLabel` for the evidence a reviewer checks; label a flow's
+  inputs `<input>@<start>/<end>`;
+- `dailySumSource`, a flow summed from daily amounts, and `fixtureSource`, a point from a function
+  of the date, for tests and replays;
+- `lazySource(kinds, load)`, to open a connection on first use;
 - `SourceNotReadyError` (the inputs are not there yet: the job retries the day later) and
   `SourceInputMissingError` (they never will be: the run fails and alerts).
 
-The example has a complete source in about 15 lines.
+The example has a complete point source and flow source.
 
 ### Anchor on Canton
 

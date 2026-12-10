@@ -16,6 +16,7 @@ import { ed25519SeedSigner, signingKeyIdFor } from "../core/index.js";
 import { isRecord } from "../internal/util.js";
 import {
   type ArchiveWriter,
+  checkSources,
   type LedgerClient,
   MemoryArchive,
   MemoryLedger,
@@ -83,6 +84,20 @@ async function loadSources(file: string, env: Env): Promise<MetricSourceRegistry
     throw new Error(
       `${file} must export \`sources\` (or a default export): an object of MetricSources, or a function returning one`,
     );
+  const kindless = Object.entries(registry)
+    .filter(([, s]) => {
+      const kinds = (s as { kinds?: unknown }).kinds;
+      return (
+        !Array.isArray(kinds) ||
+        kinds.length === 0 ||
+        kinds.some((k) => k !== "point" && k !== "flow")
+      );
+    })
+    .map(([key]) => key);
+  if (kindless.length > 0)
+    throw new Error(
+      `${file}: every MetricSource states its \`kinds\` ("point", "flow" or both); ${kindless.join(", ")} does not`,
+    );
   return registry as MetricSourceRegistry;
 }
 
@@ -121,6 +136,8 @@ export async function startService(
   );
   if (missing.length > 0)
     throw new Error(`${config.sourcesModule} has no source for source_key ${missing.join(", ")}`);
+  const problems = checkSources(methodology, sources);
+  if (problems.length > 0) throw new Error(`${config.sourcesModule}: ${problems.join("; ")}`);
 
   const seed = config.signingSeed ?? crypto.getRandomValues(new Uint8Array(32));
   const publicKey = await ed25519SeedSigner("", seed).publicKey();

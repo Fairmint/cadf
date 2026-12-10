@@ -28,8 +28,8 @@ describe("ConsumerSession", () => {
     ]);
     expect(updates).toEqual(["discovery", "keys", "poll", "verify", "archive", "store", "cursor"]);
     expect(run.counts).toMatchObject({
-      received: 7,
-      added: 7,
+      received: 8,
+      added: 8,
       replays: 0,
       conflicts: 0,
       failed: 0,
@@ -51,11 +51,11 @@ describe("ConsumerSession", () => {
       "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
-    expect(session.state).toEqual({ cursor: "i7", etag: null });
+    expect(session.state).toEqual({ cursor: "i8", etag: null });
     // The correction replaces the item it corrects.
     expect(session.effectiveIds().has(CORRECTION)).toBe(true);
     expect(session.effectiveIds().has(CORRECTION.replace(/:r2$/, ""))).toBe(false);
-    expect(session.effectiveIds().size).toBe(6);
+    expect(session.effectiveIds().size).toBe(7);
     const cursor = run.steps.find((s) => s.id === "cursor");
     expect(cursor?.details[0]).toContain(cursorKey(BASE, "example-equity"));
   });
@@ -136,12 +136,12 @@ describe("ConsumerSession", () => {
     await session.run("first");
     pub.log.length = 0;
     const again = await session.run("again");
-    expect(pub.log).toContain("/example-equity/feed.json?since=i7");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i8");
     expect(again.counts.received).toBe(0);
     expect(session.state?.etag).toMatch(/^"[0-9a-f]{64}"$/);
     pub.log.length = 0;
     const idle = await session.run("again");
-    expect(pub.log).toContain("/example-equity/feed.json?since=i7 (If-None-Match)");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i8 (If-None-Match)");
     expect(idle.steps.find((s) => s.id === "poll")?.summary).toContain("304");
   });
 
@@ -161,8 +161,8 @@ describe("ConsumerSession", () => {
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     const replay = await session.run("replay");
-    expect(replay.counts).toMatchObject({ received: 7, added: 0, replays: 7, conflicts: 0 });
-    expect(session.records).toHaveLength(7);
+    expect(replay.counts).toMatchObject({ received: 8, added: 0, replays: 8, conflicts: 0 });
+    expect(session.records).toHaveLength(8);
   });
 
   it("keeps a tampered copy of an id beside the verified one, and keeps using the verified one", async () => {
@@ -265,11 +265,16 @@ describe("ConsumerSession", () => {
     for (const s of series) {
       const [point] = s.points;
       expect(s.points).toHaveLength(1);
-      // A held flow keeps the value date of its last release (SPEC 4.4).
-      const valueAsOf = point?.item.period_end === undefined ? "2026-12-31" : "2026-12-18";
+      // A point's value date is the snapshot's day. A flow's is the last day of its period, so a
+      // held flow keeps that of its last release (SPEC 4.4).
+      const end = point?.item.period_end;
+      const valueAsOf =
+        end === undefined
+          ? "2026-12-31"
+          : new Date(Date.parse(end) - 86_400_000).toISOString().slice(0, 10);
       expect(point?.item.release.value_as_of).toBe(valueAsOf);
     }
-    expect(storeStatus(session)).toEqual({ tone: "ok", count: 6 });
+    expect(storeStatus(session)).toEqual({ tone: "ok", count: 7 });
   });
 
   it("does not say verified while the feed serves an item the store cannot take", async () => {
@@ -291,26 +296,26 @@ describe("ConsumerSession", () => {
     pub.model.failPaths.add("/methodology/example-equity-0.1");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const first = await session.run("first");
-    expect(first.counts.failed).toBe(7);
+    expect(first.counts.failed).toBe(8);
     expect(session.effectiveIds().size).toBe(0);
     expect(session.records.every((r) => !r.verification.ok)).toBe(true);
     pub.model.failPaths.clear();
     const again = await session.run("replay");
     expect(again.counts).toMatchObject({
-      received: 7,
+      received: 8,
       added: 0,
-      replays: 7,
+      replays: 8,
       failed: 0,
-      rechecked: 7,
-      upgraded: 7,
+      rechecked: 8,
+      upgraded: 8,
     });
     expect(again.outcome).toBe("ok");
     expect(session.store.pending()).toHaveLength(0);
     const store = again.steps.find((s) => s.id === "store");
-    expect(store?.summary).toContain("re-checked 7 held copies, 7 now verified");
-    expect(store?.details.join("\n")).toContain("re-checked 7 held copies, 7 now verified");
-    expect(session.effectiveIds().size).toBe(6);
-    expect(session.records).toHaveLength(7);
+    expect(store?.summary).toContain("re-checked 8 held copies, 8 now verified");
+    expect(store?.details.join("\n")).toContain("re-checked 8 held copies, 8 now verified");
+    expect(session.effectiveIds().size).toBe(7);
+    expect(session.records).toHaveLength(8);
     for (const r of session.records) {
       expect(r.verification.ok).toBe(true);
       expect(r.archiveProblems).toEqual([]);
@@ -329,9 +334,9 @@ describe("ConsumerSession", () => {
     pub.model.failPaths.clear();
     pub.model.failPaths.add("/example-equity/archive/2026-12-31");
     const again = await session.run("replay");
-    expect(again.counts).toMatchObject({ replays: 7, rechecked: 7, upgraded: 0 });
-    expect(session.store.pending()).toHaveLength(7);
-    expect(session.records).toHaveLength(7);
+    expect(again.counts).toMatchObject({ replays: 8, rechecked: 8, upgraded: 0 });
+    expect(session.store.pending()).toHaveLength(8);
+    expect(session.records).toHaveLength(8);
     for (const r of session.records) {
       // The latest check: the methodology passes now, the archive does not.
       expect(r.verification.ok).toBe(true);
@@ -348,8 +353,8 @@ describe("ConsumerSession", () => {
     await session.run("first");
     const before = session.records.map((r) => r.verification);
     const again = await session.run("replay");
-    expect(again.counts).toMatchObject({ replays: 7, rechecked: 7, upgraded: 0 });
-    expect(session.records).toHaveLength(7);
+    expect(again.counts).toMatchObject({ replays: 8, rechecked: 8, upgraded: 0 });
+    expect(session.records).toHaveLength(8);
     for (const [k, r] of session.records.entries()) {
       // The record holds this run's check, not the first run's.
       expect(r.verification).not.toBe(before[k]);
@@ -363,18 +368,18 @@ describe("ConsumerSession", () => {
     pub.model.failPaths.add("/methodology/example-equity-0.1");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const first = await session.run("first");
-    expect(first.counts.failed).toBe(7);
-    expect(session.store.pending()).toHaveLength(7);
+    expect(first.counts.failed).toBe(8);
+    expect(session.store.pending()).toHaveLength(8);
     expect(session.records.every((r) => !r.verification.ok)).toBe(true);
     // The cursor moved past every item: the next poll receives nothing new.
-    expect(session.state?.cursor).toBe("i7");
+    expect(session.state?.cursor).toBe("i8");
     pub.model.failPaths.clear();
     const again = await session.run("again");
-    expect(again.counts).toMatchObject({ received: 0, added: 0, rechecked: 7, upgraded: 7 });
+    expect(again.counts).toMatchObject({ received: 0, added: 0, rechecked: 8, upgraded: 8 });
     expect(again.outcome).toBe("ok");
     expect(session.store.pending()).toHaveLength(0);
-    expect(session.effectiveIds().size).toBe(6);
-    expect(session.records).toHaveLength(7);
+    expect(session.effectiveIds().size).toBe(7);
+    expect(session.records).toHaveLength(8);
     for (const r of session.records) {
       expect(r.verification.ok).toBe(true);
       expect(r.archiveProblems).toEqual([]);
@@ -384,7 +389,7 @@ describe("ConsumerSession", () => {
     expect(session.methodologyDocs.get(`${BASE}/methodology/example-equity-0.1`)?.ok).toBe(true);
     const verify = again.steps.find((s) => s.id === "verify");
     expect(verify?.status).toBe("ok");
-    expect(verify?.summary).toContain("7 held copies re-checked");
+    expect(verify?.summary).toContain("8 held copies re-checked");
     const archive = again.steps.find((s) => s.id === "archive");
     expect(archive?.status).toBe("ok");
     expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
@@ -392,7 +397,7 @@ describe("ConsumerSession", () => {
       "/example-equity/archive/2026-12-31",
     ]);
     const store = again.steps.find((s) => s.id === "store");
-    expect(store?.summary).toContain("re-checked 7 held copies, 7 now verified");
+    expect(store?.summary).toContain("re-checked 8 held copies, 8 now verified");
     // Nothing left to re-check: a third poll checks no copy again.
     const third = await session.run("again");
     expect(third.counts).toMatchObject({ rechecked: 0, upgraded: 0 });
@@ -404,20 +409,20 @@ describe("ConsumerSession", () => {
     pub.model.failPaths.add("/example-equity/archive/2026-12-31");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const first = await session.run("first");
-    expect(first.counts.failed).toBe(7);
+    expect(first.counts.failed).toBe(8);
     expect(session.effectiveIds().size).toBe(0);
     expect(session.records.every((r) => r.archiveProblems.length > 0)).toBe(true);
     pub.model.failPaths.clear();
     const again = await session.run("again");
-    expect(again.counts).toMatchObject({ received: 0, rechecked: 7, upgraded: 7 });
-    expect(session.effectiveIds().size).toBe(6);
+    expect(again.counts).toMatchObject({ received: 0, rechecked: 8, upgraded: 8 });
+    expect(session.effectiveIds().size).toBe(7);
     for (const r of session.records) {
       expect(r.verification.ok).toBe(true);
       expect(r.archiveProblems).toEqual([]);
     }
     expect(session.archives.get("2026-12-31")?.ok).toBe(true);
     // The page's status reads the records: no archive failure is left on them.
-    expect(storeStatus(session)).toEqual({ tone: "ok", count: 6 });
+    expect(storeStatus(session)).toEqual({ tone: "ok", count: 7 });
   });
 
   it("keeps a held copy unverified, with its latest check, while the fetch still fails", async () => {
@@ -426,13 +431,13 @@ describe("ConsumerSession", () => {
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     const again = await session.run("again");
-    expect(again.counts).toMatchObject({ rechecked: 7, upgraded: 0 });
+    expect(again.counts).toMatchObject({ rechecked: 8, upgraded: 0 });
     expect(again.outcome).toBe("warn");
     const store = again.steps.find((s) => s.id === "store");
     expect(store?.status).toBe("warn");
-    expect(store?.details.join(" ")).toContain("7 still unverified");
-    expect(session.store.pending()).toHaveLength(7);
-    expect(session.records).toHaveLength(7);
+    expect(store?.details.join(" ")).toContain("8 still unverified");
+    expect(session.store.pending()).toHaveLength(8);
+    expect(session.records).toHaveLength(8);
   });
 
   it("names a check that was skipped instead of saying every check passed", async () => {
@@ -463,8 +468,8 @@ describe("ConsumerSession", () => {
       (item) => Object.fromEntries(Object.entries(item).reverse()) as typeof item,
     );
     const again = await session.run("replay");
-    expect(again.counts).toMatchObject({ added: 0, replays: 7, failed: 0 });
-    expect(session.records).toHaveLength(7);
+    expect(again.counts).toMatchObject({ added: 0, replays: 8, failed: 0 });
+    expect(session.records).toHaveLength(8);
     for (const r of session.records) expect(r.verification.ok).toBe(true);
   });
 
@@ -479,14 +484,14 @@ describe("ConsumerSession", () => {
     };
     const session = new ConsumerSession(BASE, null, fetch);
     const run = await session.run("first");
-    expect(run.counts.failed).toBe(7);
+    expect(run.counts.failed).toBe(8);
     expect(session.effectiveIds().size).toBe(0);
     for (const r of session.records)
       expect(r.archiveProblems.some((p) => p.includes("feed_id example-other"))).toBe(true);
     // Every value is still charted, marked as not usable, and the status says how many.
     const series = buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs);
     expect(series.flatMap((s) => s.points).some((p) => p.effective)).toBe(false);
-    expect(storeStatus(session)).toEqual({ tone: "fail", count: 7 });
+    expect(storeStatus(session)).toEqual({ tone: "fail", count: 8 });
   });
 
   it("says the archive was not read, not that it lacks the declaration", async () => {

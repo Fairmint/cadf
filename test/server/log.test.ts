@@ -26,6 +26,7 @@ import type {
   PublicationMode,
 } from "../../src/core/types.js";
 import {
+  dailySumSource,
   datedListSource,
   fixtureSource,
   ManualClock,
@@ -113,7 +114,10 @@ async function historyFeed(args: {
         dated_list: datedListSource,
         "example.valuations": count(1_234_567_890),
         "example.holders": count(4_321),
-        "example.ledger_activity": count(987_654),
+        "example.share_issuances": dailySumSource((_k, date) =>
+          String(1_000 + 10 * Number(date.slice(8, 10))),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store,
       ledger,

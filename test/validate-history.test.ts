@@ -114,7 +114,7 @@ describe("validateFeed on a feed with a log", () => {
     const { log, run } = setup();
     const report = await run();
     expect(report.counts.log.fail).toBe(0);
-    expect(report.counts["item.log"]).toMatchObject({ pass: 7, fail: 0 });
+    expect(report.counts["item.log"]).toMatchObject({ pass: 8, fail: 0 });
     // The log document's ETag, schema and rebuild, the consistency route's schema and
     // proof, then each of the two snapshots.
     expect(report.counts.log.pass).toBe(7);
@@ -823,7 +823,7 @@ describe("validateFeed on a feed with a log", () => {
     const report = await run();
     expect(pages).toEqual(["?start=1"]);
     expect(report.counts.log.fail).toBe(0);
-    expect(report.counts["item.log"]).toMatchObject({ pass: 7, fail: 0 });
+    expect(report.counts["item.log"]).toMatchObject({ pass: 8, fail: 0 });
   });
 
   it("fails a log entry the archive of its date does not serve", async () => {

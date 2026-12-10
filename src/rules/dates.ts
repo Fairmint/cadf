@@ -1,9 +1,9 @@
 /**
  * UTC calendar helpers for snapshot dates (`YYYY-MM-DD`) and release schedules.
  */
-import { DATE_RE } from "../core/types.js";
+import { DATE_RE, PERIOD_BOUNDARY_RE, UINT_RE } from "../core/types.js";
 import { isCalendarDate } from "../internal/time.js";
-import type { Schedule } from "../publisher/types.js";
+import type { Period, PreviousRelease, ReleaseRule, Schedule } from "../publisher/types.js";
 
 const DAY_MS = 86_400_000;
 
@@ -90,4 +90,58 @@ export function nextReleaseDate(schedule: Schedule, date: string): string {
  */
 export function nextReleaseNotBefore(schedule: Schedule, date: string): string {
   return addDays(nextReleaseDate(schedule, date), 1);
+}
+
+/** Lag of a rule in days. */
+export function lagDays(rule: Pick<ReleaseRule, "lag_days">): number {
+  if (!UINT_RE.test(rule.lag_days)) throw new Error("lag_days must be an unsigned integer string");
+  return Number(rule.lag_days);
+}
+
+/** The date of a period boundary (`YYYY-MM-DDT00:00:00Z`), refusing any other instant. */
+function boundaryDate(boundary: string): string {
+  if (!PERIOD_BOUNDARY_RE.test(boundary)) {
+    throw new Error(`not a period boundary (UTC midnight): ${boundary}`);
+  }
+  const date = boundary.slice(0, 10);
+  toEpochDay(date);
+  return date;
+}
+
+/** The period boundary at the start of `date`: `date T00:00:00Z`. */
+function boundaryOf(date: string): string {
+  toEpochDay(date);
+  return `${date}T00:00:00Z`;
+}
+
+/**
+ * The period a flow releases on the snapshot for `date` (SPEC.md 4.4):
+ * `[P, E)`, where E is the end of the value date (`date` minus `lag_days`)
+ * and P is the end of the series' last released period, or `seriesStart`
+ * before its first release. Null when E is not after P: there is nothing new
+ * to release, so the flow is held (or absent before its first release).
+ */
+export function flowPeriod(
+  rule: Pick<ReleaseRule, "lag_days">,
+  seriesStart: string,
+  date: string,
+  previous: Pick<PreviousRelease, "period_end"> | null,
+): Period | null {
+  let start: string;
+  if (previous) {
+    if (previous.period_end === undefined) {
+      throw new Error("the previous release of a flow has no period_end");
+    }
+    start = boundaryDate(previous.period_end);
+  } else {
+    start = seriesStart;
+  }
+  const end = addDays(date, 1 - lagDays(rule));
+  if (daysBetween(start, end) <= 0) return null;
+  return { start: boundaryOf(start), end: boundaryOf(end) };
+}
+
+/** A flow's `release.value_as_of`: the last day its period covers, the end's date minus one. */
+export function periodValueAsOf(period: Period): string {
+  return addDays(boundaryDate(period.end), -1);
 }

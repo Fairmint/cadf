@@ -1,19 +1,21 @@
 /**
  * A kit for writing metric sources.
  *
- * Every source returns the true value at an exclusive cutoff (the start of
- * the day after the value date, UTC) and the hashes of what it read, so a
- * reviewer with record access can recompute the value from the same inputs.
+ * Every source returns the true value it was asked for, a point's level at an
+ * exclusive cutoff (the start of the day after the value date, UTC) or a
+ * flow's amount over a period `[start, end)`, and the hashes of what it read,
+ * so a reviewer with record access can recompute the value from the same
+ * inputs.
  * These helpers read `source_params` strictly, so a typo in the methodology
  * fails loudly, and give the job two error classes to tell a day that is not
  * ready yet from one that can never be computed.
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { type CadfJson, canonicalize } from "../core/canonical-json.js";
-import type { InputHash, MetricSource } from "./types.js";
+import type { MetricKind } from "../core/types.js";
+import type { InputHash, MetricSource, SourceParams } from "./types.js";
 
-/** One source parameter bag, as the methodology file gives it. */
-export type SourceParams = { [key: string]: CadfJson };
+export type { SourceParams } from "./types.js";
 
 /** Hash of an input: SHA-256 over the RFC 8785 canonical JSON of what was read. */
 export function hashInput(input: string, data: CadfJson): InputHash {
@@ -23,6 +25,29 @@ export function hashInput(input: string, data: CadfJson): InputHash {
 /** The cutoff as RFC 3339 UTC with no fractional seconds (`2026-12-02T00:00:00Z`). */
 export function cutoffIso(cutoff: Date): string {
   return `${cutoff.toISOString().slice(0, 19)}Z`;
+}
+
+/**
+ * A flow request's period as an ISO 8601 interval, `<start>/<end>`
+ * (`2026-12-01T00:00:00Z/2026-12-02T00:00:00Z`). Label a flow's inputs
+ * `<input>@<start>/<end>`, so a reviewer sees which period each hash covers.
+ * Refuses a boundary that is not a UTC midnight and an empty or reversed period.
+ */
+export function periodLabel(period: { start: Date; end: Date }): string {
+  const start = cutoffIso(period.start);
+  const end = cutoffIso(period.end);
+  for (const [boundary, at] of [
+    [start, period.start],
+    [end, period.end],
+  ] as const) {
+    if (!boundary.endsWith("T00:00:00Z") || at.getUTCMilliseconds() !== 0) {
+      throw new Error(`period boundary ${at.toISOString()} is not a UTC midnight`);
+    }
+  }
+  if (period.end.getTime() <= period.start.getTime()) {
+    throw new Error(`period ${start}/${end} is empty or reversed`);
+  }
+  return `${start}/${end}`;
 }
 
 /** A string parameter with a fixed set of values; the first is the default when it is absent. */
@@ -81,18 +106,33 @@ export function boundedIntParam(
 
 /**
  * A source built on first use, for one whose connection or configuration
- * only some methodologies need. The load is shared by concurrent calls; a
- * failed load is forgotten, so the next call tries again.
+ * only some methodologies need. `kinds` are the kinds the loaded source
+ * computes, known before it loads; a loaded source that states other kinds is
+ * refused. The load is shared by concurrent calls; a failed or refused load is
+ * forgotten, so the next call tries again.
  */
-export function lazySource(load: () => Promise<MetricSource>): MetricSource {
+export function lazySource(
+  kinds: readonly MetricKind[],
+  load: () => Promise<MetricSource>,
+): MetricSource {
+  const stated = [...new Set(kinds)].sort().join(",");
   let source: Promise<MetricSource> | undefined;
   return {
-    async compute(metricKey, cutoff, params) {
-      source ??= load().catch((error: unknown) => {
-        source = undefined;
-        throw error;
-      });
-      return (await source).compute(metricKey, cutoff, params);
+    kinds: [...kinds],
+    async compute(request) {
+      source ??= load()
+        .then((loaded) => {
+          const got = [...new Set(loaded.kinds)].sort().join(",");
+          if (got !== stated) {
+            throw new Error(`lazySource: the loaded source computes ${got}, not ${stated}`);
+          }
+          return loaded;
+        })
+        .catch((error: unknown) => {
+          source = undefined;
+          throw error;
+        });
+      return (await source).compute(request);
     },
   };
 }

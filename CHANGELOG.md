@@ -38,6 +38,35 @@ or a flow, and a flow's period follows one rule that anyone can check.
 - Examples and vectors: the example methodology's `example.com/ledger_transactions_count`
   becomes the flow `example.com/ledger_transactions_submitted`; the snapshot vector and the feed
   and archive examples carry it as a held flow, also shown alone in `spec/examples/item-flow.json`.
+  It also publishes the equity profile flow `equity/shares_issued` daily from its `series_start`
+  (2026-12-31), released in the snapshot vector and in `createTestFeed`.
+- Sources: `MetricSource.compute` takes one `ComputeRequest`, a point (`cutoff`) or a flow
+  (`period`, `[start, end)` as `Date`s), with `metric_key` and `params`; every source states the
+  `kinds` it computes. A flow value echoes its period (`period_start`, and `cutoff` its end); the
+  publisher refuses a value that does not echo its request, a point value with a `period_start`,
+  and (`checkSources`, also at `cadf serve` startup) a metric bound to a source of another kind.
+  `lazySource(kinds, load)` states the kinds before it loads and refuses a loaded source that
+  states others. `datedListSource` and `fixtureSource` compute points; the new `dailySumSource`
+  computes a flow from one amount per UTC day, so adjacent periods add up by construction.
+  `periodLabel` writes a period as `<start>/<end>`.
+- Publisher: a flow releases `[P, V+1)` (`flowPeriod`), with `value_as_of` the period's last day
+  (`periodValueAsOf`); its source is called only when it can release (a release day, not frozen,
+  a new period). A hold (schedule, freeze, a `min_contributors` gate, or no new period after a
+  raised `lag_days`, the new outcome `no_new_period`) repeats the last release's value, period,
+  `value_as_of` and `released_at`. `min_contributors` on a flow counts contributors with a
+  non-zero amount in the period, and `round_down` rounds each period's amount. A flow correction
+  recomputes the period of the item it replaces; correcting a held flow item is refused.
+  `previewNextReleases` and `previewNextRelease` cover points only.
+- Types: `ComputeRequest`, `Period`, `SourceParams` (now in `types`), `DayAmount`;
+  `MetricValue.period_start`, `PreviousRelease.period_start`/`period_end` and
+  `MetricDecision.period_start`/`period_end`. A `Store` must return the period of a flow's
+  previous release from `loadPreviousRelease`. `lagDays` moved to the rules' date helpers (same
+  export).
+- `checkMethodology` names the flow rules in words (a flow without `series_start`, or with
+  `never_decrease`, a holdout or `max_share`), refuses a `threshold_by` that names a flow, and
+  refuses a profile key whose kind or unit differs from the bundled profile's.
+- Examples: `examples/publish-and-serve.ts` and `examples/publisher-service` publish the flow
+  `example.com/widgets_shipped` beside their point, from a source written against the period.
 
 ### Contract (cadf-declaration 0.5.0, ENG-3491)
 

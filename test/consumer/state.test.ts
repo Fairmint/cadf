@@ -23,7 +23,12 @@ function fixture<T>(name: string): T {
 const items = exampleItems();
 const correction = items.find((i) => typeof i.replaces === "string");
 const replacedId = correction?.replaces as string;
-const [a, b, c] = items.filter((i) => i !== correction && i.item_id !== replacedId);
+// The items the frozen fixtures hold, by metric (the example feed has gained items since).
+const [a, b, c] = [
+  "equity/holders_count",
+  "equity/valuation_usd",
+  "example.com/cap_tables_count",
+].map((metric) => items.find((i) => i.metric === metric && i.replaces === undefined));
 
 describe("item store state version 1", () => {
   const v1 = fixture<ItemStoreStateV1>("item-store-state-v1.json");
@@ -98,7 +103,11 @@ describe("follow state version 1 (item store state version 2)", () => {
     expect(publisher.log.filter((l) => l.startsWith("/example-equity/feed.json"))).toEqual([
       "/example-equity/feed.json?since=i6",
     ]);
-    expect(result.newlyEffective.map((x) => x.item_id)).toEqual([c?.item_id]);
+    // The pending copy of `c`, and the example feed's last item, published after the saved cursor.
+    expect(result.newlyEffective.map((x) => x.item_id)).toEqual([
+      c?.item_id,
+      "example-equity:example.com/tokenized_securities_count:all:2026-12-31",
+    ]);
     // The tampered copy is checked once more, fails on its own bytes, and is not checked again.
     expect(feed.store.pending()).toEqual([]);
     expect(feed.store.rejected()).toHaveLength(2);

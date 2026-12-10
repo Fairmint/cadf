@@ -150,11 +150,42 @@ export interface InputHash {
   sha256: string;
 }
 
-/** A metric's true value at a cutoff. Restricted. */
+/** Parameters a methodology entry passes to its source (`source_params`). */
+export type SourceParams = { [key: string]: CadfJson };
+
+/**
+ * A flow's period `[start, end)`: both RFC 3339 UTC midnights
+ * (`YYYY-MM-DDT00:00:00Z`), start before end (SPEC.md section 3.3).
+ */
+export interface Period {
+  readonly start: string;
+  readonly end: string;
+}
+
+/**
+ * What the publisher asks a source for. A point is a level at the exclusive
+ * `cutoff` (the start of the day after the value date). A flow is the amount
+ * over `period`, start included, end excluded.
+ */
+export type ComputeRequest =
+  | { kind: "point"; metric_key: string; cutoff: Date; params: SourceParams }
+  | {
+      kind: "flow";
+      metric_key: string;
+      period: { start: Date; end: Date };
+      params: SourceParams;
+    };
+
+/** A metric's true value: a level at a cutoff, or an amount over a period. Restricted. */
 export interface MetricValue {
   metric_key: string;
-  /** The instant the value describes (exclusive cutoff), RFC 3339 UTC. */
+  /**
+   * The exclusive cutoff, RFC 3339 UTC: for a point, the instant the level
+   * describes; for a flow, the end of its period.
+   */
   cutoff: string;
+  /** A flow's period start, RFC 3339 UTC; absent on a point. */
+  period_start?: string;
   /** Decimal string. */
   value: string;
   contributions?: Contribution[];
@@ -164,15 +195,18 @@ export interface MetricValue {
 }
 
 /**
- * Computes one kind of metric. Registered by `source_key`; one source may
- * serve many metric keys.
+ * Computes metric values. Registered by `source_key`; one source may serve
+ * many metric keys. `kinds` lists the kinds it computes: the publisher never
+ * sends it a request of another kind, and refuses a methodology that binds a
+ * metric of another kind to it.
+ *
+ * A point value echoes the request's `cutoff`. A flow value echoes the
+ * period: `period_start` is its start and `cutoff` its end. The publisher
+ * refuses a value that does not.
  */
 export interface MetricSource {
-  compute(
-    metricKey: string,
-    cutoff: Date,
-    params: { [key: string]: CadfJson },
-  ): Promise<MetricValue>;
+  readonly kinds: readonly MetricKind[];
+  compute(request: ComputeRequest): Promise<MetricValue>;
 }
 
 export type MetricSourceRegistry = Readonly<Record<string, MetricSource>>;
@@ -222,7 +256,7 @@ export type DecisionOutcome =
   | "held_out"
   /** `never_decrease` kept a higher previous value. */
   | "decrease_held"
-  /** `min_contributors` was not met, so the counted values did not move. */
+  /** `min_contributors` was not met: a point's counted values did not move; a flow is held. */
   | "min_contributors_not_met"
   /** The schedule does not allow a release in this snapshot. */
   | "not_release_day"
@@ -230,6 +264,8 @@ export type DecisionOutcome =
   | "frozen"
   /** No true value for the value date (before `series_start`). */
   | "no_value"
+  /** A flow whose value date is not after its last released period: there is nothing new to release. */
+  | "no_new_period"
   /** The rule needs per-contributor values and the source returned none: held, fail closed. */
   | "rule_input_missing"
   /** Never released: no item in this snapshot. */
@@ -251,6 +287,9 @@ export interface MetricDecision {
   /** Contributors kept at their previous value, with the rule that held them. */
   held_out?: { contributor_id: string; rule: string }[];
   outcomes?: DecisionOutcome[];
+  /** A flow's published period (released or repeated); absent on a point and when absent. */
+  period_start?: string;
+  period_end?: string;
 }
 
 export interface DecideOutput {
@@ -407,6 +446,9 @@ export interface PreviousRelease {
   value_as_of: string;
   released_at: string;
   counted?: Contribution[];
+  /** A flow's released period; absent on a point. */
+  period_start?: string;
+  period_end?: string;
 }
 
 /**

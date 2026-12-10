@@ -57,7 +57,7 @@ async function fixture(demo: boolean) {
 async function syncedValues(baseUrl: string) {
   const feed = followFeed(baseUrl);
   const { items, log } = await feed.sync();
-  return { verified: items.filter((i) => i.ok).length, total: items.length, log };
+  return { verified: items.filter((i) => i.ok).length, total: items.length, log, feed };
 }
 
 describe("startService", () => {
@@ -69,10 +69,22 @@ describe("startService", () => {
     const result = await service.sweep();
     expect(result?.snapshots.map((s) => s.status)).toEqual(["published", "published", "published"]);
 
-    const { verified, total, log } = await syncedValues(config.baseUrl);
-    expect(total).toBe(3);
-    expect(verified).toBe(3);
+    // Three days of a point and a flow.
+    const { verified, total, log, feed } = await syncedValues(config.baseUrl);
+    expect(total).toBe(6);
+    expect(verified).toBe(6);
     expect(log?.ok).toBe(true);
+    // The flow's first release starts at its series_start; each later one where the last ended.
+    const shipped = feed
+      .items()
+      .filter((i) => i.metric === "example.com/widgets_shipped")
+      .sort((a, b) => (a.as_of < b.as_of ? -1 : 1));
+    expect(shipped.map((i) => i.period_start)).toEqual([
+      "2026-12-01T00:00:00Z",
+      shipped[0]?.period_end,
+      shipped[1]?.period_end,
+    ]);
+    expect(shipped.at(-1)?.period_end).toBe(`${addDays(config.feedStart, 3)}T00:00:00Z`);
     expect((await fetch(`${config.baseUrl}/healthz`)).status).toBe(200);
   });
 
@@ -89,7 +101,7 @@ describe("startService", () => {
     const again = await second.sweep();
     expect(again?.snapshots).toEqual([]);
     expect(ledger.declarations.length).toBe(3);
-    expect((await syncedValues(config.baseUrl)).verified).toBe(3);
+    expect((await syncedValues(config.baseUrl)).verified).toBe(6);
   });
 
   it("gives a sweep asked for during a run that run's result, and runs nothing twice", async () => {
@@ -113,6 +125,30 @@ describe("startService", () => {
     await expect(
       startService({ ...config, sourcesModule: empty }, { env: {}, log: quiet, autoSweep: false }),
     ).rejects.toThrow("no source for source_key warehouse");
+  });
+
+  it("refuses a source that does not state its kinds", async () => {
+    const config = await fixture(true);
+    const file = join(dirname(config.stateDir), "kindless-sources.mjs");
+    writeFileSync(
+      file,
+      "export const sources = { warehouse: { kinds: ['point'], compute() {} }, shipments: { compute() {} } };\n",
+    );
+    await expect(
+      startService({ ...config, sourcesModule: file }, { env: {}, log: quiet, autoSweep: false }),
+    ).rejects.toThrow(/every MetricSource states its `kinds`.*shipments does not/);
+  });
+
+  it("refuses a flow bound to a source that computes only points", async () => {
+    const config = await fixture(true);
+    const file = join(dirname(config.stateDir), "point-sources.mjs");
+    writeFileSync(
+      file,
+      "export const sources = { warehouse: { kinds: ['point'], compute() {} }, shipments: { kinds: ['point'], compute() {} } };\n",
+    );
+    await expect(
+      startService({ ...config, sourcesModule: file }, { env: {}, log: quiet, autoSweep: false }),
+    ).rejects.toThrow("example.com/widgets_shipped is a flow, and source shipments computes point");
   });
 });
 

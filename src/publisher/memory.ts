@@ -278,6 +278,8 @@ export class MemoryStore implements Store {
           value_as_of: item.release.value_as_of,
           released_at: item.release.released_at,
           ...(decision.counted ? { counted: structuredClone(decision.counted) } : {}),
+          ...(item.period_start !== undefined ? { period_start: item.period_start } : {}),
+          ...(item.period_end !== undefined ? { period_end: item.period_end } : {}),
         };
       }
       if (found) return found;

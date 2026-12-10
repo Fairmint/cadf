@@ -238,7 +238,7 @@ describe("items that do not verify", () => {
     expect(run.archives).toEqual([]);
     expect(run.items.every((i) => !i.archiveChecked)).toBe(true);
     expect(publisher.log.some((l) => l.includes("/archive/"))).toBe(false);
-    expect(store.effective()).toHaveLength(6);
+    expect(store.effective()).toHaveLength(7);
   });
 
   it("a methodology URL is fetched only for an item whose signature passed", async () => {
@@ -305,7 +305,7 @@ describe("items that do not verify", () => {
       state: first.state,
       fetch: publisher.fetch,
     });
-    expect(later.newlyEffective).toHaveLength(6);
+    expect(later.newlyEffective).toHaveLength(7);
   });
 });
 
@@ -365,7 +365,7 @@ describe("forged copies under a key id nobody published", () => {
     }
     expect(store.pending()).toEqual([]);
     expect(store.rejected()).toHaveLength(2);
-    expect(store.effective()).toHaveLength(6);
+    expect(store.effective()).toHaveLength(7);
   });
 });
 

@@ -8,6 +8,7 @@ import { signItem } from "../src/core/item.js";
 import { type ArchiveDeclaration, type CadfItem, isExtensionKey } from "../src/core/types.js";
 import {
   archiveSnapshotKey,
+  dailySumSource,
   datedListSource,
   fixtureSource,
   ManualClock,
@@ -531,7 +532,10 @@ async function publisherRunModel(
         dated_list: datedListSource,
         "example.valuations": count(900_000_000),
         "example.holders": count(12_000),
-        "example.ledger_activity": count(500),
+        "example.share_issuances": dailySumSource((_k, date) =>
+          String(1_000 + 10 * Number(date.slice(8, 10))),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store,
       ledger,

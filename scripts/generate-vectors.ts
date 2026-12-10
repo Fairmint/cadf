@@ -205,6 +205,11 @@ async function snapshotVectors() {
       quarterly,
       "quarter_start; round_down-1000",
     ),
+    // A flow released for the snapshot's day: its first period starts at its series_start (SPEC 4.4).
+    item(mSha, "equity/shares_issued", "shares", "25000", daily, "daily", 1, {
+      period_start: "2026-12-31T00:00:00Z",
+      period_end: "2027-01-01T00:00:00Z",
+    }),
     // A flow held by its freeze: it repeats the period, value and release of its last release,
     // made on the snapshot for 2026-12-20 with lag_days 2 (SPEC 4.4).
     item(
@@ -274,7 +279,7 @@ async function snapshotVectors() {
   };
   const snapshot = {
     description:
-      "One root-mode snapshot of six illustrative items (two equity profile metrics and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
+      "One root-mode snapshot of seven illustrative items (three equity profile metrics, one of them a flow released for the day, and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
     signing_domain: ITEM_SIGNATURE_DOMAIN,
     key: keyBlock,
     methodology: { file: "spec/examples/methodology.json", sha256: mSha },

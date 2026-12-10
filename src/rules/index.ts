@@ -8,10 +8,13 @@ export {
   dateOfCutoff,
   dayCutoff,
   daysBetween,
+  flowPeriod,
   isQuarterEnd,
   isReleaseDay,
+  lagDays,
   nextReleaseDate,
   nextReleaseNotBefore,
+  periodValueAsOf,
   snapshotAsOf,
 } from "./dates.js";
 export {
@@ -30,7 +33,6 @@ export {
   decisionReport,
   holdoutThreshold,
   isFrozen,
-  lagDays,
   previewNextRelease,
   type ReleasePreview,
   type RuleInput,

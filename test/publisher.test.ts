@@ -7,6 +7,7 @@ import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/typ
 import {
   archiveSnapshotKey,
   type Contribution,
+  dailySumSource,
   datedListSource,
   fixtureSource,
   type LedgerClient,
@@ -121,7 +122,10 @@ function makeEnv(
           };
         }),
         "example.holders": count(12_000, 37),
-        "example.ledger_activity": count(500, 3),
+        "example.share_issuances": dailySumSource(
+          (key, date) => overrides.get(`${key}@${date}`) ?? String(1_000 + 10 * day(date)),
+        ),
+        "example.ledger_activity": dailySumSource(() => "3"),
       },
       store: opts.store ? opts.store(store) : store,
       ledger: opts.ledger ? opts.ledger(ledger) : ledger,
@@ -157,11 +161,18 @@ describe("end-to-end snapshot (in memory)", () => {
     const items = must(r.state.sign).items;
     expect(items.map((i) => i.metric).sort()).toEqual([
       "equity/holders_count",
+      "equity/shares_issued",
       "equity/valuation_usd",
       "example.com/cap_tables_count",
       "example.com/companies_onboarded_count",
       "example.com/tokenized_securities_count",
     ]);
+    // The flow's first release covers its series start, the snapshot's day.
+    const issued = must(byMetric(items, "equity/shares_issued"));
+    expect(issued.period_start).toBe("2026-12-31T00:00:00Z");
+    expect(issued.period_end).toBe("2027-01-01T00:00:00Z");
+    expect(issued.release.value_as_of).toBe("2026-12-31");
+    expect(byMetric(items, "equity/holders_count")?.period_start).toBeUndefined();
     // The frozen extension metric is never published, and its source is not called.
     expect(
       must(r.state.compute).values.some(
@@ -210,7 +221,7 @@ describe("end-to-end snapshot (in memory)", () => {
 
     // The restricted report names the decision, not contributors.
     const report = snapshotReport(r.state);
-    expect(report.metrics).toHaveLength(6);
+    expect(report.metrics).toHaveLength(7);
     expect(report.summary.join("\n")).not.toContain("co-");
   });
 
@@ -653,8 +664,9 @@ describe("frozen metrics", () => {
     env.ctx.adapters.sources = {
       ...env.ctx.adapters.sources,
       [sourceKey]: {
-        compute: async (metricKey) => {
-          calls.push(metricKey);
+        kinds: env.ctx.adapters.sources[sourceKey]?.kinds ?? [],
+        compute: async (request) => {
+          calls.push(request.metric_key);
           throw new Error("source unavailable");
         },
       },

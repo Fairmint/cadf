@@ -3,7 +3,7 @@
   "name": "widgets-0.1",
   "feed_id": "widgets",
   "spec_version": "0.3",
-  "description": "Widgets in stock at the end of each day.",
+  "description": "Widgets in stock at the end of each day, and widgets shipped during it.",
   "asset": { "id_scheme": "registry-scoped", "id": "example:widgets", "asset_class": "equity" },
   "freeze_tags": [],
   "metrics": [
@@ -19,6 +19,30 @@
       "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
+      "rule": {
+        "schedule": "daily",
+        "lag_days": "0",
+        "round_down": null,
+        "never_decrease": false,
+        "large_change_holdout": null,
+        "max_share": null,
+        "min_contributors": null,
+        "freeze": false
+      }
+    },
+    {
+      "key": "example.com/widgets_shipped",
+      "kind": "flow",
+      "unit": "count",
+      "profile": "equity/0.1",
+      "source_key": "shipments",
+      "source_params": { "site": "north" },
+      "description": "Widgets shipped from the north site, by shipping time, in the item's period.",
+      "dimensions": {},
+      "trust": "declared",
+      "aggregation": "publisher",
+      "tags": [],
+      "series_start": "2026-12-01",
       "rule": {
         "schedule": "daily",
         "lag_days": "0",

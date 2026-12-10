@@ -28,9 +28,10 @@ describe("followFeed", () => {
     const publisher = fakePublisher();
     const feed = followFeed(BASE, { fetch: publisher.fetch });
     const first = await feed.sync();
-    expect(first.newlyEffective).toHaveLength(6);
+    expect(first.newlyEffective).toHaveLength(7);
     expect(feed.latest().map((i) => [i.metric, i.value])).toEqual([
       ["equity/holders_count", "12000"],
+      ["equity/shares_issued", "25000"],
       ["equity/valuation_usd", "1600000000"],
       ["example.com/cap_tables_count", "149"],
       ["example.com/companies_onboarded_count", "151"],
@@ -63,7 +64,7 @@ describe("followFeed", () => {
     expect(feed.store.pending()).toEqual([]);
     publisher.model.discovery = discovery;
     const after = await feed.sync();
-    expect(after.newlyEffective).toHaveLength(6);
+    expect(after.newlyEffective).toHaveLength(7);
   });
 
   it("refuses to guess among several feeds", async () => {
@@ -76,14 +77,14 @@ describe("followFeed", () => {
     };
     await expect(followFeed(BASE, { fetch: publisher.fetch }).sync()).rejects.toThrow(/name one/);
     const named = followFeed(BASE, { fetch: publisher.fetch, feedId: "example-equity" });
-    expect((await named.sync()).newlyEffective).toHaveLength(6);
+    expect((await named.sync()).newlyEffective).toHaveLength(7);
   });
 
   it("runs overlapping syncs one after another", async () => {
     const publisher = fakePublisher();
     const feed = followFeed(BASE, { fetch: publisher.fetch });
     const [a, b] = await Promise.all([feed.sync(), feed.sync()]);
-    expect(a.newlyEffective).toHaveLength(6);
+    expect(a.newlyEffective).toHaveLength(7);
     expect(b.items).toEqual([]);
   });
 
@@ -107,7 +108,7 @@ describe("followFeed", () => {
       "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
-    expect(events.filter((e) => e.type === "stored")).toHaveLength(7);
+    expect(events.filter((e) => e.type === "stored")).toHaveLength(8);
   });
 });
 
@@ -126,8 +127,8 @@ describe("a progress callback that throws", () => {
     expect(feed.toJSON().poll).toBeNull();
     expect(feed.toJSON().store.items).toEqual([]);
     const retry = await feed.sync();
-    expect(retry.newlyEffective).toHaveLength(6);
-    expect(feed.items()).toHaveLength(6);
+    expect(retry.newlyEffective).toHaveLength(7);
+    expect(feed.items()).toHaveLength(7);
   });
 });
 
@@ -198,7 +199,7 @@ describe("syncFeed results", () => {
     });
     expect(verifications).toBe(items.length);
     expect(run.upgraded).toEqual(items.map((i) => i.item_id));
-    expect(run.newlyEffective).toHaveLength(6);
+    expect(run.newlyEffective).toHaveLength(7);
     expect(publisher.log.filter((l) => l.includes("/archive/"))).toHaveLength(1);
   });
 });

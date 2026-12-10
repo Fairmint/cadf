@@ -77,12 +77,17 @@ function harness(
     env.ctx.adapters.sources = {
       ...env.ctx.adapters.sources,
       "example.issuers": {
-        compute: async (key, cutoff, params) => {
-          if (!ready && cutoff.toISOString().slice(0, 10) > from) {
+        kinds: ["point"],
+        compute: async (request) => {
+          if (
+            !ready &&
+            request.kind === "point" &&
+            request.cutoff.toISOString().slice(0, 10) > from
+          ) {
             throw notReady("not ingested yet");
           }
           if (!source) throw new Error("missing source");
-          return source.compute(key, cutoff, params);
+          return source.compute(request);
         },
       },
     };

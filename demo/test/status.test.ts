@@ -9,8 +9,8 @@ describe("storeStatus", () => {
   it("is ok only when every stored item passed", async () => {
     const session = new ConsumerSession(BASE, null, fakePublisher().fetch);
     await session.run("first");
-    // Seven items, one a correction of another: six values to use.
-    expect(storeStatus(session)).toEqual({ tone: "ok", count: 6 });
+    // Eight items, one a correction of another: seven values to use.
+    expect(storeStatus(session)).toEqual({ tone: "ok", count: 7 });
   });
 
   it("keeps reporting items whose archive failed on a later poll", async () => {
