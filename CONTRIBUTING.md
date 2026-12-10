@@ -1,0 +1,126 @@
+# Contributing to CADF
+
+Thanks for helping. This repository holds both a standard (the spec, schemas, profiles and test
+vectors) and its reference SDK, so a change is one of three kinds:
+
+- **SDK change** (a bug fix, a feature, docs): open a pull request.
+- **Spec change** (anything under `spec/` that changes what is valid): open an issue first with the
+  "Spec or profile proposal" template, so the change can be discussed before it is written.
+- **Profile key or extension**: see [below](#profiles-and-extensions).
+
+Changes to the standard (the spec, profiles, vectors) are approved as [`GOVERNANCE.md`](GOVERNANCE.md)
+says.
+
+Security issues are never reported in public issues: see [`SECURITY.md`](SECURITY.md).
+
+By contributing, you agree that your contribution is licensed under the
+[Apache License 2.0](LICENSE), as section 5 of the license says. Participation is covered by the
+[code of conduct](CODE_OF_CONDUCT.md).
+
+## Setup
+
+You need [Bun](https://bun.sh) (the version in `package.json` `packageManager`) and Node.js 22 or
+later.
+
+```sh
+bun install
+bun run typecheck   # tsc over src, test, scripts and examples, and the browser-safe modules without Node types
+bun run lint        # biome check (lint and format); `bun run format` fixes formatting
+bun run test        # vitest
+bun run build       # dist/
+```
+
+The demo site has its own checks: `cd demo && bun install && bun run typecheck && bun run test &&
+bun run build` (see [`demo/README.md`](demo/README.md)).
+
+CI ([`.github/workflows/node.yml`](.github/workflows/node.yml)) runs all of these (the tests on
+Node 22 and 24), checks the generated files, and installs the packed tarball into an empty project.
+
+## Conventions
+
+- **Names.** Wire and persisted JSON is `snake_case` (`item_id`, `value_as_of`), as the spec
+  defines it. The library API is `camelCase` (options, adapters, results: `feedId`, `timeoutMs`).
+  A TypeScript type that mirrors a document keeps the document's names.
+- **Comments** explain why, not what.
+- **Tests.** Every behaviour change has a test. Every TypeScript sample in `README.md` and `docs/`
+  compiles (`test/doc-snippets.test.ts`); a sample that relies on values it does not define
+  declares them in a hidden `<!-- prelude ... -->` comment just above the block.
+- **Public surface.** `test/__snapshots__/exports.test.ts.snap` pins what each entry point exports.
+  A deliberate change updates it (`bunx vitest run test/exports.test.ts -u`) and the changelog.
+  `src/internal/` is shared code and never a package export.
+- **Changelog.** Add a line under an "Unreleased" heading at the top of
+  [`CHANGELOG.md`](CHANGELOG.md). A breaking change says how to migrate.
+
+## Generated files
+
+Generated files are checked in, and CI fails when they are stale:
+
+- `bun run spec`, after editing a schema, a profile or `spec/examples/methodology.json`, rewrites
+  the files that embed them (`src/validate/spec.generated.ts`, `src/testing/methodology.generated.ts`),
+  so the SDK never reads `spec/` from disk.
+- `bun run vectors` rewrites `vectors/` and the signed examples in `spec/examples/`. The output is
+  deterministic: salts and the test key come from fixed labels.
+- `bun run daml-js`, after building a new DAR (`dpm build --all` in `daml/`), rewrites `daml-js/`.
+  The daml workflow checks it.
+
+A newly released `cadf-declaration` package is added to `DECLARATION_RELEASES` in
+`src/internal/protocol.ts`, and nowhere else.
+
+## The Daml contract
+
+`daml/` builds on its own with `dpm` and the SDK version pinned in `daml/daml.yaml`: see
+[`daml/README.md`](daml/README.md). CI ([`.github/workflows/daml.yml`](.github/workflows/daml.yml))
+builds and tests it, checks that the DAR reproduces the released SHA-256 and package id, and that
+`daml-js/` regenerates unchanged. A new version must be a smart contract upgrade of the last one.
+
+## Profiles and extensions
+
+A **profile** ([`spec/profiles/`](spec/profiles/)) fixes the metric keys, units, kinds, dimensions
+and disclosure rules for one asset class (SPEC 11).
+
+- To propose a new profile, copy [`spec/profiles/TEMPLATE.md`](spec/profiles/TEMPLATE.md) and a
+  `profile.json` into `spec/profiles/<name>/`.
+- To add a key to a profile, add it to that profile's page and `profile.json` as a new profile
+  revision.
+- A published key never changes meaning. A new meaning is always a new key.
+- Open the "Spec or profile proposal" issue first. Say who would publish the metric, and how it is
+  computed and aggregated.
+
+An **extension key** (`<dns-name>/<name>`, SPEC 3.2) needs no approval: a publisher uses a DNS
+name it controls. Registering it here lets others find and reuse it. Open a pull request that adds
+`extensions/<dns-name>/README.md`, with one row per key: the key, unit, kind (point or flow),
+dimensions and a one-sentence definition. An extension that two publishers use, or that consumers
+ask for, is a good candidate for a profile key; the extension key keeps its meaning.
+
+For every key, profile or extension: the kind is `point` (a level at the cutoff) or `flow` (an
+amount over the item's period), and the methodology entry that publishes the key states the same
+kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
+unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
+counts things MAY end in `_count`; keys registered before this rule (such as
+`equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired in a minor version; from 1.0
+it is deprecated first, with a sunset date, and retired at the sunset. A retired key moves to a
+**Retired keys** table ([format](extensions/README.md#retired-keys)) and is never used again.
+
+## Spec changes
+
+The spec is a 0.x draft. A change that makes a valid document invalid, or the reverse, is
+breaking: say so in the proposal and in the changelog. Every normative change comes with schema,
+vector and test updates in the same pull request, and `spec/VERIFY.md` stays in step with
+`spec/SPEC.md`.
+
+## Releases
+
+Maintainers release; contributors do not need to do anything.
+
+- **npm package.** Every merge to `main` that changes what ships is a release
+  ([`publish.yml`](.github/workflows/publish.yml)). A pull request that bumps `version` in
+  `package.json` releases that version and moves the changelog's "Unreleased" entries under it; any
+  other merge that changes what ships releases the next patch. A merge of docs, the demo, tests or
+  CI alone releases nothing. The workflow runs the CI checks, publishes to npm through
+  [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token) and tags the commit
+  `ts-v<version>`. The package is restricted to the `@fairmint` npm organization for now, so
+  releases carry no npm provenance yet. If a publish succeeded but its tag push failed, push the
+  missing tag on the commit that published it.
+- **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
+  "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
+  CI attaches the DAR to the GitHub release.

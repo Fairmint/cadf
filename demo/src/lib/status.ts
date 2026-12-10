@@ -1,0 +1,98 @@
+/**
+ * What the store holds, in one word: the page's status reads the stored
+ * records, not the last run, so a later clean poll does not hide an item that
+ * failed or a conflict that is still held.
+ */
+import { type ConsumerSession, checkCoverage, type Step } from "./session";
+
+export type StoreStatus =
+  /** Some items cannot be used: they failed a check, failed their archive, conflict, or have no item_id. */
+  | { readonly tone: "fail"; readonly count: number }
+  /**
+   * Every item passed, but a check did not run on some, a supersession is
+   * unsigned, or an archive failed on a snapshot no stored item binds to.
+   */
+  | { readonly tone: "warn" }
+  /** Every item passed every check; `count` values can be used. */
+  | { readonly tone: "ok"; readonly count: number };
+
+export function storeStatus(session: ConsumerSession): StoreStatus {
+  const { records, store } = session;
+  const bad = new Set(
+    records
+      .filter(
+        (r) =>
+          !r.verification.ok ||
+          r.archiveProblems.length > 0 ||
+          store.conflicts().has(String(r.raw.item_id)),
+      )
+      .map((r) => String(r.raw.item_id)),
+  );
+  // An item the store could not take (no item_id) is never a record: count
+  // those too, so the page cannot say "verified" while one was served.
+  const unreadable = session.rejected.size;
+  if (bad.size + unreadable > 0) return { tone: "fail", count: bad.size + unreadable };
+  const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
+  // Kept per date across polls, so a quiet poll does not hide it.
+  const archiveFailed = [...session.archives.values()].some((a) => !a.ok);
+  if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0 || archiveFailed)
+    return { tone: "warn" };
+  return { tone: "ok", count: session.effectiveIds().size };
+}
+
+const SERVED_VERSION = /serves spec_version (\S+); this consumer reads (\S+)/;
+const PINNED_VERSION = /\$\.spec_version must equal "([^"]+)"/;
+
+/** Dotted numeric versions compared part by part; null when either is not one. */
+function compareVersions(a: string, b: string): number | null {
+  if (!/^\d+(\.\d+)*$/.test(a) || !/^\d+(\.\d+)*$/.test(b)) return null;
+  const x = a.split(".").map(Number);
+  const y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** The version mismatch that stopped a step, in words; null when that is not the cause. */
+export function versionMismatch(step: Step): string | null {
+  const text = [step.summary, ...step.details].join("\n");
+  const served = SERVED_VERSION.exec(text);
+  if (served) {
+    const [, feed, reader] = served;
+    const order = compareVersions(feed, reader);
+    const who =
+      order === null
+        ? ""
+        : order < 0
+          ? ", so the publisher must upgrade first"
+          : ", so this page must upgrade first";
+    return `The feed serves CADF spec version ${feed} and this page reads ${reader}: a reader checks only its own version${who}.`;
+  }
+  const pinned = PINNED_VERSION.exec(text);
+  return pinned
+    ? `The feed serves a document of another CADF spec version and this page reads ${pinned[1]}.`
+    : null;
+}
+
+/** What to do about the step that stopped a run, in one sentence. */
+export function failureAdvice(step: Step, customUrl: boolean): string {
+  const version = versionMismatch(step);
+  if (version) return version;
+  // No answer at all: from a custom publisher, most often a cross-origin refusal.
+  if (step.id === "discovery" && customUrl && step.requests.some((r) => r.status === null))
+    return "Check the URL. If it opens in a new tab, the publisher does not allow cross-origin reads (CORS).";
+  // No answer, a server error, a timeout (408) or rate limiting (429): waiting helps.
+  if (
+    step.requests.some(
+      (r) => r.status === null || r.status >= 500 || r.status === 408 || r.status === 429,
+    )
+  )
+    return "The publisher did not answer. Try again in a minute.";
+  if (step.requests.some((r) => r.status !== null && r.status >= 400))
+    return step.id === "discovery" && customUrl
+      ? "Check the URL."
+      : "The publisher refused a request.";
+  return "The publisher served a document that does not pass the checks.";
+}

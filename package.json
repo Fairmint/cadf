@@ -1,0 +1,154 @@
+{
+  "name": "@fairmint/cadf",
+  "version": "0.11.0",
+  "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, browser-safe consumer, Canton anchor and feed job",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": [
+    "cadf",
+    "canton",
+    "canton-network",
+    "daml",
+    "data-feed",
+    "merkle",
+    "ed25519",
+    "json-schema",
+    "validator"
+  ],
+  "homepage": "https://github.com/Fairmint/cadf#readme",
+  "bugs": {
+    "url": "https://github.com/Fairmint/cadf/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fairmint/cadf.git"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js",
+      "default": "./dist/core/index.js"
+    },
+    "./consumer": {
+      "types": "./dist/consumer/index.d.ts",
+      "import": "./dist/consumer/index.js",
+      "default": "./dist/consumer/index.js"
+    },
+    "./publisher": {
+      "types": "./dist/publisher/index.d.ts",
+      "import": "./dist/publisher/index.js",
+      "default": "./dist/publisher/index.js"
+    },
+    "./rules": {
+      "types": "./dist/rules/index.d.ts",
+      "import": "./dist/rules/index.js",
+      "default": "./dist/rules/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js",
+      "default": "./dist/server/index.js"
+    },
+    "./validate": {
+      "types": "./dist/validate/index.d.ts",
+      "import": "./dist/validate/index.js",
+      "default": "./dist/validate/index.js"
+    },
+    "./canton": {
+      "types": "./dist/canton/index.d.ts",
+      "import": "./dist/canton/index.js",
+      "default": "./dist/canton/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js",
+      "default": "./dist/runtime/index.js"
+    },
+    "./sinks": {
+      "types": "./dist/sinks/index.d.ts",
+      "import": "./dist/sinks/index.js",
+      "default": "./dist/sinks/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js",
+      "default": "./dist/testing/index.js"
+    },
+    "./daml-js": {
+      "types": "./daml-js/index.d.ts",
+      "default": "./daml-js/index.js"
+    },
+    "./spec/*": "./spec/*",
+    "./vectors/*": "./vectors/*",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "cadf": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "src",
+    "daml-js",
+    "spec",
+    "vectors",
+    "examples/publisher-service/.env.example",
+    "examples/publisher-service/methodology.json",
+    "examples/publisher-service/sources.mjs",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": [
+    "./daml-js/**/*.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  },
+  "peerDependencies": {
+    "@daml/types": ">=3.4.0",
+    "@mojotech/json-type-validation": "^3.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@daml/types": {
+      "optional": true
+    },
+    "@mojotech/json-type-validation": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "scripts": {
+    "build": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.browser.json",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "spec": "bun scripts/embed-spec.ts && biome format --write src/validate/spec.generated.ts src/testing/methodology.generated.ts",
+    "vectors": "bun scripts/generate-vectors.ts && biome format --write vectors spec/examples",
+    "prepack": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "daml-js": "bun scripts/codegen-daml-js.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.11",
+    "@daml/types": "3.7.3",
+    "@mojotech/json-type-validation": "3.1.0",
+    "@types/node": "25.6.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  },
+  "packageManager": "bun@1.4.4"
+}

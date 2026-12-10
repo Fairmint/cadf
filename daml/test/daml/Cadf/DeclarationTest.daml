@@ -1,0 +1,573 @@
+-- Copyright 2026 Fairmint and the CADF contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- | Daml Script tests for CadfDeclaration: both modes, a correction, observer
+-- visibility, publisher authority, every `ensure` rule, the check choice a
+-- party that is not an observer exercises through explicit disclosure,
+-- advancing a feed's one active declaration over its history log (through
+-- either choice, each consuming it, so it has one successor at most), and
+-- changing a declaration's observers in a step of its own.
+module Cadf.DeclarationTest where
+
+import Daml.Script
+import DA.Assert ((===))
+import DA.Foldable (forA_)
+import DA.Action (foldlA)
+import DA.Date (Month (..), date)
+import DA.Time (time)
+import DA.Optional (fromSomeNote, isSome)
+import qualified DA.Text
+
+import Cadf.Declaration
+
+-- Test values only: hashes of nothing in particular.
+methodologyHashA : Text
+methodologyHashA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+rootA : Text
+rootA = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+rootB : Text
+rootB = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+logRootA : Text
+logRootA = "1111111111111111111111111111111111111111111111111111111111111111"
+
+logRootB : Text
+logRootB = "2222222222222222222222222222222222222222222222222222222222222222"
+
+-- | A valid root-mode declaration for the given parties.
+rootDeclaration : Party -> [Party] -> CadfDeclaration
+rootDeclaration publisher observers = CadfDeclaration with
+  publisher
+  observers
+  feedId = "example-feed"
+  asOf = time (date 2026 Nov 26) 0 0 0
+  specVersion = "0.1"
+  profiles = ["equity/0.1"]
+  methodologyHash = methodologyHashA
+  mode = Root
+  merkleRoot = rootA
+  items = []
+  signingKeyId = "test-key-1"
+  supersedes = None
+  history = None
+
+fullDeclaration : Party -> [Party] -> CadfDeclaration
+fullDeclaration publisher observers = (rootDeclaration publisher observers) with
+  mode = Full
+  items = ["{\"item_id\":\"a\"}", "{\"item_id\":\"b\"}"]
+
+data Parties = Parties with
+  publisher : Party
+  observer : Party
+  outsider : Party
+
+setupParties : Script Parties
+setupParties = do
+  publisher <- allocateParty "Publisher"
+  observer <- allocateParty "Observer"
+  outsider <- allocateParty "Outsider"
+  pure Parties with ..
+
+-- | Root mode: the publisher alone creates it; the observer sees it and an
+-- outsider does not.
+testRootMode : Script ()
+testRootMode = do
+  Parties{..} <- setupParties
+  let decl = rootDeclaration publisher [observer]
+  cid <- submit publisher do createCmd decl
+  seenByObserver <- queryContractId observer cid
+  seenByObserver === Some decl
+  seenByOutsider <- queryContractId outsider cid
+  seenByOutsider === None
+
+-- | Full mode with items and no observers.
+testFullMode : Script ()
+testFullMode = do
+  Parties{..} <- setupParties
+  let decl = fullDeclaration publisher []
+  cid <- submit publisher do createCmd decl
+  stored <- queryContractId publisher cid
+  stored === Some decl
+
+-- | A correction names the declaration it corrects; both stay active.
+testCorrection : Script ()
+testCorrection = do
+  Parties{..} <- setupParties
+  original <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  let correction = (rootDeclaration publisher [observer]) with
+        merkleRoot = rootB
+        supersedes = Some original
+  corrected <- submit publisher do createCmd correction
+  stored <- queryContractId observer corrected
+  fmap (.supersedes) stored === Some (Some original)
+  stillActive <- queryContractId observer original
+  assertMsg "the superseded declaration stays active" (isSome stillActive)
+
+-- | Only the publisher can create a declaration naming it.
+testPublisherAuthority : Script ()
+testPublisherAuthority = do
+  Parties{..} <- setupParties
+  submitMustFail outsider do createCmd (rootDeclaration publisher [])
+  submitMustFail observer do createCmd (rootDeclaration publisher [observer])
+
+-- | Every `ensure` rule rejects a create that breaks it.
+testEnsureRules : Script ()
+testEnsureRules = do
+  Parties{..} <- setupParties
+  let valid = rootDeclaration publisher []
+      mustFail d = submitMustFail publisher do createCmd d
+  -- feedId non-empty
+  mustFail valid with feedId = ""
+  -- methodologyHash: 64 lowercase hex
+  mustFail valid with methodologyHash = ""
+  mustFail valid with methodologyHash = DA.Text.take 63 methodologyHashA
+  mustFail valid with methodologyHash = methodologyHashA <> "0"
+  mustFail valid with methodologyHash = upperHex
+  mustFail valid with methodologyHash = nonHex
+  -- merkleRoot: 64 lowercase hex
+  mustFail valid with merkleRoot = ""
+  mustFail valid with merkleRoot = DA.Text.take 63 methodologyHashA
+  mustFail valid with merkleRoot = rootA <> "0"
+  mustFail valid with merkleRoot = upperHex
+  mustFail valid with merkleRoot = nonHex
+  -- Root mode has no items; Full mode has at least one
+  mustFail valid with items = ["{}"]
+  mustFail valid with mode = Full; items = []
+  -- Control: the unchanged value is accepted, so the failures above come
+  -- from `ensure`, not from authority.
+  _ <- submit publisher do createCmd valid
+  pure ()
+  where
+    upperHex = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef"
+    nonHex = "g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+-- | The hash check on its own.
+testIsSha256Hex : Script ()
+testIsSha256Hex = do
+  isSha256Hex methodologyHashA === True
+  isSha256Hex "" === False
+  isSha256Hex "0123456789abcdef" === False
+  isSha256Hex (methodologyHashA <> "a") === False
+  isSha256Hex "0123456789abcdeF0123456789abcdef0123456789abcdef0123456789abcdef" === False
+  isSha256Hex " 123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" === False
+
+-- | A party that is not a stakeholder checks a declaration through explicit
+-- disclosure: the observer (a stakeholder) reads the disclosure, as a feed
+-- serves its `created_event_blob`, and the outsider exercises the check with
+-- it and gets the declaration back unchanged.
+testCheckByDisclosure : Script ()
+testCheckByDisclosure = do
+  Parties{..} <- setupParties
+  forA_ [rootDeclaration publisher [observer], fullDeclaration publisher []] \decl -> do
+    cid <- submit publisher do createCmd decl
+    -- Without the disclosure the outsider cannot see the declaration.
+    submitMustFail outsider do exerciseCmd cid CadfDeclaration_Check with checker = outsider
+    disclosure <- fromSomeNote "the publisher reads the disclosure" <$> queryDisclosure publisher cid
+    checked <- submit (actAs outsider <> disclose disclosure) do
+      exerciseCmd cid CadfDeclaration_Check with checker = outsider
+    checked === decl
+    -- Nonconsuming: the declaration stays active and unchanged, and the
+    -- outsider still does not see it.
+    stillActive <- queryContractId publisher cid
+    stillActive === Some decl
+    seenByOutsider <- queryContractId outsider cid
+    seenByOutsider === None
+    -- A second check passes too.
+    again <- submit (actAs outsider <> disclose disclosure) do
+      exerciseCmd cid CadfDeclaration_Check with checker = outsider
+    again === decl
+
+-- | Stakeholders can check without a disclosure, and observers still read
+-- the declaration directly as before.
+testCheckByStakeholders : Script ()
+testCheckByStakeholders = do
+  Parties{..} <- setupParties
+  let decl = rootDeclaration publisher [observer]
+  cid <- submit publisher do createCmd decl
+  byObserver <- submit observer do exerciseCmd cid CadfDeclaration_Check with checker = observer
+  byObserver === decl
+  byPublisher <- submit publisher do exerciseCmd cid CadfDeclaration_Check with checker = publisher
+  byPublisher === decl
+  seenByObserver <- queryContractId observer cid
+  seenByObserver === Some decl
+
+-- | Only the checker controls the check: no party can exercise it in
+-- another party's name.
+testCheckController : Script ()
+testCheckController = do
+  Parties{..} <- setupParties
+  cid <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher cid
+  submitMustFail (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = observer
+  submitMustFail (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = publisher
+
+-- | A check fails once the publisher has archived the declaration, even with
+-- a disclosure read while it was active: success means active now.
+testCheckAfterArchive : Script ()
+testCheckAfterArchive = do
+  Parties{..} <- setupParties
+  cid <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher cid
+  _ <- submit (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = outsider
+  submit publisher do archiveCmd cid
+  submitMustFail (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = outsider
+  submitMustFail observer do exerciseCmd cid CadfDeclaration_Check with checker = observer
+
+-- | A disclosure of one declaration does not vouch for another: exercising
+-- the check on a different contract id with it fails, whether that contract
+-- is unknown to the checker or archived.
+testCheckWrongDisclosure : Script ()
+testCheckWrongDisclosure = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (rootDeclaration publisher [])
+  second <- submit publisher do createCmd ((rootDeclaration publisher []) with merkleRoot = rootB)
+  firstDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  submitMustFail (actAs outsider <> disclose firstDisclosure) do
+    exerciseCmd second CadfDeclaration_Check with checker = outsider
+  -- The right disclosure for each contract passes and returns that contract.
+  secondDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher second
+  checked <- submit (actAs outsider <> disclose secondDisclosure) do
+    exerciseCmd second CadfDeclaration_Check with checker = outsider
+  checked.merkleRoot === rootB
+
+-- | The check creates and archives nothing: its transaction holds the one
+-- exercise with no child event, and the declaration stays the only one,
+-- active and unchanged.
+testCheckChangesNothing : Script ()
+testCheckChangesNothing = do
+  Parties{..} <- setupParties
+  cid <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher cid
+  tree <- submitTree (actAs outsider <> disclose disclosure) do
+    exerciseCmd cid CadfDeclaration_Check with checker = outsider
+  case tree.rootEvents of
+    [ExercisedEvent ex] -> do
+      ex.choice === "CadfDeclaration_Check"
+      fromAnyContractId @CadfDeclaration ex.contractId === Some cid
+      assertMsg "the check has no child event" (null ex.childEvents)
+    events -> abort ("expected one exercise, got " <> show (length events) <> " root events")
+  after <- query @CadfDeclaration publisher
+  map fst after === [cid]
+  stillActive <- queryContractId observer cid
+  stillActive === Some (rootDeclaration publisher [observer])
+
+-- | The first declaration of a feed kept over a log: one entry, no previous.
+firstInLog : Party -> [Party] -> CadfDeclaration
+firstInLog publisher observers = (rootDeclaration publisher observers) with
+  history = Some History with size = 1; root = logRootA; previous = None
+
+-- | The declaration that follows `previous`, whose log had `size` entries.
+nextInLog : Party -> [Party] -> ContractId CadfDeclaration -> Int -> CadfDeclaration
+nextInLog publisher observers previous size = (rootDeclaration publisher observers) with
+  asOf = time (date 2026 Nov 27) 0 0 0
+  merkleRoot = rootB
+  history = Some History with size = size + 1; root = logRootB; previous = Some previous
+
+-- | Advancing archives the current declaration and creates the next one in
+-- the same transaction; the observer sees the new one only.
+testAdvance : Script ()
+testAdvance = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  let next = nextInLog publisher [observer] first 1
+  tree <- submitTree publisher do exerciseCmd first CadfDeclaration_Advance with next
+  case tree.rootEvents of
+    [ExercisedEvent ex] -> do
+      ex.choice === "CadfDeclaration_Advance"
+      case ex.childEvents of
+        [CreatedEvent _] -> pure ()
+        events -> abort ("expected one create, got " <> show (length events) <> " child events")
+    events -> abort ("expected one exercise, got " <> show (length events) <> " root events")
+  gone <- queryContractId observer first
+  gone === None
+  active <- query @CadfDeclaration observer
+  map snd active === [next]
+
+-- | A run of daily advances keeps exactly one active declaration, whose log
+-- counts every snapshot and links back to the one before.
+testAdvanceChain : Script ()
+testAdvanceChain = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [])
+  let step (cid, size) _ = do
+        next <- submit publisher do
+          exerciseCmd cid CadfDeclaration_Advance with next = nextInLog publisher [] cid size
+        pure (next, size + 1)
+  (lastCid, lastSize) <- foldlA step (first, 1) [1 .. 5 : Int]
+  lastSize === 6
+  active <- query @CadfDeclaration publisher
+  map fst active === [lastCid]
+  fmap (fmap (.size)) (map ((.history) . snd) active) === [Some 6]
+
+-- | A correction is appended like any snapshot: it names the declaration it
+-- corrects in `supersedes` and replaces the active one.
+testAdvanceCorrection : Script ()
+testAdvanceCorrection = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [])
+  let correction = (nextInLog publisher [] first 1) with
+        asOf = (firstInLog publisher []).asOf
+        supersedes = Some first
+  corrected <- submit publisher do exerciseCmd first CadfDeclaration_Advance with next = correction
+  stored <- queryContractId publisher corrected
+  fmap (.supersedes) stored === Some (Some first)
+
+-- | A declaration without a history (every declaration created before
+-- 0.3.0) advances into a log of any size: how a feed's declarations move
+-- into one.
+testAdvanceFromNoHistory : Script ()
+testAdvanceFromNoHistory = do
+  Parties{..} <- setupParties
+  legacy <- submit publisher do createCmd (rootDeclaration publisher [])
+  let next = nextInLog publisher [] legacy 14
+  newCid <- submit publisher do exerciseCmd legacy CadfDeclaration_Advance with next
+  stored <- queryContractId publisher newCid
+  fmap (fmap (.size) . (.history)) stored === Some (Some 15)
+  gone <- queryContractId publisher legacy
+  gone === None
+
+-- | The two choices that create a feed's next declaration. Both apply the
+-- same rules to `next`, and both consume the current one.
+data Step = Advance | Extend
+  deriving (Eq, Show)
+
+-- | Exercises `step` on `cid`, creating `next`.
+stepCmd : Step -> ContractId CadfDeclaration -> CadfDeclaration -> Commands (ContractId CadfDeclaration)
+stepCmd Advance cid next = exerciseCmd cid CadfDeclaration_Advance with next
+stepCmd Extend cid next = exerciseCmd cid CadfDeclaration_Extend with next
+
+-- | Every rule of both choices refuses a wrong `next`, and the current
+-- declaration stays active after each refusal.
+testNextRules : Script ()
+testNextRules = forA_ [Advance, Extend] \step -> do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  other <- submit publisher do createCmd ((firstInLog publisher [observer]) with merkleRoot = rootB)
+  let valid = nextInLog publisher [observer] first 1
+      withHistory f = valid with history = fmap f valid.history
+      mustFail next = submitMustFail publisher do stepCmd step first next
+  -- Another publisher, even one the current publisher could create for: the
+  -- create would need that party's authority anyway.
+  mustFail valid with publisher = observer
+  -- Another feed
+  mustFail valid with feedId = "another-feed"
+  -- Other observers: dropping, adding or replacing one is an observer change
+  mustFail valid with observers = []
+  mustFail valid with observers = [observer, outsider]
+  mustFail valid with observers = [outsider]
+  -- No history
+  mustFail valid with history = None
+  -- Previous names no declaration, or another one
+  mustFail (withHistory \h -> h with previous = None)
+  mustFail (withHistory \h -> h with previous = Some other)
+  -- The log must grow by exactly one entry
+  mustFail (withHistory \h -> h with size = 1)
+  mustFail (withHistory \h -> h with size = 3)
+  -- A next that breaks `ensure`
+  mustFail (withHistory \h -> h with root = "")
+  stillActive <- queryContractId publisher first
+  assertMsg ("a refused " <> show step <> " leaves the declaration active") (isSome stillActive)
+  -- Control: the valid next passes.
+  _ <- submit publisher do stepCmd step first valid
+  pure ()
+
+-- | Only the publisher advances or extends: not an observer, and not an
+-- outsider with the disclosure.
+testNextAuthority : Script ()
+testNextAuthority = forA_ [Advance, Extend] \step -> do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  let next = nextInLog publisher [observer] first 1
+  submitMustFail observer do stepCmd step first next
+  submitMustFail (actAs outsider <> disclose disclosure) do stepCmd step first next
+
+-- | Extending archives the current declaration and creates the next one in
+-- the same transaction, as advancing does. Its signature stays 0.4.0's
+-- (nonconsuming), so the archive is its first child event.
+testExtendConsumes : Script ()
+testExtendConsumes = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  let next = nextInLog publisher [observer] first 1
+  tree <- submitTree publisher do exerciseCmd first CadfDeclaration_Extend with next
+  case tree.rootEvents of
+    [ExercisedEvent ex] -> do
+      ex.choice === "CadfDeclaration_Extend"
+      case ex.childEvents of
+        [ExercisedEvent archived, CreatedEvent _] -> do
+          archived.choice === "Archive"
+          fromAnyContractId @CadfDeclaration archived.contractId === Some first
+        events -> abort ("expected an archive and a create, got " <> show (length events) <> " child events")
+    events -> abort ("expected one exercise, got " <> show (length events) <> " root events")
+  gone <- queryContractId observer first
+  gone === None
+  active <- query @CadfDeclaration observer
+  map snd active === [next]
+
+-- | A declaration has one successor at most: once either choice created
+-- one, a second step from the same declaration fails, whichever choice it
+-- uses, and so do two steps in one transaction. The log cannot fork through
+-- the choices.
+testOneSuccessor : Script ()
+testOneSuccessor = forA_ [(a, b) | a <- [Advance, Extend], b <- [Advance, Extend]] \(firstStep, secondStep) -> do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [])
+  let next = nextInLog publisher [] first 1
+      fork = next with merkleRoot = rootA
+  successor <- submit publisher do stepCmd firstStep first next
+  submitMustFail publisher do stepCmd secondStep first fork
+  active <- query @CadfDeclaration publisher
+  map fst active === [successor]
+  again <- submit publisher do createCmd (firstInLog publisher [])
+  let nextOfAgain = nextInLog publisher [] again 1
+      forkOfAgain = nextOfAgain with merkleRoot = rootA
+  submitMustFail publisher $
+    stepCmd firstStep again nextOfAgain *> stepCmd secondStep again forkOfAgain
+  stillActive <- queryContractId publisher again
+  assertMsg "a refused transaction leaves the declaration active" (isSome stillActive)
+
+-- | A declaration without a history (every declaration created before
+-- 0.3.0) extends into a log of any size, and is archived as it does.
+testExtendFromNoHistory : Script ()
+testExtendFromNoHistory = do
+  Parties{..} <- setupParties
+  legacy <- submit publisher do createCmd (rootDeclaration publisher [])
+  newCid <- submit publisher do
+    exerciseCmd legacy CadfDeclaration_Extend with next = nextInLog publisher [] legacy 14
+  stored <- queryContractId publisher newCid
+  fmap (fmap (.size) . (.history)) stored === Some (Some 15)
+  gone <- queryContractId publisher legacy
+  gone === None
+
+-- | An observer change replaces the declaration with a copy that differs in
+-- its observers only: the same snapshot and the same history, so the log
+-- gains no entry. The copy advances like any head.
+testChangeObservers : Script ()
+testChangeObservers = do
+  Parties{..} <- setupParties
+  let current = firstInLog publisher [observer]
+  first <- submit publisher do createCmd current
+  changed <- submit publisher do
+    exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = [observer, outsider]
+  gone <- queryContractId publisher first
+  gone === None
+  stored <- queryContractId outsider changed
+  stored === Some (current with observers = [observer, outsider])
+  let next = nextInLog publisher [observer, outsider] changed 1
+  advanced <- submit publisher do exerciseCmd changed CadfDeclaration_Advance with next
+  seen <- queryContractId outsider advanced
+  seen === Some next
+
+-- | Only the publisher changes observers; a declaration without a history
+-- does not change them (it is its own proof, by contract id); and a change
+-- either removes observers or adds them, never both, so an observer being
+-- dropped never sees who joins.
+testChangeObserversRules : Script ()
+testChangeObserversRules = do
+  Parties{..} <- setupParties
+  third <- allocateParty "Third"
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  disclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  let change ps = exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = ps
+  submitMustFail observer do change []
+  submitMustFail (actAs outsider <> disclose disclosure) do change [observer, outsider]
+  submitMustFail publisher do change [outsider]
+  submitMustFail publisher do change [third, outsider]
+  legacy <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  submitMustFail publisher do
+    exerciseCmd legacy CadfDeclaration_ChangeObservers with newObservers = []
+  stillActive <- queryContractId publisher first
+  assertMsg "a refused change leaves the declaration active" (isSome stillActive)
+  -- Control: a removal and then an addition each pass.
+  removed <- submit publisher do change []
+  _ <- submit publisher do
+    exerciseCmd removed CadfDeclaration_ChangeObservers with newObservers = [outsider]
+  pure ()
+
+-- | Dropping an observer: the removal first, then the addition, each in its
+-- own transaction, then the next declaration. The dropped observer loses the
+-- head and sees neither the declaration naming the observer added after it
+-- nor any later one; the observer added sees the head from its addition on.
+testDropObserverThenPublish : Script ()
+testDropObserverThenPublish = do
+  Parties{..} <- setupParties
+  added <- allocateParty "Added"
+  first <- submit publisher do createCmd (firstInLog publisher [observer, outsider])
+  removed <- submit publisher do
+    exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = [observer]
+  byDropped <- query @CadfDeclaration outsider
+  map fst byDropped === []
+  withAdded <- submit publisher do
+    exerciseCmd removed CadfDeclaration_ChangeObservers with newObservers = [observer, added]
+  next <- submit publisher do
+    exerciseCmd withAdded CadfDeclaration_Advance with next = nextInLog publisher [observer, added] withAdded 1
+  forA_ [withAdded, next] \cid -> do
+    seen <- queryContractId outsider cid
+    seen === None
+  byDroppedAfter <- query @CadfDeclaration outsider
+  map fst byDroppedAfter === []
+  byAdded <- query @CadfDeclaration added
+  map fst byAdded === [next]
+  byKept <- query @CadfDeclaration observer
+  map fst byKept === [next]
+
+-- | A check through the disclosure of a declaration an observer change
+-- replaced fails; the copy's passes.
+testCheckAfterObserverChange : Script ()
+testCheckAfterObserverChange = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [observer])
+  oldDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  changed <- submit publisher do
+    exerciseCmd first CadfDeclaration_ChangeObservers with newObservers = []
+  submitMustFail (actAs outsider <> disclose oldDisclosure) do
+    exerciseCmd first CadfDeclaration_Check with checker = outsider
+  newDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher changed
+  checked <- submit (actAs outsider <> disclose newDisclosure) do
+    exerciseCmd changed CadfDeclaration_Check with checker = outsider
+  checked === firstInLog publisher []
+
+-- | After an advance, a check through the old declaration's disclosure fails
+-- and one through the new declaration's passes: the active declaration is
+-- what a checker confirms.
+testCheckAfterAdvance : Script ()
+testCheckAfterAdvance = do
+  Parties{..} <- setupParties
+  first <- submit publisher do createCmd (firstInLog publisher [])
+  oldDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher first
+  let next = nextInLog publisher [] first 1
+  newCid <- submit publisher do exerciseCmd first CadfDeclaration_Advance with next
+  submitMustFail (actAs outsider <> disclose oldDisclosure) do
+    exerciseCmd first CadfDeclaration_Check with checker = outsider
+  newDisclosure <- fromSomeNote "disclosure" <$> queryDisclosure publisher newCid
+  checked <- submit (actAs outsider <> disclose newDisclosure) do
+    exerciseCmd newCid CadfDeclaration_Check with checker = outsider
+  checked === next
+
+-- | The `ensure` rules on a history: at least one entry and a 64-hex root.
+testHistoryEnsureRules : Script ()
+testHistoryEnsureRules = do
+  Parties{..} <- setupParties
+  let valid = firstInLog publisher []
+      withHistory f = valid with history = fmap f valid.history
+      mustFail d = submitMustFail publisher do createCmd d
+  mustFail (withHistory \h -> h with size = 0)
+  mustFail (withHistory \h -> h with size = -1)
+  mustFail (withHistory \h -> h with root = "")
+  mustFail (withHistory \h -> h with root = DA.Text.take 63 logRootA)
+  mustFail (withHistory \h -> h with root = DA.Text.asciiToUpper rootA)
+  -- Only a feed's first declaration has no previous: a log of several
+  -- entries created directly must still link back.
+  mustFail (withHistory \h -> h with size = 2)
+  -- Control: a first declaration, and one that links back.
+  first <- submit publisher do createCmd valid
+  _ <- submit publisher do createCmd (nextInLog publisher [] first 41)
+  pure ()
+

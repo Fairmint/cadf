@@ -1,0 +1,85 @@
+{
+  "description": "RFC 8785 canonical JSON as CADF uses it: no JSON numbers, no duplicate members, no unpaired surrogates. `input` is JSON text; `canonical` is the expected output text; `canonical_sha256` is SHA-256 of its UTF-8 bytes.",
+  "cases": [
+    {
+      "name": "empty object",
+      "input": "{}",
+      "canonical": "{}",
+      "canonical_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "empty array",
+      "input": "[]",
+      "canonical": "[]",
+      "canonical_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "name": "literals",
+      "input": "[true,false,null,\"\"]",
+      "canonical": "[true,false,null,\"\"]",
+      "canonical_sha256": "c08ea2a8c49c9760a68728347d24c85357c90da7f475bc42b7468d82757a8be6"
+    },
+    {
+      "name": "member order by UTF-16 code units",
+      "input": "{\"b\":\"2\",\"a\":\"1\",\"\\u20ac\":\"euro\",\"\\r\":\"cr\",\"1\":\"one\",\"é\":\"e-acute\",\"😀\":\"emoji\",\"\\ufb33\":\"hebrew\"}",
+      "canonical": "{\"\\r\":\"cr\",\"1\":\"one\",\"a\":\"1\",\"b\":\"2\",\"é\":\"e-acute\",\"€\":\"euro\",\"😀\":\"emoji\",\"דּ\":\"hebrew\"}",
+      "canonical_sha256": "8d84c87b6310e0d9d0273f0428edca6db305f5f6f75af4b28895d4f88e5f833b"
+    },
+    {
+      "name": "nested objects and arrays keep array order",
+      "input": "{ \"z\": [ \"3\", {\"y\":\"b\",\"x\":\"a\"}, [] ], \"a\": { } }",
+      "canonical": "{\"a\":{},\"z\":[\"3\",{\"x\":\"a\",\"y\":\"b\"},[]]}",
+      "canonical_sha256": "edf830aa8b94ce302e1444bbe712b0061016163620465dce4883df9514c75424"
+    },
+    {
+      "name": "string escapes",
+      "input": "\"\\u0000\\u0008\\t\\n\\u000b\\f\\r\\u001f\\\"\\\\/\\u007f\\u00e9\"",
+      "canonical": "\"\\u0000\\b\\t\\n\\u000b\\f\\r\\u001f\\\"\\\\/é\"",
+      "canonical_sha256": "ca96897715b36fbdf7514cf3d2952bbd16191c07c68c22d46c2084c97afb3f7a"
+    },
+    {
+      "name": "decimal strings stay strings",
+      "input": "{\"value\":\"1600000000\",\"share\":\"0.3\",\"neg\":\"-12.5\"}",
+      "canonical": "{\"neg\":\"-12.5\",\"share\":\"0.3\",\"value\":\"1600000000\"}",
+      "canonical_sha256": "ea2031a19767b706ab53c034380c551753b9209fdf1adfe048fd39ba5a6c0900"
+    }
+  ],
+  "rejects": [
+    {
+      "name": "integer number",
+      "input": "{\"value\":1}"
+    },
+    {
+      "name": "fractional number",
+      "input": "[\"1.5\",\" \",2.5]"
+    },
+    {
+      "name": "duplicate member",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}"
+    },
+    {
+      "name": "unpaired surrogate",
+      "input": "\"\\ud800\""
+    },
+    {
+      "name": "trailing comma",
+      "input": "{\"a\":\"1\",}"
+    },
+    {
+      "name": "unterminated string",
+      "input": "\"a"
+    },
+    {
+      "name": "raw control character in string",
+      "input": "\"a\u0001\""
+    },
+    {
+      "name": "unknown escape",
+      "input": "\"\\x\""
+    },
+    {
+      "name": "short \\u escape",
+      "input": "\"\\u12\""
+    }
+  ]
+}

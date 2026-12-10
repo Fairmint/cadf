@@ -1,0 +1,35 @@
+name: Spec or profile proposal
+description: Propose a change to the specification, a new profile, a profile key or a feature.
+labels: [proposal]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Specification change
+        - New profile or profile key
+        - SDK or CLI feature
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What a publisher or consumer cannot do today, and who needs it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: >
+        The change. For a metric: its key, unit, kind (point or flow), dimensions, definition, and
+        how it is aggregated and released.
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility
+      description: Does an existing valid document, feed or reader stop working? How do they migrate?

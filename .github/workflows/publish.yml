@@ -1,0 +1,161 @@
+# Publish @fairmint/cadf to npm on every push to main.
+#
+# Every merge to main that changes what ships is a release. If package.json carries a version newer
+# than every ts-v<version> tag, that version publishes (a pull request bumps it for a minor or major
+# release). Otherwise, if anything that ships changed since the newest tag (see "Which version to
+# publish"), the next patch publishes: the job sets that version in its own checkout only, so
+# package.json on main keeps the last version a pull request chose, and the ts-v<version> tag records
+# which commit each version came from. A merge of docs, the demo, tests or CI alone publishes nothing,
+# and neither does a commit that already carries a ts-v tag (a re-run).
+#
+# Each run runs node.yml's checks (typecheck, biome, generated files, tests, build), publishes through
+# npm trusted publishing (OIDC: no token secret), then tags the commit ts-v<version>. The package is
+# restricted (private) for now, and npm adds provenance only for a public package from a public
+# repository, so there is none until both are public. Tags for the Daml package are daml-v<version>
+# (daml.yml), so the two never collide. Runs never overlap (concurrency below), so each one sees the
+# tag the previous one pushed.
+#
+# Actions are pinned by commit SHA: this job can publish the package (id-token: write).
+#
+# The trusted publisher (this repository's publish.yml) is configured on npmjs.com; without it the
+# publish step fails with an authentication error. See CONTRIBUTING.md, "Releases".
+#
+name: publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Trusted publishing needs Node >= 22.14.0.
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Upgrade npm
+        # Trusted publishing needs npm >= 11.5.1.
+        run: npm install --global npm@^11.17.0
+
+      - name: Which version to publish
+        id: version
+        # The package is restricted (private) on npm, so an unauthenticated `npm view` answers 404 whether
+        # or not a version exists, and this job holds no read token. The ts-v<version> tags are the record
+        # instead: this job pushes one right after it publishes. If a publish succeeded but its tag push
+        # failed, the next run picks the same version and npm refuses it ("cannot publish over the
+        # previously published versions"); push the missing tag on the commit that published it.
+        run: |
+          set -euo pipefail
+          # Read the tags from the remote, not the checkout: a failed lookup must stop the run rather
+          # than read as "no tags".
+          # Without --refs: an annotated tag (this job pushes those) lists its tag object, then a
+          # `^{}` line with the commit it points to. A lightweight tag lists the commit only.
+          tags="$(git ls-remote --tags origin 'refs/tags/ts-v*')" || {
+            echo "::error::could not list the ts-v tags (git ls-remote failed)"; exit 1; }
+          head="$(git rev-parse HEAD)"
+          already="$(awk -v h="$head" '$1 == h { sub("refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' <<<"$tags" | sort -u)"
+          if [[ -n "$already" ]]; then
+            echo "$head is already released as $already; nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Prints "<version> <commit of the newest tag, or -> <bumped: package.json is newer>".
+          read -r version newest_commit bumped < <(TAGS="$tags" node -e '
+            const parse = (v) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v); return m && m.slice(1).map(Number); };
+            const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+            const pkg = parse(require("./package.json").version);
+            if (!pkg) throw new Error("package.json version must be MAJOR.MINOR.PATCH");
+            // A tag maps to its commit: the `^{}` line of an annotated tag wins over the tag object.
+            const commits = new Map();
+            for (const line of process.env.TAGS.split("\n")) {
+              const [sha, ref = ""] = line.split("\t");
+              const name = ref.replace(/^refs\/tags\/ts-v/, "");
+              const peeled = name.endsWith("^{}");
+              const v = name.replace(/\^\{\}$/, "");
+              if (parse(v) && (peeled || !commits.has(v))) commits.set(v, sha);
+            }
+            const newest = [...commits.keys()].map(parse).sort(cmp).at(-1);
+            const bumped = !newest || cmp(pkg, newest) > 0;
+            const next = bumped ? pkg : [newest[0], newest[1], newest[2] + 1];
+            console.log(next.join("."), newest ? commits.get(newest.join(".")) : "-", bumped);
+          ')
+          [[ -n "$version" ]] || { echo "::error::could not work out the version"; exit 1; }
+          # A patch release only when something that ships changed since the newest release: the
+          # library source, its Daml bindings, the spec and vectors, the license, package.json or the
+          # build config. Docs (README, CHANGELOG, docs/), the demo site, tests, scripts and CI alone
+          # publish nothing; they ship with the next release. A version bump always publishes.
+          if [[ "$bumped" != "true" ]]; then
+            # --no-renames: a file moved out of a shipped path counts as a deletion there.
+            changed="$(git diff --name-only --no-renames "$newest_commit" HEAD)"
+            shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
+            if [[ -z "$shipped" ]]; then
+              echo "Nothing that ships changed since $newest_commit (docs, demo, tests or CI only); nothing to publish."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Changed since the last release:"; echo "$shipped"
+          fi
+          echo "Publishing $version."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.version.outputs.publish == 'true'
+        with:
+          bun-version-file: package.json
+
+      - name: Install
+        if: steps.version.outputs.publish == 'true'
+        run: bun install --frozen-lockfile
+
+      # The same gates as node.yml's check job, so a release never ships past a red check: main has no
+      # required status checks.
+      - name: Typecheck, lint, generated files, test and build
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          bun run typecheck
+          bun run lint
+          bun run spec
+          bun run vectors
+          git diff --exit-code || { echo "::error::generated files are stale: run bun run spec and bun run vectors and commit"; exit 1; }
+          test -z "$(git status --porcelain)" || { git status --porcelain; echo "::error::the generators wrote untracked files"; exit 1; }
+          npm test
+          bun run build
+
+      # After the checks, which require a clean tree. The version change stays in this checkout.
+      - name: Set version ${{ steps.version.outputs.version }}
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      # Trusted publishing (OIDC): do not set NODE_AUTH_TOKEN. prepack rebuilds dist from a clean state.
+      - name: Publish to npm
+        if: steps.version.outputs.publish == 'true'
+        run: npm publish
+
+      - name: Tag ts-v${{ steps.version.outputs.version }}
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "ts-v$VERSION" -m "@fairmint/cadf $VERSION"
+          git push origin "ts-v$VERSION"

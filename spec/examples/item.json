@@ -1,0 +1,60 @@
+{
+  "item_id": "example-equity:equity/holders_count:all:2026-12-31",
+  "feed_id": "example-equity",
+  "profile": "equity/0.1",
+  "asset": {
+    "id_scheme": "registry-scoped",
+    "id": "example:all-registers",
+    "asset_class": "equity"
+  },
+  "metric": "equity/holders_count",
+  "value": "12000",
+  "unit": "count",
+  "as_of": "2026-12-31T23:59:59Z",
+  "dimensions": {},
+  "trust": "declared",
+  "release": {
+    "schedule": "quarter_start",
+    "value_as_of": "2026-12-31",
+    "released_at": "2027-01-01T00:31:10Z",
+    "next_release_not_before": "2027-04-01"
+  },
+  "privacy": {
+    "visibility": "public",
+    "aggregation": "publisher",
+    "suppression": "quarter_start; round_down-1000"
+  },
+  "evidence": {
+    "methodology": "https://feed.example.com/methodology/example-equity-0.1",
+    "methodology_sha256": "2cde0166d7c86d8855c585bf71e21ef0af2fa4b47d75cc2eb7ffa6e12b75f226",
+    "anchor": {
+      "contract_id": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
+      "update_id": "1220f47045a1653d1384955b04f0d3762586cc8f6c76742072702a62f76a0f69e6db",
+      "record_time": "2027-01-01T00:31:40Z",
+      "mode": "root",
+      "merkle_root": "34428b1f3c6b86249a4c06c779efb5e6e6716723ed9adc42086f598cbd9e33b8",
+      "tree_size": "8",
+      "leaf_index": "0",
+      "leaf_salt": "66f5ca8fe42b317210627380a68ae339f28af50f54517ffe4cb1c6314c484e04",
+      "inclusion_path": [
+        {
+          "hash": "a2b17c338649f723ca7ebe0c7bf716d0cce323423c47346a18e94e7644f18b09",
+          "side": "right"
+        },
+        {
+          "hash": "0c533086c8f76e91e7e0bc076e519cae5ccf05b2fa44a6171f10cb4d411deca2",
+          "side": "right"
+        },
+        {
+          "hash": "9e66732f10a6f99a96a5a4daaba143ab415c0b19340f2adaf1f1e4593202efe3",
+          "side": "right"
+        }
+      ]
+    }
+  },
+  "signature": {
+    "key_id": "cadf-test-vector-key-0",
+    "alg": "ed25519",
+    "sig": "9POwjvdP3avWviKGpGKnac4TKVEuhFKjayhGQutsZzZoI3m/KxiENmwSxIwnX/cKtCkHEIrkDnn61YbLZjF/BQ=="
+  }
+}

@@ -1,0 +1,357 @@
+# Operating a CADF feed
+
+This page is informative. It explains, in plain words, how a CADF feed runs day to day: where it
+is served, what a snapshot holds, when a number may change, and what an operator can and cannot do. The rules
+themselves are in the specification ([`spec/SPEC.md`](../spec/SPEC.md)) and in how to check them
+([`spec/VERIFY.md`](../spec/VERIFY.md)). Where this page and the specification differ, the
+specification wins.
+
+The examples use the illustrative methodology
+[`spec/examples/methodology.json`](../spec/examples/methodology.json): the `equity` profile keys
+`equity/valuation_usd` and `equity/holders_count` (points) and `equity/shares_issued` (a flow), and
+extension keys under `example.com/`.
+
+To run a feed, see [Run a publisher](publishing.md): `cadf serve` wires the pieces below from the
+environment.
+
+## Routes
+
+One base URL can serve several feeds of the same publisher
+([SPEC 9](../spec/SPEC.md#9-documents-and-routes)). What belongs to the publisher is served once,
+at the base URL; what belongs to one feed is under that feed's id. The reference server
+(`@fairmint/cadf/server`) serves them all from a `FeedHost` (every feed's `FeedServerContext`; a
+single context is a host of one feed) on any Fetch API runtime:
+
+<!-- prelude
+import type { FeedHost } from "@fairmint/cadf/server";
+declare const host: FeedHost;
+-->
+```ts
+import { createFeedHandler } from "@fairmint/cadf/server";
+
+// Served under https://example.com/cadf
+export default { fetch: createFeedHandler(host, { basePath: "/cadf" }) };
+```
+
+`createFeedHandler` answers GET and HEAD (405 otherwise), checks request syntax, answers 404
+`not_found` for any other path, and turns every refusal into a `{ "error", "message" }` JSON body
+with its status. With `{ cors: true }` it also lets browsers on any origin read the feed (it allows
+any origin, exposes `ETag` and answers the `OPTIONS` preflight of a conditional GET); leave it off
+when the host or a CDN sets CORS itself. A framework that falls through to its own routes calls
+`routeFeedRequest(host, { path, query, ifNoneMatch })` instead, which answers `null` for a path
+that is not a feed route. Each route is also a handler a host can call itself; the last argument is
+the request's `If-None-Match` header (`request.headers.get("if-none-match")`):
+
+| Route | Scope | Handler |
+| --- | --- | --- |
+| `/.well-known/canton-asset-feed.json` | Publisher: lists every feed and every signing key | `discoveryResponse(host, ifNoneMatch)` |
+| `/methodology/<name>` | Publisher | `methodologyResponse(host, name, ifNoneMatch)` |
+| `/keys/<key_id>` | Publisher | `keyResponse(host, keyId, ifNoneMatch)` |
+| `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date, ifNoneMatch)` |
+| `/<feed_id>/log?start=&limit=` | One feed with a log | `logResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/log/consistency?from=` | One feed with a log | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
+
+A handler throws `FeedHttpError`; `feedErrorResponse(error)` maps it to the same JSON body. A
+malformed request is a 400: `invalid_date` (an archive date that is not a calendar date),
+`invalid_cursor`, `invalid_limit` (not an integer from 1 to `MAX_PAGE_SIZE`, or to
+`MAX_LOG_PAGE_SIZE` for a log page), `invalid_start` (a log page past the log), `invalid_from` (a
+consistency size not from 1 to the head's), or, from the router, `invalid_path` (a malformed
+percent-encoding or methodology name). `parseFeedQuery`, `parseLogQuery` and `isMethodologyName`
+are the router's checks, for a host that validates with its own schema.
+
+A feed-scoped handler answers 404 `feed_not_found` for a feed id the host does not serve. Every
+feed of a host shares its base URL, network, publisher, observers and declaration package id; a
+host whose feeds disagree, list a feed twice, use the reserved feed ids `keys` or `methodology`,
+list one signing key id with different content, or configure a `pageSize` outside 1 to
+`MAX_PAGE_SIZE` or a `settleSeconds` that is not a finite number of 0 or more answers 503
+`host_misconfigured` on every route. `feedUrls(base, feedId)` and `publisherUrls(base)` build the
+URLs, so the publisher's `methodologyUrl` and the discovery document agree.
+
+A consumer never builds these paths itself: it reads the discovery document and takes each feed's
+`feed_url`, `atom_url` and `archive_url_template` from it ([Consuming a CADF feed](consuming.md)).
+Adding a second feed is therefore invisible to existing consumers.
+
+## Metrics are configuration
+
+Which metrics a feed publishes, and their release rules, are the publisher's methodology file
+([SPEC 10](../spec/SPEC.md#10-methodology)). Adding, removing or retuning a metric is a new
+methodology file with a new name, not a code change. Each version is served at
+`/methodology/<name>`, and its SHA-256 is in every item and every declaration that used it, so a
+change is always visible.
+
+## How the feed works
+
+The feed publishes one **snapshot** per UTC day. A snapshot holds one **item** per released metric
+(and per dimension set, for a metric with dimensions). Each snapshot is committed on Canton as the
+Merkle root of its items, and each item is signed ([SPEC 5](../spec/SPEC.md#5-commitment),
+[6](../spec/SPEC.md#6-declaration-and-anchor), [7](../spec/SPEC.md#7-signatures)).
+
+Every metric is a **point** or a **flow**, as its methodology entry says (`kind`,
+[SPEC 3.3](../spec/SPEC.md#33-points-and-flows)). A point is a level at the day's cutoff, such as
+holders at the end of the day. A flow is an amount over a period, such as shares issued during it;
+its items carry `period_start` and `period_end`. The rules below are for points;
+[Flows](#flows) says how a flow differs.
+
+Every day the feed job computes the true value of each metric it needs. The reference publisher
+skips a day before a metric's `series_start`, and a frozen metric unless another metric reads it as
+its holdout's `threshold_by`; a skipped metric has no stored true value, inputs or contributors for
+that day ([VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value)). Each metric's
+**release rule** then decides whether the published number may change that day:
+
+- On a day the schedule does not allow a release, or while the metric is frozen, the item is
+  **held**: it repeats the last released number unchanged, with that release's `value_as_of` and
+  `released_at` ([SPEC 4.2](../spec/SPEC.md#42-held-values)).
+- On a release day a rule part can still keep the number: `never_decrease` keeps it when the new
+  value is lower, and an unmet `min_contributors` keeps it until enough contributors changed. That
+  is still a release: `value_as_of` and `released_at` advance while the number stays the same, so
+  `value_as_of` does not reveal that a rule fired.
+
+A reader reads the `release` block
+([SPEC 4.1](../spec/SPEC.md#41-the-release-block)):
+
+- `release.value_as_of` is the day whose data the number describes;
+- `release.released_at` is when that number was released;
+- `release.next_release_not_before` is the earliest day a different number may appear, or `null`
+  while the metric is frozen.
+
+A flat line with an old `value_as_of` means "not released since", not "no activity".
+`privacy.suppression` on each item names the rule parts that apply to it
+([SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression)), for example `daily` for a
+daily count, or
+`quarter_start; round_down-100000000; never_decrease; large_change_holdout; max_share-0.3` for a
+quarterly total. The parameters behind each part are in the methodology. Which of these a reader
+can check from the public feed alone is in
+[VERIFY, "Check the release rules"](../spec/VERIFY.md#check-the-release-rules).
+
+A metric appears from its first release on. Before that it is absent from the feed, not zero
+([SPEC 4](../spec/SPEC.md#4-release-and-held-values)). A metric whose methodology entry has a
+`series_start` has no true value before that date, so it is absent until its first release on or
+after it.
+
+Releases are automatic: no person approves a number. A person can only hold a metric (a freeze) or
+ask for a correction, and a correction passes the same rule as any other change.
+
+### Flows
+
+A flow's periods follow one another with no gap and no overlap
+([SPEC 4.4](../spec/SPEC.md#44-flows)). Its first release starts at its `series_start`, which a flow
+must set. On a release day the job asks the source for the amount over `[P, D+1)` (lag 0), where P
+is where the last released period ended, so the new period covers every day since the last release:
+
+- On a day the schedule does not release, while the flow is frozen, or when an unmet
+  `min_contributors` holds it, the item is **held**: it repeats the last period, its value,
+  `value_as_of` and `released_at` unchanged. The next release covers the held days too, as one
+  period. A held flow is never zero and never a new period.
+- `value_as_of` is the last day of the period, `period_end` minus one day.
+- `round_down` is invalid on a flow (rounded periods would not add up), and so are
+  `never_decrease`, `large_change_holdout` and `max_share`, which are defined on levels. A
+  holdout's `threshold_by` names a point. A released flow keeps its `series_start` in every later
+  methodology version.
+- The Atom entry of a flow states its period and says nothing about a hold: the server does not read
+  the methodology, so it cannot tell a hold from a lagged release.
+
+A flow's source computes the amount for exactly the period it is given. A source that sees the
+period's edges only approximately (an hourly counter, for example) measures each edge the same way
+whether it ends one period or starts the next, and the methodology entry's `description` states that
+edge rule, so adjacent periods still add up.
+
+### The job
+
+In the reference library the job is `runJob(deps, now)` from `@fairmint/cadf/runtime` (README,
+["Run the feed job"](../README.md#run-the-feed-job)). `deps.context(methodology)` supplies the
+adapters and the configuration, including the store and `config.feedStart`. A publisher schedules
+it once a day after the cutoff and as an hourly sweep; both calls do the same thing:
+
+1. Publish every snapshot from the feed's start through yesterday that is not complete, oldest
+   first. A late run still publishes a missed day under that day's `as_of`.
+2. Stop at a day whose inputs are not ready yet (a source throws `SourceNotReadyError`). Later days
+   wait behind it, because their release rules read its release. The next sweep tries again. A
+   source that will never have the inputs throws `SourceInputMissingError`, and the run fails and
+   alerts.
+3. Some days before a quarter ends (`previewDays`, default 7), send a restricted preview of what
+   the quarter-start release would publish to the publisher's `AlertSink`. The preview holds true
+   values, contributors and values not yet released, so a sink forwards only its safe lines
+   (`previewLines`: metric, release date, action and outcomes, no value), as it does
+   `report.summary` for a snapshot.
+4. Run at most one queued correction.
+
+`logAlertSink(log)` is a ready-made `AlertSink` over a structured logger (`console` works): it
+logs `report.summary`, `previewLines` and the name of a failure's error, never the restricted
+objects. Error messages and waiting reasons can quote private inputs (a contributor id, a source's
+answer), so it leaves them out too. To see them, or a preview's values
+(`previews[i].decision.published_value`), write a sink for a restricted channel that wraps
+`logAlertSink` and logs them there.
+
+Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`. A
+durable `Store` must also make each `saveStep` an atomic insert-if-absent followed by a compare (one
+`INSERT ... ON CONFLICT DO NOTHING` and a read back, not a read then an insert), and each
+`appendLog` one atomic write that fails unless the log still has the size the writer read, and
+each `saveObserverChange` one that fails unless the entry's newest declaration is still the one
+the change replaced (see [History log](#history-log)). As a last guard, the publisher refuses to finish a snapshot whose
+decision and computed values name different methodologies, which only overlapping runs produce,
+before anything is anchored.
+
+A store's `loadPreviousRelease` returns, for a flow, its first released period's start
+(`first_period_start`): the publisher refuses a methodology that moves a released flow's
+`series_start`. Its `latestDecidedDate(feedId)` names the latest decided date: a date is decided
+only after every earlier one, so lowering `feedStart` below a decided date makes the run refuse
+the earlier dates (their flow periods would overlap). A past date changes only through a
+correction.
+
+A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
+example as one indexed query on the step each snapshot reached. With it, a run reads only the days
+that are not complete (and the preview days) instead of every day since the feed's start.
+
+Nothing in the job names a metric. What the reference publisher stores for review at each step is
+in [VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value).
+
+## Freezes
+
+An operator can hold one series, or every metric with a tag (for example every metric tagged
+`customer`), at its last released value. The item then carries `freeze` in `privacy.suppression`,
+repeats its last release, and has `next_release_not_before` `null`. A metric frozen before its
+first release stays absent. A frozen flow repeats its last period; once the freeze is cleared, its
+next release covers every frozen day as one period.
+
+A freeze makes a new methodology version: the file with `rule.freeze` set on each frozen series and
+each frozen tag added to `freeze_tags`, named `<name>.freeze-<suffix>`, where the suffix is 12 hex
+characters derived from what is frozen. A base name too long for the suffix to fit the
+128-character name limit is cut to 108 characters, and the suffix then also hashes the full name.
+It has its own hash, so the freeze shows in every declaration it affects, and it is served at
+`/methodology/<name>.freeze-<suffix>` like any other version.
+
+Clearing a freeze returns the metric to the file's rule. It never loosens the file: a metric the
+methodology file itself freezes (its `rule.freeze`, or one of its tags in the file's `freeze_tags`)
+stays frozen. To release it, publish a new methodology file.
+
+In the reference library, freezes are versioned records in a `FreezeStore` (`MemoryFreezeStore` in
+memory). Each change needs an author and a reason, and names the version it was based on, so two
+operators cannot overwrite each other (`FreezeConflictError`). `checkFreezeTarget` returns the
+problems with a target (an unknown series or tag) as a list; it does not throw, and neither the
+store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
+list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
+freezes in force at a snapshot's cutoff on top of the file, and `freezeStatus` lists what holds each
+series. `methodologyWithHash` (the job's required `methodologyFor`) finds the file plus the freezes
+of some past time by its hash: a correction that reserved its log entry with no request left in the
+queue finishes under the methodology it was decided with, even after the freezes changed. When no
+past freezes reproduce that hash, the run alerts the correction as failed, naming the hash, and
+every later snapshot waits for it.
+
+## Corrections
+
+Items and declarations are never changed. A correction of a past day publishes a new revision of
+that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
+
+- it holds only the corrected items;
+- each item has a new id ending in `:r<revision>` ([SPEC 3.1](../spec/SPEC.md#31-item-ids)) and
+  names the item it corrects in `replaces`;
+- its declaration names, in `supersedes`, the declaration it supersedes;
+- the original stays published in the archive and keeps verifying against its own declaration
+  and, in a feed with a log, its entry in the log (the correction is a later entry);
+- the corrected values pass the same release rule as any other change;
+- a corrected flow keeps the period of the item it replaces and is recomputed over that period.
+  Holds published before the correction keep the earlier value; holds after it repeat the corrected
+  one. A reader takes, for each period, its item with the latest `released_at`
+  ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)).
+
+In the reference library a person files a correction request naming a date and the series to
+correct, with a reason. `checkCorrectionRequest` checks it before the publisher's store records it.
+The person never computes, decides or publishes a value: the job claims the request from its
+`CorrectionQueue`, records the revision it will publish (`assign`), and runs `runCorrection`,
+which recomputes those series from the sources under the freezes in force when the request was
+made. A run that stops after publishing finishes that same revision on the next run, so one
+request never publishes two revisions.
+
+A correction is refused when the rule would hold the series instead of releasing it: a frozen
+series, a day its schedule does not release (for example `quarter_start` on any day but a quarter's
+last), or inputs the rule holds (no per-contributor values). A held value is the previous release,
+so publishing it would turn the date back to older data. Freeze or schedule refusals open no
+revision. A held flow item is never corrected: correct the release of its period instead.
+
+Only a refusal by the publisher (`PublisherError`: an unknown series, nothing to correct, a wrong
+revision) fails the request (`CorrectionQueue.fail`); a person files a new one after fixing the
+cause. Any other error (the ledger, the archive, the store) leaves the request running, and the next
+run resumes the same revision (`JobResult.correction.status` is `retrying`). Once a correction is
+decided, its decision already counts for the release rules of later days, so it is finished rather
+than abandoned. An unfinished correction resumes only with the same series.
+
+### Anchoring on Canton
+
+`CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication period:
+before every write it lists the publisher's active declarations
+(`DeclarationLedgerApi.getActiveContracts`, which must return the complete set, for example from the
+streaming active-contracts endpoint, not a list capped by the node) and reads the update of each one
+the command could have created: one for the same feed and `as_of`, or one whose `history` names the
+declaration it advances from. So a reply lost after an advance is recovered: the current declaration
+is gone, and its successor shows the command id. The updates of the current declaration and of the
+declarations a correction supersedes are not read, so a declaration anchors after the participant
+pruned them. Any other candidate must still have a readable update, which holds within the
+deduplication or retry window. A declaration that another command already created from the one
+being advanced stops the write: the current declaration has its successor, and another would fork
+the log. Every command prefers the newest `cadf-declaration` release
+(`CADF_DECLARATION_PACKAGE_ID`, the last entry of the release list); the publisher's participant
+and every observer's must vet it. Observer changes need 0.5.0: until its package id is in the
+list, `CantonDeclarationLedger.changeObservers` refuses them.
+
+## History log
+
+By default (`PublisherConfig.history` `"log"`) a feed keeps one active declaration that commits to
+every snapshot so far ([SPEC 6, History](../spec/SPEC.md#6-declaration-and-anchor)). Each
+declaration's `history` holds the size and root of a log with one entry per declaration, corrections
+included, in the order they were anchored.
+
+- A feed's first declaration is a plain create with a log of one entry.
+- Every later declaration exercises `CadfDeclaration_Advance` on the current one, which archives it
+  and creates the next in one transaction, with the current one's observers.
+- When `PublisherConfig.observers` changes, the next snapshot's `log` step first changes the head's
+  observers (`CadfDeclaration_ChangeObservers`): one command removes the dropped observers, a
+  later one adds the new ones, so a dropped observer sees nothing after its removal. Each change
+  has a command id fixed by the declaration it replaces
+  (`cadf-<feed_id>-observers-<remove|add>-<contract id prefix>`) and is saved with
+  `Store.saveObserverChange`, so an interrupted run resumes it. The copy adds no log entry; the log
+  document lists it in the entry's `observer_changes`.
+- A feed whose declarations predate the log (they have no `history`) moves into one on its next
+  snapshot: the log takes every earlier snapshot in anchoring order (anchor record time, then
+  `as_of`, then revision), the new declaration advances the newest of them, and the others are
+  then archived, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). A
+  declaration without a history cannot change observers, so the run refuses to plan the move
+  unless the configured observers are those of the newest earlier declaration: move with them,
+  then change them. Any other earlier declaration still active, such as a head a 0.4.0 extend
+  left active, is archived the same way, so the feed keeps exactly one.
+
+The snapshot's log position is reserved in the store and saved as its `log` step before anything
+is submitted, so a resumed run sends the same command. A snapshot that `@fairmint/cadf` 0.10
+planned to extend the head, or to advance it with observers other than the head's, cannot finish
+here (the saved plan is not replanned, and 0.5.0 refuses the advance): finish it with 0.10
+before upgrading or unvetting 0.4.0. The log has one writer
+per feed:
+`Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
+an earlier one holds a position it has not anchored. A correction left unfinished with its position
+reserved therefore runs before any later day.
+
+`"keep-active"` keeps every declaration active with no `history`, which the specification still
+allows. It applies only to a feed that has no log yet.
+
+The server's `ServingConfig.history` should match the publisher's (default `"log"`); a feed whose
+reader has a log is served as a feed with a log whatever it says. A feed with a
+log lists `history` and `log_url` in discovery and serves `/<feed_id>/log`: the head and every
+entry, read from `PublicFeedReader.feedLog` (`MemoryFeedReader.fromStore` reads it from the
+store). Each archive snapshot gets its `log_index`, `history` and `consistency_proof`, and a
+`log_proof` computed against the current head when it is served, so an archive's `ETag` changes
+with every new head. A log that does not rebuild to its head's root is never served: the log and
+archive routes answer 503 `log_unavailable`. A feed with no log answers 404 `log_not_found`.
+
+## Methodology changes
+
+A new list of metrics or a retuned rule is a new methodology file with a new `name`. A file is never
+edited once a snapshot has used it, and a name is never reused for different content. Every version
+a snapshot used, freeze versions included, is served at `/methodology/<name>` for the life of the
+feed ([SPEC 10](../spec/SPEC.md#10-methodology)), so anyone can check an old item against the rule
+that applied to it. A key keeps its kind across versions (a new meaning is a new key), and a flow's
+periods stay contiguous across a change: the first release under the new version starts where the
+last one ended. A version that raises a flow's `lag_days` holds it until the new rule's period would
+end after the last one, so it never publishes an empty period. In the reference server, the current version is served from the bundled file as soon as it is
+deployed, even before a snapshot uses it. Older versions come from the publisher's archive, each
+only while its hash is that of a published snapshot.

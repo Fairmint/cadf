@@ -1,0 +1,319 @@
+import { describe, expect, it } from "vitest";
+import { canonicalize, sha256Hex, utf8 } from "../../src/core/index.js";
+import {
+  ManualClock,
+  MemoryStore,
+  type Methodology,
+  methodologyHash,
+} from "../../src/publisher/index.js";
+import {
+  assertFreezeChange,
+  type CorrectionTask,
+  checkFreezeTarget,
+  effectiveMethodology,
+  effectiveMethodologyAt,
+  type FreezeChange,
+  FreezeConflictError,
+  type FreezeRecord,
+  freezeStatus,
+  MemoryFreezeStore,
+  methodologyWithHash,
+  runJob,
+  unknownFreezeTargets,
+} from "../../src/runtime/index.js";
+import { exampleMethodology, feedEnv } from "../helpers/feed.js";
+
+const FEED = "example-equity";
+const ONBOARDED = "example.com/companies_onboarded_count";
+const VALUATION = "equity/valuation_usd";
+const LEDGER = "example.com/ledger_transactions_submitted";
+
+function rec(
+  kind: "series" | "tag",
+  target: string,
+  over: Partial<FreezeRecord> = {},
+): FreezeRecord {
+  return {
+    feedId: FEED,
+    kind,
+    target,
+    version: 1,
+    frozen: true,
+    reason: "r",
+    changedBy: "a@example.com",
+    createdAt: "2026-06-15T00:00:00.000Z",
+    ...over,
+  };
+}
+
+function change(over: Partial<FreezeChange> = {}): FreezeChange {
+  return {
+    feedId: FEED,
+    kind: "tag",
+    target: "customer",
+    frozen: true,
+    reason: "incident review",
+    changedBy: "a@example.com",
+    expectedVersion: 0,
+    ...over,
+  };
+}
+
+/**
+ * Values computed by the reference publisher's freeze code before it moved
+ * into this package, recomputed for the example methodology of spec 0.3.
+ * Declarations name the frozen methodology, so these change only with it.
+ */
+const REPLAY = {
+  tag_customer: {
+    name: "example-equity-0.1.freeze-d33c407faa49",
+    hash: "46ee40f7f359ec511936423ffae48317895edc5b7b72a0a5e74f6b5be0298fed",
+  },
+  series_onboarded: {
+    name: "example-equity-0.1.freeze-9cf68c4e6454",
+    hash: "d2a82d8cdf052d18a74ae3e18ab953ada179a7df5b7386191ab0ba2fa4704958",
+  },
+  both: {
+    name: "example-equity-0.1.freeze-909f2b2ac4e3",
+    hash: "fa440cec6f3897bcbcd3571d54c74dcc97c9963d89a756fdfbe49333a5a8591d",
+  },
+};
+
+describe("effectiveMethodology", () => {
+  const base = exampleMethodology();
+
+  it("is the file itself with no active freeze", () => {
+    expect(effectiveMethodology(base, [])).toBe(base);
+    expect(effectiveMethodology(base, [rec("tag", "customer", { frozen: false })])).toBe(base);
+    // Another feed's freeze does not apply.
+    expect(effectiveMethodology(base, [rec("tag", "customer", { feedId: "other" })])).toBe(base);
+  });
+
+  it("names and hashes a frozen methodology exactly as before the move", () => {
+    const cases: Record<keyof typeof REPLAY, FreezeRecord[]> = {
+      tag_customer: [rec("tag", "customer")],
+      series_onboarded: [rec("series", ONBOARDED)],
+      both: [rec("tag", "customer"), rec("series", ONBOARDED)],
+    };
+    for (const [k, freezes] of Object.entries(cases)) {
+      const m = effectiveMethodology(base, freezes);
+      expect({ name: m.name, hash: methodologyHash(m) }).toEqual(REPLAY[k as keyof typeof REPLAY]);
+    }
+  });
+
+  it("freezes a tag and says so in the description", () => {
+    const m = effectiveMethodology(base, [rec("tag", "customer")]);
+    expect(m.name).toMatch(/^example-equity-0\.1\.freeze-[0-9a-f]{12}$/);
+    expect(m.freeze_tags).toEqual(["customer"]);
+    expect(m.description).toBe(
+      `${base.description} Operator freeze on top of ${base.name}: every metric tagged customer.`,
+    );
+    // The suffix is the canonical overlay's digest.
+    const overlay = { series: [], tags: ["customer"] };
+    expect(m.name.endsWith(sha256Hex(utf8(canonicalize(overlay))).slice(0, 12))).toBe(true);
+  });
+
+  it("freezes one series; clearing never loosens the methodology's own freeze", () => {
+    const m = effectiveMethodology(base, [rec("series", ONBOARDED)]);
+    expect(m.metrics.find((x) => x.key === ONBOARDED)?.rule.freeze).toBe(true);
+    const fileFrozen: Methodology = {
+      ...base,
+      metrics: base.metrics.map((x) =>
+        x.key === LEDGER ? { ...x, rule: { ...x.rule, freeze: true } } : x,
+      ),
+    };
+    const cleared = [rec("series", LEDGER, { version: 2, frozen: false })];
+    expect(effectiveMethodology(fileFrozen, cleared)).toBe(fileFrozen);
+    // A freeze of what the file already freezes changes nothing.
+    expect(effectiveMethodology(fileFrozen, [rec("series", LEDGER)])).toBe(fileFrozen);
+  });
+
+  it("ignores and reports a freeze of an unknown series or tag", () => {
+    const stale = [rec("series", "equity/nope"), rec("tag", "nope")];
+    expect(effectiveMethodology(base, stale)).toBe(base);
+    expect(unknownFreezeTargets(base, stale)).toEqual(stale);
+    expect(checkFreezeTarget(base, { kind: "series", target: "equity/nope" })[0]).toMatch(
+      /^unknown series equity\/nope; known: /,
+    );
+    expect(checkFreezeTarget(base, { kind: "tag", target: "nope" })[0]).toMatch(
+      /^no metric carries tag nope; tags: /,
+    );
+    expect(checkFreezeTarget(base, { kind: "tag", target: "customer" })).toEqual([]);
+  });
+
+  it("reports what freezes each series", () => {
+    const status = freezeStatus(base, [rec("tag", "customer")]);
+    expect(status.find((s) => s.series === VALUATION)?.frozenBy).toEqual([
+      "operator tag customer (a@example.com)",
+    ]);
+    expect(status.find((s) => s.series === ONBOARDED)?.frozenBy).toEqual([]);
+  });
+});
+
+describe("MemoryFreezeStore", () => {
+  it("records versions, loads the state at a time, and refuses a stale change", async () => {
+    const clock = new ManualClock("2026-06-10T00:00:00Z");
+    const store = new MemoryFreezeStore(() => clock.now());
+    const first = await store.record(change());
+    expect(first).toMatchObject({
+      version: 1,
+      frozen: true,
+      createdAt: "2026-06-10T00:00:00.000Z",
+    });
+    clock.set("2026-06-20T00:00:00Z");
+    await store.record(change({ frozen: false, expectedVersion: 1, reason: "review done" }));
+    await expect(store.record(change({ expectedVersion: 1 }))).rejects.toBeInstanceOf(
+      FreezeConflictError,
+    );
+
+    expect(await store.load(FEED)).toMatchObject([{ version: 2, frozen: false }]);
+    expect(await store.load(FEED, { asOf: new Date("2026-06-15T00:00:00Z") })).toMatchObject([
+      { version: 1, frozen: true },
+    ]);
+    // asOf is exclusive.
+    expect(await store.load(FEED, { asOf: new Date("2026-06-10T00:00:00Z") })).toEqual([]);
+    expect((await store.history(FEED)).map((r) => r.version)).toEqual([1, 2]);
+  });
+
+  it("hands out copies, so changing a returned record never rewrites the store", async () => {
+    const store = new MemoryFreezeStore(() => new Date("2026-06-10T00:00:00Z"));
+    const recorded = await store.record(change());
+    recorded.frozen = false;
+    const [loaded] = await store.load(FEED);
+    if (!loaded) throw new Error("no record");
+    loaded.frozen = false;
+    loaded.reason = "edited";
+    const [listed] = await store.history(FEED);
+    if (!listed) throw new Error("no history");
+    listed.version = 99;
+    expect(await store.load(FEED)).toMatchObject([{ version: 1, frozen: true }]);
+    expect(await store.history(FEED)).toMatchObject([{ version: 1, frozen: true }]);
+    expect((await store.load(FEED))[0]?.reason).not.toBe("edited");
+  });
+
+  it("needs an author, a reason and a valid expected version", () => {
+    expect(() => assertFreezeChange(change({ changedBy: " " }))).toThrow("changedBy is required");
+    expect(() => assertFreezeChange(change({ reason: "" }))).toThrow(
+      "a freeze change needs a reason",
+    );
+    expect(() => assertFreezeChange(change({ expectedVersion: -1 }))).toThrow(
+      "expectedVersion must be a non-negative integer",
+    );
+  });
+});
+
+describe("methodologyWithHash", () => {
+  it("finds the methodology the newest change left in force", async () => {
+    const base = exampleMethodology();
+    let at = new Date("2026-06-15T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    await freezes.record(change());
+    at = new Date("2026-06-16T00:00:00Z");
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+    const both = effectiveMethodology(base, await freezes.load(FEED));
+    expect(both).not.toBe(base);
+    expect(await methodologyWithHash(freezes, base)(methodologyHash(both))).toEqual(both);
+  });
+
+  it("finds the methodology of any point in the freeze history by its hash", async () => {
+    const base = exampleMethodology();
+    let at = new Date("2026-06-15T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    await freezes.record(change());
+    const tagged = effectiveMethodology(base, await freezes.load(FEED));
+    at = new Date("2026-06-16T00:00:00Z");
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+    const both = effectiveMethodology(base, await freezes.load(FEED));
+    at = new Date("2026-06-17T00:00:00Z");
+    await freezes.record(change({ frozen: false, expectedVersion: 1 }));
+    at = new Date("2026-06-18T00:00:00Z");
+    await freezes.record(
+      change({ kind: "series", target: ONBOARDED, frozen: false, expectedVersion: 1 }),
+    );
+    expect(effectiveMethodology(base, await freezes.load(FEED))).toBe(base);
+
+    const find = methodologyWithHash(freezes, base);
+    expect(await find(methodologyHash(base))).toBe(base);
+    expect(await find(methodologyHash(tagged))).toEqual(tagged);
+    expect(await find(methodologyHash(both))).toEqual(both);
+    expect(methodologyHash(tagged)).not.toBe(methodologyHash(both));
+    expect(await find("00".repeat(32))).toBeNull();
+  });
+});
+
+describe("job replay under a freeze", () => {
+  it("produces the same declarations as the reference publisher did before the move", async () => {
+    const base = exampleMethodology();
+    const freezes = new MemoryFreezeStore(() => new Date("2026-06-15T00:00:00Z"));
+    await freezes.record(change());
+    const store = new MemoryStore();
+    const env = feedEnv(store);
+    const pending: CorrectionTask[] = [
+      {
+        id: "req-1",
+        date: "2026-06-03",
+        series: [ONBOARDED],
+        requestedAt: new Date("2026-06-20T10:00:00Z"),
+      },
+    ];
+    const result = await runJob(
+      {
+        methodology: base,
+        effectiveMethodology: effectiveMethodologyAt(freezes, base),
+        methodologyFor: methodologyWithHash(freezes, base),
+        context: (methodology) => ({ ...env.ctx, methodology }),
+        alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
+        corrections: {
+          running: async () => [],
+          claim: async () => pending.shift() ?? null,
+          assign: async () => {},
+          complete: async () => {},
+          fail: async (id, error) => {
+            throw new Error(`${id} ${error}`);
+          },
+        },
+        isNotReady: () => false,
+        previewDays: 7,
+      },
+      new Date("2026-07-02T00:30:00Z"),
+    );
+    expect(result.correction).toEqual({ id: "req-1", status: "done", revision: 2 });
+    const decls = env.ledger.declarations.map((d) => ({ command_id: d.commandId, args: d.args }));
+    expect(decls.map((d) => d.command_id)).toEqual([
+      ...Array.from(
+        { length: 31 },
+        (_, i) =>
+          `cadf-example-equity-${new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10)}-r1`,
+      ),
+      "cadf-example-equity-2026-06-03-r2",
+    ]);
+    // Frozen from the first cutoff after the freeze was recorded, and for the correction.
+    const frozen = decls.filter((d) => d.args.methodology_sha256 === REPLAY.tag_customer.hash);
+    expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-15-r1");
+    expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-03-r2");
+    expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
+      "4e25257641ea7312c7e1a01ccd3491e9e8e368763d40f915518278dc4e6b6fdd",
+    );
+  }, 60_000);
+});
+
+describe("effectiveMethodology with a long base name", () => {
+  const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+
+  it("keeps the derived name within the schema's 128 characters", () => {
+    const short = effectiveMethodology(exampleMethodology(), [rec("tag", "customer")]);
+    const atLimit = { ...exampleMethodology(), name: "a".repeat(108) };
+    const fitting = effectiveMethodology(atLimit, [rec("tag", "customer")]);
+    expect(fitting.name).toBe(`${"a".repeat(108)}${short.name.slice(-20)}`);
+
+    const longA = { ...exampleMethodology(), name: `${"a".repeat(120)}-one` };
+    const longB = { ...exampleMethodology(), name: `${"a".repeat(120)}-two` };
+    const a = effectiveMethodology(longA, [rec("tag", "customer")]);
+    const b = effectiveMethodology(longB, [rec("tag", "customer")]);
+    expect(a.name).toHaveLength(128);
+    expect(a.name).toMatch(NAME_RE);
+    expect(a.name.startsWith("a".repeat(108))).toBe(true);
+    expect(a.name).not.toBe(b.name);
+    expect(effectiveMethodology(longA, [rec("tag", "customer")]).name).toBe(a.name);
+  });
+});

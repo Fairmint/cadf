@@ -1,0 +1,39 @@
+{
+  "spec_version": "0.3",
+  "publisher": {
+    "party_id": "example-publisher::1220<namespace>",
+    "display_name": "Example Registry"
+  },
+  "network": "devnet",
+  "feeds": [
+    {
+      "feed_id": "example-equity",
+      "title": "Example Registry equity aggregates",
+      "profiles": ["equity/0.1"],
+      "feed_url": "https://feed.example.com/example-equity/feed.json",
+      "atom_url": "https://feed.example.com/example-equity/feed.atom",
+      "archive_url_template": "https://feed.example.com/example-equity/archive/{date}",
+      "methodology_url": "https://feed.example.com/methodology/example-equity-0.1",
+      "mode": "root",
+      "anchored": true,
+      "history": "log",
+      "log_url": "https://feed.example.com/example-equity/log"
+    }
+  ],
+  "signing_keys": [
+    {
+      "key_id": "cadf-test-vector-key-0",
+      "alg": "ed25519",
+      "public_key": "WA8B2sthvaNkbxHRxS1ni1bzZ4pZVdqdaXmRU9u1Efo=",
+      "status": "active",
+      "valid_from": "2026-11-01T00:00:00Z",
+      "valid_until": null
+    }
+  ],
+  "observer_parties": [],
+  "declaration_template": {
+    "package_name": "cadf-declaration",
+    "template": "Cadf.Declaration:CadfDeclaration",
+    "package_id": "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090"
+  }
+}

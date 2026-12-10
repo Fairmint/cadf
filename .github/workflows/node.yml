@@ -1,0 +1,261 @@
+# @fairmint/cadf: typecheck, lint, test and package the TypeScript library and CLI.
+#
+# - check: typecheck, biome, the generated files (src/validate/spec.generated.ts, vectors/ and
+#   spec/examples/) regenerate byte-identical, build, and the npm tarball holds the build and installs
+#   into an empty project where the `cadf` bin and every export resolve, and the consumer bundles for a
+#   browser (test/consumer/browser-bundle.test.ts checks the source the same way). (daml.yml checks daml-js/,
+#   which needs the Daml SDK.)
+# - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
+# - docker: the publisher service image builds without an operator's .env, serves a demo feed from
+#   the shipped example that publishes items, and the feed validates.
+# - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
+#   the build) and the static build. pages.yml deploys it from main. biome in check covers demo/ too.
+#
+# The Daml package has its own workflow (daml.yml). A push to main that changes only daml/ does not run
+# this one, but every pull request does, so check, test and demo always report and can be required
+# status checks on main.
+#
+name: node
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['daml/**', '.github/workflows/daml.yml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint and format (biome)
+        run: bun run lint
+
+      # Each generator formats its own output, so a clean tree after regenerating means the checked-in
+      # files are exactly what the scripts produce from spec/ and the test-vector definitions.
+      - name: Embedded spec is up to date
+        run: |
+          bun run spec
+          git diff --exit-code || { echo "::error::an embedded spec file (src/*/*.generated.ts) is stale: run bun run spec and commit"; exit 1; }
+
+      - name: Test vectors are up to date
+        run: |
+          bun run vectors
+          git diff --exit-code || { echo "::error::vectors/ or spec/examples/ is stale: run bun run vectors and commit"; exit 1; }
+          test -z "$(git status --porcelain)" || { git status --porcelain; echo "::error::the generators wrote untracked files"; exit 1; }
+
+      - name: Build
+        run: bun run build
+
+      - name: Package contents
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/pack.json"
+          files="$(jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json")"
+          for f in package.json README.md LICENSE CHANGELOG.md dist/cli.js dist/index.js dist/index.d.ts \
+                   dist/core/index.d.ts dist/consumer/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
+                   dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
+                   dist/runtime/index.d.ts dist/testing/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
+                   spec/SPEC.md vectors/merkle.json; do
+            grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
+          done
+          if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then
+            echo "::error::npm pack includes files that must not ship"; exit 1
+          fi
+          jq -r '.[0] | "\(.name)@\(.version): \(.entryCount) files, \(.size) bytes"' "$RUNNER_TEMP/pack.json"
+
+      - name: The tarball installs and runs
+        run: |
+          tgz="$(npm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$RUNNER_TEMP/$tgz"
+          npx --no-install cadf --help
+          node --input-type=module -e '
+            import { createRequire } from "node:module";
+            import * as root from "@fairmint/cadf";
+            import { canonicalize } from "@fairmint/cadf/core";
+            import { discover, ItemStore, verifyItem } from "@fairmint/cadf/consumer";
+            import { CantonDeclarationLedger } from "@fairmint/cadf/canton";
+            import { runSnapshot, SourceNotReadyError } from "@fairmint/cadf/publisher";
+            import { normalizeDecimal } from "@fairmint/cadf/rules";
+            import { runJob } from "@fairmint/cadf/runtime";
+            import { feedJsonResponse } from "@fairmint/cadf/server";
+            import { createTestFeed } from "@fairmint/cadf/testing";
+            import { validateFeed } from "@fairmint/cadf/validate";
+            const require = createRequire(import.meta.url);
+            require.resolve("@fairmint/cadf/spec/examples/methodology.json");
+            require.resolve("@fairmint/cadf/vectors/merkle.json");
+            const { version } = require("@fairmint/cadf/package.json");
+            for (const f of [canonicalize, discover, ItemStore, verifyItem, runSnapshot, SourceNotReadyError, normalizeDecimal,
+                             CantonDeclarationLedger, runJob, feedJsonResponse, validateFeed]) {
+              if (typeof f !== "function") throw new Error("missing export");
+            }
+            console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
+            // The test feed, served on a local port, verifies end to end as installed.
+            const testFeed = await createTestFeed({ days: 2, listen: true });
+            const { items } = await root.followFeed(testFeed.baseUrl).sync();
+            await testFeed.close();
+            if (items.length === 0 || !items.every((i) => i.ok)) throw new Error("test feed does not verify");
+            console.log(`@fairmint/cadf/testing: ${items.length} items verified`);
+          '
+          # The publisher quickstart runs as installed (.mts: this project is CommonJS by default).
+          cp "$GITHUB_WORKSPACE/examples/publish-and-serve.ts" publish-and-serve.mts
+          node publish-and-serve.mts
+          # The consumer and the test feed, as installed, bundle for a browser: no Node.js built-in anywhere in their graph.
+          npm install --no-audit --no-fund esbuild@0.28.2
+          node --input-type=module -e '
+            import { build } from "esbuild";
+            const r = await build({
+              stdin: { contents: "export * from \"@fairmint/cadf/consumer\"; export * from \"@fairmint/cadf/core\"; export * from \"@fairmint/cadf/testing\";", resolveDir: "." },
+              bundle: true, platform: "browser", format: "esm", write: false, logLevel: "error",
+            });
+            console.log(`@fairmint/cadf/consumer: browser bundle ${r.outputFiles[0].contents.length} bytes`);
+          '
+          # The Daml JS bindings load with their optional peers installed.
+          npm install --no-audit --no-fund @daml/types@3.7.3 @mojotech/json-type-validation@3.1.0
+          node -e '
+            const { lookupTemplate } = require("@daml/types");
+            const { packageId } = require("@fairmint/cadf/daml-js");
+            lookupTemplate(`${packageId}:Cadf.Declaration:CadfDeclaration`);
+            console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
+          '
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      # An operator's .env next to the example must never reach the image.
+      - name: Build the image
+        run: |
+          echo 'CADF_SIGNING_SEED=must-not-ship' > examples/publisher-service/.env
+          docker build -t cadf .
+          if docker run --rm --entrypoint sh cadf -c 'grep -rl must-not-ship /app'; then
+            echo "::error::the image holds examples/publisher-service/.env"; exit 1
+          fi
+
+      # The image serves a demo feed from the shipped example, and the feed validates. The service
+      # listens before its first sweep publishes, so the job waits for items on the newest page
+      # (settle window 0, so a snapshot is listed as soon as it is published); an empty feed fails.
+      - name: Serve a demo feed and validate it
+        run: |
+          start="$(date -u -d '3 days ago' +%F)"
+          docker run -d --name cadf -p 8080:8080 \
+            -e CADF_METHODOLOGY=examples/publisher-service/methodology.json \
+            -e CADF_SOURCES=examples/publisher-service/sources.mjs \
+            -e CADF_SETTLE_SECONDS=0 \
+            -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START="$start" cadf
+          items=0
+          for _ in $(seq 90); do
+            feed="$(curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json 2>/dev/null | jq -r '.feeds[0].feed_url // empty' || true)"
+            if [ -n "$feed" ]; then
+              items="$(curl -fsS "$feed" 2>/dev/null | jq '.items | length' 2>/dev/null || echo 0)"
+              [ "$items" -gt 0 ] && break
+            fi
+            sleep 2
+          done
+          docker logs cadf
+          if [ "$items" -eq 0 ]; then echo "::error::the demo feed published no items"; exit 1; fi
+          bun install --frozen-lockfile
+          bun run build
+          node dist/cli.js validate http://localhost:8080
+
+  demo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: |
+          bun install --frozen-lockfile
+          bun install --frozen-lockfile --cwd demo
+
+      - name: Typecheck
+        working-directory: demo
+        run: bun run typecheck
+
+      - name: Test
+        working-directory: demo
+        run: npm test
+
+      - name: Build the site
+        working-directory: demo
+        run: bun run build
+
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    name: test (node ${{ matrix.node }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # Run vitest under the matrix Node, not Bun.
+      - name: Test
+        run: node --version && npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: CLI smoke test
+        run: |
+          node dist/cli.js --help
+          # A usage error exits 2.
+          set +e
+          node dist/cli.js validate > /dev/null 2>&1
+          code=$?
+          set -e
+          [ "$code" = 2 ] || { echo "::error::cadf validate with no base URL exited $code, expected 2"; exit 1; }

@@ -1,0 +1,80 @@
+{
+  "description": "A correction: revision 2 of the same date, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original item stays valid and served; its declaration may be archived once a log commits to it (SPEC 6, History).",
+  "key": {
+    "key_id": "cadf-test-vector-key-0",
+    "alg": "ed25519",
+    "seed_hex": "b3618a72869816ae40dc407065ac54a9272c54bcfa4de24750c154b0c151b1e1",
+    "public_key": "WA8B2sthvaNkbxHRxS1ni1bzZ4pZVdqdaXmRU9u1Efo=",
+    "warning": "Published test key. Never use it to sign a real feed."
+  },
+  "feed_id": "example-equity",
+  "date": "2026-12-31",
+  "revision": "2",
+  "supersedes": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
+  "replaces": "example-equity:example.com/companies_onboarded_count:all:2026-12-31",
+  "root": "2c67b4d9e38c3501ebc727e103479a5b70da652c2e52d9a21972b951e784193f",
+  "tree_size": "1",
+  "declaration": {
+    "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
+    "update_id": "12207314e13b55efe3d5b4860971c1276d3c891cdc528b5e4a19c52186d9ad4a9266",
+    "record_time": "2027-01-05T10:00:30Z",
+    "mode": "root"
+  },
+  "leaf": {
+    "item_id": "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2",
+    "salt": "2189c6fab4364fba4d97e86c6b4f52f25cca36e47451c1fe644fd6c44d3e9747",
+    "hashed_text": "{\"as_of\":\"2026-12-31T23:59:59Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/example-equity-0.1\",\"methodology_sha256\":\"2cde0166d7c86d8855c585bf71e21ef0af2fa4b47d75cc2eb7ffa6e12b75f226\"},\"feed_id\":\"example-equity\",\"item_id\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2\",\"metric\":\"example.com/companies_onboarded_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"daily; never_decrease\",\"visibility\":\"public\"},\"profile\":\"equity/0.1\",\"release\":{\"next_release_not_before\":\"2027-01-02\",\"released_at\":\"2027-01-05T10:00:00Z\",\"schedule\":\"daily\",\"value_as_of\":\"2026-12-31\"},\"replaces\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31\",\"trust\":\"declared\",\"unit\":\"count\",\"value\":\"151\"}",
+    "leaf_hash": "2c67b4d9e38c3501ebc727e103479a5b70da652c2e52d9a21972b951e784193f"
+  },
+  "served_item": {
+    "item": {
+      "item_id": "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2",
+      "feed_id": "example-equity",
+      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "metric": "example.com/companies_onboarded_count",
+      "value": "151",
+      "unit": "count",
+      "as_of": "2026-12-31T23:59:59Z",
+      "dimensions": {},
+      "trust": "declared",
+      "release": {
+        "schedule": "daily",
+        "value_as_of": "2026-12-31",
+        "released_at": "2027-01-05T10:00:00Z",
+        "next_release_not_before": "2027-01-02"
+      },
+      "privacy": {
+        "visibility": "public",
+        "aggregation": "publisher",
+        "suppression": "daily; never_decrease"
+      },
+      "replaces": "example-equity:example.com/companies_onboarded_count:all:2026-12-31",
+      "evidence": {
+        "methodology": "https://feed.example.com/methodology/example-equity-0.1",
+        "methodology_sha256": "2cde0166d7c86d8855c585bf71e21ef0af2fa4b47d75cc2eb7ffa6e12b75f226",
+        "anchor": {
+          "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
+          "update_id": "12207314e13b55efe3d5b4860971c1276d3c891cdc528b5e4a19c52186d9ad4a9266",
+          "record_time": "2027-01-05T10:00:30Z",
+          "mode": "root",
+          "merkle_root": "2c67b4d9e38c3501ebc727e103479a5b70da652c2e52d9a21972b951e784193f",
+          "tree_size": "1",
+          "leaf_index": "0",
+          "leaf_salt": "2189c6fab4364fba4d97e86c6b4f52f25cca36e47451c1fe644fd6c44d3e9747",
+          "inclusion_path": []
+        }
+      },
+      "signature": {
+        "key_id": "cadf-test-vector-key-0",
+        "alg": "ed25519",
+        "sig": "Ec5dpkQi0ThXkBTMPv6Jvv7uFAqxW2q01sL3ukz96irgYf0A+HftFgVdqYE51rbnXzuy/ymcURsKyjjXJ59LBw=="
+      }
+    },
+    "signing_input_sha256": "3513ddbe7722b2b083f4624e8e962c0f74e9d910156a7a695221dffaf95aabe4"
+  }
+}

@@ -1,0 +1,109 @@
+/**
+ * The two inputs of the public routes besides the published snapshots:
+ * methodology versions (the one the feed runs now, and every version the
+ * publisher archived) and the public signing keys (configuration, and the
+ * active signer's public key).
+ */
+import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
+import { canonicalize } from "../core/canonical-json.js";
+import { signingKeyIdFor } from "../core/keys.js";
+import type { SigningKey } from "../core/types.js";
+import type { ServingConfig } from "./config.js";
+
+/** Public metadata of the methodology the feed runs now: the feed it defines, its name and profiles. */
+export interface BundledMethodology {
+  feedId: string;
+  name: string;
+  profiles: string[];
+  /** Canonical JSON, byte for byte as hashed (SPEC.md 10). */
+  text: string;
+}
+
+/**
+ * The served form of a methodology document (the parsed JSON file, or a
+ * `Methodology`). Older versions are served from the archive, where the
+ * publisher writes every version it hashed.
+ */
+export function bundledMethodologyFrom(methodology: {
+  feed_id: string;
+  name: string;
+  metrics: readonly { profile: string }[];
+}): BundledMethodology {
+  return {
+    feedId: methodology.feed_id,
+    name: methodology.name,
+    profiles: [...new Set(methodology.metrics.map((x) => x.profile))].sort(),
+    text: canonicalize(methodology),
+  };
+}
+
+/** Reads one archived object (the publisher's archive); null when absent. */
+export interface ArchiveReader {
+  get(key: string): Promise<string | null>;
+}
+
+const METHODOLOGY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** True for a name `/methodology/<name>` can serve (SPEC.md 10). */
+export function isMethodologyName(name: string): boolean {
+  return METHODOLOGY_NAME_RE.test(name);
+}
+
+/**
+ * A methodology version by name: the bundled one, or the archived object
+ * `<feed>/methodology/<name>.json` (the key the publisher's archive step
+ * writes), served only when its SHA-256 is the methodology hash of a published
+ * snapshot.
+ */
+export async function methodologyText(args: {
+  name: string;
+  feedId: string;
+  bundled: BundledMethodology;
+  archive: ArchiveReader | null;
+  publishedHashes: () => Promise<Set<string>>;
+}): Promise<string | null> {
+  if (!isMethodologyName(args.name)) return null;
+  if (args.name === args.bundled.name) return args.bundled.text;
+  if (!args.archive) return null;
+  const text = await args.archive.get(`${args.feedId}/methodology/${args.name}.json`);
+  if (text === null) return null;
+  return (await args.publishedHashes()).has(sha256Hex(utf8(text))) ? text : null;
+}
+
+/** The active signer's public key: its key id and padded base64 of the raw 32-byte key. */
+export interface ActiveKey {
+  keyId: string;
+  publicKey: string;
+}
+
+/** The `ActiveKey` of a raw Ed25519 public key, under the key id convention (`signingKeyIdFor`). */
+export function activeKeyFor(feedId: string, publicKey: Uint8Array): ActiveKey {
+  return { keyId: signingKeyIdFor(feedId, publicKey), publicKey: toBase64(publicKey) };
+}
+
+/**
+ * Every signing key the feed publishes: the configured keys, plus the active
+ * key unless configuration already lists it. The active key's `valid_from`
+ * is the record time of the first declaration it signed for, or
+ * `fallbackValidFrom` before its first use.
+ */
+export function signingKeys(args: {
+  config: Pick<ServingConfig, "configuredKeys">;
+  active: ActiveKey | null;
+  firstUse: Map<string, string>;
+  fallbackValidFrom: string;
+}): SigningKey[] {
+  const keys = [...args.config.configuredKeys];
+  const { active } = args;
+  if (active && !keys.some((k) => k.key_id === active.keyId)) {
+    keys.push({
+      key_id: active.keyId,
+      alg: "ed25519",
+      public_key: active.publicKey,
+      status: "active",
+      valid_from: args.firstUse.get(active.keyId) ?? args.fallbackValidFrom,
+      valid_until: null,
+    });
+  }
+  return keys.sort((a, b) => (a.key_id < b.key_id ? -1 : a.key_id > b.key_id ? 1 : 0));
+}
