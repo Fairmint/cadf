@@ -63,4 +63,10 @@ export const DECLARATION_RELEASES: ReadonlyArray<{
     checkChoice: true,
     changeObservers: false,
   },
+  {
+    version: "0.5.0",
+    packageId: "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090",
+    checkChoice: true,
+    changeObservers: true,
+  },
 ];

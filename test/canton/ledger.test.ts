@@ -314,16 +314,6 @@ describe("CantonDeclarationLedger history log", () => {
     expect(fake.submits).toBe(2);
   });
 
-  it("refuses an observer change until the pinned release has the choice", async () => {
-    const fake = new FakeLedger();
-    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    await expect(
-      ledger.changeObservers(head.contract_id, FIRST, ["example-observer::1220"], "cmd-obs"),
-    ).rejects.toThrow(/has no CadfDeclaration_ChangeObservers/);
-    expect(fake.submits).toBe(1);
-  });
-
   it("recovers an advance whose reply was lost: the head is consumed, its successor is ours", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });

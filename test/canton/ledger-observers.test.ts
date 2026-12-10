@@ -1,21 +1,5 @@
-/**
- * `CantonDeclarationLedger.changeObservers` once the pinned release has the
- * choice. 0.5.0's package id is known only from its CI build, so a stand-in
- * release with `changeObservers` is appended here; adding the real entry to
- * `DECLARATION_RELEASES` makes these paths live.
- */
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("../../src/internal/protocol.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/internal/protocol.js")>();
-  return {
-    ...actual,
-    DECLARATION_RELEASES: [
-      ...actual.DECLARATION_RELEASES,
-      { version: "0.5.0", packageId: "e".repeat(64), checkChoice: true, changeObservers: true },
-    ],
-  };
-});
+/** `CantonDeclarationLedger.changeObservers` under the pinned release (0.5.0 on). */
+import { describe, expect, it } from "vitest";
 
 import { CADF_DECLARATION_PACKAGE_ID, CantonDeclarationLedger } from "../../src/canton/index.js";
 import type { DeclarationArgs } from "../../src/publisher/index.js";
@@ -33,7 +17,9 @@ describe("CantonDeclarationLedger observer changes", () => {
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
     const ref = await ledger.changeObservers(head.contract_id, FIRST, ["obs-a::1220"], "cmd-rm");
-    expect(CADF_DECLARATION_PACKAGE_ID).toBe("e".repeat(64));
+    expect(CADF_DECLARATION_PACKAGE_ID).toBe(
+      "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090",
+    );
     expect(fake.preferences.at(-1)).toEqual([CADF_DECLARATION_PACKAGE_ID]);
     const active = await ledger.activeDeclarations("example-equity");
     expect(active.map((d) => d.contract_id)).toEqual([ref.contract_id]);

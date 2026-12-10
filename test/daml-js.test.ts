@@ -43,13 +43,14 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(released).toContain(bindings.packageId);
   });
 
-  it("has Archive, the check, the advance and the extend as its only choices", () => {
+  it("has Archive, the check, the advance, the extend and the observer change as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
     );
     expect(choices.sort()).toEqual([
       "Archive",
       "CadfDeclaration_Advance",
+      "CadfDeclaration_ChangeObservers",
       "CadfDeclaration_Check",
       "CadfDeclaration_Extend",
     ]);
