@@ -12,7 +12,7 @@
   "revision": "2",
   "supersedes": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
   "replaces": "example-equity:example.com/companies_onboarded_count:all:2026-12-31",
-  "root": "e927f1c14e8daefd4ee646b8fd1eebba88bff9a7ca9e50b0a32cd6de312f0c90",
+  "root": "2c67b4d9e38c3501ebc727e103479a5b70da652c2e52d9a21972b951e784193f",
   "tree_size": "1",
   "declaration": {
     "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
@@ -23,8 +23,8 @@
   "leaf": {
     "item_id": "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2",
     "salt": "2189c6fab4364fba4d97e86c6b4f52f25cca36e47451c1fe644fd6c44d3e9747",
-    "hashed_text": "{\"as_of\":\"2026-12-31T23:59:59Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/example-equity-0.1\",\"methodology_sha256\":\"550473c763208fa3e4733ddd0345b5cf558c9c33acc623fe8d51b283c02fdde5\"},\"feed_id\":\"example-equity\",\"item_id\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2\",\"metric\":\"example.com/companies_onboarded_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"daily; never_decrease\",\"visibility\":\"public\"},\"profile\":\"equity/0.1\",\"release\":{\"next_release_not_before\":\"2027-01-02\",\"released_at\":\"2027-01-05T10:00:00Z\",\"schedule\":\"daily\",\"value_as_of\":\"2026-12-31\"},\"replaces\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31\",\"trust\":\"declared\",\"unit\":\"count\",\"value\":\"151\"}",
-    "leaf_hash": "e927f1c14e8daefd4ee646b8fd1eebba88bff9a7ca9e50b0a32cd6de312f0c90"
+    "hashed_text": "{\"as_of\":\"2026-12-31T23:59:59Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/example-equity-0.1\",\"methodology_sha256\":\"2cde0166d7c86d8855c585bf71e21ef0af2fa4b47d75cc2eb7ffa6e12b75f226\"},\"feed_id\":\"example-equity\",\"item_id\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2\",\"metric\":\"example.com/companies_onboarded_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"daily; never_decrease\",\"visibility\":\"public\"},\"profile\":\"equity/0.1\",\"release\":{\"next_release_not_before\":\"2027-01-02\",\"released_at\":\"2027-01-05T10:00:00Z\",\"schedule\":\"daily\",\"value_as_of\":\"2026-12-31\"},\"replaces\":\"example-equity:example.com/companies_onboarded_count:all:2026-12-31\",\"trust\":\"declared\",\"unit\":\"count\",\"value\":\"151\"}",
+    "leaf_hash": "2c67b4d9e38c3501ebc727e103479a5b70da652c2e52d9a21972b951e784193f"
   },
   "served_item": {
     "item": {
@@ -56,13 +56,13 @@
       "replaces": "example-equity:example.com/companies_onboarded_count:all:2026-12-31",
       "evidence": {
         "methodology": "https://feed.example.com/methodology/example-equity-0.1",
-        "methodology_sha256": "550473c763208fa3e4733ddd0345b5cf558c9c33acc623fe8d51b283c02fdde5",
+        "methodology_sha256": "2cde0166d7c86d8855c585bf71e21ef0af2fa4b47d75cc2eb7ffa6e12b75f226",
         "anchor": {
           "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
           "update_id": "12207314e13b55efe3d5b4860971c1276d3c891cdc528b5e4a19c52186d9ad4a9266",
           "record_time": "2027-01-05T10:00:30Z",
           "mode": "root",
-          "merkle_root": "e927f1c14e8daefd4ee646b8fd1eebba88bff9a7ca9e50b0a32cd6de312f0c90",
+          "merkle_root": "2c67b4d9e38c3501ebc727e103479a5b70da652c2e52d9a21972b951e784193f",
           "tree_size": "1",
           "leaf_index": "0",
           "leaf_salt": "2189c6fab4364fba4d97e86c6b4f52f25cca36e47451c1fe644fd6c44d3e9747",
@@ -72,9 +72,9 @@
       "signature": {
         "key_id": "cadf-test-vector-key-0",
         "alg": "ed25519",
-        "sig": "n5hr96Mtk2uet7WVHDIbey0/Pq2bcu/Tpu5UlTo0maO8bQq3wUAqMPJ6VTk3yJasZvQMpfXusJxCRqaC7bW4BA=="
+        "sig": "Ec5dpkQi0ThXkBTMPv6Jvv7uFAqxW2q01sL3ukz96irgYf0A+HftFgVdqYE51rbnXzuy/ymcURsKyjjXJ59LBw=="
       }
     },
-    "signing_input_sha256": "844cd5c9bc9720148bff6e4331cd072ba3cdc5583ff6e9b561e7b31aa3ba07ae"
+    "signing_input_sha256": "3513ddbe7722b2b083f4624e8e962c0f74e9d910156a7a695221dffaf95aabe4"
   }
 }
