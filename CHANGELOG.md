@@ -131,8 +131,8 @@ vet it on the publisher's and every observer's participant before upgrading.
   a validator, a reader of the declarations, a reviewer or publisher trust alone enforces it, and
   what no check detects.
 - `GOVERNANCE.md`, governance document v1 (grant section 2.11, ENG-3383): repository layout,
-  review group (Fairmint a member, Blockworks pending confirmation), one publisher plus one
-  consumer approval, immutable definitions, extension graduation, deprecation, ownership.
+  review group (Fairmint a member, Blockworks pending confirmation), one publisher approval plus
+  one consumer approval once a consumer is a member, immutable definitions, extension graduation, deprecation, ownership.
 - `docs/data-platform-mapping.md` (ENG-3392): items to warehouse tables, keys, types, time,
   rounding and corrections.
 

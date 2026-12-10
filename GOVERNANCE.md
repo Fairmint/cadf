@@ -29,12 +29,12 @@ Any publisher or consumer of a CADF feed may ask to join the group by opening an
 names the feed it publishes or consumes. The members are the rows of this table, and a change to
 the table is itself a reviewed change.
 
-Until a consumer is a member, a change that needs a consumer's approval waits for one.
-
 ## Approving a change
 
 Every change to the standard is a pull request with a public comment window. It needs one
-approval from a publisher and one from a consumer in the review group. A spec change starts as a
+approval from a publisher in the review group and, once the group has a consumer
+member, one from a consumer. Until then, the publisher approval and the public comment window
+are enough. A spec change starts as a
 "Spec or profile proposal" issue, as [`CONTRIBUTING.md`](CONTRIBUTING.md) says, so it is discussed
 before it is written. Normative changes carry their schema, vector and test updates in the same
 pull request, and `VERIFY.md` stays in step with `SPEC.md`.
