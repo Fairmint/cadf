@@ -20,8 +20,8 @@
   <entry>
     <id>example-equity:equity/shares_issued:all:2027-01-02</id>
     <title>equity/shares_issued: 1020 shares</title>
-    <updated>2027-01-03T00:00:00Z</updated>
-    <summary>equity/shares_issued = 1020 shares as of 2027-01-02T23:59:59Z. Rules: daily.</summary>
+    <updated>2027-01-02T23:59:59Z</updated>
+    <summary>equity/shares_issued = 1020 shares for 2 Jan 2027 (UTC). Rules: daily.</summary>
     <category term="equity"/>
     <category term="equity/shares_issued"/>
     <link rel="alternate" href="https://feed.example/cadf/methodology/example-equity-0.1"/>

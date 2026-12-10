@@ -9,10 +9,13 @@ parts into its own service.
 
 What you bring:
 
-- a **methodology file** ([SPEC 10](../spec/SPEC.md#10-methodology)): the metrics and their release
-  rules;
+- a **methodology file** ([SPEC 10](../spec/SPEC.md#10-methodology)): the metrics, each a point or a
+  flow (`kind`, [SPEC 3.3](../spec/SPEC.md#33-points-and-flows)), and their release rules;
 - a **sources module**: a JavaScript module that exports `sources`, one `MetricSource` per
-  `source_key` of the methodology ([README, "Write a metric source"](../README.md#write-a-metric-source)).
+  `source_key` of the methodology, each stating the `kinds` it computes: a point's level at the
+  cutoff, or a flow's amount over the period it is given
+  ([README, "Write a metric source"](../README.md#write-a-metric-source)). The service refuses to
+  start when a metric's kind is not one its source computes.
   A source reads your data: a database, a provider API, or Canton through the Participant Query
   Store;
 - a **Canton participant** with a party that signs declarations, the `cadf-declaration` package

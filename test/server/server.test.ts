@@ -8,10 +8,12 @@ import {
   ed25519RawFromSpki,
   signingKeyIdFor,
 } from "../../src/core/index.js";
+import type { CadfItem, FeedDocument } from "../../src/core/types.js";
 import type { SnapshotState } from "../../src/publisher/types.js";
 import {
   activeKeyFor,
   buildArchive,
+  buildAtom,
   bundledMethodologyFrom,
   DECLARATION_PACKAGE_NAME,
   DECLARATION_TEMPLATE,
@@ -302,6 +304,43 @@ describe("documents", () => {
       "no signing key x",
       "FeedHttpError",
     ]);
+  });
+
+  it("date Atom entries by as_of and state a flow's period only (SPEC.md 9.3)", () => {
+    const flow = parseStrictJson(
+      readFileSync(new URL("../../spec/examples/item-flow.json", import.meta.url), "utf8"),
+    ) as unknown as CadfItem;
+    const entry = (over: Partial<CadfItem>) => {
+      const page = {
+        feed_id: "f",
+        generated_at: "2027-01-03T01:00:00Z",
+        publisher: { party_id: "p", display_name: "P" },
+        items: [{ ...flow, ...over }],
+      };
+      const atom = buildAtom(page as FeedDocument, feedUrls("https://feed.example", "f"));
+      return {
+        updated: /<entry>[\s\S]*<updated>(.*)<\/updated>/.exec(atom)?.[1],
+        summary: /<summary>(.*)<\/summary>/.exec(atom)?.[1],
+      };
+    };
+    const day = entry({});
+    expect(day.updated).toBe(flow.as_of);
+    expect(day.summary).toBe(
+      `equity/shares_issued = ${flow.value} shares for 31 Dec 2026 (UTC). Rules: daily.`,
+    );
+    const quarter = entry({
+      as_of: "2027-01-02T23:59:59Z",
+      period_start: "2026-10-01T00:00:00Z",
+      period_end: "2027-01-01T00:00:00Z",
+    });
+    expect(quarter.updated).toBe("2027-01-02T23:59:59Z");
+    expect(quarter.summary).toContain("for 1 Oct – 31 Dec 2026 (UTC).");
+    expect(quarter.summary).not.toMatch(/held|as of/i);
+    const acrossYears = entry({
+      period_start: "2026-12-30T00:00:00Z",
+      period_end: "2027-01-03T00:00:00Z",
+    });
+    expect(acrossYears.summary).toContain("for 30 Dec 2026 – 2 Jan 2027 (UTC).");
   });
 
   it("serve the same bytes for the same published state", async () => {

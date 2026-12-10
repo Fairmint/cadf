@@ -1,12 +1,15 @@
 /**
  * Reading effective items as time series. A series is one asset's metric
  * with one set of dimensions in one unit (SPEC.md 3); each of its items is
- * the value at one `as_of`.
+ * the value at one `as_of`. A flow's amounts are read by period, never by
+ * `as_of` (SPEC.md 9.6): `flowPeriods` and `sumFlow`.
  */
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds } from "../core/item.js";
-import type { CadfItem } from "../core/types.js";
+import { type CadfItem, PERIOD_BOUNDARY_RE } from "../core/types.js";
 import { compareInstants } from "../internal/time.js";
+import { decSum } from "../rules/decimal.js";
+import { parseRevision } from "../validate/checks.js";
 
 /**
  * The series an item belongs to: asset (id scheme and id), metric, dimensions
@@ -50,4 +53,96 @@ export function latestBySeries(items: readonly CadfItem[]): CadfItem[] {
   return [...seriesOf(items)]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .flatMap(([, list]) => list.slice(-1));
+}
+
+/** A flow's amount over one period (SPEC.md 9.6). */
+export interface FlowPeriod {
+  /** Included, UTC midnight. */
+  readonly period_start: string;
+  /** Excluded, UTC midnight. */
+  readonly period_end: string;
+  /** The amount over `[period_start, period_end)`. */
+  readonly value: string;
+  /** The item the amount is read from: the period's release, or its highest correction. */
+  readonly item: CadfItem;
+}
+
+/** Earliest snapshot date first, then the highest revision. */
+function periodPick(a: CadfItem, b: CadfItem): number {
+  const date = a.as_of.slice(0, 10).localeCompare(b.as_of.slice(0, 10));
+  if (date !== 0) return date;
+  return (parseRevision(b.item_id)?.revision ?? 1) - (parseRevision(a.item_id)?.revision ?? 1);
+}
+
+/**
+ * One amount per distinct period of a flow series, oldest period first
+ * (SPEC.md 9.6). Holds repeat a period under new item ids, and corrections
+ * publish new revisions of it; each period counts once. Of a period's items,
+ * those of the earliest snapshot date are its release and the release's
+ * corrections, and the amount is the one with the highest revision.
+ *
+ * Pass the items of one series (`seriesOf`), every snapshot the reader holds
+ * (`store.items()`). Throws when an item has no period (a point) or the items
+ * belong to more than one series.
+ */
+export function flowPeriods(items: readonly CadfItem[]): FlowPeriod[] {
+  const series = new Set(items.map(itemSeriesKey));
+  if (series.size > 1) throw new Error("flowPeriods takes the items of one series");
+  const byPeriod = new Map<string, CadfItem>();
+  for (const item of items) {
+    const { period_start: start, period_end: end } = item;
+    if (start === undefined || end === undefined) {
+      throw new Error(`${item.item_id} has no period: ${item.metric} is not a flow`);
+    }
+    const key = `${start}/${end}`;
+    const held = byPeriod.get(key);
+    if (!held || periodPick(item, held) < 0) byPeriod.set(key, item);
+  }
+  return [...byPeriod.values()]
+    .map((item) => ({
+      period_start: item.period_start as string,
+      period_end: item.period_end as string,
+      value: item.value,
+      item,
+    }))
+    .sort(
+      (a, b) =>
+        a.period_start.localeCompare(b.period_start) || a.period_end.localeCompare(b.period_end),
+    );
+}
+
+/**
+ * The amount of a flow series over `[from, to)`: the sum of the distinct
+ * periods in it (SPEC.md 9.6). `from` and `to` are period boundaries,
+ * `YYYY-MM-DDT00:00:00Z`.
+ *
+ * Throws when the range is not on the grid or is empty, when either end falls
+ * inside a period (periods are never split), when two periods overlap, or when
+ * part of the range is covered by no period: that time is not yet released
+ * (or is before the series starts), which is never zero.
+ */
+export function sumFlow(items: readonly CadfItem[], from: string, to: string): string {
+  for (const edge of [from, to]) {
+    if (!PERIOD_BOUNDARY_RE.test(edge) || Number.isNaN(Date.parse(edge))) {
+      throw new Error(`${edge} is not a period boundary (YYYY-MM-DDT00:00:00Z)`);
+    }
+  }
+  if (from >= to) throw new Error(`range ${from}/${to} is empty or reversed`);
+  const values: string[] = [];
+  let cursor = from;
+  for (const p of flowPeriods(items)) {
+    if (p.period_end <= from || p.period_start >= to) continue;
+    if (p.period_start < from || p.period_end > to) {
+      throw new Error(`range ${from}/${to} splits the period ${p.period_start}/${p.period_end}`);
+    }
+    if (p.period_start < cursor) {
+      throw new Error(`period ${p.period_start}/${p.period_end} overlaps one before it`);
+    }
+    if (p.period_start > cursor)
+      throw new Error(`${cursor}/${p.period_start} has no released period`);
+    values.push(p.value);
+    cursor = p.period_end;
+  }
+  if (cursor < to) throw new Error(`${cursor}/${to} has no released period`);
+  return decSum(values);
 }

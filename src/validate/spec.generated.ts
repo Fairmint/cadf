@@ -1452,7 +1452,7 @@ export const PROFILES: Readonly<Record<string, unknown>> = {
         kind: "flow",
         dimensions: {},
         description:
-          "Quantity issued across all registers in the period from period_start to period_end.",
+          "Quantity issued across all registers in [period_start, period_end): the start included, the end excluded.",
       },
       {
         key: "equity/holders_count",

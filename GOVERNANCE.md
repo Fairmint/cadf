@@ -59,10 +59,20 @@ it in [`extensions/`](extensions/README.md) by pull request. An extension that t
 or that a consumer asks for, is proposed for the profile as a new profile key through the process
 above. The extension key keeps its meaning and stays registered.
 
-## Deprecation
+## Keys: kind, naming and retirement
 
-A deprecated key carries a sunset date and a validator warning. It is never a hard break inside a
-major version.
+A key's kind is `point` (a level at the cutoff) or `flow` (an amount over the item's period), and
+the methodology entry that publishes the key states the same kind (SPEC section 3.3). A flow's name
+SHOULD be a past-participle event (`shares_issued`); the unit goes only in the unit, never in the
+name. A published key never changes meaning: a wrong definition is fixed by a new key and the
+retirement of the old one.
+
+Before 1.0 a key MAY be retired in a minor version, with no deprecation period: readers of an older
+spec version already refuse the new one. From 1.0 a key is first deprecated, with a sunset date at
+least one minor version later and a validator warning, and is retired at the sunset; it is never a
+hard break inside a major version. A retired key moves to the **Retired keys** table of its profile
+page or registry file ([`extensions/README.md`](extensions/README.md#retired-keys)), and is never
+used again, with any meaning.
 
 ## Ownership
 

@@ -13,7 +13,7 @@ The machine-readable list is [`profile.json`](profile.json).
 | Metric | Unit | Kind | Dimensions | Meaning |
 | --- | --- | --- | --- | --- |
 | `equity/shares_outstanding` | `shares` | point | `class_type`: `common`, `preferred`, `all` | Outstanding quantity across all registers at `as_of`, one item per `class_type`; a scale measure, not a value |
-| `equity/shares_issued` | `shares` | flow | none | Quantity issued across all registers in the period |
+| `equity/shares_issued` | `shares` | flow | none | Quantity issued across all registers in `[period_start, period_end)`: the start included, the end excluded |
 | `equity/holders_count` | `count` | point | none | Holders of record at `as_of`, summed across registers |
 | `equity/valuation_usd` | `usd` | point | none | Sum over the companies in scope of the valuation recorded at each company's most recent priced round |
 

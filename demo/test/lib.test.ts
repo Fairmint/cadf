@@ -16,13 +16,15 @@ import {
   dimensionsLabel,
   formatDate,
   formatDay,
+  formatPeriod,
   formatTimestamp,
   formatValue,
   heldState,
   lagDaysOf,
   shorten,
+  valueDate,
 } from "../src/lib/format";
-import { buildSeries, zeroBasedDomain } from "../src/lib/series";
+import { buildSeries, flowBars, zeroBasedDomain } from "../src/lib/series";
 import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
@@ -424,6 +426,115 @@ describe("buildSeries corrections", () => {
       const [series] = buildSeries(records, ids([r2, r4] as ItemRecord[]), methodologies);
       expect(series?.points.map((p) => p.item.item_id)).toEqual([r4?.key]);
     }
+  });
+});
+
+/** A stored record of a flow item (SPEC 3.3) of one series, released or held on `date` for `[start, end)`. */
+function flowRecord(
+  date: string,
+  start: string,
+  end: string,
+  value: string,
+  revision = 1,
+): ItemRecord {
+  const base = structuredClone(example("item-flow.json")) as unknown as CadfItem;
+  const id = `example-equity:equity/shares_issued:all:${date}`;
+  const it: CadfItem = {
+    ...base,
+    item_id: revision === 1 ? id : `${id}:r${revision}`,
+    ...(revision > 1 ? { replaces: revision === 2 ? id : `${id}:r${revision - 1}` } : {}),
+    as_of: `${date}T23:59:59Z`,
+    period_start: `${start}T00:00:00Z`,
+    period_end: `${end}T00:00:00Z`,
+    value,
+    release: { ...base.release, value_as_of: start },
+  };
+  return {
+    key: it.item_id,
+    raw: it,
+    verification: { item: it, ok: true },
+    archiveProblems: [],
+    outcome: "added",
+  } as unknown as ItemRecord;
+}
+
+describe("flows (SPEC 9.6)", () => {
+  const ids = (records: ItemRecord[]) => new Set(records.map((r) => canonicalize(r.raw)));
+  const methodologies = new Map<string, MethodologyFetch>();
+
+  it("give one point per distinct period, the release standing for its holds", () => {
+    const records = [
+      flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),
+      flowRecord("2026-12-04", "2026-12-02", "2026-12-05", "9"),
+      flowRecord("2026-12-05", "2026-12-02", "2026-12-05", "9"),
+      flowRecord("2026-12-06", "2026-12-02", "2026-12-05", "9"),
+    ];
+    const [series] = buildSeries(records, ids(records), methodologies);
+    expect(series?.kind).toBe("flow");
+    expect(series?.points.map((p) => [p.item.period_start, p.item.as_of, p.item.value])).toEqual([
+      ["2026-12-01T00:00:00Z", "2026-12-01T23:59:59Z", "3"],
+      ["2026-12-02T00:00:00Z", "2026-12-04T23:59:59Z", "9"],
+    ]);
+    expect(
+      buildSeries([record({ as_of: "2026-12-01T23:59:59Z" })], new Set(), methodologies)[0]?.kind,
+    ).toBe("point");
+  });
+
+  it("take the release's highest revision over a hold published before the correction", () => {
+    const records = [
+      flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),
+      flowRecord("2026-12-02", "2026-12-01", "2026-12-02", "3"),
+      flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "4", 2),
+    ];
+    const usable = [records[1], records[2]] as ItemRecord[];
+    const [series] = buildSeries(records, ids(usable), methodologies);
+    expect(series?.points.map((p) => p.item.value)).toEqual(["4"]);
+  });
+
+  it("draw a multi-day period as one wide bar and a day no period covers as a gap", () => {
+    const records = [
+      flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),
+      flowRecord("2026-12-05", "2026-12-02", "2026-12-05", "9"),
+      flowRecord("2026-12-07", "2026-12-06", "2026-12-07", "1"),
+    ];
+    const [series] = buildSeries(records, ids(records), methodologies);
+    const rows = flowBars(series?.points ?? [], formatPeriod);
+    expect(rows.map((r) => [r.date, r.value, r.span, r.period])).toEqual([
+      ["2026-12-01", 3, 1, "Dec 1, 2026"],
+      ["2026-12-02", 9, 3, "Dec 2 – Dec 4, 2026"],
+      ["2026-12-03", null, 3, "Dec 2 – Dec 4, 2026"],
+      ["2026-12-04", null, 3, "Dec 2 – Dec 4, 2026"],
+      ["2026-12-05", null, 1, null],
+      ["2026-12-06", 1, 1, "Dec 6, 2026"],
+    ]);
+    // Every day of a period carries its exact value, so its tooltip shows it.
+    expect(rows[3]?.exact).toBe("9");
+  });
+
+  it("draw one bar per period when periods overlap, and no value for one that cannot be used", () => {
+    const records = [
+      flowRecord("2026-12-02", "2026-12-01", "2026-12-03", "5"),
+      flowRecord("2026-12-03", "2026-12-02", "2026-12-04", "6"),
+    ];
+    const [series] = buildSeries(records, ids([records[0] as ItemRecord]), methodologies);
+    const rows = flowBars(series?.points ?? [], formatPeriod);
+    expect(rows.map((r) => [r.date, r.value, r.exact, r.span])).toEqual([
+      ["2026-12-01T00:00:00Z/2026-12-03T00:00:00Z", 5, "5", 1],
+      ["2026-12-02T00:00:00Z/2026-12-04T00:00:00Z", null, null, 1],
+    ]);
+  });
+
+  it("name a period by the days it covers", () => {
+    expect(formatPeriod("2026-12-09T00:00:00Z", "2026-12-10T00:00:00Z")).toBe("Dec 9, 2026");
+    expect(formatPeriod("2026-10-01T00:00:00Z", "2027-01-01T00:00:00Z")).toBe(
+      "Oct 1 – Dec 31, 2026",
+    );
+    expect(formatPeriod("2026-12-30T00:00:00Z", "2027-01-02T00:00:00Z")).toBe(
+      "Dec 30, 2026 – Jan 1, 2027",
+    );
+    const flow = flowRecord("2026-12-09", "2026-12-09", "2026-12-10", "1").verification.item;
+    expect(flow && valueDate(flow)).toBe("Dec 9, 2026");
+    expect(valueDate(item({}))).toBe("Dec 31, 2026");
   });
 });
 

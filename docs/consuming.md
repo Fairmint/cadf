@@ -109,7 +109,8 @@ and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.m
 | `value` | A decimal string such as `"1600000000"` or `"-12.5"`. Keep it a string, or parse it with a decimal library: `parseFloat` loses precision on amounts and share counts |
 | `unit` | The value's unit |
 | `as_of` | The snapshot instant |
-| `release.value_as_of` | The date of the data. It can be earlier than `as_of` when the value has a lag or is held under its release rule |
+| `period_start`, `period_end` | A flow only: the value is the amount over `[period_start, period_end)`, UTC midnights, start included and end excluded ([SPEC 3.3](../spec/SPEC.md#33-points-and-flows)). A point has neither |
+| `release.value_as_of` | The date of the data. It can be earlier than `as_of` when the value has a lag or is held under its release rule. For a flow, the last day of its period |
 | `release.next_release_not_before` | The earliest date the value can change, or null when it is frozen |
 | `replaces` | Set on a correction: the item it replaces, which is no longer effective |
 
@@ -117,6 +118,35 @@ A **series** is one asset's metric with one set of dimensions in one unit, where
 `id_scheme` and `id` together: `itemSeriesKey(item)` returns that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
 the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
 ([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
+
+### Points and flows
+
+Every metric is a **point** or a **flow**; its methodology entry says which (`kind`), and a flow's
+items carry a period. A point is a level at the cutoff (holders at the end of the day): never add
+points. A flow is an amount over its period (shares issued during it): flows add up, but only over
+distinct periods ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). On a day its rule does not release,
+the snapshot repeats the last period under a new `item_id` (a hold), so **never sum a flow by
+`as_of`**: a held period would count once per day. Read it by period:
+
+<!-- prelude
+import { followFeed } from "@fairmint/cadf";
+declare const feed: ReturnType<typeof followFeed>;
+-->
+```ts
+import { flowPeriods, seriesOf, sumFlow } from "@fairmint/cadf";
+
+for (const items of seriesOf(feed.items()).values()) {
+  if (items[0]?.period_start === undefined) continue; // a point
+  // One amount per distinct period, the release's highest revision, oldest first.
+  for (const p of flowPeriods(items)) console.log(p.period_start, p.period_end, p.value);
+  // The amount over a range of whole periods; throws when the range splits a period
+  // or covers time no released period covers (before the series, a gap, not yet released).
+  console.log(sumFlow(items, "2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z"));
+}
+```
+
+A series' periods are contiguous from its first `period_start` to its last `period_end`. Before
+the first there is no data, not zero; after the last, the time is not yet released.
 
 ## Writing to a file or a warehouse
 

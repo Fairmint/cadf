@@ -89,7 +89,14 @@ export {
   type PollState,
   pollFeed,
 } from "./poll.js";
-export { itemSeriesKey, latestBySeries, seriesOf } from "./series.js";
+export {
+  type FlowPeriod,
+  flowPeriods,
+  itemSeriesKey,
+  latestBySeries,
+  seriesOf,
+  sumFlow,
+} from "./series.js";
 export {
   ITEM_CSV_COLUMNS,
   type ItemSink,

@@ -8,7 +8,8 @@ specification wins.
 
 The examples use the illustrative methodology
 [`spec/examples/methodology.json`](../spec/examples/methodology.json): the `equity` profile keys
-`equity/valuation_usd` and `equity/holders_count`, and extension keys under `example.com/`.
+`equity/valuation_usd` and `equity/holders_count` (points) and `equity/shares_issued` (a flow), and
+extension keys under `example.com/`.
 
 To run a feed, see [Run a publisher](publishing.md): `cadf serve` wires the pieces below from the
 environment.
@@ -87,6 +88,12 @@ The feed publishes one **snapshot** per UTC day. A snapshot holds one **item** p
 Merkle root of its items, and each item is signed ([SPEC 5](../spec/SPEC.md#5-commitment),
 [6](../spec/SPEC.md#6-declaration-and-anchor), [7](../spec/SPEC.md#7-signatures)).
 
+Every metric is a **point** or a **flow**, as its methodology entry says (`kind`,
+[SPEC 3.3](../spec/SPEC.md#33-points-and-flows)). A point is a level at the day's cutoff, such as
+holders at the end of the day. A flow is an amount over a period, such as shares issued during it;
+its items carry `period_start` and `period_end`. The rules below are for points;
+[Flows](#flows) says how a flow differs.
+
 Every day the feed job computes the true value of each metric it needs. The reference publisher
 skips a day before a metric's `series_start`, and a frozen metric unless another metric reads it as
 its holdout's `threshold_by`; a skipped metric has no stored true value, inputs or contributors for
@@ -125,6 +132,28 @@ after it.
 
 Releases are automatic: no person approves a number. A person can only hold a metric (a freeze) or
 ask for a correction, and a correction passes the same rule as any other change.
+
+### Flows
+
+A flow's periods follow one another with no gap and no overlap
+([SPEC 4.4](../spec/SPEC.md#44-flows)). Its first release starts at its `series_start`, which a flow
+must set. On a release day the job asks the source for the amount over `[P, D+1)` (lag 0), where P
+is where the last released period ended, so the new period covers every day since the last release:
+
+- On a day the schedule does not release, while the flow is frozen, or when an unmet
+  `min_contributors` holds it, the item is **held**: it repeats the last period, its value,
+  `value_as_of` and `released_at` unchanged. The next release covers the held days too, as one
+  period. A held flow is never zero and never a new period.
+- `value_as_of` is the last day of the period, `period_end` minus one day.
+- `never_decrease`, `large_change_holdout` and `max_share` are defined on levels and are invalid on
+  a flow, and a holdout's `threshold_by` names a point. `round_down` rounds each period's amount.
+- The Atom entry of a flow states its period and says nothing about a hold: the server does not read
+  the methodology, so it cannot tell a hold from a lagged release.
+
+A flow's source computes the amount for exactly the period it is given. A source that sees the
+period's edges only approximately (an hourly counter, for example) measures each edge the same way
+whether it ends one period or starts the next, and the methodology entry's `description` states that
+edge rule, so adjacent periods still add up.
 
 ### The job
 
@@ -174,7 +203,8 @@ in [VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value).
 An operator can hold one series, or every metric with a tag (for example every metric tagged
 `customer`), at its last released value. The item then carries `freeze` in `privacy.suppression`,
 repeats its last release, and has `next_release_not_before` `null`. A metric frozen before its
-first release stays absent.
+first release stays absent. A frozen flow repeats its last period; once the freeze is cleared, its
+next release covers every frozen day as one period.
 
 A freeze makes a new methodology version: the file with `rule.freeze` set on each frozen series and
 each frozen tag added to `freeze_tags`, named `<name>.freeze-<suffix>`, where the suffix is 12 hex
@@ -211,7 +241,11 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
 - its declaration names, in `supersedes`, the declaration it supersedes;
 - the original stays published in the archive and keeps verifying against its own declaration
   and, in a feed with a log, its entry in the log (the correction is a later entry);
-- the corrected values pass the same release rule as any other change.
+- the corrected values pass the same release rule as any other change;
+- a corrected flow keeps the period of the item it replaces and is recomputed over that period.
+  Holds published before the correction keep the earlier value; holds after it repeat the corrected
+  one. A reader takes the highest revision of each period
+  ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)).
 
 In the reference library a person files a correction request naming a date and the series to
 correct, with a reason. `checkCorrectionRequest` checks it before the publisher's store records it.
@@ -225,7 +259,7 @@ A correction is refused when the rule would hold the series instead of releasing
 series, a day its schedule does not release (for example `quarter_start` on any day but a quarter's
 last), or inputs the rule holds (no per-contributor values). A held value is the previous release,
 so publishing it would turn the date back to older data. Freeze or schedule refusals open no
-revision.
+revision. A held flow item is never corrected: correct the release of its period instead.
 
 Only a refusal by the publisher (`PublisherError`: an unknown series, nothing to correct, a wrong
 revision) fails the request (`CorrectionQueue.fail`); a person files a new one after fixing the
@@ -306,6 +340,9 @@ A new list of metrics or a retuned rule is a new methodology file with a new `na
 edited once a snapshot has used it, and a name is never reused for different content. Every version
 a snapshot used, freeze versions included, is served at `/methodology/<name>` for the life of the
 feed ([SPEC 10](../spec/SPEC.md#10-methodology)), so anyone can check an old item against the rule
-that applied to it. In the reference server, the current version is served from the bundled file as soon as it is
+that applied to it. A key keeps its kind across versions (a new meaning is a new key), and a flow's
+periods stay contiguous across a change: the first release under the new version starts where the
+last one ended. A version that raises a flow's `lag_days` holds it until the new rule's period would
+end after the last one, so it never publishes an empty period. In the reference server, the current version is served from the bundled file as soon as it is
 deployed, even before a snapshot uses it. Older versions come from the publisher's archive, each
 only while its hash is that of a published snapshot.

@@ -43,6 +43,11 @@ Set `BASE_URL` to a publisher's feed; to try the consumer without one, use the
 `followFeed(url, { state })` to resume where the last sync stopped. Each `sync()` returns
 `newlyEffective`, the items that became usable: forward those to a database or a queue. The consumer runs in Node.js 22+, browsers and workers.
 
+A metric is a **point** (a level at the cutoff, never added) or a **flow** (an amount over the
+item's period `[period_start, period_end)`). Read a flow by period with `flowPeriods(items)` and
+`sumFlow(items, from, to)`, never by `as_of`: a held period repeats under a new item each day
+([consuming](docs/consuming.md#points-and-flows)).
+
 - [`docs/consuming.md`](docs/consuming.md): the consumer guide (reading an item, state, deadlines,
   checking on Canton).
 - [`docs/data-platform-mapping.md`](docs/data-platform-mapping.md): CSV and JSONL sinks, and how
@@ -327,7 +332,7 @@ no Node built-in.
 | Import | Contents |
 | --- | --- |
 | `@fairmint/cadf` | The consumer (same as `/consumer`) |
-| `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`). Browser-safe |
+| `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`); series helpers, `flowPeriods` and `sumFlow` for flows. Browser-safe |
 | `@fairmint/cadf/sinks` | `csvFileSink` and `jsonlFileSink`: append verified items to a file, skipping ones already written. Their `ItemSink` interface and the row formats are in the consumer. Node.js |
 | `@fairmint/cadf/testing` | `createTestFeed`: an example feed served in memory, for testing a consumer offline. Browser-safe (its optional local server needs Node.js) |
 | `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, the history log's leaves and consistency proofs, Ed25519 item signing, key ids and the document types. Browser-safe |

@@ -1,6 +1,6 @@
 import { Sparkline } from "@mantine/charts";
 import { Box, Card, Text } from "@mantine/core";
-import { dateOf, formatDate, formatValue, heldState } from "../lib/format";
+import { dateOf, formatDate, formatValue, heldState, valueDate } from "../lib/format";
 import type { Series } from "../lib/series";
 
 /**
@@ -21,19 +21,25 @@ export function MetricCard({
   // A date line only when it says something: the value is held (or may be), it is
   // older than the feed's newest snapshot (no longer served, or another unit), or a value failed.
   const held = latest ? heldState(latest).held : false;
+  // A flow always says which period its value covers (SPEC 9.6).
+  const flowLine =
+    series.kind === "flow" && latest
+      ? `${valueDate(latest)}${held === null ? " · held state unknown" : held ? " · held" : ""}`
+      : null;
   const heldLine =
-    held === null
+    flowLine ??
+    (held === null
       ? "Held state unknown"
       : held && latest
         ? `Held since ${formatDate(latest.release.value_as_of)}`
         : latest && feedLatest && dateOf(latest.as_of) < dateOf(feedLatest)
           ? `As of ${formatDate(latest.release.value_as_of)}`
-          : null;
+          : null);
   const notVerified =
     failed.length === 1
-      ? `${formatDate(failed[0].item.release.value_as_of)} not verified`
+      ? `${valueDate(failed[0].item)} not verified`
       : failed.length > 1
-        ? `${failed.length} dates not verified`
+        ? `${failed.length} ${series.kind === "flow" ? "periods" : "dates"} not verified`
         : null;
   const line = [heldLine, notVerified].filter(Boolean);
   return (

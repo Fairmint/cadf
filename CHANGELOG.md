@@ -79,6 +79,27 @@ or a flow, and a flow's period follows one rule that anyone can check.
   a point with a period is now `<key> is a point and must not carry a period`.
 - Vectors: `vectors/flows.json` holds methodologies, items and series of snapshots, valid and
   invalid, each with the exact problems VERIFY's M1 to M3, I1 to I5 and S1 to S4 report.
+- Consumer: `flowPeriods(items)` reads one flow series as one amount per distinct period, oldest
+  first: of a period's items, those of the earliest snapshot date are its release and the
+  release's corrections, and the highest revision stands (SPEC 9.6), so a held period counts once.
+  `sumFlow(items, from, to)` adds the periods in `[from, to)` and throws on a range off the grid,
+  one that splits a period, overlapping periods, or time no released period covers. Both are
+  exported from the package root and `/consumer` with the type `FlowPeriod`.
+- Server: every Atom `entry/updated` is the item's `as_of` (a flow's was its `period_end`). A
+  flow's `entry/summary` states only its period, such as `for 9 Dec 2026 (UTC)` or
+  `for 1 Oct – 31 Dec 2026 (UTC)`, and never claims the value is held.
+- Demo: a flow is charted as one bar per distinct period, as wide as the days it covers, and the
+  card, the table and the tooltip show its period.
+- Registry: the four `fairmint.com/canton_*` keys registered as points measured one day's
+  activity, so they are retired, never reused, and replaced by the flows
+  `fairmint.com/canton_transactions_submitted`, `canton_traffic_consumed`,
+  `canton_coin_spent_on_traffic` and `canton_app_rewards_redeemed`. Fairmint's feed becomes the new
+  feed `fairmint` (methodology `fairmint-v1`); `fairmint-equity` is retired. The registry gains a
+  "Retired keys" table format, the naming rule (a flow SHOULD be a past-participle event, the unit
+  only in `unit`) and the retirement rule, also in `GOVERNANCE.md`, `CONTRIBUTING.md` and the
+  profile template: before 1.0 a key MAY be retired in a minor version; from 1.0 it is deprecated
+  with a sunset first. The equity profile (still 0.1) defines `equity/shares_issued` over
+  `[period_start, period_end)`.
 
 ### Contract (cadf-declaration 0.5.0, ENG-3491)
 

@@ -25,7 +25,7 @@ import {
   DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
 } from "../internal/protocol.js";
-import { snapshotAsOf } from "../rules/dates.js";
+import { addDays, snapshotAsOf } from "../rules/dates.js";
 
 import type { feedUrls } from "./config.js";
 import { type logMembersFinder, servedBlob } from "./log.js";
@@ -197,12 +197,43 @@ function entryTitle(item: CadfItem): string {
   return `${item.metric}: ${item.value} ${item.unit}`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `9 Dec 2026` from `2026-12-09`. */
+function dayText(date: string): string {
+  const [y, m, d] = date.split("-");
+  return `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
+}
+
+/**
+ * A flow period in words: `9 Dec 2026 (UTC)` for one day, `1 Oct – 31 Dec
+ * 2026 (UTC)` for several. The end is the last day covered, `period_end`
+ * minus one day.
+ */
+function periodText(periodStart: string, periodEnd: string): string {
+  const first = periodStart.slice(0, 10);
+  const last = addDays(periodEnd.slice(0, 10), -1);
+  if (first === last) return `${dayText(first)} (UTC)`;
+  const from =
+    first.slice(0, 4) === last.slice(0, 4) ? dayText(first).slice(0, -5) : dayText(first);
+  return `${from} – ${dayText(last)} (UTC)`;
+}
+
+/**
+ * A flow states its period only (SPEC 9.3): without the methodology the
+ * server cannot tell a hold from a lagged release. A point says when its
+ * value was taken if that is not the snapshot date.
+ */
 function entrySummary(item: CadfItem): string {
+  const rules = ` Rules: ${item.privacy.suppression}.`;
+  if (item.period_start !== undefined && item.period_end !== undefined) {
+    return `${item.metric} = ${item.value} ${item.unit} for ${periodText(item.period_start, item.period_end)}.${rules}`;
+  }
   const held =
     item.release.value_as_of === item.as_of.slice(0, 10)
       ? ""
       : ` Value as of ${item.release.value_as_of}, released ${item.release.released_at}.`;
-  return `${item.metric} = ${item.value} ${item.unit} as of ${item.as_of}.${held} Rules: ${item.privacy.suppression}.`;
+  return `${item.metric} = ${item.value} ${item.unit} as of ${item.as_of}.${held}${rules}`;
 }
 
 /**
@@ -212,12 +243,11 @@ function entrySummary(item: CadfItem): string {
 export function buildAtom(page: FeedDocument, urls: Urls): string {
   const p = page.publisher;
   const entries = page.items.map((item) => {
-    const updated = item.period_end ?? item.as_of;
     return [
       "  <entry>",
       `    <id>${xml(item.item_id)}</id>`,
       `    <title>${xml(entryTitle(item))}</title>`,
-      `    <updated>${xml(updated)}</updated>`,
+      `    <updated>${xml(item.as_of)}</updated>`,
       `    <summary>${xml(entrySummary(item))}</summary>`,
       `    <category term="${xml(item.asset.asset_class)}"/>`,
       `    <category term="${xml(item.metric)}"/>`,
