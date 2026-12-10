@@ -43,6 +43,14 @@ recorded protects nothing.
 The exit code is 0 when every check passes, 1 when any fails and 2 on a
 usage error; every problem is reported, not only the first.
 
+For each snapshot checked, the report also says whether it is anchored on
+Canton (`snapshots` in `--json`): **anchored** when its own declaration is
+active and matches, or when its entry is in the log of the confirmed head;
+**not anchored** when the declaration is archived, unknown or mismatched
+and no confirmed head's log commits to it; **couldn't check** without
+`--ledger`, or when the ledger check could not tell (a lookup failed, or the
+check package is not vetted).
+
 The rest of this page states each check precisely, so that it can be done
 without the reference tool.
 
@@ -548,7 +556,9 @@ Then:
    served synchronizer is stale. Otherwise each is a failure to report: the
    declaration is archived, unknown, or served wrongly. The check cannot
    tell which. For the head, fetch the log document again first: a new head
-   may have archived it since; check the new one. Route B never checks the
+   may have archived it since; when the new log extends the one read first
+   (step 4 of [Check the log](#check-the-log)), check its head instead, and
+   when the head is unchanged, report the refusal. Route B never checks the
    archived declarations of a feed with a log: they are confirmed through
    the head.
 3. **The check package is not vetted**: a participant of the check,

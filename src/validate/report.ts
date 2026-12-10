@@ -38,6 +38,29 @@ export interface Finding {
   message: string;
 }
 
+/**
+ * Whether a snapshot is anchored on Canton: `anchored` (its declaration, or the
+ * head's history log that commits it, was confirmed), `not_anchored` (the check
+ * found it archived without a log entry, or not matching), or `unchecked`
+ * (no ledger check ran, or it could not tell).
+ */
+export type AnchorStatus = "anchored" | "not_anchored" | "unchecked";
+
+/** One snapshot's result of the on-ledger check. */
+export interface SnapshotAnchor {
+  feed_id: string;
+  /** The archive date the snapshot was served under (YYYY-MM-DD). */
+  date: string;
+  revision: string;
+  /** The snapshot's own declaration. */
+  contract_id: string;
+  anchored: AnchorStatus;
+  /** What confirmed it (`declaration`: the active declaration; `log`: the head's history log). */
+  via?: "declaration" | "log";
+  /** Why, in one line. */
+  detail: string;
+}
+
 export type CheckCounts = Record<FindingStatus, number>;
 
 export interface ValidationReport {
@@ -47,6 +70,8 @@ export interface ValidationReport {
   /** Every failure, warning and skip; passes only with `verbose`. */
   findings: Finding[];
   counts: Record<CheckId, CheckCounts>;
+  /** Every snapshot checked, in feed, date and revision order, with its on-ledger result. */
+  snapshots: SnapshotAnchor[];
   stats: {
     pages: number;
     items: number;
@@ -119,6 +144,12 @@ export class Reporter {
   }
 }
 
+const ANCHOR_LABEL: Record<AnchorStatus, string> = {
+  anchored: "ANCHORED",
+  not_anchored: "NOT ANCHORED",
+  unchecked: "COULDN'T CHECK",
+};
+
 /** Plain-text rendering for a terminal: problems first, then a table of counts. */
 export function formatReport(report: ValidationReport): string {
   const lines: string[] = [`cadf validate ${report.target}`, ""];
@@ -140,6 +171,14 @@ export function formatReport(report: ValidationReport): string {
     lines.push(
       `${c.padEnd(18)}${String(n.pass).padStart(7)}${String(n.fail).padStart(7)}${String(n.warn).padStart(7)}${String(n.skip).padStart(7)}`,
     );
+  }
+  if (report.snapshots.length > 0) {
+    lines.push("", "snapshots on Canton");
+    for (const a of report.snapshots) {
+      lines.push(
+        `${ANCHOR_LABEL[a.anchored].padEnd(18)}${a.feed_id} ${a.date} r${a.revision}: ${a.detail}`,
+      );
+    }
   }
   const s = report.stats;
   lines.push(
