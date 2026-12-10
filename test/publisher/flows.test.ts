@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../../src/core/index.js";
 import { ed25519SeedSigner } from "../../src/core/signing.js";
-import type { CadfItem } from "../../src/core/types.js";
+import type { CadfItem, HashedItem } from "../../src/core/types.js";
 import {
   type Contribution,
   checkMethodology,
@@ -522,46 +522,90 @@ describe("publishing a flow", () => {
     });
   });
 
-  it("checks a flow's first release when the snapshot before ran a methodology without it", async () => {
+  describe("a flow first seen after a methodology without it", () => {
     // The flow is new in widgets-0.1; the feed's earlier snapshots ran widgets-0.0, which has
     // only the point. The read starts after the feed's first snapshot.
-    const env = makeEnv(methodologyOf(), "2027-02-27");
-    await runDays(env, "2027-02-27", "2027-03-02");
-    const before = parseMethodology(
-      JSON.stringify({
-        ...widgets({}, { name: "widgets-0.0" }),
-        metrics: [(widgets().metrics as unknown[])[0]],
-      }),
-    );
-    const archives = new Map<string, SeriesSnapshot[]>();
-    for (const s of env.store.list(FEED)) {
-      if (!s.decide || !s.anchor) continue;
-      const items = s.decide.items.map((item) => {
-        if (s.key.date < "2027-03-01")
-          return { ...item, evidence: { ...item.evidence, methodology: "urn:widgets-0.0" } };
-        // A first release that ends past E: S3 must catch it.
-        if (s.key.date === "2027-03-01" && item.metric === FLOW)
-          return { ...item, period_end: "2027-03-03T00:00:00Z" };
-        return item;
+    const before = () =>
+      parseMethodology(
+        JSON.stringify({
+          ...widgets({}, { name: "widgets-0.0" }),
+          metrics: [(widgets().metrics as unknown[])[0]],
+        }),
+      );
+    async function seriesOf(
+      rewrite: (
+        date: string,
+        item: HashedItem,
+        byDate: Map<string, HashedItem[]>,
+      ) => HashedItem | null,
+      rule: Partial<Rule> = {},
+    ) {
+      const env = makeEnv(methodologyOf(), "2027-02-27");
+      await runDays(env, "2027-02-27", "2027-03-03");
+      const byDate = new Map<string, HashedItem[]>();
+      for (const s of env.store.list(FEED)) if (s.decide) byDate.set(s.key.date, s.decide.items);
+      const archives = new Map<string, SeriesSnapshot[]>();
+      for (const s of env.store.list(FEED)) {
+        if (!s.decide || !s.anchor) continue;
+        const items = s.decide.items
+          .map((item) =>
+            s.key.date < "2027-03-01"
+              ? { ...item, evidence: { ...item.evidence, methodology: "urn:widgets-0.0" } }
+              : rewrite(s.key.date, item, byDate),
+          )
+          .filter((item): item is HashedItem => item !== null);
+        archives.set(s.key.date, [
+          {
+            revision: String(s.key.revision),
+            declaration: { record_time: s.anchor.record_time },
+            items,
+          },
+        ]);
+      }
+      const dates = [...archives.keys()];
+      archives.delete("2027-02-27");
+      const old = before();
+      const current = methodologyOf(rule);
+      return flowSeriesProblems({
+        archives,
+        snapshotDates: dates,
+        methodology: (url) => (url === "urn:widgets-0.0" ? old : current),
       });
-      archives.set(s.key.date, [
-        {
-          revision: String(s.key.revision),
-          declaration: { record_time: s.anchor.record_time },
-          items,
-        },
-      ]);
     }
-    const dates = [...archives.keys()];
-    archives.delete("2027-02-27");
-    const found = flowSeriesProblems({
-      archives,
-      snapshotDates: dates,
-      methodology: (url) => (url === "urn:widgets-0.0" ? before : env.ctx.methodology),
+
+    it("checks a first release from series_start: S3 and S4 run", async () => {
+      // Read under a frozen rule, the release on 2027-03-01 breaks S4.
+      const found = await seriesOf((_d, item) => item, { freeze: true });
+      expect(found.errors.map((e) => e.message)).toContain(
+        `flow ${FLOW} released 2027-03-01T00:00:00Z/2027-03-02T00:00:00Z on 2027-03-01 while frozen`,
+      );
     });
-    expect(found.errors.map((e) => e.message)).toContain(
-      `flow ${FLOW} released 2027-03-01T00:00:00Z/2027-03-03T00:00:00Z on 2027-03-01, but its rule ends that period at 2027-03-02T00:00:00Z`,
-    );
+
+    it("does not take a held opening period for a release", async () => {
+      // Dropped on 2027-03-01 and listed again on 2027-03-02, still holding the period released
+      // before the drop (min_contributors lets a flow hold on a release day).
+      const found = await seriesOf(
+        (date, item, byDate) => {
+          if (date === "2027-03-01")
+            return item.metric === FLOW
+              ? null
+              : { ...item, evidence: { ...item.evidence, methodology: "urn:widgets-0.0" } };
+          if (item.metric !== FLOW) return item;
+          if (date === "2027-03-02") {
+            const opening = byDate.get("2027-03-01")?.find((i) => i.metric === FLOW);
+            return opening ? { ...opening, as_of: item.as_of } : item;
+          }
+          return item;
+        },
+        { min_contributors: "2" },
+      );
+      expect(found.errors.filter((e) => /released 2027-03-01T00:00:00Z\//.test(e.message))).toEqual(
+        [],
+      );
+      expect(found.warnings.map((w) => w.message)).toContain(
+        `series ${FLOW} not checked between 2027-02-27 and 2027-03-02`,
+      );
+    });
   });
 
   it("refuses a methodology that moves a released flow's series_start, earlier or later", async () => {

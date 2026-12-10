@@ -317,11 +317,12 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
         // when the snapshot before lists it (S6: once released, it would be there).
         // Otherwise a methodology may have dropped it and listed it again (SPEC 4.4).
         if (!before) {
-          // A first period at series_start is a first release, whatever listed it before.
+          // A period from series_start that ends at E is the first release, whatever listed it
+          // before; one ending elsewhere may hold that opening period, so it is not checked.
           if (
             fromFeedStart.has(date) ||
             (prevDate !== undefined && entryIn(methodologyOn(prevDate), cur.item)) ||
-            startsAtSeriesStart(cur.item)
+            (startsAtSeriesStart(cur.item) && endsAtE(cur.item, date, input.methodology))
           )
             checkFirst(cur, date);
           else

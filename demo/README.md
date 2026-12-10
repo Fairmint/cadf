@@ -54,7 +54,7 @@ one against a fake Ledger JSON API), and the browser one in-process. The quickst
 ## Deploy
 
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) typechecks and tests the site,
-builds it, adds the JSON Schemas under `schema/0.3/` (where each schema's `$id` points) and deploys
+builds it, adds the JSON Schemas under `schema/0.3/` (where each schema's `$id` points), republishes the 0.1 and 0.2 schemas from the commits that last published them (so their `$id`s keep resolving) and deploys
 it to GitHub Pages on every push to `main` (and on demand). Pages must first be enabled in the
 repository settings with Source "GitHub Actions". The base path comes from Pages: `/<repo>/` on
 `github.io`, `/` once a custom domain is set.
