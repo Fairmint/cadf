@@ -8,6 +8,9 @@ vectors) and its reference SDK, so a change is one of three kinds:
   "Spec or profile proposal" template, so the change can be discussed before it is written.
 - **Profile key or extension**: see [below](#profiles-and-extensions).
 
+Changes to the standard (the spec, profiles, vectors) are approved as [`GOVERNANCE.md`](GOVERNANCE.md)
+says.
+
 Security issues are never reported in public issues: see [`SECURITY.md`](SECURITY.md).
 
 By contributing, you agree that your contribution is licensed under the

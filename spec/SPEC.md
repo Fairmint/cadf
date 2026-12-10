@@ -936,7 +936,8 @@ followed by a log of any size, which is how a feed moves to a log (section 6). S
 choice that follows a declaration archives it, so conflict detection lets it have one successor.
 The ledger checks nothing else: not the log root, and not that a feed has one chain, since the
 publisher as sole signatory can create a declaration with a history directly (Canton 3.x has no
-contract keys that could make a feed's head unique). Validators check both (section 12).
+contract keys that could make a feed's head unique). Validators check the log root (section 12);
+only a reader of the declarations sees a second chain (section 16).
 
 The build is reproducible: `dpm build` of this source with the SDK above gives these bytes. A
 validator recognizes a declaration by these package ids and the template name. A publisher
@@ -947,3 +948,58 @@ archives a declaration it observes and of the create of the next one. A publishe
 exercises with 0.5.0 as its package selection preference, which is also the package a check
 names. While 0.4.0 stays vetted, a command that pins it runs its extend, which leaves the
 declaration active: once its feeds run on 0.5.0, a publisher unvets 0.4.0 and 0.3.0.
+
+## 16. Enforcement boundary
+
+What each guarantee rests on. "Ledger" is the Daml contract of section 15 as Canton runs it;
+"validator" is any implementation of the checks of section 12 and
+[`VERIFY.md`](VERIFY.md), the reference validator included; "reader" is a validator run with
+Ledger API read access as the publisher or an observer, and "any party" one that checks through
+explicit disclosure ([VERIFY, Check a declaration on Canton](VERIFY.md#check-a-declaration-on-canton)).
+A guarantee marked publisher trust has no check that can fail.
+
+| Guarantee | Enforced by | Where |
+| --- | --- | --- |
+| A declaration is well formed: a non-empty `feedId`; `methodologyHash`, `merkleRoot` and any history root 64 lowercase hex characters; `items` non-empty in `Full` mode and empty in `Root` mode; any history `size` at least 1, and a history of more than one entry names its `previous` (since 0.5.0) | Ledger (`ensure`) | Section 15 |
+| A declaration exists, is signed by the publisher and is active now | Ledger; a validator sees it only as a reader or any party | [VERIFY, route A and B](VERIFY.md#check-a-declaration-on-canton) |
+| A declaration created through `CadfDeclaration_Advance` or `CadfDeclaration_Extend` has the same publisher, feed and (since 0.5.0) observers as the one it follows, a history naming that one as `previous` and, when that one has a history, one entry more. Since 0.5.0 both choices archive the declaration they follow, so it has one successor through the choices; `CadfDeclaration_ChangeObservers` keeps the snapshot and history and only removes or only adds observers. A declaration the publisher creates directly passes no such check | Ledger (`assertFollows`, consuming choices) | Section 15 |
+| The head's log root is the root of the feed's snapshot roots in order, and every served snapshot has its entry in it | Validator, rebuilt from the log document and the archive | [VERIFY, Check the log](VERIFY.md#check-the-log), steps 1 to 3 |
+| An item is unaltered, in its snapshot root, in the log, signed by a key valid at its anchor time, and under the methodology it names | Validator, from the public routes | Section 12, [VERIFY, Check an item](VERIFY.md#check-an-item) |
+| Each item's id (section 3.1), its profile's vocabulary and disclosure rules (section 11), its release block (section 4.1: `value_as_of` not after the snapshot date, `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |
+| The public release rule parts (`daily`, `quarter_start`, `lag_days`, `round_down`, `never_decrease`, `freeze`, held values) hold across consecutive snapshots | Validator, over a series | [VERIFY, Check the release rules](VERIFY.md#check-the-release-rules) |
+| No other active declaration of the feed forks the head's log | Reader only: only a party that sees the declarations can list the active ones | [VERIFY, route A](VERIFY.md#route-a-as-the-publisher-or-an-observer), step 4 |
+| No snapshot was dropped or changed since an earlier read | Whoever recorded an earlier head and still checks it; Canton alone after pruning does not | [VERIFY, Check the log](VERIFY.md#check-the-log), step 4 |
+| The per-contributor rule parts (`large_change_holdout`, `max_share`, `min_contributors`) were applied | A reviewer with the publisher's restricted record, and only against that record | [VERIFY, Recompute a value](VERIFY.md#recompute-a-value) |
+| A published value follows from the source data | Publisher trust, or a reviewer replaying the publisher's own stored inputs | [VERIFY, Recompute a value](VERIFY.md#recompute-a-value) |
+
+What no check detects, or detects only for some readers, so a consumer relies on the publisher
+for it:
+
+- **The values themselves.** The format commits to a number and proves it was not changed. It does
+  not prove the number is right: values are computed from the publisher's off-ledger data, which
+  the validator never reads. A reviewer's recomputation uses the publisher's stored record and the
+  input hashes the publisher wrote in it, and a source that cannot be read as of a past date can
+  only be compared item by item.
+- **Methodology adherence.** The hash proves which methodology a snapshot names and that the
+  items list metrics it defines. It does not prove the publisher computed each metric as the
+  methodology's text says, or that the methodology matches the profile's meaning for the key.
+- **Holdouts and other rule inputs.** Whether a contributor was held out, or a threshold met, depends
+  on per-contributor values that are not public. A publisher that applies none of them still
+  publishes items that pass every public check.
+- **Which declarations exist.** The sole signatory can create a declaration, archive one, or start
+  a second chain by creating a declaration with a history directly: the ledger checks the link
+  from `next` to `previous`, not that a feed has one chain or that the log root is right. A
+  reader's fork check sees a second chain while both are active. A validator holding a recorded
+  head sees it only when the publisher serves the second chain in place of the first. A
+  validator with only the public routes, or an any-party check, sees the one chain it is served.
+- **That the host speaks for the party.** A validator takes the publisher's party id and signing
+  keys from the discovery document it fetched. Nothing in the format or the validator binds
+  the URL to the party (the CNS metadata entry of section 9.1 is optional and not checked), so
+  the consumer pins the base URL, and the party and key it expects, itself.
+- **History once declarations are pruned.** Canton then holds no record time for an archived
+  declaration, and `anchor.record_time` is the publisher's statement. A first-time reader cannot
+  detect a log rebuilt before it started reading.
+- **Completeness and timeliness.** A metric the publisher never releases is absent, not zero
+  (section 4), and a feed that stops publishing is not a failed check.
+- **The reason for a correction.** A revision passes the same checks as any other snapshot
+  whatever the cause (section 8).
