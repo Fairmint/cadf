@@ -292,6 +292,33 @@ describe("verifyItem", () => {
     expect(unit.checks.methodology.problems.join()).toMatch(/unit usd/);
   });
 
+  it("checks the kind and period against the methodology, as a failure that is not retried", async () => {
+    const { context } = await setup();
+    const flow = exampleItems().find((x) => x.period_start !== undefined);
+    if (!flow) throw new Error("no flow in the example feed");
+    expect((await verifyItem(flow, context)).checks.period.status).toBe("pass");
+
+    const release = flow.release as JsonObject;
+    const late = await verifyItem(
+      await resign({ ...flow, release: { ...release, value_as_of: "2026-12-30" } }),
+      context,
+    );
+    expect(late.checks.period.problems).toEqual([
+      `value_as_of 2026-12-30 is not the last day of period ${flow.period_start}/${flow.period_end}`,
+    ]);
+    expect(late.ok).toBe(false);
+    expect(late.retryable).toBe(false);
+
+    const point = item(exampleItems(), 0);
+    const withPeriod = await verifyItem(
+      await resign({ ...point, period_start: flow.period_start, period_end: flow.period_end }),
+      context,
+    );
+    expect(withPeriod.checks.period.problems).toEqual([
+      `${point.metric} is a point and must not carry a period`,
+    ]);
+  });
+
   it("fails a methodology it cannot read, and reads it again next time", async () => {
     const publisher = fakePublisher();
     publisher.model.raw.set("/methodology/example-equity-0.1", "{");

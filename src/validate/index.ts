@@ -7,12 +7,16 @@
  */
 export {
   correctionErrors,
+  correctionPeriodErrors,
   itemDeclarationErrors,
   itemIdErrors,
+  itemPeriodErrors,
   itemSignatureErrors,
+  type MethodologyDocumentOptions,
   methodologyDocumentErrors,
   methodologyErrors,
   methodologyHashErrors,
+  methodologyRuleErrors,
   releaseProblems,
   snapshotChainErrors,
   snapshotCorrectionErrors,
@@ -98,4 +102,12 @@ export {
   type ValidationReport,
 } from "./report.js";
 export { type DocumentKind, type Parsed, parseDocument, validateDocument } from "./schemas.js";
+export {
+  flowSeriesProblems,
+  type SeriesFinding,
+  type SeriesInput,
+  type SeriesProblems,
+  type SeriesSnapshot,
+  seriesName,
+} from "./series.js";
 export { type ValidateOptions, validateFeed } from "./validator.js";

@@ -1,0 +1,4134 @@
+{
+  "description": "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S4 find over consecutive snapshots read, by item id (warnings by series). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY.",
+  "feed_id": "example-flows",
+  "methodology_url": "https://feed.example.com/methodology/flow-vectors-0.1",
+  "methodology": {
+    "cadf_methodology": "0.2",
+    "name": "flow-vectors-0.1",
+    "feed_id": "example-flows",
+    "spec_version": "0.3",
+    "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+    "asset": {
+      "id_scheme": "registry-scoped",
+      "id": "example:all-registers",
+      "asset_class": "equity"
+    },
+    "freeze_tags": [],
+    "metrics": [
+      {
+        "key": "example.com/widgets_in_stock",
+        "kind": "point",
+        "unit": "count",
+        "profile": "equity/0.1",
+        "source_key": "example.widgets",
+        "source_params": {},
+        "description": "example.com/widgets_in_stock, for the flow vectors.",
+        "dimensions": {},
+        "trust": "declared",
+        "aggregation": "publisher",
+        "tags": ["publisher"],
+        "rule": {
+          "schedule": "daily",
+          "lag_days": "0",
+          "round_down": null,
+          "never_decrease": false,
+          "large_change_holdout": null,
+          "max_share": null,
+          "min_contributors": null,
+          "freeze": false
+        }
+      },
+      {
+        "key": "example.com/widgets_shipped",
+        "kind": "flow",
+        "unit": "count",
+        "profile": "equity/0.1",
+        "source_key": "example.widgets",
+        "source_params": {},
+        "description": "example.com/widgets_shipped, for the flow vectors.",
+        "dimensions": {},
+        "trust": "declared",
+        "aggregation": "publisher",
+        "tags": ["publisher"],
+        "series_start": "2027-01-01",
+        "rule": {
+          "schedule": "daily",
+          "lag_days": "0",
+          "round_down": null,
+          "never_decrease": false,
+          "large_change_holdout": null,
+          "max_share": null,
+          "min_contributors": null,
+          "freeze": false
+        }
+      },
+      {
+        "key": "example.com/widgets_returned",
+        "kind": "flow",
+        "unit": "count",
+        "profile": "equity/0.1",
+        "source_key": "example.widgets",
+        "source_params": {},
+        "description": "example.com/widgets_returned, for the flow vectors.",
+        "dimensions": {},
+        "trust": "declared",
+        "aggregation": "publisher",
+        "tags": ["publisher"],
+        "series_start": "2027-01-01",
+        "rule": {
+          "schedule": "daily",
+          "lag_days": "1",
+          "round_down": null,
+          "never_decrease": false,
+          "large_change_holdout": null,
+          "max_share": null,
+          "min_contributors": null,
+          "freeze": false
+        }
+      },
+      {
+        "key": "example.com/widgets_scrapped",
+        "kind": "flow",
+        "unit": "count",
+        "profile": "equity/0.1",
+        "source_key": "example.widgets",
+        "source_params": {},
+        "description": "example.com/widgets_scrapped, for the flow vectors.",
+        "dimensions": {},
+        "trust": "declared",
+        "aggregation": "publisher",
+        "tags": ["publisher"],
+        "series_start": "2027-01-01",
+        "rule": {
+          "schedule": "quarter_start",
+          "lag_days": "0",
+          "round_down": null,
+          "never_decrease": false,
+          "large_change_holdout": null,
+          "max_share": null,
+          "min_contributors": null,
+          "freeze": false
+        }
+      },
+      {
+        "key": "example.com/widgets_recalled",
+        "kind": "flow",
+        "unit": "count",
+        "profile": "equity/0.1",
+        "source_key": "example.widgets",
+        "source_params": {},
+        "description": "example.com/widgets_recalled, for the flow vectors.",
+        "dimensions": {},
+        "trust": "declared",
+        "aggregation": "publisher",
+        "tags": ["publisher"],
+        "series_start": "2027-01-01",
+        "rule": {
+          "schedule": "daily",
+          "lag_days": "0",
+          "round_down": null,
+          "never_decrease": false,
+          "large_change_holdout": null,
+          "max_share": null,
+          "min_contributors": null,
+          "freeze": true
+        }
+      },
+      {
+        "key": "equity/shares_issued",
+        "kind": "flow",
+        "unit": "shares",
+        "profile": "equity/0.1",
+        "source_key": "example.widgets",
+        "source_params": {},
+        "description": "equity/shares_issued, for the flow vectors.",
+        "dimensions": {},
+        "trust": "declared",
+        "aggregation": "publisher",
+        "tags": ["publisher"],
+        "series_start": "2027-01-01",
+        "rule": {
+          "schedule": "daily",
+          "lag_days": "0",
+          "round_down": null,
+          "never_decrease": false,
+          "large_change_holdout": null,
+          "max_share": null,
+          "min_contributors": null,
+          "freeze": false
+        }
+      }
+    ]
+  },
+  "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4",
+  "methodology_checks": [
+    {
+      "name": "valid: points and flows",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-0.1",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_in_stock, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_shipped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_returned",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_returned, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "1",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_scrapped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_scrapped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "quarter_start",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_recalled",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_recalled, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": true
+            }
+          },
+          {
+            "key": "equity/shares_issued",
+            "kind": "flow",
+            "unit": "shares",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "equity/shares_issued, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": []
+    },
+    {
+      "name": "M1: an entry without a kind",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_in_stock, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": ["example.com/widgets_in_stock: kind must be point or flow"]
+    },
+    {
+      "name": "M1: a profile key whose kind is not the profile's",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "equity/holders_count",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "equity/holders_count, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": ["equity/holders_count: kind flow is not the profile's point (equity/0.1)"]
+    },
+    {
+      "name": "M1: a profile key whose unit is not the profile's",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "equity/shares_issued",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "equity/shares_issued, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": ["equity/shares_issued: unit count is not the profile's shares (equity/0.1)"]
+    },
+    {
+      "name": "M2: a flow without series_start",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_shipped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": ["example.com/widgets_shipped: a flow needs series_start"]
+    },
+    {
+      "name": "M2: a flow with never_decrease",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_shipped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": true,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": [
+        "example.com/widgets_shipped: never_decrease is defined on points and must be off on a flow"
+      ]
+    },
+    {
+      "name": "M2: a flow with max_share",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_shipped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": "0.3",
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": [
+        "example.com/widgets_shipped: max_share is defined on points and must be off on a flow"
+      ]
+    },
+    {
+      "name": "M2: a flow with a large-change holdout",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_shipped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": {
+                "threshold_by": null,
+                "steps": [
+                  {
+                    "at_least": "0",
+                    "threshold": "10"
+                  }
+                ],
+                "exempt": []
+              },
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": [
+        "example.com/widgets_shipped: large_change_holdout is defined on points and must be off on a flow"
+      ]
+    },
+    {
+      "name": "M3: threshold_by names a flow",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_in_stock, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": {
+                "threshold_by": "example.com/widgets_shipped",
+                "steps": [
+                  {
+                    "at_least": "0",
+                    "threshold": "10"
+                  }
+                ],
+                "exempt": []
+              },
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_shipped, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "series_start": "2027-01-01",
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": [
+        "example.com/widgets_in_stock: threshold_by names the flow example.com/widgets_shipped"
+      ]
+    },
+    {
+      "name": "M3: threshold_by names no entry",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "flow-vectors-m",
+        "feed_id": "example-flows",
+        "spec_version": "0.3",
+        "description": "Methodology of the flow vectors: one point and five flows, daily, lagged by one day, quarterly, frozen, and the equity profile's shares issued.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_in_stock, for the flow vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": {
+                "threshold_by": "example.com/widgets_painted",
+                "steps": [
+                  {
+                    "at_least": "0",
+                    "threshold": "10"
+                  }
+                ],
+                "exempt": []
+              },
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          }
+        ]
+      },
+      "errors": [
+        "example.com/widgets_in_stock: threshold_by names unknown metric example.com/widgets_painted"
+      ]
+    }
+  ],
+  "item_checks": [
+    {
+      "name": "valid: a daily flow",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "valid: a point",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_in_stock:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_in_stock",
+        "value": "340",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "valid: a flow over several days",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-02T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "valid: a lagged flow",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_returned:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_returned",
+        "value": "2",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-04T00:00:00Z",
+        "period_end": "2027-01-05T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-04",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily; lag_days-1"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "valid: equity/shares_issued",
+      "item": {
+        "item_id": "example-flows:equity/shares_issued:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "equity/shares_issued",
+        "value": "25000",
+        "unit": "shares",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "valid: a correction with the same period",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05:r2",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "13",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "replaces": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "replaced": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": []
+    },
+    {
+      "name": "I1: a point with a period",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_in_stock:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_in_stock",
+        "value": "340",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["example.com/widgets_in_stock is a point and must not carry a period"]
+    },
+    {
+      "name": "I1: a flow without a period",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"]
+    },
+    {
+      "name": "I1: a flow with period_start only",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"]
+    },
+    {
+      "name": "I2: a boundary that is not midnight",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:01Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["period 2027-01-05T00:00:01Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"]
+    },
+    {
+      "name": "I2: a fractional boundary",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00.000Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": [
+        "period 2027-01-05T00:00:00.000Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"
+      ]
+    },
+    {
+      "name": "I2: a boundary on a day that does not exist",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-02-30T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["period 2027-02-30T00:00:00Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"]
+    },
+    {
+      "name": "I2: an empty period",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-05T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-04",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["period 2027-01-05T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"]
+    },
+    {
+      "name": "I2: a reversed period",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-06T00:00:00Z",
+        "period_end": "2027-01-05T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-04",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["period 2027-01-06T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"]
+    },
+    {
+      "name": "I3: a period that ends after the snapshot's cutoff",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-07T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-06",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": [
+        "period_end 2027-01-07T00:00:00Z is after the snapshot cutoff 2027-01-06T00:00:00Z"
+      ]
+    },
+    {
+      "name": "I3: a period that starts before series_start",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2026-12-31T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": ["period_start 2026-12-31T00:00:00Z is before series_start 2027-01-01"]
+    },
+    {
+      "name": "I4: value_as_of is not the period's last day",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-04",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": [
+        "value_as_of 2027-01-04 is not the last day of period 2027-01-05T00:00:00Z/2027-01-06T00:00:00Z"
+      ]
+    },
+    {
+      "name": "I5: a correction that moved the period",
+      "item": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05:r2",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "13",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-04T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "replaces": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "replaced": {
+        "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-05",
+        "feed_id": "example-flows",
+        "profile": "equity/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-05T23:59:59Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "schedule": "daily",
+          "value_as_of": "2027-01-05",
+          "released_at": "2027-01-06T00:31:00Z",
+          "next_release_not_before": "2027-01-07"
+        },
+        "privacy": {
+          "visibility": "public",
+          "aggregation": "publisher",
+          "suppression": "daily"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+          "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+        }
+      },
+      "errors": [
+        "correction example-flows:example.com/widgets_shipped:all:2027-01-05:r2 changed the period of example-flows:example.com/widgets_shipped:all:2027-01-05"
+      ]
+    }
+  ],
+  "series_checks": [
+    {
+      "name": "valid: a daily flow from its series_start",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "7",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-03T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-03",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-04T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-03",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "5",
+                  "unit": "count",
+                  "as_of": "2027-01-03T23:59:59Z",
+                  "period_start": "2027-01-03T00:00:00Z",
+                  "period_end": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-03",
+                    "released_at": "2027-01-04T00:31:00Z",
+                    "next_release_not_before": "2027-01-05"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: a held flow",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: a release after a two-day hold covers the time since",
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-03",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-04T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-03",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-03T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-05"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-04",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-05T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-04",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "16",
+                  "unit": "count",
+                  "as_of": "2027-01-04T23:59:59Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-05T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-04",
+                    "released_at": "2027-01-05T00:31:00Z",
+                    "next_release_not_before": "2027-01-06"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: a flow lagged by one day starts on the day after its series_start",
+      "snapshot_dates": ["2027-01-01", "2027-01-02", "2027-01-03"],
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_returned:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_returned",
+                  "value": "1",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-03T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily; lag_days-1"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-03",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-04T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_returned:all:2027-01-03",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_returned",
+                  "value": "3",
+                  "unit": "count",
+                  "as_of": "2027-01-03T23:59:59Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-04T00:31:00Z",
+                    "next_release_not_before": "2027-01-05"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily; lag_days-1"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: a quarterly flow releases on the quarter's last day only",
+      "archives": [
+        {
+          "date": "2027-03-30",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-03-31T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2027-03-30",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-03-30T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-03-30",
+                    "released_at": "2027-03-31T00:31:00Z",
+                    "next_release_not_before": "2027-04-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-03-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-04-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_scrapped:all:2027-03-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_scrapped",
+                  "value": "9",
+                  "unit": "count",
+                  "as_of": "2027-03-31T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-04-01T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "quarter_start",
+                    "value_as_of": "2027-03-31",
+                    "released_at": "2027-04-01T00:31:00Z",
+                    "next_release_not_before": "2027-07-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "quarter_start"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-04-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-04-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_scrapped:all:2027-04-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_scrapped",
+                  "value": "9",
+                  "unit": "count",
+                  "as_of": "2027-04-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-04-01T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "quarter_start",
+                    "value_as_of": "2027-03-31",
+                    "released_at": "2027-04-01T00:31:00Z",
+                    "next_release_not_before": "2027-07-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "quarter_start"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: a correction keeps the period, and a later hold repeats the corrected value",
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "declaration": {
+                "record_time": "2027-01-02T12:00:30Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01:r2",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "6",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T12:00:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "replaces": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "6",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T12:00:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: a hold published before a correction keeps the earlier value",
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "declaration": {
+                "record_time": "2027-01-03T12:00:30Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01:r2",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "6",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-03T12:00:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "replaces": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-03",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-04T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-03",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "6",
+                  "unit": "count",
+                  "as_of": "2027-01-03T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-03T12:00:00Z",
+                    "next_release_not_before": "2027-01-05"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "valid: equity/shares_issued",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:equity/shares_issued:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "equity/shares_issued",
+                  "value": "25000",
+                  "unit": "shares",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:equity/shares_issued:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "equity/shares_issued",
+                  "value": "0",
+                  "unit": "shares",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-03T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "not checked: a snapshot between two read ones was not read",
+      "snapshot_dates": ["2027-01-01", "2027-01-02", "2027-01-03"],
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-03",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-04T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-03",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "5",
+                  "unit": "count",
+                  "as_of": "2027-01-03T23:59:59Z",
+                  "period_start": "2027-01-03T00:00:00Z",
+                  "period_end": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-03",
+                    "released_at": "2027-01-04T00:31:00Z",
+                    "next_release_not_before": "2027-01-05"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "warnings": [
+        {
+          "subject": "example.com/widgets_shipped",
+          "message": "series example.com/widgets_shipped not checked between 2027-01-01 and 2027-01-03"
+        }
+      ]
+    },
+    {
+      "name": "S1: the first release does not start at series_start",
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "7",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-03T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+          "message": "flow example.com/widgets_shipped first released 2027-01-02T00:00:00Z/2027-01-03T00:00:00Z, not from its series_start 2027-01-01"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S2: a gap",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-03",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-04T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-03",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "5",
+                  "unit": "count",
+                  "as_of": "2027-01-03T23:59:59Z",
+                  "period_start": "2027-01-03T00:00:00Z",
+                  "period_end": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-03",
+                    "released_at": "2027-01-04T00:31:00Z",
+                    "next_release_not_before": "2027-01-05"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_shipped:all:2027-01-03",
+          "message": "flow example.com/widgets_shipped released 2027-01-03T00:00:00Z/2027-01-04T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S2: an overlap",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "11",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-03T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+          "message": "flow example.com/widgets_shipped released 2027-01-01T00:00:00Z/2027-01-03T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S2: a hold that changed its period",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+          "message": "held flow example.com/widgets_shipped changed its period"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S2: a hold that repeats a value never published",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "5",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+          "message": "held flow example.com/widgets_shipped repeats a value never published for 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S2: a hold that repeats a correction published after it",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "declaration": {
+                "record_time": "2027-01-03T12:00:30Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-01:r2",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "6",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-03T12:00:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "replaces": "example-flows:example.com/widgets_shipped:all:2027-01-01",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "6",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-03T12:00:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_shipped:all:2027-01-02",
+          "message": "held flow example.com/widgets_shipped repeats a value never published for 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S3: a release that does not end at the end of its value date",
+      "archives": [
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": "2027-01-03"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-02",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-03T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_returned:all:2027-01-02",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_returned",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-02",
+                    "released_at": "2027-01-03T00:31:00Z",
+                    "next_release_not_before": "2027-01-04"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily; lag_days-1"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_returned:all:2027-01-02",
+          "message": "flow example.com/widgets_returned released 2027-01-01T00:00:00Z/2027-01-03T00:00:00Z on 2027-01-02, but its rule ends that period at 2027-01-02T00:00:00Z"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S4: a quarterly flow released on another day",
+      "archives": [
+        {
+          "date": "2027-01-14",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-15T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2027-01-14",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-14T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-14",
+                    "released_at": "2027-01-15T00:31:00Z",
+                    "next_release_not_before": "2027-01-16"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-15",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-16T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_scrapped:all:2027-01-15",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_scrapped",
+                  "value": "2",
+                  "unit": "count",
+                  "as_of": "2027-01-15T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-16T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "quarter_start",
+                    "value_as_of": "2027-01-15",
+                    "released_at": "2027-01-16T00:31:00Z",
+                    "next_release_not_before": "2027-04-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "quarter_start"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_scrapped:all:2027-01-15",
+          "message": "flow example.com/widgets_scrapped released 2027-01-01T00:00:00Z/2027-01-16T00:00:00Z on 2027-01-15, which its schedule quarter_start does not release on"
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "S4: a frozen flow released",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_in_stock:all:2026-12-31",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-01-02"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-flows:example.com/widgets_recalled:all:2027-01-01",
+                  "feed_id": "example-flows",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_recalled",
+                  "value": "1",
+                  "unit": "count",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "daily",
+                    "value_as_of": "2027-01-01",
+                    "released_at": "2027-01-02T00:31:00Z",
+                    "next_release_not_before": null
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "daily; freeze"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/flow-vectors-0.1",
+                    "methodology_sha256": "6b3c76423f4067dea8ab3827b57d7d1ffdb3a0f268c03e03adee319248608bc4"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "subject": "example-flows:example.com/widgets_recalled:all:2027-01-01",
+          "message": "flow example.com/widgets_recalled released 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-01 while frozen"
+        }
+      ],
+      "warnings": []
+    }
+  ]
+}

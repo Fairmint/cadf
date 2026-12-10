@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../src/core/bytes.js";
 import { canonicalize } from "../src/core/canonical-json.js";
-import { signItem } from "../src/core/item.js";
+import { makeItemId, signItem } from "../src/core/item.js";
 import { type ArchiveDeclaration, type CadfItem, isExtensionKey } from "../src/core/types.js";
 import {
   archiveSnapshotKey,
@@ -16,11 +16,13 @@ import {
   MemoryLedger,
   type MemoryLedgerOptions,
   MemoryStore,
+  type Methodology,
   type PublisherContext,
   parseMethodology,
   runCorrection,
   runThrough,
 } from "../src/publisher/index.js";
+import { addDays } from "../src/rules/dates.js";
 import { loadMethodology } from "../src/validate/check-discovery.js";
 import {
   bundledProfiles,
@@ -40,6 +42,7 @@ import { Session } from "../src/validate/session.js";
 import { FakeDisclosureLedger } from "./fixtures/disclosure-ledger.js";
 import {
   buildModel,
+  buildSnapshot,
   discoveryFor,
   type FeedModel,
   type FixtureServer,
@@ -50,6 +53,7 @@ import {
   must,
   PACKAGE_ID,
   PARTY,
+  type SnapshotSpec,
   startFixtureServer,
   TEMPLATE_ID,
 } from "./fixtures/feed-server.js";
@@ -373,6 +377,19 @@ describe("profile rules", () => {
     expect(() => parseProfile(text)).not.toThrow();
     expect(() => parseProfile(text.replace(/^\{/, '{"version":"9",'))).toThrow(/duplicate/);
     expect(() => parseProfile(text.replace(/^\{/, '{"x":1,'))).toThrow(/numbers/);
+  });
+
+  it("compare a profile key's kind with the item's period", async () => {
+    const item = await base();
+    const period = { period_start: "2026-12-31T00:00:00Z", period_end: "2027-01-01T00:00:00Z" };
+    const issued = { ...item, metric: "equity/shares_issued", unit: "shares" };
+    expect(checkItemProfile({ ...issued, ...period }, profiles).errors).toEqual([]);
+    expect(checkItemProfile(issued, profiles).errors).toEqual([
+      "equity/shares_issued is a flow and needs period_start and period_end",
+    ]);
+    expect(
+      checkItemProfile({ ...item, metric: "equity/holders_count", ...period }, profiles).errors,
+    ).toEqual(["equity/holders_count is a point and must not carry a period"]);
   });
 
   it("accept extension keys outside the profile vocabulary", async () => {
@@ -921,5 +938,189 @@ describe("a methodology URL shared by feeds", () => {
     expect(failed.map((f) => [f.check, f.message])).toEqual([
       ["methodology", "methodology feed_id example-equity is not other-feed"],
     ]);
+  });
+});
+
+describe("flows", () => {
+  const SHIPPED = "example.com/widgets_shipped";
+  const flowMethodology = (rule: Partial<Methodology["metrics"][number]["rule"]> = {}) =>
+    fixtureMethodology([
+      {
+        key: SHIPPED,
+        kind: "flow",
+        unit: "count",
+        profile: "equity/0.1",
+        source_key: "fixture.widgets",
+        source_params: {},
+        description: "Widgets shipped in the period, for the fixture.",
+        dimensions: {},
+        trust: "declared",
+        aggregation: "publisher",
+        tags: ["publisher"],
+        series_start: "2027-01-01",
+        rule: {
+          schedule: "daily",
+          lag_days: "0",
+          round_down: null,
+          never_decrease: false,
+          large_change_holdout: null,
+          max_share: null,
+          min_contributors: null,
+          freeze: false,
+          ...rule,
+        },
+      },
+    ]);
+  type Value = SnapshotSpec["values"][number];
+  const point: Value = { metric: "example.com/cap_tables_count", value: "30" };
+  const shipped = (value: string, start: string, end: string, extra: Partial<Value> = {}) => ({
+    metric: SHIPPED,
+    value,
+    period: [start, end] as const,
+    ...extra,
+  });
+  /** Released on 2027-01-01, held on 2027-01-02, released over both days since on 2027-01-03. */
+  const series = (): SnapshotSpec[] => [
+    { date: "2026-12-31", values: [point] },
+    { date: "2027-01-01", values: [point, shipped("4", "2027-01-01", "2027-01-02")] },
+    {
+      date: "2027-01-02",
+      values: [
+        point,
+        shipped("4", "2027-01-01", "2027-01-02", { releasedAt: "2027-01-02T00:31:00Z" }),
+      ],
+    },
+    { date: "2027-01-03", values: [point, shipped("9", "2027-01-02", "2027-01-04")] },
+  ];
+
+  async function flowModel(
+    specs: SnapshotSpec[],
+    m: Methodology = flowMethodology(),
+    pageSize = 4,
+  ): Promise<FeedModel> {
+    const built: Awaited<ReturnType<typeof buildSnapshot>>[] = [];
+    for (const spec of specs) {
+      const r1 = [...built].reverse().find((b) => b.snapshot.as_of.startsWith(spec.date));
+      built.push(
+        await buildSnapshot(server.base, m, {
+          ...spec,
+          ...(spec.revision && r1 ? { supersedes: r1.snapshot.declaration.contract_id } : {}),
+        }),
+      );
+    }
+    return {
+      discovery: await discoveryFor(server.base, m, [keyA]),
+      methodologies: new Map([[`/methodology/${m.name}`, canonicalize(m)]]),
+      snapshots: built.map((b) => b.snapshot),
+      ledger: new Map(
+        built.map((b) => [
+          b.snapshot.declaration.contract_id,
+          { status: "active" as const, template_id: TEMPLATE_ID, declaration: b.ledger },
+        ]),
+      ),
+      pageSize,
+    };
+  }
+
+  const findings = (r: ValidationReport, status: Finding["status"], check: Finding["check"]) =>
+    r.findings.filter((f) => f.status === status && f.check === check).map((f) => f.message);
+  const id = (date: string, revision = 1) =>
+    makeItemId({ feedId: "example-equity", metric: SHIPPED, date, revision });
+
+  it("pass a series of releases and holds, each period starting where the last ended", async () => {
+    const r = await validate(await flowModel(series()));
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(r.counts.series).toMatchObject({ pass: 1, fail: 0, warn: 0 });
+    expect(r.counts["item.period"].fail).toBe(0);
+  });
+
+  it("fail a gap between two releases (S2)", async () => {
+    const specs = series();
+    must(specs[3]).values = [point, shipped("9", "2027-01-03", "2027-01-04")];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} released 2027-01-03T00:00:00Z/2027-01-04T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z`,
+    ]);
+    expect(fails(r).find((f) => f.check === "series")?.subject).toBe(id("2027-01-03"));
+  });
+
+  it("fail a first release that does not start at series_start (S1)", async () => {
+    const specs = series();
+    must(specs[1]).values = [point];
+    must(specs[2]).values = [point];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} first released 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z, not from its series_start 2027-01-01`,
+    ]);
+  });
+
+  it("fail a release made while frozen (S4)", async () => {
+    const r = await validate(await flowModel(series(), flowMethodology({ freeze: true })));
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} released 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-01 while frozen`,
+      `flow ${SHIPPED} released 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z on 2027-01-03 while frozen`,
+    ]);
+  });
+
+  it("fail an item whose value_as_of is not its period's last day (I4)", async () => {
+    const specs = series();
+    must(specs[3]).values = [
+      point,
+      shipped("9", "2027-01-02", "2027-01-04", { valueAsOf: "2027-01-02" }),
+    ];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "item.period")).toEqual([
+      "value_as_of 2027-01-02 is not the last day of period 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z",
+    ]);
+  });
+
+  it("fail a correction that moves its period (I5)", async () => {
+    const specs = series();
+    specs.splice(2, 0, {
+      date: "2027-01-01",
+      revision: 2,
+      values: [
+        shipped("5", "2027-01-01", "2027-01-03", {
+          valueAsOf: "2027-01-01",
+          releasedAt: "2027-01-02T00:10:00Z",
+          replaces: id("2027-01-01"),
+        }),
+      ],
+      recordTime: "2027-01-02T00:10:30Z",
+    });
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "correction")).toEqual([
+      `correction ${id("2027-01-01", 2)} changed the period of ${id("2027-01-01")}`,
+    ]);
+  });
+
+  it("fail a methodology whose holdout names a flow (M3)", async () => {
+    const m = flowMethodology();
+    must(m.metrics[0]).rule = {
+      ...must(m.metrics[0]).rule,
+      large_change_holdout: {
+        threshold_by: SHIPPED,
+        steps: [{ at_least: "0", threshold: "10" }],
+        exempt: [],
+      },
+    };
+    const r = await validate(await flowModel(series(), m));
+    expect(findings(r, "fail", "methodology")).toEqual([
+      `example.com/companies_onboarded_count: threshold_by names the flow ${SHIPPED}`,
+    ]);
+  });
+
+  it("report a series read in part as not checked, never as a gap", async () => {
+    const specs: SnapshotSpec[] = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map(
+      (date) => ({ date, values: [point, shipped("1", date, addDays(date, 1))] }),
+    );
+    server.model = await flowModel(specs, flowMethodology(), 2);
+    // The first page from the start and the newest page: 2027-01-01 and 2027-01-04 only.
+    const r = await validateFeed({ baseUrl: server.base, since: "start", maxPages: 1 });
+    if (!r.ok) throw new Error(formatReport(r));
+    expect(findings(r, "warn", "series")).toEqual([
+      `series ${SHIPPED} not checked between 2027-01-01 and 2027-01-04`,
+    ]);
+    expect(r.counts.series.fail).toBe(0);
   });
 });

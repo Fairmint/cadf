@@ -1005,9 +1005,12 @@ access to the publisher's records recomputes a value.
 to 9 leaves with every inclusion path, a padded root-mode snapshot with
 signed items under a published test key, points and a held flow among them
 (and non-canonical base64 encodings of its signature and key, to reject), a
-correction, and history logs: entry bytes and leaves, the root and every
+correction, history logs (entry bytes and leaves, the root and every
 inclusion path at each size, every consistency proof between sizes, and logs
-and proofs to reject. A conforming implementation reproduces all of them.
+and proofs to reject), and flow checks: methodology entries, items and series
+of snapshots, valid and invalid, each with the exact problems
+[VERIFY](VERIFY.md) reports (`flows.json`). A conforming implementation
+reproduces all of them.
 
 ## 15. Reference contract
 

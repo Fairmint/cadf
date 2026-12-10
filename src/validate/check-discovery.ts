@@ -215,6 +215,7 @@ export async function loadMethodology(
       "not served byte for byte as hashed (the body is not its canonical JSON)",
     );
   }
-  for (const e of methodologyDocumentErrors(m, feedId)) s.r.fail("methodology", url, e);
+  for (const e of methodologyDocumentErrors(m, { feedId, profiles: s.profiles }))
+    s.r.fail("methodology", url, e);
   return entry;
 }

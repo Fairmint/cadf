@@ -147,6 +147,11 @@ export interface ItemVerification {
     readonly inclusion: Check;
     /** The cited methodology hashes to `methodology_sha256` and lists the metric (step 7). */
     readonly methodology: Check;
+    /**
+     * The kind and period against the methodology entry (step 8, I1 to I4;
+     * SPEC 3.3, 4.4); `skipped` when the methodology was not checked.
+     */
+    readonly period: Check;
     /** The release block against the snapshot date and record time (SPEC 4.1). */
     readonly release: Check;
     /** The profile's vocabulary and disclosure rules (SPEC 11); `skipped` when the profile is not known. */
@@ -195,7 +200,7 @@ export function problemsOf(
 
 /**
  * VERIFY.md "Check an item", every step: schema, id, inclusion, signature,
- * methodology (fetched once per URL through `context.methodologies`),
+ * methodology (fetched once per URL through `context.methodologies`), kind and period,
  * release block and profile. Never throws for a bad item; a methodology it
  * cannot read fails the methodology check. The methodology URL is fetched
  * only once the signature passed: the URL comes from the item, and an
@@ -222,6 +227,7 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
         signature: NOT_CHECKED,
         inclusion: NOT_CHECKED,
         methodology: NOT_CHECKED,
+        period: NOT_CHECKED,
         release: NOT_CHECKED,
         profile: NOT_CHECKED,
       },
@@ -242,6 +248,7 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
     signature: check(own.signature),
     inclusion: check(own.anchor),
     methodology: own.methodology ? check(methodologyProblems(own.methodology)) : SIGNATURE_FAILED,
+    period: own.period ? check(own.period) : SKIPPED,
     release: check(own.release.errors),
     profile: own.profile.known ? check(own.profile.errors) : SKIPPED,
   };

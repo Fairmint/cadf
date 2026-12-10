@@ -13,7 +13,9 @@
  *    replacing the latest earlier revision, each root rebuilt from its items
  *    and padding leaves, and each snapshot's entry, history and proofs
  *    against the log.
- * 6. Optionally (`ledger`), on Canton: in a feed with a log, the head is
+ * 6. Flow series over consecutive snapshots read: each item a hold or a
+ *    release, periods contiguous from `series_start` (`flowSeriesProblems`).
+ * 7. Optionally (`ledger`), on Canton: in a feed with a log, the head is
  *    active and holds the log's root and size, no other active declaration
  *    forks the log, and each archived snapshot is covered by the head;
  *    otherwise each declaration is still active and names the same root,
@@ -33,6 +35,7 @@ import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { ValidationReport } from "./report.js";
+import { flowSeriesProblems } from "./series.js";
 import { Session } from "./session.js";
 
 export interface ValidateOptions {
@@ -156,4 +159,21 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   }
   // Archives add items too: check every copy this feed's walk and archives served.
   for (const seen of s.feedItems(feed.feed_id)) await checkItem(s, seen, feed);
+  checkSeries(s, feed);
+}
+
+/**
+ * VERIFY "Check the release rules" for flows, over the archives read. It
+ * reads only methodologies the item checks already read, never a new URL.
+ */
+function checkSeries(s: Session, feed: DiscoveryFeed): void {
+  const log = s.logs.get(feed.feed_id);
+  const { errors, warnings } = flowSeriesProblems({
+    archives: s.archives.get(feed.feed_id) ?? new Map(),
+    ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
+    methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
+  });
+  for (const e of errors) s.r.fail("series", e.subject, e.message);
+  if (errors.length === 0) s.r.pass("series", feed.feed_id, "flow series are contiguous");
+  for (const w of warnings) s.r.warn("series", w.subject, w.message);
 }

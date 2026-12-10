@@ -18,7 +18,16 @@ import {
   verifyItemSignature,
   verifyLogInclusion,
 } from "../src/core/index.js";
-import { methodologyHash } from "../src/publisher/methodology.js";
+import { checkMethodology, methodologyHash } from "../src/publisher/methodology.js";
+import type { Methodology } from "../src/publisher/types.js";
+import {
+  correctionPeriodErrors,
+  flowSeriesProblems,
+  itemPeriodErrors,
+  methodologyDocumentErrors,
+  type SeriesFinding,
+  type SeriesSnapshot,
+} from "../src/validate/index.js";
 import { validateDocument } from "../src/validate/schemas.js";
 
 const read = (p: string) => JSON.parse(readFileSync(new URL(`../${p}`, import.meta.url), "utf8"));
@@ -288,4 +297,54 @@ describe("log vectors", () => {
       expect(() => logEntryBytes({ ...asEntry(c), feedId: c.feed_id })).toThrow();
     });
   }
+});
+
+describe("flow vectors", () => {
+  const v = read("vectors/flows.json");
+  const methodology: Methodology = v.methodology;
+
+  it("cite a valid methodology by its hash", () => {
+    expect(validateDocument("methodology", methodology)).toEqual([]);
+    expect(methodologyHash(methodology)).toBe(v.methodology_sha256);
+  });
+
+  for (const c of v.methodology_checks as {
+    name: string;
+    methodology: Methodology;
+    errors: string[];
+  }[])
+    it(`methodology: ${c.name}`, () => {
+      expect(methodologyDocumentErrors(c.methodology)).toEqual(c.errors);
+      if (c.errors.length > 0) expect(checkMethodology(c.methodology)).not.toEqual([]);
+    });
+
+  for (const c of v.item_checks as {
+    name: string;
+    item: CadfItem;
+    replaced?: CadfItem;
+    errors: string[];
+  }[])
+    it(`item: ${c.name}`, () => {
+      expect(c.item.evidence.methodology).toBe(v.methodology_url);
+      expect([
+        ...itemPeriodErrors(c.item, methodology),
+        ...(c.replaced ? correctionPeriodErrors(c.item, c.replaced) : []),
+      ]).toEqual(c.errors);
+    });
+
+  for (const c of v.series_checks as {
+    name: string;
+    snapshot_dates?: string[];
+    archives: { date: string; snapshots: SeriesSnapshot[] }[];
+    errors: SeriesFinding[];
+    warnings: SeriesFinding[];
+  }[])
+    it(`series: ${c.name}`, () => {
+      const got = flowSeriesProblems({
+        archives: new Map(c.archives.map((d) => [d.date, d.snapshots])),
+        ...(c.snapshot_dates ? { snapshotDates: c.snapshot_dates } : {}),
+        methodology: (url) => (url === v.methodology_url ? methodology : null),
+      });
+      expect(got).toEqual({ errors: c.errors, warnings: c.warnings });
+    });
 });

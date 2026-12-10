@@ -101,13 +101,22 @@ content of an Atom entry, never its text) and the publisher's signing keys
    read for another feed), and the methodology must list the item's `metric` with the item's `unit` and
    `profile`. The methodology itself must validate against
    [`schema/methodology.schema.json`](schema/methodology.schema.json) and
-   pass these checks (SPEC sections 3.3, 4.4 and 10), once per methodology:
-   - **M1.** Every entry has a `kind`. For a profile key, `kind` and `unit`
-     equal the profile's.
-   - **M2.** A flow entry has `series_start`, `never_decrease` `false`, and
-     `large_change_holdout` and `max_share` `null`.
+   pass these checks (SPEC sections 3.3, 4.4 and 10), once per methodology.
+   The reference validator reports each failure with the text shown, where
+   `<key>` is the entry's metric key:
+   - **M1.** Every entry has a `kind`, `point` or `flow`:
+     `<key>: kind must be point or flow`. For a profile key, `kind` and
+     `unit` equal the profile's:
+     `<key>: kind <kind> is not the profile's <kind> (<profile>)` and
+     `<key>: unit <unit> is not the profile's <unit> (<profile>)`.
+   - **M2.** A flow entry has `series_start`:
+     `<key>: a flow needs series_start`; and `never_decrease` `false`, and
+     `large_change_holdout` and `max_share` `null`:
+     `<key>: <part> is defined on points and must be off on a flow`.
    - **M3.** A `large_change_holdout`'s `threshold_by`, when not `null`,
-     names an entry of the same methodology whose `kind` is `point`.
+     names an entry of the same methodology whose `kind` is `point`:
+     `<key>: threshold_by names unknown metric <metric>`, or
+     `<key>: threshold_by names the flow <metric>`.
 8. **Check the kind and period** (SPEC sections 3.3, 4.4 and 8), against the
    methodology entry of step 7. The snapshot date D is the UTC date of
    `as_of`, and its cutoff is `D+1 T00:00:00Z`. The reference validator
@@ -116,7 +125,8 @@ content of an Atom entry, never its text) and the publisher's signing keys
      entry's `kind` is `flow`, for profile and extension keys alike:
      `<key> is a flow and needs period_start and period_end`, or
      `<key> is a point and must not carry a period`.
-   - **I2.** Both boundaries are `YYYY-MM-DDT00:00:00Z`, and `period_start`
+   - **I2.** Both boundaries are `YYYY-MM-DDT00:00:00Z` with a real date:
+     `period <s>/<e> is not on the UTC-midnight grid`; and `period_start`
      is before `period_end`: `period <s>/<e> is empty or reversed`.
    - **I3.** `period_end` is not after the cutoff:
      `period_end <e> is after the snapshot cutoff <c>`; and `period_start` is
@@ -127,6 +137,10 @@ content of an Atom entry, never its text) and the publisher's signing keys
    - **I5.** A correction (an item with `replaces`) has the same
      `period_start` and `period_end` as the item it replaces, from the
      archive of its date: `correction <id> changed the period of <replaced>`.
+
+   I1 to I4 need only the item and its methodology entry, so a consumer that
+   checks items one by one runs them too. When I1 or I2 fails, the later
+   checks of the item are not run.
 9. **Check the item's root in the log** (section 5.7), in a feed with a log.
    From the archive for the item's date, take the snapshot whose
    `declaration.contract_id` is the anchor's `contract_id`. Build the entry
@@ -674,22 +688,33 @@ For a point (section 4.2):
 | Held values | A held item repeats `value`, `release.value_as_of` and `release.released_at` of the previous release exactly |
 | `never_decrease` | `value` is never lower than the previous published value |
 
-For a flow (section 4.4), each item is either a release or a hold:
+For a flow (section 4.4), each item is either a release or a hold. A
+validator compares the revision 1 item of each snapshot with the one of the
+snapshot before it, and reports each failure with the text shown, where
+`<series>` is the metric, followed by the canonical JSON of its dimensions
+when it has any, and `<s>/<e>` is the item's period:
 
-| Part | What must hold in the published items |
+| Check | What must hold in the published items |
 | --- | --- |
-| Series start | The series' first item has `period_start` equal to its `series_start` at `T00:00:00Z` |
-| Release | An item whose period differs from the previous snapshot's starts at the previous item's `period_end`, with no gap and no overlap: `flow <series> released <s>/<e> but the previous period ended <p>`. Its `period_end` is E for its snapshot under its methodology: the end of the value date, the snapshot date minus `lag_days` |
-| Hold | An item with the previous snapshot's period repeats `value`, `release.value_as_of` and `release.released_at` of some revision of that period's release published at or before its snapshot (a hold published before a correction keeps the earlier value): `held flow <series> repeats a value never published for <s>/<e>`. An item that repeats the previous item's `release.released_at` is a hold and keeps its period: `held flow <series> changed its period` |
-| Later `lag_days` | When a new methodology raises `lag_days` so that E is not after the previous `period_end`, the item is a hold, never an empty or reversed period |
+| S1, series start | An item whose series is absent from the snapshot before it, or that is in the feed's first snapshot (the series' first release), has `period_start` equal to its `series_start` at `T00:00:00Z`: `flow <series> first released <s>/<e>, not from its series_start <d>` |
+| S2, hold | An item with the previous item's period is a hold. It repeats `value`, `release.value_as_of` and `release.released_at` of the previous item or of another item of that period whose declaration's `record_time` is not after its own: the period's release, a correction of it, or an earlier hold. A hold published before a correction keeps the earlier value. Otherwise: `held flow <series> repeats a value never published for <s>/<e>` |
+| S2, release | An item with another period is a release and starts at the previous item's `period_end`, with no gap and no overlap. When it does not, and it repeats the previous item's `release.released_at`, it is a hold that moved: `held flow <series> changed its period`; otherwise: `flow <series> released <s>/<e> but the previous period ended <p>` |
+| S3, release end | A release's `period_end` is E for its snapshot under its methodology: the start of the day after the value date, which is the snapshot date minus `lag_days`: `flow <series> released <s>/<e> on <d>, but its rule ends that period at <E>` |
+| S4, release day | A release is on a snapshot its rule releases on. Never while the metric is frozen: `flow <series> released <s>/<e> on <d> while frozen`. Under `quarter_start`, only on a quarter's last day: `flow <series> released <s>/<e> on <d>, which its schedule quarter_start does not release on`. So a flow's `value_as_of` advances only on a release |
+| Later `lag_days` | When a new methodology raises `lag_days` so that E is not after the previous `period_end`, the item is a hold (S2), never an empty or reversed period |
 | Correction | A correction keeps the period of the item it replaces ([Check an item](#check-an-item), step 8, I5) |
 | Rule parts | The methodology sets none of `never_decrease`, `large_change_holdout` and `max_share` on a flow ([Check an item](#check-an-item), step 7, M2) |
 
-These series checks compare consecutive snapshots, so they need both. A
-validator that did not read a snapshot between two it read reports the
-series as not checked between them, never as a gap or a failure. The
-reference validator reports the warning
-`series <s> not checked between <d1> and <d2>`.
+These series checks compare consecutive snapshots, so they need both. Two
+snapshots are consecutive when the feed has no snapshot between them: the
+log lists every snapshot of a feed with a log; without one, only snapshots of
+adjacent days are known to be consecutive. A validator that did not read a
+snapshot between two it read reports the series as not checked between them,
+never as a gap or a failure. So does a hold that matches no item read of its
+period when the period's release was not read: a correction of it may be in
+an archive not read. The reference validator reports the warning
+`series <series> not checked between <d1> and <d2>`. An item whose period
+fails I1 or I2 is left to those checks.
 
 The parts that depend on per-contributor values (`large_change_holdout`,
 `max_share`, `min_contributors`) cannot be checked from public data, because

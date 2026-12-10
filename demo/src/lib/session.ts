@@ -137,6 +137,7 @@ const CHECK_NAMES = [
   "signature",
   "inclusion",
   "methodology",
+  "period",
   "release",
   "profile",
 ] as const;

@@ -35,6 +35,7 @@ import {
 import { DECLARATION_RELEASES } from "../src/internal/protocol.js";
 import { methodologyHash } from "../src/publisher/methodology.js";
 import type { Methodology } from "../src/publisher/types.js";
+import { flowVectors } from "./flow-vectors.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const label = (s: string) => sha256Hex(utf8(`cadf-vectors/${s}`));
@@ -718,6 +719,7 @@ async function main(): Promise<void> {
   write("snapshot.json", built.snapshot);
   write("correction.json", built.correction);
   write("log.json", logVectors(built));
+  write("flows.json", flowVectors());
   examples(built);
 }
 

@@ -67,6 +67,18 @@ or a flow, and a flow's period follows one rule that anyone can check.
   refuses a profile key whose kind or unit differs from the bundled profile's.
 - Examples: `examples/publish-and-serve.ts` and `examples/publisher-service` publish the flow
   `example.com/widgets_shipped` beside their point, from a source written against the period.
+- Validator and consumer: the methodology checks M1 to M3 run in `methodologyDocumentErrors`
+  (now `(m, { feedId, profiles })`) through the new `methodologyRuleErrors`, which
+  `checkMethodology` shares, so both report the same texts. The item checks I1 to I4 are the new
+  `itemPeriodErrors`, run by `ownItemChecks`: `cadf validate` reports them as the new check
+  `item.period`, and the consumer's `verifyItem` gains `checks.period`, a failure that is not
+  retried. I5 is `correctionPeriodErrors`, run in `snapshotCorrectionErrors`. The new
+  `flowSeriesProblems` (S1 to S4) checks each flow series over the consecutive snapshots read, as
+  the new check `series`; a series with an unread snapshot in between is a warning
+  (`series <series> not checked between <d1> and <d2>`), never a gap. The profile check's text for
+  a point with a period is now `<key> is a point and must not carry a period`.
+- Vectors: `vectors/flows.json` holds methodologies, items and series of snapshots, valid and
+  invalid, each with the exact problems VERIFY's M1 to M3, I1 to I5 and S1 to S4 report.
 
 ### Contract (cadf-declaration 0.5.0, ENG-3491)
 
