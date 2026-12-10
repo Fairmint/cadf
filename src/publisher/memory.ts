@@ -62,6 +62,8 @@ export interface MemoryStoreState {
   snapshots: SnapshotState[];
   logs: Record<string, string[]>;
   archived: string[];
+  /** Per snapshot id; absent in a state saved before observer changes were kept. */
+  observer_changes?: Record<string, ObserverChange[]>;
 }
 
 export class MemoryStore implements Store {
@@ -78,6 +80,7 @@ export class MemoryStore implements Store {
       snapshots: [...this.snapshots.values()],
       logs: Object.fromEntries(this.logs),
       archived: [...this.archived],
+      observer_changes: Object.fromEntries(this.observerChanges),
     });
   }
 
@@ -86,9 +89,12 @@ export class MemoryStore implements Store {
     this.snapshots.clear();
     this.logs.clear();
     this.archived.clear();
+    this.observerChanges.clear();
     for (const s of state.snapshots) this.snapshots.set(snapshotId(s.key), structuredClone(s));
     for (const [feed, ids] of Object.entries(state.logs)) this.logs.set(feed, [...ids]);
     for (const id of state.archived) this.archived.add(id);
+    for (const [id, changes] of Object.entries(state.observer_changes ?? {}))
+      this.observerChanges.set(id, structuredClone(changes));
   }
 
   private withLogIndex(state: SnapshotState): SnapshotState {

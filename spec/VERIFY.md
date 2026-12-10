@@ -214,8 +214,9 @@ reference layout). For each snapshot in it:
    `declaration.history` is not `null`, its `size` is `log_index + 1` and
    its `root` is the root of the log's first `size` entries. `log_proof`
    verifies as in [Check an item](#check-an-item), step 8. When
-   `history.previous` is the contract id of the log entry at
-   `log_index - 1` and that declaration has a history, `consistency_proof`
+   `history.previous` is the newest declaration of the log entry at
+   `log_index - 1` (the last of its `observer_changes`, else its
+   `contract_id`) and that declaration has a history, `consistency_proof`
    verifies (section 5.7) from the root of the log's first `log_index`
    entries to `history.root`; when it has none, or `previous` is `null`,
    `consistency_proof` is `null`. To judge a `null` proof, look at the
@@ -405,9 +406,11 @@ them, in a feed with a log:
    log leaf does not hash the contract id, so only these tie the entry to
    it.
 5. For each snapshot checked: when its declaration is still active (the log
-   entry says `active`), check it as in a feed that keeps every declaration
-   active, below. When it is archived, it passes as covered by the head when
-   its entry is in the head's log ([Check an item](#check-an-item), step 8).
+   entry says `active` and has no `observer_changes`, so its newest
+   declaration is its `contract_id`), check it as in a feed that keeps every
+   declaration active, below. Otherwise, archived or replaced by an observer
+   change, it passes as covered by the head when its entry is in the head's
+   log ([Check an item](#check-an-item), step 8).
    While its create is still readable, it is also checked as in steps 2, 3
    and 5 below, and its `history` is a prefix of the head's log as in step
    4. After pruning (`events-by-contract-id` answers

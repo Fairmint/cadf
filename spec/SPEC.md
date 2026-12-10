@@ -387,13 +387,16 @@ which discovery states (`history`, section 9.1):
 
 - **Log** (`log`, RECOMMENDED). Every declaration carries `history`. The
   feed's first declaration is created directly, with size 1 and no
-  `previous`; since 0.5.0 the ledger refuses any other declaration with a
-  history and no `previous`. Every later one is created by exercising
+  `previous`; since 0.5.0 the ledger refuses a declaration whose log has
+  more than one entry and no `previous` (it cannot refuse a second start of
+  size 1; see section 16). Every later one is created by exercising
   `CadfDeclaration_Advance` on the head, with `next` the new declaration,
   whose log is the head's log with one entry more (section 5.7), whose
   `previous` is the head and whose observers are the head's. The advance
-  archives the head in the same transaction, so a feed with a log has
-  exactly one active declaration.
+  archives the head in the same transaction, so a log has one active
+  declaration, its head. Declarations created before the feed moved to a
+  log (below), and a head a 0.4.0 extend left active, may also stay
+  active.
 
   Each log MUST extend the one before it. A declaration MUST NOT be
   followed twice, and a publisher MUST NOT create a declaration with a

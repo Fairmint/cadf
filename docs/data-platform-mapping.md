@@ -58,8 +58,9 @@ as `NULL`.
 | `item_id` | text, primary key | `item_id`. Opaque: do not parse it, use the columns below |
 | `feed_id`, `profile` | text | `feed_id`, `profile` (for example `equity/0.1`) |
 | `asset_id_scheme`, `asset_id`, `asset_class`, `asset_name`, `asset_symbol` | text | `asset` |
-| `metric`, `unit` | text | `metric` (for example `equity/holders_count`), `unit` |
+| `metric` | text | `metric` (for example `equity/holders_count`) |
 | `value` | numeric, no float | `value`, a decimal string ([Numbers](#numbers)) |
+| `unit` | text | `unit` |
 | `as_of` | timestamptz | `as_of`, the snapshot instant |
 | `revision` | integer | 1 as first published, 2 and up for a correction |
 | `period_start`, `period_end` | date or timestamptz | Flows only |

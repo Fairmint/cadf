@@ -75,6 +75,11 @@ export class FileStore extends MemoryStore {
     await super.markArchived(feedId, contractIds);
     this.save();
   }
+
+  override async saveObserverChange(...args: Parameters<Store["saveObserverChange"]>) {
+    await super.saveObserverChange(...args);
+    this.save();
+  }
 }
 
 /**

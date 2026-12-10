@@ -21,8 +21,8 @@
 -- successor: `CadfDeclaration_Extend` (0.4.0), which smart contract upgrades
 -- keep nonconsuming, archives the head in its body, and publishing no longer
 -- changes observers. `CadfDeclaration_ChangeObservers` does, as a step of its
--- own that keeps the snapshot and the log. Only a feed's first declaration
--- may have a history with no `previous`.
+-- own that keeps the snapshot and the log. A history of more than one entry
+-- names its `previous` (`ensure`).
 --
 -- `CadfDeclaration_Check` (since 0.2.0) lets any party read a declaration on
 -- the ledger: a party that is not an observer exercises it with the
@@ -65,8 +65,8 @@ data History = History
       -- ^ The log's root, 64 lowercase hex characters.
     previous : Optional (ContractId CadfDeclaration)
       -- ^ The declaration this one was created from, through
-      -- `CadfDeclaration_Advance` or `CadfDeclaration_Extend`; none for the
-      -- feed's first, and only for it (`ensure`, since 0.5.0). An observer
+      -- `CadfDeclaration_Advance` or `CadfDeclaration_Extend`; none for a log
+      -- of one entry, required for a longer one (`ensure`, since 0.5.0). An observer
       -- change keeps it.
   deriving (Eq, Show)
 
