@@ -143,9 +143,11 @@ function quarterEnd(date: string): boolean {
  * raised by exactly the time since its last release). The
  * reason is the one the item's own `release` and `privacy.suppression` give:
  * a freeze, a schedule that does not release on D, a flow's `min_contributors`
- * gate, or a raised lag.
+ * gate, or a raised lag. `series` is the series' items: for a flow released
+ * for this snapshot's value date, only an earlier snapshot carrying the same
+ * period tells a hold from a release; without it that state is unknown.
  */
-export function heldState(item: CadfItem): HeldState {
+export function heldState(item: CadfItem, series?: readonly CadfItem[]): HeldState {
   const suppression = item.privacy.suppression;
   const lag = lagDaysOf(suppression);
   const snapshot = dateOf(item.as_of);
@@ -161,11 +163,31 @@ export function heldState(item: CadfItem): HeldState {
   const flow = item.period_start !== undefined && item.period_end !== undefined;
   // A flow whose lag was raised by exactly the time since its last release
   // has E equal to P (SPEC 4.4): the hold repeats a value_as_of that matches
-  // this snapshot's value date. A release on this snapshot is decided once
-  // the day has ended, so a released_at before the cutoff is an earlier one.
-  const cutoff = `${addDays(snapshot, 1)}T00:00:00Z`;
-  const repeated = flow && Date.parse(item.release.released_at) < Date.parse(cutoff);
-  if (valueAsOf === releasedFor && !repeated) return { held: false, reason: null, nextRelease };
+  // this snapshot's value date. A release on this snapshot is decided once the
+  // day has ended, so a released_at before the cutoff is an earlier one; a later
+  // released_at proves nothing (a catch-up run publishes late), so an earlier
+  // snapshot of the series carrying the same period decides it.
+  if (flow && valueAsOf === releasedFor) {
+    const cutoff = `${addDays(snapshot, 1)}T00:00:00Z`;
+    const early = Date.parse(item.release.released_at) < Date.parse(cutoff);
+    const seenBefore = series?.some(
+      (other) =>
+        other.metric === item.metric &&
+        dimensionsLabel(other.dimensions) === dimensionsLabel(item.dimensions) &&
+        Date.parse(other.as_of) < Date.parse(item.as_of) &&
+        other.period_start === item.period_start &&
+        other.period_end === item.period_end,
+    );
+    if (!early && !seenBefore) {
+      if (series === undefined)
+        return {
+          held: null,
+          reason: "Whether this period is new or repeated needs the series' earlier snapshots",
+          nextRelease,
+        };
+      return { held: false, reason: null, nextRelease };
+    }
+  } else if (valueAsOf === releasedFor) return { held: false, reason: null, nextRelease };
   const since = formatDate(valueAsOf);
   const gate = minContributorsOf(suppression);
   const reason =

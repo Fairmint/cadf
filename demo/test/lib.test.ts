@@ -170,7 +170,9 @@ describe("format", () => {
     expect(heldState(flow("daily", "2026-12-07")).reason).toBe(
       "Not released since Dec 7, 2026 (release rule: daily)",
     );
-    expect(heldState(flow("daily; lag_days-3", "2026-12-07")).held).toBe(false);
+    // Released for this snapshot's value date, and no earlier snapshot carried the period.
+    const released = flow("daily; lag_days-3", "2026-12-07");
+    expect(heldState(released, [released]).held).toBe(false);
   });
 
   it("holds a flow whose lag was raised by exactly the time since its release (SPEC 4.4, E = P)", () => {
@@ -188,8 +190,22 @@ describe("format", () => {
     const held = heldState(flow("2026-12-10T00:31:10Z"));
     expect(held.held).toBe(true);
     expect(held.reason).toContain("a lag of 1 day puts this snapshot's value date at Dec 9, 2026");
-    // The same value date released on this snapshot, after its cutoff, is a release.
-    expect(heldState(flow("2026-12-11T00:31:10Z")).held).toBe(false);
+    // Released after the cutoff: a release on this snapshot, or a catch-up run that
+    // published the Dec 9 snapshot late. The series' earlier snapshots decide.
+    const late = flow("2026-12-11T00:31:10Z");
+    expect(heldState(late).held).toBeNull();
+    expect(heldState(late, [late]).held).toBe(false);
+    // Catch-up: the Dec 9 snapshot, published on Dec 11, already carried [Dec 9, Dec 10).
+    const dec9 = {
+      ...late,
+      as_of: "2026-12-09T23:59:59Z",
+      privacy: { ...late.privacy, suppression: "daily" },
+    };
+    const repeated = heldState(late, [dec9, late]);
+    expect(repeated.held).toBe(true);
+    expect(repeated.reason).toContain(
+      "a lag of 1 day puts this snapshot's value date at Dec 9, 2026",
+    );
   });
 
   it("names metrics from the methodology, without repeating the name", () => {

@@ -249,7 +249,10 @@ export function buildSeries(
 export function heldLine(series: Series, feedLatest: string | undefined): string | null {
   const latest = series.points.filter((p) => p.effective).at(-1)?.item;
   if (!latest) return null;
-  const held = heldState(latest).held;
+  const held = heldState(
+    latest,
+    series.points.map((p) => p.item),
+  ).held;
   const stale = feedLatest !== undefined && dateOf(latest.as_of) < dateOf(feedLatest);
   if (series.kind === "flow") {
     const state = held === null ? " · held state unknown" : held ? " · held" : "";
