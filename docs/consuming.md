@@ -137,7 +137,7 @@ import { flowPeriods, seriesOf, sumFlow } from "@fairmint/cadf";
 
 for (const items of seriesOf(feed.items()).values()) {
   if (items[0]?.period_start === undefined) continue; // a point
-  // One amount per distinct period, the release's highest revision, oldest first.
+  // One amount per distinct period (its latest revision held), oldest first.
   for (const p of flowPeriods(items)) console.log(p.period_start, p.period_end, p.value);
   // The amount over a range of whole periods; throws when the range splits a period
   // or covers time no released period covers (before the series, a gap, not yet released).

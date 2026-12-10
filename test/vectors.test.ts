@@ -5,6 +5,7 @@
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { flowPeriods, sumFlow } from "../src/consumer/series.js";
 import {
   type CadfItem,
   canonicalize,
@@ -303,9 +304,23 @@ describe("flow vectors", () => {
   const v = read("vectors/flows.json");
   const methodology: Methodology = v.methodology;
 
-  it("cite a valid methodology by its hash", () => {
+  const versions = new Map<string, Methodology>(
+    (v.methodology_versions as { url: string; methodology: Methodology }[]).map((x) => [
+      x.url,
+      x.methodology,
+    ]),
+  );
+
+  it("cite valid methodologies by their hash", () => {
     expect(validateDocument("methodology", methodology)).toEqual([]);
     expect(methodologyHash(methodology)).toBe(v.methodology_sha256);
+    for (const x of v.methodology_versions as {
+      methodology: Methodology;
+      methodology_sha256: string;
+    }[]) {
+      expect(validateDocument("methodology", x.methodology)).toEqual([]);
+      expect(methodologyHash(x.methodology)).toBe(x.methodology_sha256);
+    }
   });
 
   for (const c of v.methodology_checks as {
@@ -343,8 +358,26 @@ describe("flow vectors", () => {
       const got = flowSeriesProblems({
         archives: new Map(c.archives.map((d) => [d.date, d.snapshots])),
         ...(c.snapshot_dates ? { snapshotDates: c.snapshot_dates } : {}),
-        methodology: (url) => (url === v.methodology_url ? methodology : null),
+        methodology: (url) =>
+          url === v.methodology_url ? methodology : (versions.get(url) ?? null),
       });
-      expect(got).toEqual({ errors: c.errors, warnings: c.warnings });
+      expect({ errors: got.errors, warnings: got.warnings }).toEqual({
+        errors: c.errors,
+        warnings: c.warnings,
+      });
+    });
+
+  for (const c of v.reading_checks as {
+    name: string;
+    items: CadfItem[];
+    periods: { period_start: string; period_end: string; value: string }[];
+    sums: { from: string; to: string; value: string | null }[];
+  }[])
+    it(`reading: ${c.name}`, () => {
+      expect(flowPeriods(c.items).map(({ item: _item, ...p }) => p)).toEqual(c.periods);
+      for (const r of c.sums) {
+        if (r.value === null) expect(() => sumFlow(c.items, r.from, r.to)).toThrow();
+        else expect(sumFlow(c.items, r.from, r.to)).toBe(r.value);
+      }
     });
 });

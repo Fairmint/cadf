@@ -668,7 +668,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     $id: "https://fairmint.github.io/cadf/schema/0.3/item.schema.json",
     title: "CADF item",
     description:
-      "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow item carries period_start and period_end, a point item neither. The schema checks only that both or neither are present and that each is a UTC midnight; a validator checks the rest against the methodology (SPEC.md sections 3.3 and 4.4): the period is present exactly when the methodology entry's kind is flow, period_start is before period_end, period_end is not after the snapshot cutoff, and release.value_as_of is the day before period_end.",
+      "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow item carries period_start and period_end, a point item neither. The schema checks only that both or neither are present and that each is a UTC midnight; a validator checks the rest against the methodology (SPEC.md sections 3.3 and 4.4; VERIFY.md 'Check an item' step 8): the period is present exactly when the methodology entry's kind is flow, each boundary is a real calendar date, period_start is before period_end, period_end is not after the snapshot cutoff, period_start is not before the entry's series_start, and release.value_as_of is the day before period_end.",
     type: "object",
     required: [
       "item_id",
@@ -1224,11 +1224,14 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         },
         then: {
           $comment:
-            "A flow needs series_start and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
+            "A flow needs series_start, no round_down (a rounded period would not add up with its neighbours) and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
           required: ["series_start"],
           properties: {
             rule: {
               properties: {
+                round_down: {
+                  const: null,
+                },
                 never_decrease: {
                   const: false,
                 },

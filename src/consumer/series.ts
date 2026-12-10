@@ -7,7 +7,7 @@
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds } from "../core/item.js";
 import { type CadfItem, PERIOD_BOUNDARY_RE } from "../core/types.js";
-import { compareInstants } from "../internal/time.js";
+import { compareInstants, isCalendarDate } from "../internal/time.js";
 import { decSum } from "../rules/decimal.js";
 import { parseRevision } from "../validate/checks.js";
 
@@ -63,23 +63,35 @@ export interface FlowPeriod {
   readonly period_end: string;
   /** The amount over `[period_start, period_end)`. */
   readonly value: string;
-  /** The item the amount is read from: the period's release, or its highest correction. */
+  /** The item the amount is read from: the latest revision held, or a hold that repeats it. */
   readonly item: CadfItem;
 }
 
-/** Earliest snapshot date first, then the highest revision. */
+/**
+ * The item that carries a period's amount first: the latest `released_at`.
+ * A correction is released after the item it replaces, and a hold repeats
+ * the `released_at` of the revision it repeats, so this is the latest
+ * revision the reader holds, whether it holds the revision itself or only a
+ * hold of it. Ties (a release and its holds) carry the same amount; the
+ * highest revision, then the earliest snapshot (the release itself), breaks
+ * them.
+ */
 function periodPick(a: CadfItem, b: CadfItem): number {
-  const date = a.as_of.slice(0, 10).localeCompare(b.as_of.slice(0, 10));
-  if (date !== 0) return date;
-  return (parseRevision(b.item_id)?.revision ?? 1) - (parseRevision(a.item_id)?.revision ?? 1);
+  const x = a.release.released_at;
+  const y = b.release.released_at;
+  const released = compareInstants(y, x) ?? (x < y ? 1 : x > y ? -1 : 0);
+  if (released !== 0) return released;
+  const revision =
+    (parseRevision(b.item_id)?.revision ?? 1) - (parseRevision(a.item_id)?.revision ?? 1);
+  return revision || a.as_of.slice(0, 10).localeCompare(b.as_of.slice(0, 10));
 }
 
 /**
  * One amount per distinct period of a flow series, oldest period first
  * (SPEC.md 9.6). Holds repeat a period under new item ids, and corrections
- * publish new revisions of it; each period counts once. Of a period's items,
- * those of the earliest snapshot date are its release and the release's
- * corrections, and the amount is the one with the highest revision.
+ * publish new revisions of it; each period counts once, at the amount of its
+ * item with the latest `release.released_at` (its latest revision the reader
+ * holds, directly or through a hold).
  *
  * Pass the items of one series (`seriesOf`), every snapshot the reader holds
  * (`store.items()`). Throws when an item has no period (a point) or the items
@@ -123,7 +135,7 @@ export function flowPeriods(items: readonly CadfItem[]): FlowPeriod[] {
  */
 export function sumFlow(items: readonly CadfItem[], from: string, to: string): string {
   for (const edge of [from, to]) {
-    if (!PERIOD_BOUNDARY_RE.test(edge) || Number.isNaN(Date.parse(edge))) {
+    if (!PERIOD_BOUNDARY_RE.test(edge) || !isCalendarDate(edge.slice(0, 10))) {
       throw new Error(`${edge} is not a period boundary (YYYY-MM-DDT00:00:00Z)`);
     }
   }

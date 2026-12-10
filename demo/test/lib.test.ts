@@ -436,6 +436,8 @@ function flowRecord(
   end: string,
   value: string,
   revision = 1,
+  // Released the day `end` names, as a daily release is; a correction is released later.
+  releasedAt = `${end}T00:31:00Z`,
 ): ItemRecord {
   const base = structuredClone(example("item-flow.json")) as unknown as CadfItem;
   const id = `example-equity:equity/shares_issued:all:${date}`;
@@ -447,7 +449,7 @@ function flowRecord(
     period_start: `${start}T00:00:00Z`,
     period_end: `${end}T00:00:00Z`,
     value,
-    release: { ...base.release, value_as_of: start },
+    release: { ...base.release, value_as_of: start, released_at: releasedAt },
   };
   return {
     key: it.item_id,
@@ -480,11 +482,11 @@ describe("flows (SPEC 9.6)", () => {
     ).toBe("point");
   });
 
-  it("take the release's highest revision over a hold published before the correction", () => {
+  it("take the latest revision over a hold published before the correction", () => {
     const records = [
       flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),
       flowRecord("2026-12-02", "2026-12-01", "2026-12-02", "3"),
-      flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "4", 2),
+      flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "4", 2, "2026-12-02T12:00:00Z"),
     ];
     const usable = [records[1], records[2]] as ItemRecord[];
     const [series] = buildSeries(records, ids(usable), methodologies);

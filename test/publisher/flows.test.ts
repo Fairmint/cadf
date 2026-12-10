@@ -28,7 +28,11 @@ import {
   runSnapshot,
 } from "../../src/publisher/index.js";
 import { decideMetric, flowPeriod, periodValueAsOf } from "../../src/rules/index.js";
-import { validateDocument } from "../../src/validate/index.js";
+import {
+  flowSeriesProblems,
+  type SeriesSnapshot,
+  validateDocument,
+} from "../../src/validate/index.js";
 import { exampleMethodology } from "../helpers/feed.js";
 
 const FLOW = "example.com/widgets_shipped";
@@ -389,10 +393,10 @@ describe("publishing a flow", () => {
     ]);
   });
 
-  it("rounds each period's amount down and drops the remainder", async () => {
-    const env = makeEnv(methodologyOf({ round_down: "4" }));
-    await runDays(env, "2027-03-01", "2027-03-02");
-    expect(flowItems(env).map((i) => i.value)).toEqual(["8", "8"]);
+  it("refuses round_down on a flow: rounded periods would not add up", () => {
+    expect(() => methodologyOf({ round_down: "4" })).toThrow(
+      `${FLOW}: round_down is defined on points and must be off on a flow`,
+    );
   });
 
   it("holds while frozen, and the release after unfreezing spans the frozen days", async () => {
@@ -461,6 +465,68 @@ describe("publishing a flow", () => {
     ]);
     expect(items[3]?.release.released_at).toBe("2027-04-02T09:00:00Z");
     expect(periodOf(items[3])).toBe("2027-01-01/2027-04-01");
+  });
+
+  it("a hold decided while a correction is decided but not anchored repeats the anchored revision", async () => {
+    const env = makeEnv(
+      methodologyOf({ schedule: "quarter_start" }, { seriesStart: "2027-01-01" }),
+    );
+    await runDays(env, "2027-03-31", "2027-04-01");
+    env.amounts.set("2027-02-10", "110");
+    env.clock.set("2027-04-02T09:00:00Z");
+    // The correction is decided, then the store fails once as it reserves the
+    // correction's log entry: nothing holds the log, and nothing is anchored.
+    const append = env.store.appendLog.bind(env.store);
+    let fail = true;
+    env.store.appendLog = async (feedId, from, keys) => {
+      if (fail && keys.some((k) => k.revision === 2)) throw new Error("store unavailable");
+      return append(feedId, from, keys);
+    };
+    await expect(runCorrection(env.ctx, "2027-03-31", [FLOW])).rejects.toThrow("store unavailable");
+    fail = false;
+    // The next day is decided before the correction resumes: its hold repeats revision 1.
+    await runDays(env, "2027-04-02", "2027-04-02");
+    env.clock.set("2027-04-03T09:00:00Z");
+    await runCorrection(env.ctx, "2027-03-31", [FLOW], { revision: 2 });
+    await runDays(env, "2027-04-03", "2027-04-03");
+    const items = flowItems(env);
+    expect(items.map((i) => [i.item_id.split(":all:")[1], i.value])).toEqual([
+      ["2027-03-31", "900"],
+      ["2027-03-31:r2", "1000"],
+      ["2027-04-01", "900"],
+      ["2027-04-02", "900"],
+      ["2027-04-03", "1000"],
+    ]);
+    // And the series validates: each hold repeats the latest revision recorded before it.
+    const archives = new Map<string, SeriesSnapshot[]>();
+    for (const s of env.store.list(FEED)) {
+      if (!s.decide || !s.anchor) continue;
+      archives.set(s.key.date, [
+        ...(archives.get(s.key.date) ?? []),
+        {
+          revision: String(s.key.revision),
+          declaration: { record_time: s.anchor.record_time },
+          items: s.decide.items,
+        },
+      ]);
+    }
+    const found = flowSeriesProblems({
+      archives,
+      methodology: () => env.ctx.methodology,
+    });
+    expect({ errors: found.errors, warnings: found.warnings }).toEqual({
+      errors: [],
+      warnings: [],
+    });
+  });
+
+  it("refuses a methodology that moves a released flow's series_start later", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, "2027-03-01", "2027-03-02");
+    env.ctx.methodology = methodologyOf({}, { name: "widgets-0.2", seriesStart: "2027-03-05" });
+    await expect(runDays(env, "2027-03-03", "2027-03-03")).rejects.toThrow(
+      `${FLOW}: series_start 2027-03-05 is after its released period 2027-03-02T00:00:00Z/2027-03-03T00:00:00Z; a released flow keeps its series_start`,
+    );
   });
 
   it("refuses to correct a held flow item", async () => {
@@ -658,7 +724,14 @@ describe("checkMethodology refuses flow rules that only points have", () => {
       "equity/shares_issued: unit count is not the profile's shares (equity/0.1)",
     ]);
     const holders = m.metrics.map((x) =>
-      x.key === "equity/holders_count" ? { ...x, kind: "flow", series_start: "2026-12-31" } : x,
+      x.key === "equity/holders_count"
+        ? {
+            ...x,
+            kind: "flow",
+            series_start: "2026-12-31",
+            rule: { ...x.rule, round_down: null },
+          }
+        : x,
     );
     expect(checkMethodology({ ...m, metrics: holders })).toEqual([
       "equity/holders_count: kind flow is not the profile's point (equity/0.1)",

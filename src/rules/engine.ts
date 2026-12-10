@@ -383,8 +383,8 @@ function decidePoint(input: RuleInput): RuleResult {
 
 /**
  * SPEC.md 4.4: an amount over `[period_start, period_end)`. A release
- * publishes the value over the period the source computed (rounded down when
- * `round_down` is set); a hold repeats the value, period, `value_as_of` and
+ * publishes the value over the period the source computed, unrounded so
+ * adjacent periods add up (`round_down` is invalid on a flow); a hold repeats the value, period, `value_as_of` and
  * `released_at` of the series' last release.
  */
 function decideFlow(input: RuleInput): RuleResult {
@@ -471,7 +471,10 @@ function decideFlow(input: RuleInput): RuleResult {
     }
   }
 
-  const published = rule.round_down === null ? trueValue : decRoundDown(trueValue, rule.round_down);
+  if (rule.round_down !== null) {
+    throw new Error(`${series} is a flow and must not set round_down (SPEC 4.4)`);
+  }
+  const published = trueValue;
   return {
     decision: {
       metric_key: series,

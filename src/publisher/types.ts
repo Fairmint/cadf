@@ -475,8 +475,11 @@ export interface Store {
    * The latest release of the series `metricKey` (see `seriesKey`) in snapshots
    * dated before `beforeDate` whose decide step is saved, each date read at its
    * effective revision (a correction's decision replaces the earlier one). A
-   * saved decision never changes, so a decided snapshot counts even before it
-   * is published.
+   * saved decision never changes, so a decided revision 1 snapshot counts even
+   * before it is published. A correction (revision 2 or later) counts only
+   * once its anchor step is saved: a hold repeats the latest revision recorded
+   * on the ledger before it (SPEC.md 4.4), and a correction decided but not
+   * yet anchored, for example after a failure, is recorded after the hold.
    */
   loadPreviousRelease(
     feedId: string,

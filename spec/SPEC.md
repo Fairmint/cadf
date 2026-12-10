@@ -176,7 +176,8 @@ entry's `series_start` at `T00:00:00Z`. Its `release.value_as_of` is the last
 day the period covers: the date of `period_end` minus one day.
 
 **Edges.** A flow's value MUST be the amount for exactly its period, so that
-the values of adjacent periods add up to the value of their union. When the
+the values of adjacent periods add up to the value of their union. For this
+reason a flow is never rounded (section 4.3). When the
 source sees a boundary only approximately (for example a counter read every
 hour), the methodology entry's `description` MUST state the edge rule, and
 the rule MUST measure each boundary the same way whether it ends one period
@@ -185,8 +186,9 @@ or starts the next, so the values still add up.
 ## 4. Release and held values
 
 Every snapshot carries one item for every metric that has been released at
-least once, points and flows alike. A metric appears from its first release
-on; before that it is absent, not zero. Sections 4.2 and 4.3 state the rules
+least once and that its methodology still lists, points and flows alike. A
+metric appears from its first release on; before that it is absent, not
+zero. Sections 4.2 and 4.3 state the rules
 for points; section 4.4 states them for flows.
 
 ### 4.1 The `release` block
@@ -233,7 +235,7 @@ that is off is omitted (and `lag_days-0` is never written).
 | --- | --- | --- |
 | schedule | `daily` or `quarter_start` | When a release is allowed: every snapshot, or only the snapshot for a quarter's last day |
 | lag | `lag_days-N` | The value is for the day N days before the snapshot date |
-| rounding | `round_down-S` | The value is rounded down to a multiple of S. On a flow, each period's amount is rounded down and the remainder is dropped, not carried to the next period |
+| rounding | `round_down-S` | Points only, invalid on a flow. The value is rounded down to a multiple of S. On a flow, rounded periods would no longer add up to their union (section 3.3) |
 | monotone | `never_decrease` | Points only, invalid on a flow. A lower value keeps the last published one |
 | holdout | `large_change_holdout` | Points only, invalid on a flow. A contributor whose change exceeds a threshold keeps counting at its previous value unless it is disclosed. Its `threshold_by` MUST name a point |
 | concentration | `max_share-F` | Points only, invalid on a flow. A contributor above share F of the total is held out the same way |
@@ -255,13 +257,15 @@ For a flow series (one metric and its dimensions) on the snapshot for day D:
   a flow MUST set `series_start`.
 
 **Release.** When the rule releases on this snapshot and E is after P, the
-item covers `[P, E)`. Its value is the amount over that period, after the
-rule's rounding. Its `release.value_as_of` is V and its
-`release.released_at` is the time of this release. Each release therefore
+item covers `[P, E)`. Its value is the amount over that period. Its
+`release.value_as_of` is V and its `release.released_at` is the time of this
+release, which is not before the previous release's. Each release therefore
 starts where the previous one ended: a series' periods are contiguous, with
-no gap and no overlap, also across methodology versions.
+no gap and no overlap, also across methodology versions. A flow's
+`series_start` MUST NOT change once the series is released: a later
+methodology version keeps it.
 
-**Hold.** The item is held when any of these applies:
+**Hold.** The item is held when, and only when, one of these applies:
 
 - the schedule does not release on this snapshot;
 - the metric is frozen;
@@ -269,21 +273,26 @@ no gap and no overlap, also across methodology versions.
 - E is not after P (for example after a new methodology version raised
   `lag_days`).
 
+In every other case the item MUST be a release. A publisher that cannot yet
+compute the amount for the period it would release does not publish the
+snapshot until it can; it never holds the flow instead.
+
 A held item repeats `value`, `period_start`, `period_end`,
 `release.value_as_of` and `release.released_at` of the series' last released
-period, as they stand on this snapshot: the latest revision of that period's
-release published before it (section 8). Its other members are this
-snapshot's, as for any item. A held flow therefore means "not released
-since", never "no activity", and its next release covers the whole time
-since the last one.
+period, as they stand when it is published: the latest revision of that
+period's release whose declaration's `record_time` is not after the held
+item's own (section 8). Its other members are this snapshot's, as for any
+item. A held flow therefore means "not released since", never "no
+activity", and its next release covers the whole time since the last one.
 
 There is no flow item before the first release, in particular while V is
 before `series_start`.
 
 The rule parts apply to a flow as section 4.3 says. A flow's methodology
-entry MUST NOT set `never_decrease`, `large_change_holdout` or `max_share`:
-they are defined on levels, and on a flow their effect would depend on the
-length of the period.
+entry MUST NOT set `round_down`, `never_decrease`, `large_change_holdout` or
+`max_share`: rounding would break additivity (section 3.3), and the others
+are defined on levels, so on a flow their effect would depend on the length
+of the period.
 
 **Disclosure.** A hold is visible from the period: a held flow repeats an
 old period. A methodology that must not reveal that a gate held a value
@@ -635,12 +644,12 @@ A flow correction (section 4.4):
   flow item MUST NOT be corrected;
 - carries the period of the item it replaces, unchanged, and its value is
   recomputed over that period. A correction never moves a period boundary;
+- has a `release.released_at` after that of the item it replaces;
 - leaves earlier holds as they are: holds published before the correction
   keep the earlier value, and holds published after it repeat the
   corrected value and its `released_at`.
 
-A reader takes, for each period, the highest revision of its release
-(section 9.6).
+A reader takes, for each period, its latest revision (section 9.6).
 
 ## 9. Documents and routes
 
@@ -842,13 +851,15 @@ A flow amount is identified by its series (`feed_id`, `metric` and
 `item_id` or `as_of`: holds repeat a period under new ids (section 4.4), and
 corrections publish new revisions of it (section 8).
 
-- **One value per period.** Group a series' flow items by period. Among the
-  items of a period, those of the earliest snapshot date are its release and
-  the corrections of that release; the period's amount is the `value` of
-  the one with the highest revision. Items of later dates with the same
-  period are holds and add nothing. A reader that has only holds of a period
-  takes the one with the latest `as_of`, which repeats the latest revision
-  published before it.
+- **One value per period.** Group a series' flow items by period. The
+  period's amount is the `value` of its item with the latest
+  `release.released_at`. Every item of a period carries the `released_at`
+  of one revision of the period's release: the release and its holds that
+  of revision 1, a correction its own later time, and the holds published
+  after a correction that of the correction. So the item with the latest
+  `released_at` repeats the latest revision the reader holds, whether the
+  reader holds that revision or only a hold of it. Items with the same
+  `released_at` carry the same amount. Holds add nothing of their own.
 - **Add distinct periods only.** The amount over a range is the sum of the
   amounts of the distinct periods in it. A reader MUST NOT add a series'
   items by `as_of`: that counts a held period once per day.
@@ -873,12 +884,18 @@ description, dimensions, trust, aggregation, tags, series start date
 An entry MUST also satisfy these rules, which a validator checks:
 
 - For a profile key, `kind` and `unit` equal the profile's (section 11).
-- A flow sets `series_start`, and sets `never_decrease` to `false` and
-  `large_change_holdout` and `max_share` to `null` (section 4.4).
+- A flow sets `series_start`, sets `never_decrease` to `false`, and sets
+  `round_down`, `large_change_holdout` and `max_share` to `null` (section
+  4.4).
 - A `large_change_holdout`'s `threshold_by` names a point of the same
   methodology.
-- A flow whose source measures period boundaries only approximately states
-  its edge rule in `description` (section 3.3).
+- A later methodology version keeps a released flow's `series_start`
+  (section 4.4); a validator checks it across consecutive snapshots.
+
+A flow whose source measures period boundaries only approximately MUST state
+its edge rule in `description` (section 3.3). No public data shows whether
+a source is approximate, so this is the publisher's obligation, not a
+validator check (section 16, methodology adherence).
 
 ```text
 methodology_sha256 = SHA-256( canonical_json(methodology file) )
@@ -982,11 +999,11 @@ access to the publisher's records recomputes a value.
 | Points and flows | The methodology entry's `kind` decides; a profile key's kind is the profile's; a flow item carries `[period_start, period_end)`, a point item no period (3.3) |
 | Period grid | Both boundaries at UTC midnight, start before end, end not after the snapshot cutoff; one-day grid in 0.x (3.3) |
 | Cutoff | `as_of` stays `D T23:59:59Z` for points and flows; the cutoff is `D+1 T00:00:00Z` (3.3) |
-| Flow periods | A release covers `[P, E)`, from the previous release's end (or `series_start`) to the end of the value date; held when the rule does not release or E is not after P (4.4) |
-| Flow rule parts | `never_decrease`, `large_change_holdout` and `max_share` are invalid on a flow; `threshold_by` names a point; `round_down` drops each period's remainder; `min_contributors` gates the whole period (4.3, 4.4) |
-| Flow corrections | Keep the replaced item's period; earlier holds keep the earlier value (8) |
+| Flow periods | A release covers `[P, E)`, from the previous release's end (or `series_start`) to the end of the value date; held only when the schedule does not release, the metric is frozen, a gate failed or E is not after P; `series_start` never changes once released (4.4) |
+| Flow rule parts | `round_down`, `never_decrease`, `large_change_holdout` and `max_share` are invalid on a flow; `threshold_by` names a point; `min_contributors` gates the whole period (4.3, 4.4) |
+| Flow corrections | Correct a release, never a hold; keep its period; released after it; earlier holds keep the earlier value (8) |
 | Atom `updated` | `as_of` for every item (9.3) |
-| Reading flows | One value per period, the highest revision of its release; add distinct periods only, never by `as_of` (9.6) |
+| Reading flows | One value per period, that of its item with the latest `released_at`; add distinct periods only, never by `as_of` (9.6) |
 | Held flows in snapshots | Every snapshot repeats them, so holds can be checked from public data (4, 4.4) |
 | Retired keys | Before 1.0 a key may be retired in a minor version and is never used again (11) |
 | Correction ids | Same id with `:r<revision>`, `replaces` names the corrected id (3.1, 8) |
@@ -1008,9 +1025,10 @@ signed items under a published test key, points and a held flow among them
 correction, history logs (entry bytes and leaves, the root and every
 inclusion path at each size, every consistency proof between sizes, and logs
 and proofs to reject), and flow checks: methodology entries, items and series
-of snapshots, valid and invalid, each with the exact problems
-[VERIFY](VERIFY.md) reports (`flows.json`). A conforming implementation
-reproduces all of them.
+of snapshots across methodology versions, valid and invalid, each with the
+exact problems [VERIFY](VERIFY.md) reports, and the amounts a reader takes
+per period and over ranges (section 9.6) (`flows.json`). A conforming
+implementation reproduces all of them.
 
 ## 15. Reference contract
 
@@ -1141,7 +1159,7 @@ A guarantee marked publisher trust has no check that can fail.
 | The head's log root is the root of the feed's snapshot roots in order, and every served snapshot has its entry in it | Validator, rebuilt from the log document and the archive | [VERIFY, Check the log](VERIFY.md#check-the-log), steps 1 to 3 |
 | An item is unaltered, in its snapshot root, in the log, signed by a key valid at its anchor time, and under the methodology it names | Validator, from the public routes | Section 12, [VERIFY, Check an item](VERIFY.md#check-an-item) |
 | Each item's id (section 3.1), its profile's vocabulary and disclosure rules (section 11), its kind and period against its methodology entry (section 3.3), its release block (section 4.1: `value_as_of` not after the snapshot date, `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |
-| The public release rule parts (`daily`, `quarter_start`, `lag_days`, `round_down`, `never_decrease`, `freeze`, held values) hold across consecutive snapshots, and a flow series' periods are contiguous and its holds repeat a published revision of their period | Validator, over a series, for the consecutive snapshots it read | [VERIFY, Check the release rules](VERIFY.md#check-the-release-rules) |
+| The public release rule parts (`daily`, `quarter_start`, `lag_days`, `round_down`, `never_decrease`, `freeze`, held values) hold across consecutive snapshots, a released series stays in every later snapshot, and a flow series' periods are contiguous, it is held only for a reason its rule allows, and each hold repeats the latest revision of its period recorded before it | Validator, over a series, for the consecutive snapshots it read | [VERIFY, Check the release rules](VERIFY.md#check-the-release-rules) |
 | No other active declaration of the feed forks the head's log | Reader only: only a party that sees the declarations can list the active ones | [VERIFY, route A](VERIFY.md#route-a-as-the-publisher-or-an-observer), step 4 |
 | No snapshot was dropped or changed since an earlier read | Whoever recorded an earlier head and still checks it; Canton alone after pruning does not | [VERIFY, Check the log](VERIFY.md#check-the-log), step 4 |
 | The per-contributor rule parts (`large_change_holdout`, `max_share`, `min_contributors`, on points and on flows) were applied | A reviewer with the publisher's restricted record, and only against that record | [VERIFY, Recompute a value](VERIFY.md#recompute-a-value) |
@@ -1158,6 +1176,8 @@ for it:
 - **Methodology adherence.** The hash proves which methodology a snapshot names and that the
   items list metrics it defines. It does not prove the publisher computed each metric as the
   methodology's text says, or that the methodology matches the profile's meaning for the key.
+  Nor does it show whether a flow's source measures period boundaries exactly; a methodology
+  whose source does not states its edge rule (section 10).
 - **Holdouts and other rule inputs.** Whether a contributor was held out, or a threshold met, depends
   on per-contributor values that are not public. A publisher that applies none of them still
   publishes items that pass every public check.

@@ -447,8 +447,11 @@ export async function discoveryFor(
 
 export interface ModelOptions {
   methodology?: Methodology;
-  /** Extra values on the second day (for example a company-level item). */
-  extraDay2?: SnapshotSpec["values"];
+  /**
+   * Extra values from the second day on (for example a company-level item):
+   * once released, a series is in every later snapshot.
+   */
+  extraFromDay2?: SnapshotSpec["values"];
   /** Signer for every snapshot (default key A). */
   signer?: Signer;
   /** Keys listed in discovery (default key A). */
@@ -474,7 +477,7 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
   });
   const d2 = await buildSnapshot(base, m, {
     date: "2027-01-02",
-    values: [...day("2027-01-02", 1), ...(opts.extraDay2 ?? [])],
+    values: [...day("2027-01-02", 1), ...(opts.extraFromDay2 ?? [])],
     signer,
   });
   const d2r2 = await buildSnapshot(base, m, {
@@ -497,7 +500,7 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
   });
   const d3 = await buildSnapshot(base, m, {
     date: "2027-01-03",
-    values: day("2027-01-03", 2),
+    values: [...day("2027-01-03", 2), ...(opts.extraFromDay2 ?? [])],
     signer,
   });
   const snaps = [d1, d2, d2r2, d3];

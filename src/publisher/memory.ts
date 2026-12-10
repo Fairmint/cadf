@@ -254,6 +254,8 @@ export class MemoryStore implements Store {
     const byDate = new Map<string, { decide: DecideOutput }[]>();
     for (const s of this.sorted(feedId)) {
       if (s.key.date >= beforeDate || !s.decide) continue;
+      // A correction counts once anchored: a hold recorded after it repeats it, one before it does not.
+      if (s.key.revision > 1 && !s.anchor) continue;
       byDate.set(s.key.date, [...(byDate.get(s.key.date) ?? []), { decide: s.decide }]);
     }
     const dates = [...byDate.entries()].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));

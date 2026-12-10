@@ -111,7 +111,7 @@ content of an Atom entry, never its text) and the publisher's signing keys
      `<key>: unit <unit> is not the profile's <unit> (<profile>)`.
    - **M2.** A flow entry has `series_start`:
      `<key>: a flow needs series_start`; and `never_decrease` `false`, and
-     `large_change_holdout` and `max_share` `null`:
+     `round_down`, `large_change_holdout` and `max_share` `null`:
      `<key>: <part> is defined on points and must be off on a flow`.
    - **M3.** A `large_change_holdout`'s `threshold_by`, when not `null`,
      names an entry of the same methodology whose `kind` is `point`:
@@ -137,6 +137,8 @@ content of an Atom entry, never its text) and the publisher's signing keys
    - **I5.** A correction (an item with `replaces`) has the same
      `period_start` and `period_end` as the item it replaces, from the
      archive of its date: `correction <id> changed the period of <replaced>`.
+     A flow correction's `release.released_at` is after the replaced item's:
+     `correction <id> was released at <t>, not after <replaced> at <p>`.
 
    I1 to I4 need only the item and its methodology entry, so a consumer that
    checks items one by one runs them too. When I1 or I2 fails, the later
@@ -674,12 +676,12 @@ consecutive snapshots, for points and flows alike:
 | Part | What must hold in the published items |
 | --- | --- |
 | Suppression | `privacy.suppression` is exactly the methodology rule's parts in table order, with `freeze` when the metric or one of its tags is frozen |
-| `daily` | `release.value_as_of` advances on every snapshot unless the metric is frozen or that day's value could not be computed. A flow's advances only on a release, so a flow held for another reason (section 4.4) keeps it |
+| `daily` | A point's `release.value_as_of` advances on every snapshot unless the metric is frozen or that day's value could not be computed. A flow's advances only on a release, and a flow is held only for a reason of SPEC section 4.4 (S5) |
 | `quarter_start` | `value` and `release.value_as_of` (and a flow's period) change only in the snapshot for a quarter's last day (31 March, 30 June, 30 September, 31 December). Every other snapshot repeats them |
 | `lag_days-N` | On a release, `release.value_as_of` is the snapshot date minus N days |
 | `round_down-S` | `value` is a multiple of S |
 | `freeze` | `value`, `value_as_of` and `released_at` (and a flow's period) do not change, and `next_release_not_before` is `null` |
-| First release | A series is absent until its first release, then present in every later snapshot |
+| First release | A series is absent until its first release, then present in every later snapshot while the snapshot's methodology lists it (S6) |
 
 For a point (section 4.2):
 
@@ -689,48 +691,57 @@ For a point (section 4.2):
 | `never_decrease` | `value` is never lower than the previous published value |
 
 For a flow (section 4.4), each item is either a release or a hold. A
-validator compares the revision 1 item of each snapshot with the one of the
-snapshot before it, and reports each failure with the text shown, where
+validator compares the revision 1 item of each snapshot with the series'
+item in the snapshot before it, and reports each failure with the text shown, where
 `<series>` is the metric, followed by the canonical JSON of its dimensions
 when it has any, and `<s>/<e>` is the item's period:
 
 | Check | What must hold in the published items |
 | --- | --- |
-| S1, series start | An item whose series is absent from the snapshot before it, or that is in the feed's first snapshot (the series' first release), has `period_start` equal to its `series_start` at `T00:00:00Z`: `flow <series> first released <s>/<e>, not from its series_start <d>` |
-| S2, hold | An item with the previous item's period is a hold. It repeats `value`, `release.value_as_of` and `release.released_at` of the previous item or of another item of that period whose declaration's `record_time` is not after its own: the period's release, a correction of it, or an earlier hold. A hold published before a correction keeps the earlier value. Otherwise: `held flow <series> repeats a value never published for <s>/<e>` |
-| S2, release | An item with another period is a release and starts at the previous item's `period_end`, with no gap and no overlap. When it does not, and it repeats the previous item's `release.released_at`, it is a hold that moved: `held flow <series> changed its period`; otherwise: `flow <series> released <s>/<e> but the previous period ended <p>` |
+| S1, series start | An item whose series is absent from the snapshot before it and from every earlier snapshot read, or that is in the feed's first snapshot, is the series' first release. Its `period_start` is its `series_start` at `T00:00:00Z`: `flow <series> first released <s>/<e>, not from its series_start <d>` |
+| S2, hold | An item with the previous item's period is a hold. Of that period's release and its corrections (all in the archive of the release's date), take the one whose declaration's `record_time` is the latest not after the hold's own. The hold repeats its `value`, `release.value_as_of` and `release.released_at`. So a hold published before a correction keeps the earlier value, and one published after it repeats the corrected value. Otherwise: `held flow <series> does not repeat the latest revision of <s>/<e> published before it` |
+| S2, release | An item with another period is a release and starts at the previous item's `period_end`, with no gap and no overlap. When it does not, and it repeats the previous item's `release.released_at`, it is a hold that moved: `held flow <series> changed its period`; otherwise: `flow <series> released <s>/<e> but the previous period ended <p>`. Its `release.released_at` is not before the previous item's: `flow <series> released <s>/<e> at <t>, before the previous release at <p>` |
 | S3, release end | A release's `period_end` is E for its snapshot under its methodology: the start of the day after the value date, which is the snapshot date minus `lag_days`: `flow <series> released <s>/<e> on <d>, but its rule ends that period at <E>` |
 | S4, release day | A release is on a snapshot its rule releases on. Never while the metric is frozen: `flow <series> released <s>/<e> on <d> while frozen`. Under `quarter_start`, only on a quarter's last day: `flow <series> released <s>/<e> on <d>, which its schedule quarter_start does not release on`. So a flow's `value_as_of` advances only on a release |
-| Later `lag_days` | When a new methodology raises `lag_days` so that E is not after the previous `period_end`, the item is a hold (S2), never an empty or reversed period |
+| S5, hold reason | A hold is on a snapshot its rule does not release a new period on: the schedule does not release, the metric is frozen, the rule has a `min_contributors` gate, or E is not after the hold's `period_end` (for example after a new methodology raised `lag_days`). Otherwise: `flow <series> held <s>/<e> on <d>, but its rule releases a period ending <E> on that snapshot` |
+| S6, presence | A series, point or flow, that is in a snapshot is in the next one too, unless that snapshot's methodology no longer lists it: `series <series> is missing from the snapshot of <d>`. The next item is then compared with the series' last item read, so a gap behind a missing item is reported too |
+| S7, series start kept | Two consecutive items of a flow cite methodology entries with the same `series_start`: `flow <series> changed its series_start from <a> to <b>` |
+| S8, corrections | A flow correction corrects a release: the revision 1 item of its date ends at E for that date under its methodology. Otherwise: `correction <id> corrects the held item <replaced>` |
 | Correction | A correction keeps the period of the item it replaces ([Check an item](#check-an-item), step 8, I5) |
-| Rule parts | The methodology sets none of `never_decrease`, `large_change_holdout` and `max_share` on a flow ([Check an item](#check-an-item), step 7, M2) |
+| Rule parts | The methodology sets none of `round_down`, `never_decrease`, `large_change_holdout` and `max_share` on a flow ([Check an item](#check-an-item), step 7, M2) |
 
 These series checks compare consecutive snapshots, so they need both. Two
 snapshots are consecutive when the feed has no snapshot between them: the
 log lists every snapshot of a feed with a log; without one, only snapshots of
 adjacent days are known to be consecutive. A validator that did not read a
 snapshot between two it read reports the series as not checked between them,
-never as a gap or a failure. So does a hold that matches no item read of its
-period when the period's release was not read: a correction of it may be in
-an archive not read. The reference validator reports the warning
-`series <series> not checked between <d1> and <d2>`. An item whose period
-fails I1 or I2 is left to those checks.
+never as a gap or a failure. S2 needs the archive of the period's release,
+which holds every revision of it. The release's date is known when a release
+was seen in the run of consecutive snapshots read, or when an item ends at
+E for its own date (S3). Without that archive, a hold is compared only with
+the previous item: when it repeats it, nothing is reported; when it does
+not, a correction may be in an archive not read, and it is reported as not
+checked. The reference validator reports the warning
+`series <series> not checked between <d1> and <d2>`, and reports a pass for
+the series checks only when it compared at least one pair of flow items and
+left nothing unchecked. An item whose period fails I1 or I2 is left to those
+checks.
 
 The parts that depend on per-contributor values (`large_change_holdout`,
 `max_share`, `min_contributors`) cannot be checked from public data, because
 the contributions are not public. That is what a reviewer checks. On a flow,
 `min_contributors` gates the whole period: whether a hold came from it
-cannot be told from the feed.
+cannot be told from the feed, so S5 accepts any hold of a gated flow.
 
 ## Read flows
 
 A consumer that adds flow amounts follows SPEC section 9.6:
 
 1. Group a series' flow items by `(period_start, period_end)`.
-2. For each period, take the items of its earliest snapshot date (its
-   release and the release's corrections) and use the `value` of the highest
-   revision. Items of later dates are holds; ignore their values unless they
-   are all the reader has for that period, then take the latest one.
+2. For each period, use the `value` of the item with the latest
+   `release.released_at`. A hold repeats the `released_at` of the revision it
+   repeats, and a correction is released after the item it replaces, so this
+   is the latest revision the reader holds, directly or through a hold.
 3. Add the amounts of distinct periods only. Never add items by `as_of`.
 4. The series covers `[first period_start, last period_end)`. Before it there
    is no data; after it, nothing is released yet. Neither is zero.

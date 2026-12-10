@@ -15,11 +15,11 @@ numbers come from Fairmint's own records, and each is published daily, exact. Se
 | `fairmint.com/canton_coin_spent_on_traffic` | `cc` | flow | none | Single `MemberTraffic` purchases with record time in the period; merges excluded. |
 | `fairmint.com/canton_app_rewards_redeemed` | `cc` | flow | none | Fairmint's app rewards redeemed in transfers with record time in the period, counted when redeemed. |
 
-The four `canton_*` flows are released every day for the UTC day just ended, `[D, D+1)`, once
-Fairmint's Canton data covers the whole period. A period that is not released on its day (frozen, or
-its data not yet complete) is released later as one period spanning every day since the last
-release, so the periods of each series are contiguous and add up
-([SPEC 4.4](../../spec/SPEC.md#44-flows)). Fairmint's methodology file fixes each key's rule and its
+The four `canton_*` flows are released every day for the UTC day just ended, `[D, D+1)`. While
+Fairmint's Canton data does not yet cover the whole day, that day's snapshot waits: it is published
+late, and its period is still `[D, D+1)`. Only a freeze holds a flow: the release after it is one
+period spanning every day since the last release, so the periods of each series are contiguous and
+add up ([SPEC 4.4](../../spec/SPEC.md#44-flows)). Fairmint's methodology file fixes each key's rule and its
 `series_start`, and is served at `/methodology/<name>` on its feed.
 
 ## Retired keys

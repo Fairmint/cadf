@@ -168,12 +168,14 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
  */
 function checkSeries(s: Session, feed: DiscoveryFeed): void {
   const log = s.logs.get(feed.feed_id);
-  const { errors, warnings } = flowSeriesProblems({
+  const { errors, warnings, compared } = flowSeriesProblems({
     archives: s.archives.get(feed.feed_id) ?? new Map(),
     ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
     methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
   });
   for (const e of errors) s.r.fail("series", e.subject, e.message);
-  if (errors.length === 0) s.r.pass("series", feed.feed_id, "flow series are contiguous");
+  // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
+  if (errors.length === 0 && warnings.length === 0 && compared > 0)
+    s.r.pass("series", feed.feed_id, "flow series are contiguous");
   for (const w of warnings) s.r.warn("series", w.subject, w.message);
 }

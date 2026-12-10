@@ -1,6 +1,6 @@
 /**
- * Reading flows (SPEC.md 9.6): one amount per distinct period, the release's
- * highest revision, and sums over distinct periods only.
+ * Reading flows (SPEC.md 9.6): one amount per distinct period, the latest
+ * revision held (latest `released_at`), and sums over distinct periods only.
  */
 import { describe, expect, it } from "vitest";
 import { type CadfItem, flowPeriods, sumFlow } from "../../src/consumer/index.js";
@@ -9,8 +9,19 @@ import { example } from "./publisher.js";
 const BASE = example("item-flow.json") as unknown as CadfItem;
 const ID = "example-equity:equity/shares_issued:all";
 
-/** A flow item of the example series, released or held on `date` for `[start, end)`. */
-function flow(date: string, start: string, end: string, value: string, revision = 1): CadfItem {
+/**
+ * A flow item of the example series on `date` for `[start, end)`. Released by
+ * default the day `end` names at 00:31Z, as a daily release is; a hold
+ * repeats its release's `released_at`, a correction carries a later one.
+ */
+function flow(
+  date: string,
+  start: string,
+  end: string,
+  value: string,
+  revision = 1,
+  releasedAt = `${end}T00:31:00Z`,
+): CadfItem {
   const id = `${ID}:${date}`;
   return {
     ...BASE,
@@ -19,6 +30,7 @@ function flow(date: string, start: string, end: string, value: string, revision 
     period_start: `${start}T00:00:00Z`,
     period_end: `${end}T00:00:00Z`,
     value,
+    release: { ...BASE.release, released_at: releasedAt },
     ...(revision > 1 ? { replaces: revision === 2 ? id : `${id}:r${revision - 1}` } : {}),
   };
 }
@@ -38,13 +50,32 @@ describe("flowPeriods", () => {
     expect(flowPeriods(items)[1]?.item.item_id).toBe(`${ID}:2027-01-02`);
   });
 
-  it("takes the release's highest revision, not a hold published before the correction", () => {
+  it("takes the latest revision, not a hold published before the correction", () => {
     const items = [
       flow("2027-01-02", "2027-01-01", "2027-01-02", "3"),
       flow("2027-01-01", "2027-01-01", "2027-01-02", "3"),
-      flow("2027-01-01", "2027-01-01", "2027-01-02", "4", 2),
+      flow("2027-01-01", "2027-01-01", "2027-01-02", "4", 2, "2027-01-02T12:00:00Z"),
     ];
     expect(flowPeriods(items).map((p) => p.value)).toEqual(["4"]);
+  });
+
+  it("with holds only, takes the one that repeats the latest revision", () => {
+    // The hold of 2027-01-02 repeats revision 1; the correction (not held) came
+    // after it, and the hold of 2027-01-05 repeats the correction.
+    const items = [
+      flow("2027-01-02", "2027-01-01", "2027-01-02", "4"),
+      flow("2027-01-05", "2027-01-01", "2027-01-02", "6", 1, "2027-01-03T12:00:00Z"),
+    ];
+    expect(flowPeriods(items).map((p) => p.value)).toEqual(["6"]);
+    expect(flowPeriods([...items].reverse()).map((p) => p.value)).toEqual(["6"]);
+  });
+
+  it("takes a later hold of a correction the reader does not hold over the release", () => {
+    const items = [
+      flow("2027-01-01", "2027-01-01", "2027-01-02", "4"),
+      flow("2027-01-05", "2027-01-01", "2027-01-02", "6", 1, "2027-01-03T12:00:00Z"),
+    ];
+    expect(flowPeriods(items).map((p) => p.value)).toEqual(["6"]);
   });
 
   it("reads a multi-day period as one amount", () => {
@@ -120,5 +151,9 @@ describe("sumFlow", () => {
     );
     expect(() => sumFlow(items, at("2027-01-06"), at("2027-01-01"))).toThrow("empty or reversed");
     expect(() => sumFlow(items, at("2027-01-01"), at("2027-01-01"))).toThrow("empty or reversed");
+    // A day that does not exist is off the grid, not a gap.
+    expect(() => sumFlow(items, at("2027-01-01"), "2027-02-30T00:00:00Z")).toThrow(
+      "2027-02-30T00:00:00Z is not a period boundary",
+    );
   });
 });

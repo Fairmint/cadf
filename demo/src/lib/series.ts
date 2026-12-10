@@ -2,7 +2,7 @@
  * The feed as time series: one series per metric (and set of dimensions), one
  * point per released value: per `release.value_as_of` for a point metric, per
  * distinct period for a flow (SPEC 9.6, through `flowPeriods`, so a held period
- * counts once and its release's highest revision stands for it). Every stored record with a
+ * counts once and its latest revision stands for it). Every stored record with a
  * readable item becomes a point, flagged `effective` when the store holds it as
  * usable (verified, not in conflict), so a chart shows a value that failed as a
  * gap instead of leaving it out. A value a usable correction replaced is left
@@ -168,8 +168,8 @@ export function buildSeries(
     const date = periodKey(item) ?? item.release.value_as_of;
     group.byDate.set(date, [...(group.byDate.get(date) ?? []), point]);
   }
-  // A usable flow value is its period's release (or its highest correction), as
-  // a consumer reads it (SPEC 9.6); otherwise the candidate that `wins`.
+  // A usable flow value is its period's latest revision (the latest
+  // `released_at`), as a consumer reads it (SPEC 9.6); otherwise the candidate that `wins`.
   const standing = (candidates: readonly Point[]): Point => {
     const usable = candidates.filter((p) => p.effective);
     if (usable.length > 0 && periodKey(usable[0].item) !== null) {

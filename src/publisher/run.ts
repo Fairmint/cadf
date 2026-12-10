@@ -333,13 +333,25 @@ async function stepDecide(
   for (const metric of metricsOf(m, only)) {
     const series = seriesKey(metric);
     const thresholdBy = metric.rule.large_change_holdout?.threshold_by ?? null;
+    const previous = await adapters.store.loadPreviousRelease(key.feed_id, series, key.date);
+    if (
+      metric.kind === "flow" &&
+      metric.series_start !== undefined &&
+      previous?.period_start !== undefined &&
+      previous.period_start < `${metric.series_start}T00:00:00Z`
+    ) {
+      // SPEC.md 4.4: a flow's series_start never changes once it is released.
+      throw new PublisherError(
+        `${series}: series_start ${metric.series_start} is after its released period ${previous.period_start}/${previous.period_end}; a released flow keeps its series_start`,
+      );
+    }
     const result = decideMetric({
       metric,
       frozen: isFrozen(m, metric),
       date: key.date,
       value: byKey.get(series) ?? null,
       thresholdByValue: thresholdBy === null ? null : (byKey.get(thresholdBy)?.value ?? null),
-      previous: await adapters.store.loadPreviousRelease(key.feed_id, series, key.date),
+      previous,
       releasedAt,
     });
     decisions.push(result.decision);

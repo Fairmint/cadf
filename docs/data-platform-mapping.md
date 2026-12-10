@@ -85,7 +85,7 @@ re-verify or show the evidence itself.
 | `cadf_feed` | `feed_id` | Discovery (`feeds`) and each feed page (`publisher`, `network`, `spec_version`) | One row per feed followed. `network` (`mainnet`, `devnet`, ...) belongs here, not on every item, and a platform must not mix networks in one series |
 | `cadf_series` | the series key | Derived from `cadf_item` | One row per asset, metric, dimensions and unit; hold the display name and any platform entity id here |
 | `cadf_metric_value` | series key, `as_of` date | A view over `cadf_item` | Points: the effective value per day ([Corrections](#corrections-and-revisions)) |
-| `cadf_flow_period` | series key, `period_start` | A view over `cadf_item` | Flows: one amount per distinct period, its highest revision ([Points and flows](#points-and-flows)) |
+| `cadf_flow_period` | series key, `period_start` | A view over `cadf_item` | Flows: one amount per distinct period, that of its item with the latest `released_at` ([Points and flows](#points-and-flows)) |
 | `cadf_snapshot` (optional) | `feed_id`, date, `revision` | The archive document (`archive_url_template`) | Only to show a snapshot's declaration (`contract_id`, `update_id`, `record_time`, `merkle_root`, `tree_size`, `supersedes`) beyond what the items' anchor columns carry. The consumer has already checked it |
 
 A **series key** is the asset (`asset_id_scheme` and `asset_id`, an id is only unique within its
@@ -140,16 +140,16 @@ methodology entry states which (`kind`); in the table, a flow's items have `peri
 A flow is identified by its series and its period, never by `item_id` or `as_of`
 ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). On a day its rule does not release, the snapshot
 repeats the last period unchanged under a new `item_id` (a hold), and a correction publishes a new
-revision of the period. Keep one row per period: of a period's items, those of the earliest snapshot
-date are its release and the release's corrections, and the amount is the one with the highest
-`revision`. Later snapshots of the same period add nothing.
+revision of the period. Keep one row per period: the item with the latest `released_at`. A hold
+repeats the `released_at` of the revision it repeats and a correction is released later, so that
+row holds the latest revision, even when the platform holds only a hold of it. Holds add nothing.
 
 ```sql
 create view cadf_flow_period as
 select * from (
   select i.*, row_number() over (
     partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, period_start, period_end
-    order by (as_of at time zone 'utc')::date, revision desc
+    order by released_at desc, revision desc, as_of
   ) as rn
   from cadf_item i
   where period_start is not null

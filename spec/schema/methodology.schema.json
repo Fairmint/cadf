@@ -85,11 +85,12 @@
       },
       "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
       "then": {
-        "$comment": "A flow needs series_start and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
+        "$comment": "A flow needs series_start, no round_down (a rounded period would not add up with its neighbours) and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
         "required": ["series_start"],
         "properties": {
           "rule": {
             "properties": {
+              "round_down": { "const": null },
               "never_decrease": { "const": false },
               "large_change_holdout": { "const": null },
               "max_share": { "const": null }

@@ -16,7 +16,12 @@ import {
   PERIOD_BOUNDARY_RE,
   type SigningKey,
 } from "../core/types.js";
-import { compareUtcTimestamps, isCalendarDate, isUtcTimestamp } from "../internal/time.js";
+import {
+  compareInstants,
+  compareUtcTimestamps,
+  isCalendarDate,
+  isUtcTimestamp,
+} from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
 import { addDays } from "../rules/dates.js";
@@ -202,7 +207,7 @@ function isRecord(value: unknown): value is { readonly [key: string]: unknown } 
  * - M1: `kind` is `point` or `flow`; for a profile key, `kind` and `unit`
  *   equal the profile's (a profile `profiles` does not hold is not checked).
  * - M2: a flow has `series_start`, `never_decrease` false, and no
- *   `large_change_holdout` or `max_share`.
+ *   `round_down`, `large_change_holdout` or `max_share`.
  * - M3: a holdout's `threshold_by`, when set, names a point of the same
  *   methodology.
  *
@@ -236,7 +241,12 @@ export function methodologyRuleErrors(
     const rule = isRecord(metric.rule) ? metric.rule : {};
     if (kind === "flow") {
       if (metric.series_start === undefined) errors.push(`${key}: a flow needs series_start`);
-      for (const part of ["never_decrease", "large_change_holdout", "max_share"] as const) {
+      for (const part of [
+        "round_down",
+        "never_decrease",
+        "large_change_holdout",
+        "max_share",
+      ] as const) {
         const off = part === "never_decrease" ? false : null;
         if (rule[part] !== undefined && rule[part] !== off)
           errors.push(`${key}: ${part} is defined on points and must be off on a flow`);
@@ -371,15 +381,23 @@ export function itemPeriodErrors(
 
 /**
  * VERIFY "Check an item" step 8, I5 (SPEC 8): a correction has the period of
- * the item it replaces, or no period when that item has none.
+ * the item it replaces, or no period when that item has none. A flow
+ * correction is also released after the item it replaces, so the latest
+ * `released_at` of a period is its latest revision (SPEC 9.6).
  */
 export function correctionPeriodErrors(
-  item: Pick<CadfItem, "item_id" | "period_start" | "period_end">,
-  replaced: Pick<CadfItem, "item_id" | "period_start" | "period_end">,
+  item: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
+  replaced: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
 ): string[] {
-  return item.period_start === replaced.period_start && item.period_end === replaced.period_end
-    ? []
-    : [`correction ${item.item_id} changed the period of ${replaced.item_id}`];
+  if (item.period_start !== replaced.period_start || item.period_end !== replaced.period_end)
+    return [`correction ${item.item_id} changed the period of ${replaced.item_id}`];
+  if (item.period_start === undefined && item.period_end === undefined) return [];
+  const order = compareInstants(item.release.released_at, replaced.release.released_at);
+  return order !== null && order <= 0
+    ? [
+        `correction ${item.item_id} was released at ${item.release.released_at}, not after ${replaced.item_id} at ${replaced.release.released_at}`,
+      ]
+    : [];
 }
 
 /**

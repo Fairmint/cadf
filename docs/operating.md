@@ -145,8 +145,10 @@ is where the last released period ended, so the new period covers every day sinc
   `value_as_of` and `released_at` unchanged. The next release covers the held days too, as one
   period. A held flow is never zero and never a new period.
 - `value_as_of` is the last day of the period, `period_end` minus one day.
-- `never_decrease`, `large_change_holdout` and `max_share` are defined on levels and are invalid on
-  a flow, and a holdout's `threshold_by` names a point. `round_down` rounds each period's amount.
+- `round_down` is invalid on a flow (rounded periods would not add up), and so are
+  `never_decrease`, `large_change_holdout` and `max_share`, which are defined on levels. A
+  holdout's `threshold_by` names a point. A released flow keeps its `series_start` in every later
+  methodology version.
 - The Atom entry of a flow states its period and says nothing about a hold: the server does not read
   the methodology, so it cannot tell a hold from a lagged release.
 
@@ -244,7 +246,7 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
 - the corrected values pass the same release rule as any other change;
 - a corrected flow keeps the period of the item it replaces and is recomputed over that period.
   Holds published before the correction keep the earlier value; holds after it repeat the corrected
-  one. A reader takes the highest revision of each period
+  one. A reader takes, for each period, its item with the latest `released_at`
   ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)).
 
 In the reference library a person files a correction request naming a date and the series to

@@ -179,7 +179,7 @@ describe("cadf validate against a fixture feed", () => {
     ]);
     const model = await buildModel(server.base, {
       methodology,
-      extraDay2: [
+      extraFromDay2: [
         { metric: "equity/valuation_usd", value: "250000000", dimensions: { company: "acme" } },
       ],
     });
@@ -965,7 +965,8 @@ describe("flows", () => {
           never_decrease: false,
           large_change_holdout: null,
           max_share: null,
-          min_contributors: null,
+          // A gate lets the fixture's flow hold on a release day (SPEC 4.4).
+          min_contributors: "2",
           freeze: false,
           ...rule,
         },
@@ -1054,6 +1055,24 @@ describe("flows", () => {
     ]);
   });
 
+  it("fail a hold of a flow whose rule releases on that day (S5)", async () => {
+    const r = await validate(
+      await flowModel(series(), flowMethodology({ min_contributors: null })),
+    );
+    expect(findings(r, "fail", "series")).toEqual([
+      `flow ${SHIPPED} held 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-02, but its rule releases a period ending 2027-01-03T00:00:00Z on that snapshot`,
+    ]);
+  });
+
+  it("fail a series missing from a snapshot (S6)", async () => {
+    const specs = series();
+    must(specs[2]).values = [point];
+    const r = await validate(await flowModel(specs));
+    expect(findings(r, "fail", "series")).toEqual([
+      `series ${SHIPPED} is missing from the snapshot of 2027-01-02`,
+    ]);
+  });
+
   it("fail a release made while frozen (S4)", async () => {
     const r = await validate(await flowModel(series(), flowMethodology({ freeze: true })));
     expect(findings(r, "fail", "series")).toEqual([
@@ -1122,5 +1141,7 @@ describe("flows", () => {
       `series ${SHIPPED} not checked between 2027-01-01 and 2027-01-04`,
     ]);
     expect(r.counts.series.fail).toBe(0);
+    // Nothing was compared, so nothing passes.
+    expect(r.counts.series.pass).toBe(0);
   });
 });
