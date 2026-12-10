@@ -617,9 +617,14 @@ export class CantonDeclarationLedger implements LedgerClient {
     // (a legacy declaration, or a head an earlier version extended) is recognized by its log:
     // this command creates exactly the entry at expected.history.size, and a declaration below
     // it is earlier.
-    for (const e of candidates)
-      if (typeof e.contractId === "string" && precedesEntry(argumentOf(e).history, expected))
+    // A declaration naming `current` as previous is never earlier, whatever its log size: it is
+    // `current`'s successor (this command's, or a fork), so it goes on to the checks below.
+    for (const e of candidates) {
+      const a = argumentOf(e).history;
+      const follows = current !== null && historyOf(a)?.previous === current;
+      if (typeof e.contractId === "string" && !follows && precedesEntry(a, expected))
         earlier.add(e.contractId);
+    }
     let unconfirmedMatch = false;
     for (const event of candidates) {
       const offset = Number(event.offset);

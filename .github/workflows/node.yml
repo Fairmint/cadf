@@ -7,7 +7,7 @@
 #   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
 # - docker: the publisher service image builds without an operator's .env, serves a demo feed from
-#   the shipped example, and the feed validates.
+#   the shipped example that publishes items, and the feed validates.
 # - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
 #   the build) and the static build. pages.yml deploys it from main. biome in check covers demo/ too.
 #
@@ -166,20 +166,28 @@ jobs:
             echo "::error::the image holds examples/publisher-service/.env"; exit 1
           fi
 
-      # The image serves a demo feed from the shipped example, and the feed validates.
+      # The image serves a demo feed from the shipped example, and the feed validates. The service
+      # listens before its first sweep publishes, so the job waits for items on the newest page
+      # (settle window 0, so a snapshot is listed as soon as it is published); an empty feed fails.
       - name: Serve a demo feed and validate it
         run: |
           start="$(date -u -d '3 days ago' +%F)"
           docker run -d --name cadf -p 8080:8080 \
             -e CADF_METHODOLOGY=examples/publisher-service/methodology.json \
             -e CADF_SOURCES=examples/publisher-service/sources.mjs \
+            -e CADF_SETTLE_SECONDS=0 \
             -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START="$start" cadf
-          for _ in $(seq 60); do
-            curl -fsS http://localhost:8080/healthz > /dev/null 2>&1 && \
-              curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json > /dev/null 2>&1 && break
+          items=0
+          for _ in $(seq 90); do
+            feed="$(curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json 2>/dev/null | jq -r '.feeds[0].feed_url // empty')"
+            if [ -n "$feed" ]; then
+              items="$(curl -fsS "$feed" 2>/dev/null | jq '.items | length' 2>/dev/null || echo 0)"
+              [ "$items" -gt 0 ] && break
+            fi
             sleep 2
           done
           docker logs cadf
+          if [ "$items" -eq 0 ]; then echo "::error::the demo feed published no items"; exit 1; fi
           bun install --frozen-lockfile
           bun run build
           node dist/cli.js validate http://localhost:8080
