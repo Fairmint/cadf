@@ -280,7 +280,9 @@ included, in the order they were anchored.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
 is submitted, so a resumed run sends the same command. A snapshot that `@fairmint/cadf` 0.10
-planned to extend the head is refused at anchoring: finish it with 0.10. The log has one writer
+planned to extend the head, or to advance it with observers other than the head's, cannot finish
+here (the saved plan is not replanned, and 0.5.0 refuses the advance): finish it with 0.10
+before upgrading or unvetting 0.4.0. The log has one writer
 per feed:
 `Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
 an earlier one holds a position it has not anchored. A correction left unfinished with its position

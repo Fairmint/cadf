@@ -47,8 +47,9 @@ vet it on the publisher's and every observer's participant before upgrading.
   the newest earlier declaration's: move first, then change the observers.
 - Breaking: `LedgerClient.advanceDeclaration` no longer takes a choice argument;
   `LedgerClient.changeObservers` and `Store.saveObserverChange` are new and required; `LogRecord`
-  gains `observer_changes`; `LogOutput` no longer has `mode` (a snapshot 0.10 planned to extend
-  is refused at anchoring: finish it with 0.10 before upgrading). The entry point exports
+  gains `observer_changes`; `LogOutput` no longer has `mode` (a saved plan 0.10 made to extend
+  the head, or to advance it with observers other than the head's, cannot finish here: finish it
+  with 0.10 before upgrading or unvetting 0.4.0). The entry point exports
   `newestDeclaration`, `observerChangeCommandId` and the type `ObserverChange`.
 - Log documents list each entry's `observer_changes` (`spec/schema/log.schema.json`). The head is
   the last entry's newest declaration, and the next entry's `previous` names it.
@@ -69,7 +70,9 @@ vet it on the publisher's and every observer's participant before upgrading.
   run (ENG-3499): when the ledger refuses the head, the log is read once more, and if it extends
   the first one its new head is checked instead.
 - Breaking: `HeadCheck.archived` is now `HeadCheck.maybeMoved`, set for archived and refused
-  heads (exported from `@fairmint/cadf/consumer` and `@fairmint/cadf/validate`).
+  heads (exported from `@fairmint/cadf/consumer` and `@fairmint/cadf/validate`). A failed head
+  sets `lookupFailed` when the ledger could not be read, and the snapshots it covers are then
+  `unchecked`, not `not_anchored`.
 - `pqsDeclarationFetcher` (and `PqsQuery`): a `DeclarationFetcher` that reads declarations from
   a Participant Query Store database through a caller-supplied `query(sql, params)` (ENG-3502).
   It does not compare the create's update id and record time: PQS has no record time.

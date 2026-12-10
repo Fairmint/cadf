@@ -139,6 +139,12 @@ describe("jsonlFileSink", () => {
     expect(await (await jsonlFileSink(path)).write(items)).toBe(2);
   });
 
+  it("refuses a line that is not strict CADF JSON, so it reserves no id", async () => {
+    const path = join(dir, "loose.jsonl");
+    await writeFile(path, '{"item_id":"a","item_id":"b"}\n');
+    await expect(jsonlFileSink(path)).rejects.toThrow(/line 1 is not a CADF item/);
+  });
+
   it("refuses a file that is not CADF items", async () => {
     const path = join(dir, "other.jsonl");
     await writeFile(path, '{"a":1}\n');

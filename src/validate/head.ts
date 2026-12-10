@@ -33,6 +33,11 @@ export type HeadCheck =
        * arrived after the log was read.
        */
       readonly maybeMoved?: true;
+      /**
+       * The lookup itself failed (a transport or RPC error): the ledger could
+       * not be read, so nothing is known about the head.
+       */
+      readonly lookupFailed?: true;
     }
   /** Not checkable this way through no fault of the feed (an unvetted check package). */
   | { readonly status: "uncheckable"; readonly reason: string };
@@ -58,7 +63,11 @@ export async function confirmHead(
       declaration: head,
     });
   } catch (e) {
-    return failed(`ledger lookup failed: ${errorText(e)}`);
+    return {
+      status: "failed",
+      problems: [`ledger lookup failed: ${errorText(e)}`],
+      lookupFailed: true,
+    };
   }
   switch (lookup.status) {
     case "not_found":

@@ -6,6 +6,7 @@ import {
   itemCsvRow,
   itemJsonlLine,
 } from "../consumer/sink.js";
+import { parseStrictJson } from "../core/canonical-json.js";
 import type { CadfItem } from "../core/types.js";
 
 /** A CSV text as records, and the offset just past the last record that ends in a line break. */
@@ -113,7 +114,7 @@ export async function jsonlFileSink(path: string): Promise<ItemSink> {
     if (line.trim() === "") continue;
     let id: unknown;
     try {
-      id = (JSON.parse(line) as { item_id?: unknown } | null)?.item_id;
+      id = (parseStrictJson(line) as { item_id?: unknown } | null)?.item_id;
     } catch {}
     if (typeof id !== "string") throw new Error(`${path}: line ${n + 1} is not a CADF item`);
     ids.add(id);

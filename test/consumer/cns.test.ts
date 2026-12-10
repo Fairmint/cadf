@@ -121,6 +121,15 @@ describe("lookupCnsEntry", () => {
       { status: 200, body: scanEntry({ expires_at: "2020-01-01T00:00:00Z" }) },
       /expired/,
     ],
+    ...[
+      ["a timezone-less expires_at", "2099-01-01T00:00:00"],
+      ["an expires_at that rolls over", "2099-02-30T00:00:00Z"],
+      ["an expires_at with hour 24", "2099-01-01T24:00:00Z"],
+    ].map(([label, at]): [string, Answer, RegExp] => [
+      label as string,
+      { status: 200, body: scanEntry({ expires_at: at }) },
+      /not a timestamp/,
+    ]),
   ])("refuses %s", async (_, answer, message) => {
     const failure = await lookup(answer).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(ConsumerError);
@@ -130,6 +139,18 @@ describe("lookupCnsEntry", () => {
   it("reads an entry that never expires (Scan sends expires_at null)", async () => {
     const entry = await lookup({ status: 200, body: scanEntry({ expires_at: null }) });
     expect(entry.expiresAt).toBeUndefined();
+  });
+
+  it("reads an expires_at with microseconds or an offset", async () => {
+    for (const at of ["2099-01-01T00:00:00.123456Z", "2099-01-01T01:00:00+01:00"]) {
+      const entry = await lookup({ status: 200, body: scanEntry({ expires_at: at }) });
+      expect(entry.expiresAt).toBe(at);
+    }
+  });
+
+  it("refuses an offset time that is already past", async () => {
+    const answer = { status: 200, body: scanEntry({ expires_at: "2030-01-01T01:00:00+01:00" }) };
+    await expect(lookup(answer, new Date("2030-01-01T00:00:00Z"))).rejects.toThrow(/expired/);
   });
 
   it("reads expiry against the given time", async () => {

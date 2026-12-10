@@ -278,6 +278,10 @@ function reportCovered(s: Session, cid: string, entry: DeclarationEntry, head: H
   } else if (head.status === "uncheckable") {
     s.r.skip("ledger", cid, `${w} is in the head's log, but the head was not checked`);
     s.anchor(entry, "unchecked", `the head was not checkable: ${head.reason}`);
+  } else if (head.lookupFailed) {
+    // The head's own failure is already recorded; the ledger said nothing about this snapshot.
+    s.r.skip("ledger", cid, `${w} is in the head's log, but the head lookup failed`);
+    s.anchor(entry, "unchecked", `the head lookup failed: ${head.problems.join("; ")}`);
   } else {
     s.r.fail("ledger", cid, `${w} is in the head's log, but the head failed its check`);
     s.anchor(

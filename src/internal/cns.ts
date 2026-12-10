@@ -6,6 +6,7 @@
  */
 import type { JsonValue } from "../core/canonical-json.js";
 import type { DiscoveryDocument } from "../core/types.js";
+import { compareInstants } from "./time.js";
 
 /** What the consumer uses of a Scan `AnsEntry`. */
 export interface CnsEntry {
@@ -39,9 +40,11 @@ export function parseCnsEntry(
     return { problem: "the entry lacks a string name, user or url" };
   if (got !== name) return { problem: `the answer is for ${got}, not ${name}` };
   if (typeof expires === "string") {
-    const at = Date.parse(expires);
-    if (Number.isNaN(at)) return { problem: `expires_at ${expires} is not a timestamp` };
-    if (at <= now.getTime()) return { problem: `the entry expired at ${expires}` };
+    // Strict RFC 3339 with an explicit offset, at full fractional precision: Date.parse would read a
+    // zone-less value in the host's zone and roll an impossible date over to a real one.
+    const order = compareInstants(expires, now.toISOString());
+    if (order === null) return { problem: `expires_at ${expires} is not a timestamp` };
+    if (order <= 0) return { problem: `the entry expired at ${expires}` };
   }
   try {
     if (new URL(url).protocol !== "https:") return { problem: `url ${url} is not an https URL` };

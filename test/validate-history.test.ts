@@ -1294,6 +1294,29 @@ describe("validateFeed on a feed with a log", () => {
       expect(archive.snapshots).toHaveLength(2);
     });
 
+    it("couldn't check the covered snapshots when the head lookup throws (route B)", async () => {
+      const { log, run } = setup();
+      const fetcher: DeclarationFetcher = {
+        async fetchDeclaration() {
+          throw new Error("connection reset");
+        },
+      };
+      const report = await run({ ledger: fetcher, verbose: true });
+      const ledgerFindings = findings(report, "ledger");
+      expect(ledgerFindings).toContainEqual(
+        "skip declaration for 2026-12-31 r1 is in the head's log, but the head lookup failed",
+      );
+      expect(ledgerFindings.filter((f) => f.includes("the head failed its check"))).toEqual([]);
+      expect(report.snapshots.map((a) => a.anchored)).toEqual(["unchecked", "unchecked"]);
+      expect(report.snapshots[0]?.detail).toContain("connection reset");
+      expect(report.findings.filter((f) => f.subject === log.head.contract_id)).toContainEqual(
+        expect.objectContaining({
+          status: "fail",
+          message: "ledger lookup failed: connection reset",
+        }),
+      );
+    });
+
     it("warns when the log lists a declaration as active that the ledger reports archived", async () => {
       const { archive, log, run } = setup();
       const first = archive.snapshots[0] as ArchiveSnapshot;
