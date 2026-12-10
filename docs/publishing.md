@@ -54,7 +54,49 @@ The service publishes every day from `CADF_FEED_START` through yesterday, then o
 every `CADF_SWEEP_MINUTES` after that: a day whose inputs are not ready (`SourceNotReadyError`) is
 tried again on the next sweep. Serve the port behind TLS at `CADF_BASE_URL`, check the feed with
 `cadf validate` (add `--ledger` to confirm the head on Canton) and, once it passes, write the
-discovery URL to your CNS entry ([SPEC 9.1](../spec/SPEC.md#91-discovery)).
+discovery URL to your CNS entry ([steps](#publish-the-discovery-url-to-a-cns-entry)).
+
+## Publish the discovery URL to a CNS entry
+
+A CNS (ANS) entry lets a consumer start from a name, such as `fairmint.unverified.cns`, and check
+that the host serves for the party that owns the entry ([SPEC 9.1](../spec/SPEC.md#91-discovery)).
+The entry's `url` is the discovery URL, `https://<base>/.well-known/canton-asset-feed.json`, and
+its owner must be the party in `CADF_PUBLISHER_PARTY`: the validator whose wallet requests the
+entry has to host that party as its wallet user, because the party that pays for the entry owns it.
+Creating the entry writes to the ledger and spends Canton Coin, so run it once the feed passes
+`cadf validate` and the party and the URL are final. Steps:
+
+1. Pick the name. It must end with `.unverified.<ans>`, the DSO's ANS acronym: `.unverified.cns`
+   on the Canton Network.
+2. Request the entry from the validator's ANS API as the wallet user that is the publisher party.
+   `url` must be an `https` URL (a CADF consumer requires it) of at most 255 characters;
+   `description` is free text of at most 140:
+
+   ```sh
+   curl -sS -X POST "$VALIDATOR_URL/api/validator/v0/entry/create" \
+     -H "authorization: Bearer $WALLET_USER_TOKEN" -H "content-type: application/json" \
+     -d '{"name":"fairmint.unverified.cns","url":"https://feed.example.com/.well-known/canton-asset-feed.json","description":"CADF feeds"}'
+   ```
+
+   With `@fairmint/canton-node-sdk`, `validatorClient.createAnsEntry({ name, url, description })`
+   makes the same call. The answer has `entryContextCid` and `subscriptionRequestCid`.
+3. Pay. The request is a subscription: in the validator wallet (Subscriptions), accept the request
+   `subscriptionRequestCid` and pay the first period in Canton Coin. The entry exists only after
+   the payment, and it runs out unless the subscription renews, so keep the wallet funded. A
+   consumer refuses an expired entry.
+4. Check from outside, with a Scan API you trust:
+
+   ```sh
+   cadf validate --cns fairmint.unverified.cns --scan-url https://scan.sv-1.example.net
+   ```
+
+   It must pass, including the check that discovery's publisher is the entry's owner. The
+   reference service does not write the name into discovery (`publisher.cns_name`); a publisher
+   that does must use the entry's exact name, which a consumer then also checks.
+
+The validator's ANS API only creates and lists entries; it cannot change an entry's `url`. To move
+the feed, keep the old URL serving (or redirecting) until the entry lapses and request it again, or
+request a new name.
 
 ## Docker
 

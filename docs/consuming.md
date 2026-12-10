@@ -43,6 +43,25 @@ Discovery is read again on every sync, which costs one request: a publisher adds
 rotates, and items signed with the new key fail against a discovery document read before. If you
 call the parts below yourself, call `discover()` at the start of every sync too.
 
+## Starting from a CNS name
+
+A publisher may write its discovery URL to its CNS entry ([SPEC 9.1](../spec/SPEC.md#91-discovery)).
+`discoverByCns` reads the entry from a Scan API you trust, runs `discover` on the entry's `url` and
+throws unless the document's publisher is the entry's owner, so the host is bound to the party. Pass
+the result's `url` to `followFeed`; it reads discovery again at each sync, and you may keep checking
+the binding by calling `discoverByCns` first.
+
+```js
+import { discoverByCns, followFeed } from "@fairmint/cadf";
+
+const found = await discoverByCns("fairmint.unverified.cns", "https://scan.sv-1.example.net");
+const feed = followFeed(found.url, { feedId: "example-equity" });
+```
+
+`cadf validate --cns <name> --scan-url <url>` does the same before its usual checks. The signing keys
+still come from the host: the binding says the host speaks for the party, not that the party
+signed what it serves (the ledger check does).
+
 ## Testing your integration
 
 `@fairmint/cadf/testing` publishes the spec's example feed in memory and serves it, with real

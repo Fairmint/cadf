@@ -112,12 +112,13 @@ async function withDeadline<T>(
 /**
  * GET `url` and parse the body strictly. `304` returns null; any other
  * non-200 status, an unreachable host, the deadline and an abort throw a
- * `ConsumerError`.
+ * `ConsumerError`. `numbers: "allow"` is for another party's JSON (Scan), not a CADF document.
  */
 export async function getJson(
   url: string,
   options: FetchOptions | undefined,
   headers: Record<string, string> = {},
+  numbers?: "allow",
 ): Promise<{ value: JsonValue; response: FetchResponse } | null> {
   const fetchImpl = fetchOf(options);
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -144,10 +145,12 @@ export async function getJson(
   if (text === null)
     throw new ConsumerError(`${url} answered HTTP ${response.status}`, url, response.status);
   try {
-    return { value: parseStrictJson(text), response };
+    return { value: parseStrictJson(text, numbers ? { numbers } : {}), response };
   } catch (e) {
     throw new ConsumerError(
-      `${url} is not a CADF JSON document (no duplicate members, no numbers): ${errorText(e)}`,
+      numbers
+        ? `${url} is not a JSON document: ${errorText(e)}`
+        : `${url} is not a CADF JSON document (no duplicate members, no numbers): ${errorText(e)}`,
       url,
       response.status,
     );

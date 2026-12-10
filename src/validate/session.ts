@@ -79,8 +79,11 @@ export class Session {
   discovery: DiscoveryDocument | null = null;
   /** The publisher base URL that `/keys/<id>` is under. */
   keysBase = "";
+  /** `opts.baseUrl`, or the URL `opts.cns` resolved to. */
+  baseUrl = "";
 
   constructor(readonly opts: ValidateOptions) {
+    this.baseUrl = opts.baseUrl ?? "";
     this.r = new Reporter(opts.verbose ?? false);
     this.http = opts.http ?? fetchHttpClient();
     this.heads = [...(opts.recordedHeads ?? [])];
@@ -148,7 +151,7 @@ export class Session {
   async getJson(
     check: CheckId,
     url: string,
-    opts: { etag?: CheckId } = {},
+    opts: { etag?: CheckId; numbers?: "allow" } = {},
   ): Promise<{ value: JsonValue; text: string; res: HttpResponse } | null> {
     let res: HttpResponse;
     try {
@@ -167,12 +170,14 @@ export class Session {
     }
     let value: JsonValue;
     try {
-      value = parseStrictJson(res.body);
+      value = parseStrictJson(res.body, opts.numbers ? { numbers: opts.numbers } : {});
     } catch (e) {
       this.r.fail(
         check,
         url,
-        `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
+        opts.numbers
+          ? `not a JSON document: ${errorText(e)}`
+          : `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
       );
       return null;
     }

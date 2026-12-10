@@ -590,8 +590,17 @@ publisher pins 0.5.0. A feed with `history` `log` also has `log_url`, the
 URL of its log document (section 9.5); a feed that keeps every declaration
 active has none. Each `feed_id` and each signing key's `key_id` appears
 once in discovery: a reader MUST refuse a document that repeats one, and
-records nothing from it. The discovery URL MAY also be written to the
-publisher's CNS entry metadata.
+records nothing from it.
+
+**CNS discovery.** The discovery URL MAY also be written to the `url` field of
+the publisher's CNS (ANS) entry. A consumer that starts from a CNS name reads
+the entry from a Scan API it trusts (`GET /api/scan/v0/ans-entries/by-name/<name>`:
+`entry.name`, `entry.user`, `entry.url`, `entry.expires_at`), takes
+`entry.url` as the discovery URL (an `https` URL; a base URL is also accepted
+and gets the discovery path of section 9), fetches and checks that document as
+usual, and MUST refuse it unless `publisher.party_id` equals `entry.user` and,
+when the document has `publisher.cns_name`, that equals the entry's name. An
+expired entry is refused. The entry's `description` is free text and unused.
 
 ### 9.2 Feed pages, cursors and `ETag`
 
@@ -996,9 +1005,11 @@ for it:
   head sees it only when the publisher serves the second chain in place of the first. A
   validator with only the public routes, or an any-party check, sees the one chain it is served.
 - **That the host speaks for the party.** A validator takes the publisher's party id and signing
-  keys from the discovery document it fetched. Nothing in the format or the validator binds
-  the URL to the party (the CNS metadata entry of section 9.1 is optional and not checked), so
-  the consumer pins the base URL, and the party and key it expects, itself.
+  keys from the discovery document it fetched. Started from a base URL, nothing binds the URL to
+  the party, so the consumer pins the base URL, and the party and key it expects, itself. Started
+  from a CNS name (section 9.1), the validator and the consumer check that the document's
+  publisher is the entry's owner, which binds the host to the party as far as the Scan API they
+  asked, and the owner of the entry, can be trusted; the signing keys still come from that host.
 - **History once declarations are pruned.** Canton then holds no record time for an archived
   declaration, and `anchor.record_time` is the publisher's statement. A first-time reader cannot
   detect a log rebuilt before it started reading.

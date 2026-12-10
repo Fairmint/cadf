@@ -4,6 +4,7 @@ import { archiveUrl, discoveryUrl } from "../consumer/discovery.js";
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { type DiscoveryDocument, SPEC_VERSION } from "../core/types.js";
+import { type CnsEntry, cnsBindingProblems, cnsLookupUrl, parseCnsEntry } from "../internal/cns.js";
 import { DISCOVERY_PATH } from "../internal/protocol.js";
 import { compareUtcTimestamps } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
@@ -26,8 +27,33 @@ function keysBaseOf(discovery: string): string {
     : withoutTrailingSlash(new URL(".", discovery).href);
 }
 
+/** Reads the CNS entry through Scan and points the session at its `url`; null (and a failure) when there is none. */
+export async function resolveCns(
+  s: Session,
+  cns: { name: string; scanUrl: string },
+): Promise<CnsEntry | null> {
+  const lookup = cnsLookupUrl(cns.name, cns.scanUrl);
+  const got = await s.getJson("discovery", lookup, { numbers: "allow" });
+  if (!got) return null;
+  const parsed = parseCnsEntry(got.value, cns.name, new Date());
+  if ("problem" in parsed) {
+    s.r.fail("discovery", lookup, `CNS ${cns.name}: ${parsed.problem}`);
+    return null;
+  }
+  s.baseUrl = parsed.entry.url;
+  return parsed.entry;
+}
+
+/** The discovery document's publisher must be the CNS entry's owner (SPEC.md 16). */
+export function checkCnsBinding(s: Session, entry: CnsEntry, d: DiscoveryDocument): void {
+  const problems = cnsBindingProblems(entry, d);
+  for (const p of problems) s.r.fail("discovery", `cns:${entry.name}`, p);
+  if (problems.length === 0)
+    s.r.pass("discovery", `cns:${entry.name}`, "discovery's publisher is the CNS entry's owner");
+}
+
 export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | null> {
-  const url = discoveryUrl(s.opts.baseUrl);
+  const url = discoveryUrl(s.baseUrl);
   s.keysBase = keysBaseOf(url);
   const got = await s.getJson("discovery", url);
   if (!got) return null;

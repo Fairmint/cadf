@@ -23,7 +23,7 @@
  */
 import type { DiscoveryFeed } from "../core/types.js";
 import { checkArchive } from "./check-archive.js";
-import { checkDiscovery, loadMethodology } from "./check-discovery.js";
+import { checkCnsBinding, checkDiscovery, loadMethodology, resolveCns } from "./check-discovery.js";
 import { checkAtom, walkFeed } from "./check-feed.js";
 import { checkItem } from "./check-item.js";
 import { checkLedger } from "./check-ledger.js";
@@ -36,8 +36,14 @@ import type { ValidationReport } from "./report.js";
 import { Session } from "./session.js";
 
 export interface ValidateOptions {
-  /** The feed's base URL, or the discovery document's URL. */
-  baseUrl: string;
+  /** The feed's base URL, or the discovery document's URL. Exactly one of `baseUrl` and `cns`. */
+  baseUrl?: string;
+  /**
+   * Start from a CNS name instead (SPEC.md 9.1): its entry is read from the
+   * Scan API at `scanUrl`, its `url` is the discovery URL, and the discovery
+   * document must name the entry's owner as its publisher.
+   */
+  cns?: { name: string; scanUrl: string };
   http?: HttpClient;
   /** Enables the on-ledger check. */
   ledger?: DeclarationFetcher;
@@ -64,9 +70,13 @@ export interface ValidateOptions {
 
 /** Validates the feed(s) served at `options.baseUrl`. */
 export async function validateFeed(options: ValidateOptions): Promise<ValidationReport> {
+  if ((options.baseUrl === undefined) === (options.cns === undefined))
+    throw new TypeError("validateFeed takes exactly one of baseUrl and cns");
   const s = new Session(options);
-  const d = await checkDiscovery(s);
+  const entry = options.cns ? await resolveCns(s, options.cns) : null;
+  const d = options.cns && !entry ? null : await checkDiscovery(s);
   if (d) {
+    if (entry) checkCnsBinding(s, entry, d);
     // A feed listed twice is checked once, as first listed (`checkDiscovery` withholds its head).
     const feeds = d.feeds.filter(
       (f, i) =>
@@ -78,7 +88,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     if (options.feedId === undefined) checkDroppedFeeds(s, d.feeds);
     for (const feed of feeds) await checkFeed(s, feed);
     if (options.ledger) await checkLedger(s, options.ledger);
-    else s.r.skip("ledger", options.baseUrl, "not requested (--ledger)");
+    else s.r.skip("ledger", s.baseUrl, "not requested (--ledger)");
     recordVerifiedHeads(s);
   }
   s.stats.items = s.items.size;
@@ -87,7 +97,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     ? "the ledger check did not reach it"
     : "no ledger check was requested (--ledger)";
   return {
-    target: options.baseUrl,
+    target: options.cns ? `cns:${options.cns.name}` : s.baseUrl,
     ok: !s.r.failed,
     findings: s.r.findings,
     counts: s.r.counts,
