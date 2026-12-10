@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.2/item.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.3/item.schema.json",
   "title": "CADF item",
-  "description": "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither.",
+  "description": "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow item carries period_start and period_end, a point item neither. The schema checks only that both or neither are present and that each is a UTC midnight; a validator checks the rest against the methodology (SPEC.md sections 3.3 and 4.4): the period is present exactly when the methodology entry's kind is flow, period_start is before period_end, period_end is not after the snapshot cutoff, and release.value_as_of is the day before period_end.",
   "type": "object",
   "required": [
     "item_id",
@@ -56,10 +56,10 @@
       "$ref": "common.schema.json#/$defs/timestamp"
     },
     "period_start": {
-      "$ref": "common.schema.json#/$defs/timestamp"
+      "$ref": "common.schema.json#/$defs/periodBoundary"
     },
     "period_end": {
-      "$ref": "common.schema.json#/$defs/timestamp"
+      "$ref": "common.schema.json#/$defs/periodBoundary"
     },
     "dimensions": {
       "$ref": "common.schema.json#/$defs/dimensions"

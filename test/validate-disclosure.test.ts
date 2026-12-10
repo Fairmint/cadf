@@ -37,7 +37,7 @@ const DECLARATION: LedgerDeclaration = {
   observers: [],
   feedId: "example-equity",
   asOf: "2027-01-01T23:59:59Z",
-  specVersion: "0.2",
+  specVersion: "0.3",
   profiles: ["equity/0.1"],
   methodologyHash: "a".repeat(64),
   mode: "Root",

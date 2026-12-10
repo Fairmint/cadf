@@ -17,6 +17,28 @@ Not backward compatible: **cadf-declaration 0.5.0** makes a feed's log a strict 
 observer changes become their own step. The publisher pins 0.5.0 (package id `2c451fa9…`):
 vet it on the publisher's and every observer's participant before upgrading.
 
+### Not backward compatible: points and flows (spec 0.3)
+
+Every document carries `spec_version` `0.3`, and readers refuse 0.2. Every metric is now a point
+or a flow, and a flow's period follows one rule that anyone can check.
+
+- Spec: new SPEC 3.3 (points and flows, the UTC-midnight period grid, the cutoff, edge rules),
+  4.4 (flow release and hold: a release covers `[P, V+1)` from the previous release's end or
+  `series_start`), flow corrections (section 8), Atom `entry/updated` is `as_of` for every item
+  (9.3), and 9.6 (reading flows: one value per period, add distinct periods only). VERIFY adds the
+  methodology checks M1 to M3, the item checks I1 to I5 (a new step 8 of "Check an item"; the log
+  binding is now step 9), flow rows in "Check the release rules", and "Read flows".
+- Methodology format 0.2 (`cadf_methodology`): every entry states `kind` (`point` or `flow`). A
+  flow needs `series_start` and cannot set `never_decrease`, `large_change_holdout` or
+  `max_share`; a holdout's `threshold_by` must name a point.
+- Schemas: `period_start` and `period_end` must be UTC midnights (`$defs/periodBoundary`).
+  Schema ids moved to `https://fairmint.github.io/cadf/schema/0.3/`.
+- Types: `SPEC_VERSION` is `"0.3"`, `METHODOLOGY_FORMAT` is `"0.2"`, `MethodologyMetric.kind` is
+  required, and the core entry point exports `MetricKind` and `PERIOD_BOUNDARY_RE`.
+- Examples and vectors: the example methodology's `example.com/ledger_transactions_count`
+  becomes the flow `example.com/ledger_transactions_submitted`; the snapshot vector and the feed
+  and archive examples carry it as a held flow, also shown alone in `spec/examples/item-flow.json`.
+
 ### Contract (cadf-declaration 0.5.0, ENG-3491)
 
 - `CadfDeclaration_Extend` now archives the declaration it follows, like

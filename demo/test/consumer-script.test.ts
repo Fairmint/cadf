@@ -74,26 +74,26 @@ describe("the daily job", () => {
     const first = await run();
     expect(first.stderr).toBe("");
     expect(first.code).toBe(0);
-    expect(first.stdout).toContain("example-equity: 6 received, 5 newly verified, 5 in use");
+    expect(first.stdout).toContain("example-equity: 7 received, 6 newly verified, 6 in use");
     const rows = (await read("items.jsonl"))
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l) as { item_id: string; replaces?: string });
     // The corrected original is replaced by its correction.
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     expect(rows.filter((r) => r.replaces !== undefined)).toHaveLength(1);
     const state = JSON.parse(await read("state.json"));
-    expect(state).toMatchObject({ feedId: FEED_ID, poll: { cursor: "i6" } });
+    expect(state).toMatchObject({ feedId: FEED_ID, poll: { cursor: "i7" } });
 
     pub.log.length = 0;
     const second = await run();
     expect(second.code).toBe(0);
-    expect(second.stdout).toContain("example-equity: 0 received, 0 newly verified, 5 in use");
-    expect(pub.log).toContain("/example-equity/feed.json?since=i6");
+    expect(second.stdout).toContain("example-equity: 0 received, 0 newly verified, 6 in use");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i7");
     const third = await run();
     expect(third.stdout).toContain("not modified");
-    expect(pub.log).toContain("/example-equity/feed.json?since=i6 (If-None-Match)");
-    expect(await written()).toHaveLength(5);
+    expect(pub.log).toContain("/example-equity/feed.json?since=i7 (If-None-Match)");
+    expect(await written()).toHaveLength(6);
   });
 
   it("exits 1 and writes nothing for an item that fails a check", async () => {
@@ -105,7 +105,7 @@ describe("the daily job", () => {
     const failed = await run();
     expect(failed.code).toBe(1);
     expect(failed.stderr).toContain("NOT VERIFIED");
-    expect(await written()).toHaveLength(5);
+    expect(await written()).toHaveLength(6);
     // Its own bytes fail, which never changes: it is rejected and not checked again.
     const again = await run();
     expect(again.stdout).toContain("0 received");
@@ -134,7 +134,7 @@ describe("the daily job", () => {
     pub.model.failPaths.clear();
 
     expect((await run()).code).toBe(0);
-    expect(await written()).toHaveLength(5);
+    expect(await written()).toHaveLength(6);
   });
 
   it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
@@ -146,7 +146,7 @@ describe("the daily job", () => {
     expect(out.stderr).toContain(`UNCONFIRMED SUPERSESSION ${target} -> ${target}:r9`);
     // The signed correction's supersession is confirmed, so it is not reported.
     expect(out.stderr.match(/UNCONFIRMED SUPERSESSION/g)).toHaveLength(1);
-    expect(out.stdout).toContain("5 in use");
+    expect(out.stdout).toContain("6 in use");
   });
 
   it("exits 1 while a copy is not verified, and writes it once it verifies", async () => {
@@ -157,15 +157,15 @@ describe("the daily job", () => {
     // The cursor moved past the items, which are still not verified.
     const second = await run();
     expect(second.stdout).toContain("0 received");
-    expect(second.stderr).toContain("6 copies not verified yet");
+    expect(second.stderr).toContain("7 copies not verified yet");
     expect(second.code).toBe(1);
     pub.model.failPaths.clear();
     expect((await run()).code).toBe(0);
     const ids = await written();
-    expect(ids).toHaveLength(5);
-    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
     expect((await run()).code).toBe(0);
-    expect(await written()).toHaveLength(5);
+    expect(await written()).toHaveLength(6);
   });
 
   it("writes a copy that a replay of the same bytes verifies, once", async () => {
@@ -178,11 +178,11 @@ describe("the daily job", () => {
     if (!first) throw new Error("no items");
     pub.model.items.push(structuredClone(first));
     const second = await run();
-    expect(second.stdout).toContain("1 received, 5 newly verified");
+    expect(second.stdout).toContain("1 received, 6 newly verified");
     expect(second.code).toBe(0);
     const ids = await written();
-    expect(ids).toHaveLength(5);
-    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
   });
 
   it("writes the genuine copy of an id even when a tampered copy is served beside it", async () => {
@@ -200,7 +200,7 @@ describe("the daily job", () => {
     expect(second.code).toBe(1);
     const ids = await written();
     expect(ids).toContain(id);
-    expect(ids).toHaveLength(5);
-    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(6);
+    expect(new Set(ids).size).toBe(6);
   });
 });

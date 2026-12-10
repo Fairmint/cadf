@@ -13,6 +13,7 @@ const read = (p: string) => JSON.parse(readFileSync(new URL(`../${p}`, import.me
 
 const EXAMPLES: Record<string, DocumentKind> = {
   "item.json": "servedItem",
+  "item-flow.json": "servedItem",
   "feed.json": "feed",
   "discovery.json": "discovery",
   "archive.json": "archive",
@@ -85,6 +86,20 @@ describe("schemas reject broken documents", () => {
       expect(errors).toContain("$.metric");
     });
   }
+  const flowCases: [string, (x: Record<string, any>) => void][] = [
+    ["a period_start without period_end", (x) => delete x.period_end],
+    ["a period_end without period_start", (x) => delete x.period_start],
+    ["a period boundary that is not midnight", (x) => (x.period_end = "2026-12-19T00:00:01Z")],
+    ["a period boundary with a fraction", (x) => (x.period_end = "2026-12-19T00:00:00.000Z")],
+    ["a period boundary that is a date", (x) => (x.period_start = "2026-12-18")],
+  ];
+  for (const [name, mutate] of flowCases) {
+    it(name, () => {
+      const x = read("spec/examples/item-flow.json");
+      mutate(x);
+      expect(validateDocument("servedItem", x).length).toBeGreaterThan(0);
+    });
+  }
   it("a hashed item validates as an item but not as a served item", () => {
     const x = item();
     delete x.signature;
@@ -104,7 +119,7 @@ describe("history log members", () => {
   };
   const archive = (s: Record<string, any>) => ({
     ...read("spec/examples/archive.json"),
-    spec_version: "0.2",
+    spec_version: "0.3",
     snapshots: [s],
   });
   const withLog = (s: Record<string, any>) => {
@@ -149,7 +164,7 @@ describe("history log members", () => {
   it("requires log_url exactly when a feed keeps a log", () => {
     const feed = (history: string, logUrl?: string) => {
       const d = read("spec/examples/discovery.json");
-      d.spec_version = "0.2";
+      d.spec_version = "0.3";
       d.feeds[0].history = history;
       delete d.feeds[0].log_url;
       if (logUrl) d.feeds[0].log_url = logUrl;
@@ -162,10 +177,12 @@ describe("history log members", () => {
     expect(feed("keep-active", url)).toBeGreaterThan(0);
     expect(feed("sometimes")).toBeGreaterThan(0);
   });
-  it("refuses any spec version but 0.2", () => {
-    const x = read("spec/examples/log.json");
-    x.spec_version = "0.1";
-    expect(validateDocument("log", x).length).toBeGreaterThan(0);
+  it("refuses any spec version but 0.3", () => {
+    for (const version of ["0.1", "0.2"]) {
+      const x = read("spec/examples/log.json");
+      x.spec_version = version;
+      expect(validateDocument("log", x).length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -194,6 +211,36 @@ describe("methodology", () => {
     expect(problems.join("\n")).toMatch(/unknown metric/);
     expect(problems.join("\n")).toMatch(/start at 0/);
     expect(problems.join("\n")).toMatch(/ascend/);
+  });
+  const flowEntry = (x: Record<string, any>) =>
+    x.metrics.find((e: { kind: string }) => e.kind === "flow");
+  const kindCases: [string, (x: Record<string, any>) => void][] = [
+    ["an entry without kind", (x) => delete x.metrics[0].kind],
+    ["an unknown kind", (x) => (x.metrics[0].kind = "level")],
+    ["a flow without series_start", (x) => delete flowEntry(x).series_start],
+    ["a flow with never_decrease", (x) => (flowEntry(x).rule.never_decrease = true)],
+    ["a flow with max_share", (x) => (flowEntry(x).rule.max_share = "0.3")],
+    [
+      "a flow with a large change holdout",
+      (x) => {
+        flowEntry(x).rule.large_change_holdout = x.metrics[3].rule.large_change_holdout;
+      },
+    ],
+    ["methodology format 0.1", (x) => (x.cadf_methodology = "0.1")],
+    ["spec version 0.2", (x) => (x.spec_version = "0.2")],
+  ];
+  for (const [name, mutate] of kindCases) {
+    it(`refuses ${name}`, () => {
+      const x = m() as unknown as Record<string, any>;
+      mutate(x);
+      expect(validateDocument("methodology", x).length).toBeGreaterThan(0);
+    });
+  }
+  it("accepts a point without series_start and with every level rule part", () => {
+    const x = m() as unknown as Record<string, any>;
+    expect(x.metrics[3].kind).toBe("point");
+    expect(x.metrics[3].series_start).toBeUndefined();
+    expect(validateDocument("methodology", x)).toEqual([]);
   });
   it("rejects schema violations", () => {
     const x = m() as unknown as Record<string, any>;

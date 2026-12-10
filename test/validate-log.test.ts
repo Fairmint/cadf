@@ -82,7 +82,7 @@ function servedLog(n: number, legacy = 0): { doc: LogDocument; snapshots: Archiv
     }),
   );
   const doc: LogDocument = {
-    spec_version: "0.2",
+    spec_version: "0.3",
     feed_id: FEED,
     publisher: { party_id: "p::1", display_name: "P" },
     network: "devnet",
@@ -332,7 +332,7 @@ function ledgerDeclaration(): LedgerDeclaration {
     observers: [],
     feedId: FEED,
     asOf: "2027-01-06T23:59:59Z",
-    specVersion: "0.2",
+    specVersion: "0.3",
     profiles: [],
     methodologyHash: "",
     mode: "Root",

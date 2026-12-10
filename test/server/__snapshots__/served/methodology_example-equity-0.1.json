@@ -4,8 +4,8 @@
     "id": "example:all-registers",
     "id_scheme": "registry-scoped"
   },
-  "cadf_methodology": "0.1",
-  "description": "Illustrative methodology for an equity registry: two equity profile metrics released at quarter start, and daily extension metrics about the publisher itself under its own DNS name. Values and thresholds are examples.",
+  "cadf_methodology": "0.2",
+  "description": "Illustrative methodology for an equity registry: two equity profile metrics released at quarter start, and daily extension metrics about the publisher itself under its own DNS name, one of them a flow. Values and thresholds are examples.",
   "feed_id": "example-equity",
   "freeze_tags": [],
   "metrics": [
@@ -14,6 +14,7 @@
       "description": "Extension metric: companies onboarded at the cutoff.",
       "dimensions": {},
       "key": "example.com/companies_onboarded_count",
+      "kind": "point",
       "profile": "equity/0.1",
       "rule": {
         "freeze": false,
@@ -38,6 +39,7 @@
       "description": "Extension metric: registers (cap tables) administered at the cutoff.",
       "dimensions": {},
       "key": "example.com/cap_tables_count",
+      "kind": "point",
       "profile": "equity/0.1",
       "rule": {
         "freeze": false,
@@ -62,6 +64,7 @@
       "description": "Extension metric: tokenized securities administered, each counted from its public launch date.",
       "dimensions": {},
       "key": "example.com/tokenized_securities_count",
+      "kind": "point",
       "profile": "equity/0.1",
       "rule": {
         "freeze": false,
@@ -93,6 +96,7 @@
       "description": "Sum over the companies in scope of each company's valuation at its most recent priced round, released at quarter start.",
       "dimensions": {},
       "key": "equity/valuation_usd",
+      "kind": "point",
       "profile": "equity/0.1",
       "rule": {
         "freeze": false,
@@ -137,6 +141,7 @@
       "description": "Holders of record summed across registers, released at quarter start.",
       "dimensions": {},
       "key": "equity/holders_count",
+      "kind": "point",
       "profile": "equity/0.1",
       "rule": {
         "freeze": false,
@@ -158,9 +163,10 @@
     },
     {
       "aggregation": "publisher",
-      "description": "Extension metric: ledger transactions the publisher submitted that day. Frozen until its rule is set.",
+      "description": "Extension metric, a flow: ledger transactions the publisher submitted and the ledger accepted, with record time in the item's period. Each release covers the days since the previous one, up to two days before the snapshot date. Frozen: held at its last release, and absent before a first one.",
       "dimensions": {},
-      "key": "example.com/ledger_transactions_count",
+      "key": "example.com/ledger_transactions_submitted",
+      "kind": "flow",
       "profile": "equity/0.1",
       "rule": {
         "freeze": true,
@@ -185,5 +191,5 @@
     }
   ],
   "name": "example-equity-0.1",
-  "spec_version": "0.2"
+  "spec_version": "0.3"
 }

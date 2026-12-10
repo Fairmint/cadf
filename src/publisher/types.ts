@@ -20,6 +20,7 @@ import type {
   DeclarationHistory,
   HashedItem,
   HistoryMode,
+  MetricKind,
   Network,
   PublicationMode,
   Trust,
@@ -32,7 +33,7 @@ export type { Signer } from "../core/signing.js";
 /* ------------------------------------------------------------------ */
 
 /** Methodology file format version. */
-export const METHODOLOGY_FORMAT = "0.1";
+export const METHODOLOGY_FORMAT = "0.2";
 
 /** When a release is allowed. */
 export type Schedule =
@@ -87,6 +88,8 @@ export interface ReleaseRule {
 export interface MethodologyMetric {
   /** Metric key from the profile, or a DNS-prefixed extension key. */
   key: string;
+  /** `point` or `flow` (SPEC.md section 3.3). For a profile key, the profile's kind. */
+  kind: MetricKind;
   unit: string;
   /** Profile and version, for example `equity/0.1`. */
   profile: string;
@@ -102,7 +105,7 @@ export interface MethodologyMetric {
   aggregation: Aggregation;
   /** Free labels; `freeze_tags` at file level freezes every metric carrying one. */
   tags: string[];
-  /** First date the series has data for, if later than the feed's start. */
+  /** First date the series has data for, if later than the feed's start. Required for a flow. */
   series_start?: string;
   rule: ReleaseRule;
 }

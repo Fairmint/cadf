@@ -64,12 +64,12 @@ describe("the browser snippet", () => {
     const pub = fakePublisher();
     const { lines, tables, run } = harness(pub, "example-equity");
     await run();
-    expect(lines).toEqual(["5 newly verified items"]);
+    expect(lines).toEqual(["6 newly verified items"]);
     expect(tables.at(-1)?.map((r) => r.metric)).toContain("example.com/companies_onboarded_count");
     pub.log.length = 0;
     await run();
     expect(lines.at(-1)).toBe("0 newly verified items");
-    expect(pub.log).toContain("/example-equity/feed.json?since=i6");
+    expect(pub.log).toContain("/example-equity/feed.json?since=i7");
     expect(tables.at(-1)).toEqual(tables.at(-2));
   });
 
@@ -82,10 +82,10 @@ describe("the browser snippet", () => {
     expect(tables.at(-1)).toEqual([]);
     pub.model.failPaths.clear();
     await run();
-    expect(lines.at(-1)).toBe("5 newly verified items");
+    expect(lines.at(-1)).toBe("6 newly verified items");
     const state = JSON.parse([...saved.values()][0] ?? "null") as cadf.FollowState;
     const store = cadf.ItemStore.fromJSON(state.store);
     expect(store.pending()).toEqual([]);
-    expect(store.items()).toHaveLength(5);
+    expect(store.items()).toHaveLength(6);
   });
 });

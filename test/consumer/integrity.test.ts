@@ -223,7 +223,7 @@ describe("conflicts across polls", () => {
     const items = exampleItems();
     const store = new ItemStore();
     await sync(items, store);
-    expect(store.effective()).toHaveLength(5);
+    expect(store.effective()).toHaveLength(6);
     const [head] = items;
     if (!head) throw new Error("no items");
     // A changed value without a new signature: its own bytes fail, so it is rejected.
@@ -231,11 +231,11 @@ describe("conflicts across polls", () => {
     expect(tampered.items[0]?.status).toBe("rejected");
     expect(tampered.items[0]?.added.outcome).toBe("added");
     expect(store.conflicts().size).toBe(0);
-    expect(store.effective()).toHaveLength(5);
+    expect(store.effective()).toHaveLength(6);
     const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
     const again = await sync(items, restored);
     expect(again.newlyEffective).toEqual([]);
-    expect(restored.effective()).toHaveLength(5);
+    expect(restored.effective()).toHaveLength(6);
     // A rejected copy is not checked again.
     expect(restored.pending()).toEqual([]);
   });

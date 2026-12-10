@@ -92,6 +92,7 @@ exports[`package entries > ./core exports its documented names 1`] = `
   "HASH_HEX_RE",
   "ITEM_SIGNATURE_DOMAIN",
   "METRIC_KEY_RE",
+  "PERIOD_BOUNDARY_RE",
   "PROFILE_NAME_RE",
   "SPEC_VERSION",
   "SUPPRESSION_RE",

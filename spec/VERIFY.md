@@ -1,6 +1,6 @@
 # Verifying a CADF feed
 
-Status: **draft**, for CADF 0.2 ([`SPEC.md`](SPEC.md)).
+Status: **draft**, for CADF 0.3 ([`SPEC.md`](SPEC.md)).
 
 This page is the verification methodology: what anyone can check about a
 CADF feed, what an observer of the declarations can add, and how a reviewer
@@ -9,7 +9,7 @@ check names the section of the specification it relies on.
 
 | Who | Has | Can check |
 | --- | --- | --- |
-| Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; in a feed with a log, each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; that each published number obeys its stated release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the release rules](#check-the-release-rules)) |
+| Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; in a feed with a log, each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; each item's kind and period against its methodology; that each published number obeys its stated release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the release rules](#check-the-release-rules)) |
 | Anyone who recorded earlier heads | Log roots and sizes seen before | That the current log extends every one of them, so no snapshot was dropped, changed or moved since ([Check the log](#check-the-log), step 4) |
 | An observer, or the publisher | Ledger API read access as a party that sees the declarations | In a feed with a log, that the head is active and commits the served log root and size, and that no other active declaration forks the log; otherwise, that each declaration is active and commits the same root, methodology hash and key ([Check a declaration on Canton](#check-a-declaration-on-canton), route A) |
 | Any party on Canton | A party that can submit on a participant connected to the declarations' synchronizer | The same for the head or each declaration, by exercising the declaration's check choice through explicit disclosure, but not the fork check ([Check a declaration on Canton](#check-a-declaration-on-canton), route B) |
@@ -99,8 +99,35 @@ content of an Atom entry, never its text) and the publisher's signing keys
    `evidence.methodology_sha256`, its `feed_id` must be the item's feed
    (check this for every feed whose items cite the URL, even one already
    read for another feed), and the methodology must list the item's `metric` with the item's `unit` and
-   `profile`.
-8. **Check the item's root in the log** (section 5.7), in a feed with a log.
+   `profile`. The methodology itself must validate against
+   [`schema/methodology.schema.json`](schema/methodology.schema.json) and
+   pass these checks (SPEC sections 3.3, 4.4 and 10), once per methodology:
+   - **M1.** Every entry has a `kind`. For a profile key, `kind` and `unit`
+     equal the profile's.
+   - **M2.** A flow entry has `series_start`, `never_decrease` `false`, and
+     `large_change_holdout` and `max_share` `null`.
+   - **M3.** A `large_change_holdout`'s `threshold_by`, when not `null`,
+     names an entry of the same methodology whose `kind` is `point`.
+8. **Check the kind and period** (SPEC sections 3.3, 4.4 and 8), against the
+   methodology entry of step 7. The snapshot date D is the UTC date of
+   `as_of`, and its cutoff is `D+1 T00:00:00Z`. The reference validator
+   reports each failure with the text shown:
+   - **I1.** The item carries `period_start` and `period_end` exactly when the
+     entry's `kind` is `flow`, for profile and extension keys alike:
+     `<key> is a flow and needs period_start and period_end`, or
+     `<key> is a point and must not carry a period`.
+   - **I2.** Both boundaries are `YYYY-MM-DDT00:00:00Z`, and `period_start`
+     is before `period_end`: `period <s>/<e> is empty or reversed`.
+   - **I3.** `period_end` is not after the cutoff:
+     `period_end <e> is after the snapshot cutoff <c>`; and `period_start` is
+     not before the entry's `series_start` at `T00:00:00Z`:
+     `period_start <s> is before series_start <d>`.
+   - **I4.** `release.value_as_of` is the date of `period_end` minus one day:
+     `value_as_of <d> is not the last day of period <s>/<e>`.
+   - **I5.** A correction (an item with `replaces`) has the same
+     `period_start` and `period_end` as the item it replaces, from the
+     archive of its date: `correction <id> changed the period of <replaced>`.
+9. **Check the item's root in the log** (section 5.7), in a feed with a log.
    From the archive for the item's date, take the snapshot whose
    `declaration.contract_id` is the anchor's `contract_id`. Build the entry
    from the item's `feed_id` and `as_of`, the revision in its `item_id`
@@ -116,7 +143,7 @@ content of an Atom entry, never its text) and the publisher's signing keys
 A minimal checker for steps 3, 4 and 6 needs only a SHA-256 and an Ed25519
 implementation. This one uses Node.js built-ins and nothing else. It skips
 strict parsing and the path-shape check (steps 1 and 5), which a conforming
-verifier must also do, and stops at the snapshot root (step 8 folds a path
+verifier must also do, and stops at the snapshot root (step 9 folds a path
 the same way):
 
 ```js
@@ -213,7 +240,7 @@ reference layout). For each snapshot in it:
    `revision`, `merkle_root` and `declaration.contract_id`. When
    `declaration.history` is not `null`, its `size` is `log_index + 1` and
    its `root` is the root of the log's first `size` entries. `log_proof`
-   verifies as in [Check an item](#check-an-item), step 8. When
+   verifies as in [Check an item](#check-an-item), step 9. When
    `history.previous` is the newest declaration of the log entry at
    `log_index - 1` (the last of its `observer_changes`, else its
    `contract_id`) and that declaration has a history, `consistency_proof`
@@ -299,8 +326,8 @@ heads recorded before (step 4 fails one whose discovery now says
    its archives, whose own checks passed bound to its snapshot and the log.
    An item's own checks are those of [Check an item](#check-an-item) but the
    binding: its schema, its id and correction (section 8), signature,
-   anchor (inclusion path), release block (section 4.1), methodology and
-   profile (section 11).
+   anchor (inclusion path), release block (section 4.1), methodology, kind
+   and period (section 3.3), and profile (section 11).
    An item that fails only its own checks (a bad signature or one under an
    unknown key, a methodology that cannot be read) does not hold the head
    back, and neither does an archive that cannot be read for a date with no
@@ -332,7 +359,7 @@ declaration to check depends on the feed's `history` in discovery:
 
 - **A feed with a log** (`log`): the head, once per head. Its log commits to
   every snapshot of the feed, so a past snapshot is confirmed on Canton
-  through it ([Check an item](#check-an-item), step 8, then this check). The
+  through it ([Check an item](#check-an-item), step 9, then this check). The
   snapshot's own declaration is normally archived, and that is not a
   failure. A declaration whose entry is in no active declaration's log is.
 - **A feed that keeps every declaration active** (`keep-active`): each
@@ -410,7 +437,7 @@ them, in a feed with a log:
    declaration is its `contract_id`), check it as in a feed that keeps every
    declaration active, below. Otherwise, archived or replaced by an observer
    change, it passes as covered by the head when its entry is in the head's
-   log ([Check an item](#check-an-item), step 8).
+   log ([Check an item](#check-an-item), step 9).
    While its create is still readable, it is also checked as in steps 2, 3
    and 5 below, and its `history` is a prefix of the head's log as in step
    4. After pruning (`events-by-contract-id` answers
@@ -628,23 +655,60 @@ outcome 4 as a failed lookup (`ledger lookup failed`) naming the error code.
 Every item names the rule parts that applied to it in
 `privacy.suppression` (section 4.3), and the methodology states each part's
 parameters. From the public feed alone, for each metric series over
-consecutive snapshots:
+consecutive snapshots, for points and flows alike:
 
 | Part | What must hold in the published items |
 | --- | --- |
 | Suppression | `privacy.suppression` is exactly the methodology rule's parts in table order, with `freeze` when the metric or one of its tags is frozen |
-| `daily` | `release.value_as_of` advances on every snapshot unless the metric is frozen or that day's value could not be computed |
-| `quarter_start` | `value` and `release.value_as_of` change only in the snapshot for a quarter's last day (31 March, 30 June, 30 September, 31 December). Every other snapshot repeats them |
+| `daily` | `release.value_as_of` advances on every snapshot unless the metric is frozen or that day's value could not be computed. A flow's advances only on a release, so a flow held for another reason (section 4.4) keeps it |
+| `quarter_start` | `value` and `release.value_as_of` (and a flow's period) change only in the snapshot for a quarter's last day (31 March, 30 June, 30 September, 31 December). Every other snapshot repeats them |
 | `lag_days-N` | On a release, `release.value_as_of` is the snapshot date minus N days |
-| Held values | A held item repeats `value`, `release.value_as_of` and `release.released_at` of the previous release exactly (section 4.2) |
 | `round_down-S` | `value` is a multiple of S |
-| `never_decrease` | `value` is never lower than the previous published value |
-| `freeze` | `value`, `value_as_of` and `released_at` do not change, and `next_release_not_before` is `null` |
+| `freeze` | `value`, `value_as_of` and `released_at` (and a flow's period) do not change, and `next_release_not_before` is `null` |
 | First release | A series is absent until its first release, then present in every later snapshot |
+
+For a point (section 4.2):
+
+| Part | What must hold in the published items |
+| --- | --- |
+| Held values | A held item repeats `value`, `release.value_as_of` and `release.released_at` of the previous release exactly |
+| `never_decrease` | `value` is never lower than the previous published value |
+
+For a flow (section 4.4), each item is either a release or a hold:
+
+| Part | What must hold in the published items |
+| --- | --- |
+| Series start | The series' first item has `period_start` equal to its `series_start` at `T00:00:00Z` |
+| Release | An item whose period differs from the previous snapshot's starts at the previous item's `period_end`, with no gap and no overlap: `flow <series> released <s>/<e> but the previous period ended <p>`. Its `period_end` is E for its snapshot under its methodology: the end of the value date, the snapshot date minus `lag_days` |
+| Hold | An item with the previous snapshot's period repeats `value`, `release.value_as_of` and `release.released_at` of some revision of that period's release published at or before its snapshot (a hold published before a correction keeps the earlier value): `held flow <series> repeats a value never published for <s>/<e>`. An item that repeats the previous item's `release.released_at` is a hold and keeps its period: `held flow <series> changed its period` |
+| Later `lag_days` | When a new methodology raises `lag_days` so that E is not after the previous `period_end`, the item is a hold, never an empty or reversed period |
+| Correction | A correction keeps the period of the item it replaces ([Check an item](#check-an-item), step 8, I5) |
+| Rule parts | The methodology sets none of `never_decrease`, `large_change_holdout` and `max_share` on a flow ([Check an item](#check-an-item), step 7, M2) |
+
+These series checks compare consecutive snapshots, so they need both. A
+validator that did not read a snapshot between two it read reports the
+series as not checked between them, never as a gap or a failure. The
+reference validator reports the warning
+`series <s> not checked between <d1> and <d2>`.
 
 The parts that depend on per-contributor values (`large_change_holdout`,
 `max_share`, `min_contributors`) cannot be checked from public data, because
-the contributions are not public. That is what a reviewer checks.
+the contributions are not public. That is what a reviewer checks. On a flow,
+`min_contributors` gates the whole period: whether a hold came from it
+cannot be told from the feed.
+
+## Read flows
+
+A consumer that adds flow amounts follows SPEC section 9.6:
+
+1. Group a series' flow items by `(period_start, period_end)`.
+2. For each period, take the items of its earliest snapshot date (its
+   release and the release's corrections) and use the `value` of the highest
+   revision. Items of later dates are holds; ignore their values unless they
+   are all the reader has for that period, then take the latest one.
+3. Add the amounts of distinct periods only. Never add items by `as_of`.
+4. The series covers `[first period_start, last period_end)`. Before it there
+   is no data; after it, nothing is released yet. Neither is zero.
 
 ## Recompute a value
 
@@ -655,7 +719,7 @@ snapshot and every series, and never recomputes:
 
 | Stored | Step | Used to check |
 | --- | --- | --- |
-| The true value at the cutoff, the cutoff, and the source's own cutoff | Compute | The source data |
+| The true value at the cutoff, the cutoff, and the source's own cutoff; for a flow, the period's start too (its end is the cutoff) | Compute | The source data |
 | Each input's label and `SHA-256(canonical(input data))` | Compute | That the reviewer read the same data |
 | Each contributor's value and disclosure (`public`, `agreed` or none) | Compute | The per-contributor rule parts |
 | The decision: action, reason, outcomes, published value | Decide | The rule |
@@ -679,10 +743,11 @@ Steps:
    equals the stored decision's published value.
 3. **Replay the decision.** For each series, rebuild the rule's input from
    the record: the stored true value and contributions for the value date
-   (`snapshot date − lag_days`), the true value of the holdout's
-   `threshold_by` series in the same snapshot, the series' previous release
-   (its published value, `value_as_of`, `released_at` and counted
-   contributions), and whether the metric was frozen. Run the rule. With the
+   (`snapshot date − lag_days`; for a flow, over the period the decision
+   used), the true value of the holdout's `threshold_by` series in the same
+   snapshot, the series' previous release (its published value,
+   `value_as_of`, `released_at`, counted contributions and, for a flow, its
+   period), and whether the metric was frozen. Run the rule. With the
    reference library this is `decideMetric` from the `rules` module, given
    the stored `released_at`. The published value, counted values and
    held-out contributors must equal the stored decision. A replay over every

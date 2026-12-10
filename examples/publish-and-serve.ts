@@ -38,16 +38,17 @@ import {
 // 1. The methodology: which metrics the feed publishes, and their release rules.
 const methodology = parseMethodology(
   JSON.stringify({
-    cadf_methodology: "0.1",
+    cadf_methodology: "0.2",
     name: "widgets-0.1",
     feed_id: "widgets",
-    spec_version: "0.2",
+    spec_version: "0.3",
     description: "Widgets in stock at the end of each day.",
     asset: { id_scheme: "registry-scoped", id: "example:widgets", asset_class: "equity" },
     freeze_tags: [],
     metrics: [
       {
         key: "example.com/widgets_count",
+        kind: "point",
         unit: "count",
         profile: "equity/0.1",
         source_key: "warehouse",

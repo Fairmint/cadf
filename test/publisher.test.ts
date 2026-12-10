@@ -165,7 +165,7 @@ describe("end-to-end snapshot (in memory)", () => {
     // The frozen extension metric is never published, and its source is not called.
     expect(
       must(r.state.compute).values.some(
-        (v) => v.metric_key === "example.com/ledger_transactions_count",
+        (v) => v.metric_key === "example.com/ledger_transactions_submitted",
       ),
     ).toBe(false);
     expect(must(r.state.commit).tree_size).toBe(8);
@@ -200,7 +200,7 @@ describe("end-to-end snapshot (in memory)", () => {
     expect(sha256Hex(utf8(mText))).toBe(methodologyHash(env.ctx.methodology));
     const snap = JSON.parse(must(env.archive.text(archiveSnapshotKey(r.key)))) as ArchiveSnapshot;
     const doc: ArchiveDocument = {
-      spec_version: "0.2",
+      spec_version: "0.3",
       feed_id: "example-equity",
       date: "2026-12-31",
       snapshots: [snap],
@@ -497,7 +497,7 @@ describe("corrections", () => {
         ) as ArchiveSnapshot,
     );
     const doc: ArchiveDocument = {
-      spec_version: "0.2",
+      spec_version: "0.3",
       feed_id: "example-equity",
       date: "2026-12-31",
       snapshots: snaps,
@@ -517,7 +517,7 @@ describe("corrections", () => {
     const env = makeEnv();
     await runSnapshot(env.ctx, "2026-12-31");
     await expect(
-      runCorrection(env.ctx, "2026-12-31", ["example.com/ledger_transactions_count"]),
+      runCorrection(env.ctx, "2026-12-31", ["example.com/ledger_transactions_submitted"]),
     ).rejects.toThrow(/frozen/);
     // The refusal leaves no unfinished revision behind, so a later valid
     // correction of that date is not blocked.
@@ -636,7 +636,7 @@ describe("pre-quarter preview", () => {
 });
 
 describe("frozen metrics", () => {
-  const LEDGER = "example.com/ledger_transactions_count";
+  const LEDGER = "example.com/ledger_transactions_submitted";
   const CAP_TABLES = "example.com/cap_tables_count";
   const VALUATION = "equity/valuation_usd";
 

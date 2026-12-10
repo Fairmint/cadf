@@ -55,7 +55,7 @@ function onLedger(s: ArchiveSnapshot, log: LogDocument): LedgerDeclaration {
     observers: [],
     feedId: log.feed_id,
     asOf: s.as_of,
-    specVersion: "0.2",
+    specVersion: "0.3",
     profiles: ["equity/0.1"],
     methodologyHash: s.methodology_sha256,
     mode: "Root",
@@ -114,7 +114,7 @@ describe("validateFeed on a feed with a log", () => {
     const { log, run } = setup();
     const report = await run();
     expect(report.counts.log.fail).toBe(0);
-    expect(report.counts["item.log"]).toMatchObject({ pass: 6, fail: 0 });
+    expect(report.counts["item.log"]).toMatchObject({ pass: 7, fail: 0 });
     // The log document's ETag, schema and rebuild, the consistency route's schema and
     // proof, then each of the two snapshots.
     expect(report.counts.log.pass).toBe(7);
@@ -434,13 +434,16 @@ describe("validateFeed on a feed with a log", () => {
         expect.stringMatching(/^fail items\/1 \(no item_id\) is not a valid served item$/),
       );
       expect(findings(report, "item.id").filter((f) => f.includes("share this id"))).toEqual([]);
-      // Each is named by its place on the page.
-      const page = `${BASE}/example-equity/feed.json?since=i${publisher.model.items.length - 2}`;
+      // Each is named by its place on the page that served it.
+      const size = publisher.model.pageSize;
+      const places = [2, 1].map((back) => {
+        const at = publisher.model.items.length - back;
+        const from = at - (at % size);
+        return `${BASE}/example-equity/feed.json?since=i${from}#items/${at - from}`;
+      });
       expect(
-        report.findings
-          .filter((f) => f.check === "item.schema" && f.subject.startsWith(page))
-          .map((f) => f.subject),
-      ).toEqual(expect.arrayContaining([`${page}#items/0`, `${page}#items/1`]));
+        report.findings.filter((f) => f.check === "item.schema").map((f) => f.subject),
+      ).toEqual(expect.arrayContaining(places));
     });
 
     it("finds an item that fails its schema in the Atom feed of the newest page", async () => {
@@ -671,7 +674,7 @@ describe("validateFeed on a feed with a log", () => {
         publisher.model.raw.set(
           "/decoy-feed/feed.json",
           JSON.stringify({
-            spec_version: "0.2",
+            spec_version: "0.3",
             feed_id: "decoy-feed",
             publisher: { ...log.publisher, signing_key_id: "cadf-test-vector-key-0" },
             network: "devnet",
@@ -820,7 +823,7 @@ describe("validateFeed on a feed with a log", () => {
     const report = await run();
     expect(pages).toEqual(["?start=1"]);
     expect(report.counts.log.fail).toBe(0);
-    expect(report.counts["item.log"]).toMatchObject({ pass: 6, fail: 0 });
+    expect(report.counts["item.log"]).toMatchObject({ pass: 7, fail: 0 });
   });
 
   it("fails a log entry the archive of its date does not serve", async () => {

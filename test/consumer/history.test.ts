@@ -52,7 +52,7 @@ function activeHead(
       observers: [],
       feedId: log.feed_id,
       asOf: own?.as_of ?? "",
-      specVersion: "0.2",
+      specVersion: "0.3",
       profiles: ["equity/0.1"],
       methodologyHash: "",
       mode: "Root",

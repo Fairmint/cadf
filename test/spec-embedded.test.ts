@@ -22,6 +22,6 @@ describe("embedded spec", () => {
       expect(id.startsWith(SCHEMA_BASE)).toBe(true);
       expect(id).not.toContain(".invalid");
     }
-    expect(SCHEMA_BASE).toBe("https://fairmint.github.io/cadf/schema/0.2/");
+    expect(SCHEMA_BASE).toBe("https://fairmint.github.io/cadf/schema/0.3/");
   });
 });

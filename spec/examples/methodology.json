@@ -1,9 +1,9 @@
 {
-  "cadf_methodology": "0.1",
+  "cadf_methodology": "0.2",
   "name": "example-equity-0.1",
   "feed_id": "example-equity",
-  "spec_version": "0.2",
-  "description": "Illustrative methodology for an equity registry: two equity profile metrics released at quarter start, and daily extension metrics about the publisher itself under its own DNS name. Values and thresholds are examples.",
+  "spec_version": "0.3",
+  "description": "Illustrative methodology for an equity registry: two equity profile metrics released at quarter start, and daily extension metrics about the publisher itself under its own DNS name, one of them a flow. Values and thresholds are examples.",
   "asset": {
     "id_scheme": "registry-scoped",
     "id": "example:all-registers",
@@ -13,6 +13,7 @@
   "metrics": [
     {
       "key": "example.com/companies_onboarded_count",
+      "kind": "point",
       "unit": "count",
       "profile": "equity/0.1",
       "source_key": "example.issuers",
@@ -35,6 +36,7 @@
     },
     {
       "key": "example.com/cap_tables_count",
+      "kind": "point",
       "unit": "count",
       "profile": "equity/0.1",
       "source_key": "example.registers",
@@ -57,6 +59,7 @@
     },
     {
       "key": "example.com/tokenized_securities_count",
+      "kind": "point",
       "unit": "count",
       "profile": "equity/0.1",
       "source_key": "dated_list",
@@ -81,6 +84,7 @@
     },
     {
       "key": "equity/valuation_usd",
+      "kind": "point",
       "unit": "usd",
       "profile": "equity/0.1",
       "source_key": "example.valuations",
@@ -111,6 +115,7 @@
     },
     {
       "key": "equity/holders_count",
+      "kind": "point",
       "unit": "count",
       "profile": "equity/0.1",
       "source_key": "example.holders",
@@ -132,12 +137,13 @@
       }
     },
     {
-      "key": "example.com/ledger_transactions_count",
+      "key": "example.com/ledger_transactions_submitted",
+      "kind": "flow",
       "unit": "count",
       "profile": "equity/0.1",
       "source_key": "example.ledger_activity",
       "source_params": { "series": "transactions" },
-      "description": "Extension metric: ledger transactions the publisher submitted that day. Frozen until its rule is set.",
+      "description": "Extension metric, a flow: ledger transactions the publisher submitted and the ledger accepted, with record time in the item's period. Each release covers the days since the previous one, up to two days before the snapshot date. Frozen: held at its last release, and absent before a first one.",
       "dimensions": {},
       "trust": "declared",
       "aggregation": "publisher",

@@ -62,7 +62,7 @@ describe("@fairmint/cadf/daml-js", () => {
       observers: [],
       feedId: "feed",
       asOf: "2026-12-01T00:00:00Z",
-      specVersion: "0.2",
+      specVersion: "0.3",
       profiles: ["equity/0.1"],
       methodologyHash: "0".repeat(64),
       mode: "Root",

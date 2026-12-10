@@ -247,6 +247,7 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
   };
   const metric = (key: string, source: string) => ({
     key,
+    kind: "point" as const,
     unit: "count",
     profile: "equity/0.1",
     source_key: source,
@@ -259,10 +260,10 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
     rule,
   });
   return {
-    cadf_methodology: "0.1",
+    cadf_methodology: "0.2",
     name: "fixture-equity-0.1",
     feed_id: FEED_ID,
-    spec_version: "0.2",
+    spec_version: "0.3",
     description: "Validator fixture methodology.",
     asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
     freeze_tags: [],
@@ -378,7 +379,7 @@ export async function buildSnapshot(
       observers: [],
       feedId: FEED_ID,
       asOf: `${spec.date}T23:59:59Z`,
-      specVersion: "0.2",
+      specVersion: "0.3",
       profiles: ["equity/0.1"],
       methodologyHash: mHash,
       mode: "Root",
@@ -397,7 +398,7 @@ export async function discoveryFor(
   keys: Signer[],
 ): Promise<DiscoveryDocument> {
   return {
-    spec_version: "0.2",
+    spec_version: "0.3",
     publisher: { party_id: PARTY, display_name: "Example Registry" },
     network: "devnet",
     feeds: [

@@ -1,7 +1,7 @@
 /**
  * The history log checks of VERIFY.md as pure functions: "Check the log"
  * (the log document rebuilt, recorded heads), "Check a snapshot" step 6 (a
- * snapshot's entry, history and proofs) and "Check an item" step 8 (an item's
+ * snapshot's entry, history and proofs) and "Check an item" step 9 (an item's
  * root in the log). `cadf validate` and the browser-safe consumer run the same
  * functions. Each returns the problems it found; an empty list is a pass.
  */
@@ -457,7 +457,7 @@ function historyErrors(
 }
 
 /**
- * VERIFY "Check an item" step 8: the entry built from the item (its feed id,
+ * VERIFY "Check an item" step 9: the entry built from the item (its feed id,
  * `as_of`, revision and anchor root) folds through its snapshot's
  * `log_proof` to `head_root`, at the snapshot's `log_index`.
  */

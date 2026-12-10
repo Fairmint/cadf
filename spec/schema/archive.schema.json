@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.2/archive.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.3/archive.schema.json",
   "title": "CADF archive document (/archive/<date>)",
   "type": "object",
   "required": ["spec_version", "feed_id", "date", "snapshots"],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "const": "0.2" },
+    "spec_version": { "const": "0.3" },
     "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
     "date": { "$ref": "common.schema.json#/$defs/date" },
     "snapshots": {

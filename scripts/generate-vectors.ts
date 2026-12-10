@@ -143,6 +143,7 @@ function item(
   release: HashedItem["release"],
   suppression: string,
   revision = 1,
+  period?: { period_start: string; period_end: string },
 ): HashedItem {
   return {
     item_id: makeItemId({ feedId: FEED, metric, date: DATE, revision }),
@@ -153,6 +154,7 @@ function item(
     value,
     unit,
     as_of: AS_OF,
+    ...period,
     dimensions: {},
     trust: "declared",
     release,
@@ -203,9 +205,28 @@ async function snapshotVectors() {
       quarterly,
       "quarter_start; round_down-1000",
     ),
+    // A flow held by its freeze: it repeats the period, value and release of its last release,
+    // made on the snapshot for 2026-12-20 with lag_days 2 (SPEC 4.4).
+    item(
+      mSha,
+      "example.com/ledger_transactions_submitted",
+      "count",
+      "37",
+      {
+        schedule: "daily",
+        value_as_of: "2026-12-18",
+        released_at: "2026-12-21T00:31:10Z",
+        next_release_not_before: null,
+      },
+      "daily; lag_days-2; freeze",
+      1,
+      { period_start: "2026-12-18T00:00:00Z", period_end: "2026-12-19T00:00:00Z" },
+    ),
   ];
   const salts = items.map((it) => label(`snapshot/${it.item_id}/salt`));
-  const paddingSalts = [0, 1, 2].map((i) => label(`snapshot/${DATE}/padding/${i}`));
+  const paddingSalts = Array.from({ length: 8 - items.length }, (_, i) =>
+    label(`snapshot/${DATE}/padding/${i}`),
+  );
   const commitment = commitItems(
     items.map((it, i) => ({ item: it, salt: salts[i] as string })),
     paddingSalts,
@@ -253,7 +274,7 @@ async function snapshotVectors() {
   };
   const snapshot = {
     description:
-      "One root-mode snapshot of five illustrative items (two equity profile metrics and three example.com extension metrics), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
+      "One root-mode snapshot of six illustrative items (two equity profile metrics and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
     signing_domain: ITEM_SIGNATURE_DOMAIN,
     key: keyBlock,
     methodology: { file: "spec/examples/methodology.json", sha256: mSha },
@@ -541,6 +562,9 @@ function examples(b: Built): void {
     signing_key_id: TEST_KEY_ID,
   };
   writeExample("item.json", b.served[0]);
+  const flow = b.served.find((i) => i.period_start !== undefined);
+  if (!flow) throw new Error("the snapshot has no flow item");
+  writeExample("item-flow.json", flow);
   writeExample("feed.json", {
     spec_version: SPEC_VERSION,
     feed_id: FEED,

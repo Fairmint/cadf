@@ -57,6 +57,7 @@ const totalRule = (over: Partial<ReleaseRule> = {}): ReleaseRule => ({
 
 const metric = (rule: ReleaseRule, over: Partial<MethodologyMetric> = {}): MethodologyMetric => ({
   key: "test/total_usd",
+  kind: "point",
   unit: "usd",
   profile: "equity/0.1",
   source_key: "fixture",
