@@ -3,3 +3,6 @@ dist
 .git
 demo
 daml
+**/.env
+**/.env.*
+!**/.env.example

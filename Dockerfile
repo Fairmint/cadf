@@ -17,7 +17,8 @@ ENV NODE_ENV=production CADF_STATE_DIR=/var/lib/cadf CADF_PORT=8080
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY examples/publisher-service ./examples/publisher-service
+# Only the public example files: an operator's .env next to them holds the signing seed.
+COPY examples/publisher-service/methodology.json examples/publisher-service/sources.mjs ./examples/publisher-service/
 # A sources module imports `@fairmint/cadf/publisher`: let it resolve to this build.
 RUN mkdir -p node_modules/@fairmint && ln -s /app node_modules/@fairmint/cadf \
   && mkdir -p /var/lib/cadf && chown node /var/lib/cadf
