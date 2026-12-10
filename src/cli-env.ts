@@ -1,7 +1,8 @@
 /**
- * The `cadf validate --ledger` configuration: builds a ledger fetcher from
- * the CADF_LEDGER_* environment variables. A library caller passes options
- * to `jsonApiDeclarationFetcher` or `disclosureDeclarationFetcher` instead.
+ * The ledger configuration of `cadf validate --ledger` and `cadf serve`: builds
+ * a ledger fetcher, or a token source, from the CADF_LEDGER_* environment
+ * variables. A library caller passes options to `jsonApiDeclarationFetcher` or
+ * `disclosureDeclarationFetcher` instead.
  */
 import { disclosureDeclarationFetcher } from "./validate/disclosure-fetcher.js";
 import { jsonApiDeclarationFetcher } from "./validate/json-api-fetcher.js";
@@ -74,7 +75,7 @@ export function disclosureFetcherFromEnv(env: Env): DeclarationFetcher {
   });
 }
 
-function tokenFromEnv(env: Env): (() => Promise<string | null>) | undefined {
+export function tokenFromEnv(env: Env): (() => Promise<string | null>) | undefined {
   let token: (() => Promise<string | null>) | undefined;
   const staticToken = env[LEDGER_ENV.token];
   const tokenUrl = env[LEDGER_ENV.tokenUrl];

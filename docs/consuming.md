@@ -268,6 +268,32 @@ else if (log && !log.ok) console.warn("log or head failed", log.problems);
 else if (head?.status === "uncheckable") console.warn("head not checkable", head.reason);
 ```
 
+A consumer that already runs the [Participant Query Store](https://docs.canton.network/appdev/reference/pqs-sql-reference)
+(PQS) reads the declarations from its database instead. `pqsDeclarationFetcher` takes the one thing
+it needs from you, a `query(sql, params)` function (a `pg` pool's `query` fits), so the package
+adds no Postgres driver. It calls PQS's SQL API, `lookup_contract` and `active`, and is a
+route A reader: it sees what the participant PQS follows sees, active or archived until pruned.
+
+<!-- prelude
+declare const pool: {
+  query(sql: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+}; // a pg Pool
+-->
+```ts
+import { followFeed } from "@fairmint/cadf";
+import { pqsDeclarationFetcher } from "@fairmint/cadf/validate";
+
+const ledger = pqsDeclarationFetcher({
+  query: async (sql, params) => (await pool.query(sql, [...params])).rows,
+});
+const feed = followFeed("https://feed.example.com", { ledger });
+```
+
+PQS stores a transaction's ledger effective time, not its record time, so this reader does not
+compare a declaration's create against the served `update_id` and `record_time`; the lookup says
+so in its warnings. Everything else is checked as with the JSON API: template and package,
+publisher, feed, root and `history`, and the fork check.
+
 `SyncResult.log` is null when the sync checked no archive (no new or held item) or the feed keeps
 no log. For a feed that keeps every declaration active, look each snapshot's declaration up and
 compare it with the archived snapshot that names it, as

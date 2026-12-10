@@ -73,6 +73,11 @@ export {
   KNOWN_DECLARATION_PACKAGES,
 } from "./packages.js";
 export {
+  type PqsDeclarationFetcherOptions,
+  type PqsQuery,
+  pqsDeclarationFetcher,
+} from "./pqs-fetcher.js";
+export {
   bundledProfiles,
   checkItemProfile,
   type ProfileCheck,

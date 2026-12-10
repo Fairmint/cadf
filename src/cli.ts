@@ -3,6 +3,7 @@
  * `cadf validate <base-url>`: validates a served CADF feed. Exit code 0 when
  * every check passes, 1 when any fails, 2 on a usage error or when the
  * --state file cannot be written (the report is printed first).
+ * `cadf serve` runs the reference publisher service (docs/publishing.md).
  *
  * Options:
  *   --state <file>      heads recorded on earlier runs: each feed's log must
@@ -47,6 +48,7 @@ import { type ValidateOptions, validateFeed } from "./validate/validator.js";
 const USAGE = `usage: cadf validate <base-url> [--state <file>] [--ledger [--disclosure]] [--since <cursor>]
                      [--date <YYYY-MM-DD>]... [--feed <feed_id>] [--profile <profile.json>]...
                      [--max-pages <n>] [--json] [--verbose]
+       cadf serve   (the reference publisher service, configured from CADF_* variables: docs/publishing.md)
 
 --state names a JSON file of the heads (feed, log size, root) seen on earlier runs. Each feed's log
 must extend every one of them; the file is created if missing. A feed's head is added when its log,
@@ -117,6 +119,14 @@ export async function main(
     out.stdout(`${USAGE}\n`);
     return 0;
   }
+  if (positionals[0] === "serve") {
+    // `serve` is configured from the environment only; a validate option here is a mistake.
+    if (positionals.length !== 1 || Object.keys(values).length > 0) {
+      out.stderr(`cadf serve takes no arguments or options\n${USAGE}\n`);
+      return 2;
+    }
+    return serve(env, out);
+  }
   if (positionals[0] !== "validate" || positionals.length !== 2 || !positionals[1]) {
     out.stderr(`${USAGE}\n`);
     return 2;
@@ -167,6 +177,35 @@ export async function main(
     }
   }
   return report.ok ? 0 : 1;
+}
+
+/**
+ * `cadf serve`: the reference publisher service, configured from the environment
+ * (docs/publishing.md). Runs until SIGINT or SIGTERM.
+ */
+async function serve(env: Env, out: CliOutput): Promise<number> {
+  const { serviceConfigFromEnv } = await import("./service/config.js");
+  const { startService } = await import("./service/service.js");
+  let service: Awaited<ReturnType<typeof startService>>;
+  const line = (level: string) => (message: string, data?: Record<string, unknown>) =>
+    out.stdout(`${JSON.stringify({ level, message, ...data })}\n`);
+  try {
+    service = await startService(serviceConfigFromEnv(env), {
+      env,
+      log: { info: line("info"), warn: line("warn"), error: line("error") },
+    });
+  } catch (e) {
+    out.stderr(`${errorText(e)}\n`);
+    return 2;
+  }
+  out.stdout(
+    `${JSON.stringify({ level: "info", message: "serving", baseUrl: service.baseUrl, port: service.port })}\n`,
+  );
+  await new Promise<void>((done) => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => done());
+  });
+  await service.close();
+  return 0;
 }
 
 /** The `--state` file: `{ "heads": [...] }`. A missing file is an empty state. */

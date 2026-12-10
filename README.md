@@ -74,7 +74,9 @@ const { newlyEffective } = await feed.sync(); // the correction
 
 [`examples/publish-and-serve.ts`](examples/publish-and-serve.ts) is the whole loop in one runnable
 file: a methodology, a metric source, a week of snapshots over the in-memory adapters, the feed
-served on `node:http`, and the consumer reading it back. Start there.
+served on `node:http`, and the consumer reading it back. Start there. To run a feed for real, `cadf serve`
+is a deployable publisher service (a Dockerfile, a durable store, the Canton anchor and the server,
+configured from the environment): [`docs/publishing.md`](docs/publishing.md).
 
 Which metrics a feed publishes, and their release rules, are configuration: a methodology file
 (see [`spec/examples/methodology.json`](spec/examples/methodology.json)). Adding or retuning a
@@ -282,7 +284,7 @@ byte-identical.
 | [`spec/schema/`](spec/schema/) | JSON Schema 2020-12: item, feed page, discovery, archive, log, methodology, profile. Each `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.2/` |
 | [`spec/examples/`](spec/examples/), [`vectors/`](vectors/) | Example documents and test vectors (canonical JSON, Merkle tree, snapshot, correction, history log) |
 | [`spec/profiles/`](spec/profiles/) | Profiles (`equity`, draft) and the profile template |
-| [`docs/`](docs/) | Guides for consuming, loading into a warehouse and operating a feed (informative) |
+| [`docs/`](docs/) | Guides for consuming, loading into a warehouse, publishing and operating a feed (informative) |
 | [`src/`](src/), [`examples/`](examples/) | The `@fairmint/cadf` SDK and CLI, and runnable examples |
 | [`daml/`](daml/), [`daml-js/`](daml-js/) | The `CadfDeclaration` contract with its tests, and its generated JS bindings |
 | [`demo/`](demo/README.md) | The [demo site](https://fairmint.github.io/cadf/) |
