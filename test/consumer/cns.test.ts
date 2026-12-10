@@ -4,6 +4,7 @@ import {
   ConsumerError,
   discoverByCns,
   type FetchLike,
+  followFeed,
   lookupCnsEntry,
 } from "../../src/consumer/index.js";
 import { BASE, fakePublisher } from "./publisher.js";
@@ -87,6 +88,82 @@ describe("discoverByCns", () => {
     const fetch = withScan({ status: 200, body: scanEntry() }, [], publisher);
     const found = await discoverByCns(NAME, SCAN, { fetch });
     expect(found.document.publisher.cns_name).toBe(NAME);
+  });
+});
+
+describe("followFeed with the CNS entry", () => {
+  it("syncs while discovery stays bound to the entry", async () => {
+    const fetch = withScan({ status: 200, body: scanEntry() });
+    const found = await discoverByCns(NAME, SCAN, { fetch });
+    const feed = followFeed(found.url, { fetch, cns: found.cns });
+    expect((await feed.sync()).newlyEffective.length).toBeGreaterThan(0);
+  });
+
+  it("refuses a later discovery that names another publisher, before reading a page", async () => {
+    const publisher = fakePublisher();
+    const requested: string[] = [];
+    const fetch: FetchLike = (url, init) => {
+      requested.push(url);
+      return withScan({ status: 200, body: scanEntry() }, [], publisher)(url, init);
+    };
+    const found = await discoverByCns(NAME, SCAN, { fetch });
+    (publisher.model.discovery.publisher as Record<string, unknown>).party_id =
+      "someone-else::1220ffff";
+    const feed = followFeed(found.url, { fetch, cns: found.cns });
+    requested.length = 0;
+    await expect(feed.sync()).rejects.toThrow(
+      new ConsumerError(
+        `CNS ${NAME}: discovery names publisher someone-else::1220ffff, but ${NAME} is owned by ${PARTY}`,
+        DISCOVERY_URL,
+      ),
+    );
+    expect(requested).toEqual([DISCOVERY_URL]);
+    expect(feed.toJSON().poll).toBeNull();
+  });
+
+  it("refuses a cns option without a name and party", () => {
+    expect(() =>
+      followFeed(DISCOVERY_URL, {
+        cns: { name: NAME } as unknown as { name: string; party: string },
+      }),
+    ).toThrow(ConsumerError);
+  });
+});
+
+describe("the Scan URL", () => {
+  it("is refused over plain http to a non-loopback host, before any request", async () => {
+    const requested: string[] = [];
+    const fetch: FetchLike = async (url) => {
+      requested.push(url);
+      throw new Error("no request expected");
+    };
+    await expect(discoverByCns(NAME, "http://scan.example.net", { fetch })).rejects.toThrow(
+      /not an https URL/,
+    );
+    await expect(lookupCnsEntry(NAME, "ftp://scan.example.net", { fetch })).rejects.toThrow(
+      ConsumerError,
+    );
+    await expect(lookupCnsEntry(NAME, "not a url", { fetch })).rejects.toThrow(/not a URL/);
+    expect(requested).toEqual([]);
+  });
+
+  it.each([
+    "http://localhost:5012",
+    "http://127.0.0.1:5012/api/scan",
+    "http://[::1]:5012",
+  ])("is accepted over plain http to loopback (%s)", async (scanUrl) => {
+    const requested: string[] = [];
+    const fetch: FetchLike = async (url) => {
+      requested.push(url);
+      return {
+        status: 200,
+        headers: { get: () => null },
+        text: async () => JSON.stringify(scanEntry()),
+      };
+    };
+    const entry = await lookupCnsEntry(NAME, scanUrl, { fetch });
+    expect(entry.party).toBe(PARTY);
+    expect(requested).toHaveLength(1);
   });
 });
 

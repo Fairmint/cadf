@@ -4,7 +4,13 @@ import { archiveUrl, discoveryUrl } from "../consumer/discovery.js";
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { type DiscoveryDocument, SPEC_VERSION } from "../core/types.js";
-import { type CnsEntry, cnsBindingProblems, cnsLookupUrl, parseCnsEntry } from "../internal/cns.js";
+import {
+  type CnsEntry,
+  cnsBindingProblems,
+  cnsLookupUrl,
+  parseCnsEntry,
+  scanUrlProblem,
+} from "../internal/cns.js";
 import { DISCOVERY_PATH } from "../internal/protocol.js";
 import { compareUtcTimestamps } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
@@ -32,6 +38,11 @@ export async function resolveCns(
   s: Session,
   cns: { name: string; scanUrl: string },
 ): Promise<CnsEntry | null> {
+  const insecure = scanUrlProblem(cns.scanUrl);
+  if (insecure) {
+    s.r.fail("discovery", cns.scanUrl, `CNS ${cns.name}: ${insecure}`);
+    return null;
+  }
   const lookup = cnsLookupUrl(cns.name, cns.scanUrl);
   const got = await s.getJson("discovery", lookup, { numbers: "allow" });
   if (!got) return null;

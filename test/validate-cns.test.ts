@@ -70,6 +70,19 @@ describe("validateFeed from a CNS name", () => {
     expect(failures(r)).toEqual([expect.stringMatching(/expired/)]);
   });
 
+  it("fails a plain http Scan URL to a non-loopback host before any request", async () => {
+    const requested: string[] = [];
+    const http: HttpClient = {
+      async get(url) {
+        requested.push(url);
+        throw new Error("no request expected");
+      },
+    };
+    const r = await validateFeed({ cns: { name: NAME, scanUrl: "http://scan.example.net" }, http });
+    expect(failures(r)).toEqual([expect.stringMatching(/not an https URL/)]);
+    expect(requested).toEqual([]);
+  });
+
   it("takes exactly one of baseUrl and cns", async () => {
     await expect(validateFeed({})).rejects.toThrow(TypeError);
     await expect(

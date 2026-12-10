@@ -5,7 +5,13 @@
  * checks that the discovery document names that party has bound the host to
  * the party. Scan is a public API of an SV: pass the one you trust.
  */
-import { type CnsEntry, cnsBindingProblems, cnsLookupUrl, parseCnsEntry } from "../internal/cns.js";
+import {
+  type CnsEntry,
+  cnsBindingProblems,
+  cnsLookupUrl,
+  parseCnsEntry,
+  scanUrlProblem,
+} from "../internal/cns.js";
 import { type Discovery, discover } from "./discovery.js";
 import { ConsumerError, type FetchOptions, getJson } from "./http.js";
 
@@ -16,12 +22,18 @@ export interface CnsOptions extends FetchOptions {
   now?: Date;
 }
 
-/** The Scan answer for a CNS name; throws `ConsumerError` when there is no usable entry. */
+/**
+ * The Scan answer for a CNS name; throws `ConsumerError` when there is no
+ * usable entry, or before any request when `scanUrl` is not https (plain
+ * http is allowed for a loopback host only).
+ */
 export async function lookupCnsEntry(
   name: string,
   scanUrl: string,
   options?: CnsOptions,
 ): Promise<CnsEntry> {
+  const insecure = scanUrlProblem(scanUrl);
+  if (insecure) throw new ConsumerError(`CNS ${name}: ${insecure}`, scanUrl);
   const url = cnsLookupUrl(name, scanUrl);
   const got = await getJson(url, options, {}, "allow");
   if (!got) throw new ConsumerError(`${url} answered 304 to an unconditional request`, url, 304);
@@ -33,7 +45,9 @@ export async function lookupCnsEntry(
 /**
  * Resolves `name` through Scan, runs `discover` on the entry's `url` and
  * throws unless the discovery document's publisher is the entry's owner.
- * Pass the result's `url` to `followFeed` to follow the feed.
+ * To follow the feed, pass the result's `url` to `followFeed` with
+ * `{ cns: found.cns }`: each sync then reads discovery again and refuses it
+ * unless it is still bound to the entry.
  */
 export async function discoverByCns(
   name: string,

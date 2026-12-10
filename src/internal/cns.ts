@@ -20,6 +20,31 @@ export interface CnsEntry {
   expiresAt?: string;
 }
 
+/**
+ * Why `scanUrl` may not be asked: the entry's owner is what binds the host to
+ * a party, so an answer over plain http could be forged on the way. Plain
+ * http is allowed for a loopback host only (a local Scan in tests or dev).
+ */
+export function scanUrlProblem(scanUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(scanUrl.trim());
+  } catch {
+    return `Scan URL ${scanUrl} is not a URL`;
+  }
+  if (url.protocol === "https:") return null;
+  if (url.protocol === "http:" && isLoopback(url.hostname)) return null;
+  return `Scan URL ${scanUrl} is not an https URL (plain http only for a loopback host)`;
+}
+
+function isLoopback(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "[::1]" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
+
 /** `GET <scanUrl>/v0/ans-entries/by-name/<name>`; a Scan root without `/api/scan` gets it added. */
 export function cnsLookupUrl(name: string, scanUrl: string): string {
   const base = scanUrl.trim().replace(/\/+$/, "");
@@ -67,7 +92,10 @@ export function parseCnsEntry(
  * party only when the publisher it names is the entry's owner (and, when it
  * names a CNS name, this one).
  */
-export function cnsBindingProblems(entry: CnsEntry, document: DiscoveryDocument): string[] {
+export function cnsBindingProblems(
+  entry: Pick<CnsEntry, "name" | "party">,
+  document: DiscoveryDocument,
+): string[] {
   const problems: string[] = [];
   const publisher = document.publisher;
   if (publisher.party_id !== entry.party)

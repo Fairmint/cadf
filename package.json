@@ -97,7 +97,9 @@
     "daml-js",
     "spec",
     "vectors",
-    "examples/publisher-service",
+    "examples/publisher-service/.env.example",
+    "examples/publisher-service/methodology.json",
+    "examples/publisher-service/sources.mjs",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"

@@ -117,6 +117,9 @@ vet it on the publisher's and every observer's participant before upgrading.
 - `cadf validate --cns <name> --scan-url <url>` (and `validateFeed({ cns })`; `baseUrl` is now
   optional, exactly one of the two) starts from a CNS name and adds the owner check to `discovery`.
   When that check fails, no feed of the document records a head in the report (`--state`).
+- `followFeed(found.url, { cns: found.cns })` repeats the owner check on the discovery document
+  each sync reads, before any page. Both CNS paths refuse a Scan URL that is not `https` (plain
+  `http` only for a loopback host) before asking it.
 - SPEC 9.1 names the CNS field (`url` holds the discovery URL) and how a consumer resolves it;
   section 16 now says the host is bound to the party when the consumer starts from a CNS name.
 - docs: how a publisher creates the CNS entry (publishing.md) and how a consumer starts from one

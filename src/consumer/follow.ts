@@ -11,6 +11,7 @@
  *     save(feed.toJSON());
  */
 import type { CadfItem, DiscoveryFeed } from "../core/types.js";
+import { type CnsEntry, cnsBindingProblems } from "../internal/cns.js";
 import type { RecordedHead } from "../validate/log.js";
 import { type Discovery, discover, discoveryUrl, selectFeed } from "./discovery.js";
 import { ConsumerError, type FetchOptions, fetchOf, isJsonObject } from "./http.js";
@@ -49,6 +50,13 @@ export interface FollowOptions
   state?: FollowState | FollowStateV1 | null;
   /** Called at each step, for progress display (`SyncEvent`, plus `discovered`). */
   onEvent?: (event: FollowEvent) => void;
+  /**
+   * The CNS entry the URL came from (`discoverByCns(...).cns`). Each sync then
+   * refuses, before reading any page, a discovery document whose publisher is
+   * not the entry's owner (or that names another CNS name), so the host cannot
+   * swap in another publisher's keys after the first check.
+   */
+  cns?: Pick<CnsEntry, "name" | "party">;
 }
 
 export interface FollowedFeed {
@@ -152,6 +160,11 @@ class Follower implements FollowedFeed {
       ...fetchOptions,
       ...(onEvent ? { fetch: observed(fetchOf(fetchOptions), onEvent) } : {}),
     });
+    if (options.cns) {
+      const problems = cnsBindingProblems(options.cns, discovery.document);
+      if (problems.length > 0)
+        throw new ConsumerError(`CNS ${options.cns.name}: ${problems.join("; ")}`, discovery.url);
+    }
     const feed = selectFeed(discovery, this.feedId ?? undefined);
     onEvent?.({ type: "discovered", discovery, feed });
     const result = await syncFeed({
@@ -201,5 +214,8 @@ class Follower implements FollowedFeed {
 export function followFeed(baseUrl: string, options: FollowOptions = {}): FollowedFeed {
   if (typeof baseUrl !== "string" || baseUrl.trim() === "")
     throw new ConsumerError("followFeed needs the publisher's base URL", String(baseUrl));
+  const cns = options.cns;
+  if (cns !== undefined && (typeof cns?.name !== "string" || typeof cns?.party !== "string"))
+    throw new ConsumerError("followFeed's cns needs the entry's name and party", String(baseUrl));
   return new Follower(baseUrl, options);
 }
