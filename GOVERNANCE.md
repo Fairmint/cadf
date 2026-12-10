@@ -63,8 +63,9 @@ above. The extension key keeps its meaning and stays registered.
 
 A key's kind is `point` (a level at the cutoff) or `flow` (an amount over the item's period), and
 the methodology entry that publishes the key states the same kind (SPEC section 3.3). A flow's name
-SHOULD be a past-participle event (`shares_issued`); the unit goes only in the unit, never in the
-name. A published key never changes meaning: a wrong definition is fixed by a new key and the
+SHOULD be a past-participle event (`shares_issued`); a measurement unit (`bytes`, `cc`, `usd`) goes
+only in the unit, never in a new key's name, and a point that counts things MAY end in `_count`;
+keys registered before this rule (such as `equity/valuation_usd`) keep their names. A published key never changes meaning: a wrong definition is fixed by a new key and the
 retirement of the old one.
 
 Before 1.0 a key MAY be retired in a minor version, with no deprecation period: readers of an older

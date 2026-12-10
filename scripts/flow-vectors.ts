@@ -123,7 +123,29 @@ const V3 = version(
   ),
   "The flow vectors' methodology, with widgets_returned not lagged and equity/shares_issued starting a day earlier.",
 );
-const VERSIONS = [V2, V3];
+/** Lists widgets_in_stock as a flow: a series that changes its kind. */
+const V4 = version(
+  "flow-vectors-0.4",
+  methodology.metrics.map((m) =>
+    m.key === POINT ? entry(POINT, "flow", {}, { series_start: "2027-01-02" }) : m,
+  ),
+  "The flow vectors' methodology, with widgets_in_stock listed as a flow.",
+);
+/** Freezes widgets_shipped, releases widgets_returned quarterly, and counts widgets_scrapped in usd. */
+const V5 = version(
+  "flow-vectors-0.5",
+  methodology.metrics.map((m) =>
+    m.key === SHIPPED
+      ? { ...m, rule: { ...m.rule, freeze: true } }
+      : m.key === RETURNED
+        ? { ...m, rule: { ...m.rule, schedule: "quarter_start" as const } }
+        : m.key === SCRAPPED
+          ? { ...m, unit: "usd" }
+          : m,
+  ),
+  "The flow vectors' methodology, with widgets_shipped frozen, widgets_returned quarterly and widgets_scrapped in usd.",
+);
+const VERSIONS = [V2, V3, V4, V5];
 const methodologyAt = (url: string): Methodology | null =>
   [V1, ...VERSIONS].find((v) => v.url === url)?.methodology ?? null;
 
@@ -412,7 +434,7 @@ const itemCases: {
   },
 ];
 
-/* Series checks (S1 to S8) ------------------------------------------ */
+/* Series checks (S1 to S9) ------------------------------------------ */
 
 interface SeriesDate {
   date: string;
@@ -563,12 +585,14 @@ const seriesCases: {
   },
   {
     name: "valid: a correction keeps the period, and a later hold repeats the corrected value",
+    snapshot_dates: ["2027-01-01", "2027-01-02"],
     archives: [corrected(early), day("2027-01-02", hold(early.item, "2027-01-02"))],
     errors: [],
     warnings: [],
   },
   {
     name: "valid: a hold published before a correction keeps the earlier value",
+    snapshot_dates: ["2027-01-01", "2027-01-02", "2027-01-03"],
     archives: [
       corrected(late),
       day("2027-01-02", hold(s1, "2027-01-02")),
@@ -601,6 +625,7 @@ const seriesCases: {
   },
   {
     name: "S1: the first release does not start at series_start",
+    snapshot_dates: ["2027-01-01", "2027-01-02"],
     archives: [day("2027-01-01"), day("2027-01-02", s2)],
     errors: [
       {
@@ -664,6 +689,7 @@ const seriesCases: {
   },
   {
     name: "S2: a hold that repeats a value never published",
+    snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
     archives: [
       day("2026-12-31"),
       day("2027-01-01", s1),
@@ -679,6 +705,7 @@ const seriesCases: {
   },
   {
     name: "S2: a hold that repeats a correction published after it",
+    snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
     archives: [
       day("2026-12-31"),
       corrected(late),
@@ -694,6 +721,7 @@ const seriesCases: {
   },
   {
     name: "S2: a hold published after a correction repeats the replaced value",
+    snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
     archives: [day("2026-12-31"), corrected(early), day("2027-01-02", hold(s1, "2027-01-02"))],
     errors: [
       {
@@ -704,15 +732,15 @@ const seriesCases: {
     warnings: [],
   },
   {
-    name: "S2: a wrong hold on the day after the first release read",
+    name: "not checked: a hold that differs from the item before it, whose release was not read",
     archives: [day("2027-01-02", s2), day("2027-01-03", hold(s2, "2027-01-03", "999"))],
-    errors: [
+    errors: [],
+    warnings: [
       {
-        subject: name(SHIPPED, "2027-01-03"),
-        message: `held flow ${SHIPPED} does not repeat the latest revision of 2027-01-02T00:00:00Z/2027-01-03T00:00:00Z published before it`,
+        subject: SHIPPED,
+        message: `series ${SHIPPED} not checked between 2027-01-02 and 2027-01-03`,
       },
     ],
-    warnings: [],
   },
   {
     name: "S2: a release with a released_at before the previous release's",
@@ -740,6 +768,7 @@ const seriesCases: {
   },
   {
     name: "S3: a release that does not end at the end of its value date",
+    snapshot_dates: ["2027-01-01", "2027-01-02"],
     archives: [
       day("2027-01-01"),
       day("2027-01-02", rel(RETURNED, "2027-01-02", "2027-01-01", "2027-01-03", "4")),
@@ -754,6 +783,7 @@ const seriesCases: {
   },
   {
     name: "S4: a quarterly flow released on another day",
+    snapshot_dates: ["2027-01-14", "2027-01-15"],
     archives: [
       day("2027-01-14"),
       day("2027-01-15", rel(SCRAPPED, "2027-01-15", "2027-01-01", "2027-01-16", "2")),
@@ -768,6 +798,7 @@ const seriesCases: {
   },
   {
     name: "S4: a frozen flow released",
+    snapshot_dates: ["2026-12-31", "2027-01-01"],
     archives: [
       day("2026-12-31"),
       day("2027-01-01", rel(RECALLED, "2027-01-01", "2027-01-01", "2027-01-02", "1")),
@@ -911,6 +942,201 @@ const seriesCases: {
     ],
     warnings: [],
   },
+  {
+    name: "S8: a correction of the hold a raised lag_days ends at E",
+    archives: [
+      day("2027-01-01"),
+      day("2027-01-02", r1),
+      {
+        date: "2027-01-03",
+        snapshots: [
+          snapshot("2027-01-03", [
+            makeItem({ metric: POINT, date: "2027-01-03", value: "340", version: V2 }),
+            hold(r1, "2027-01-03", undefined, V2),
+          ]),
+          snapshot(
+            "2027-01-03",
+            [
+              makeItem({
+                metric: RETURNED,
+                date: "2027-01-03",
+                revision: 2,
+                value: "2",
+                period: ["2027-01-01", "2027-01-02"],
+                releasedAt: "2027-01-04T12:00:00Z",
+                replaces: name(RETURNED, "2027-01-03"),
+                version: V2,
+              }),
+            ],
+            { revision: 2, recordTime: "2027-01-04T12:00:30Z" },
+          ),
+        ],
+      },
+    ],
+    errors: [
+      {
+        subject: name(RETURNED, "2027-01-03", 2),
+        message: `correction ${name(RETURNED, "2027-01-03", 2)} corrects the held item ${name(RETURNED, "2027-01-03")}`,
+      },
+    ],
+    warnings: [],
+  },
+  {
+    name: "S8: a correction that cites a methodology freezing the metric",
+    snapshot_dates: ["2026-12-31", "2027-01-01"],
+    archives: [
+      day("2026-12-31"),
+      {
+        date: "2027-01-01",
+        snapshots: [
+          snapshot("2027-01-01", [
+            makeItem({ metric: POINT, date: "2027-01-01", value: "340" }),
+            s1,
+          ]),
+          snapshot(
+            "2027-01-01",
+            [
+              makeItem({
+                metric: SHIPPED,
+                date: "2027-01-01",
+                revision: 2,
+                value: "6",
+                period: ["2027-01-01", "2027-01-02"],
+                releasedAt: "2027-01-02T12:00:00Z",
+                replaces: s1.item_id,
+                version: V5,
+              }),
+            ],
+            { revision: 2, recordTime: "2027-01-02T12:00:30Z" },
+          ),
+        ],
+      },
+    ],
+    errors: [
+      {
+        subject: name(SHIPPED, "2027-01-01", 2),
+        message: `correction ${name(SHIPPED, "2027-01-01", 2)} of ${SHIPPED} was published while frozen`,
+      },
+    ],
+    warnings: [],
+  },
+  {
+    name: "S8: a correction on a snapshot the schedule it cites does not release on",
+    snapshot_dates: ["2027-01-01", "2027-01-02"],
+    archives: [
+      day("2027-01-01"),
+      {
+        date: "2027-01-02",
+        snapshots: [
+          snapshot("2027-01-02", [
+            makeItem({ metric: POINT, date: "2027-01-02", value: "340" }),
+            r1,
+          ]),
+          snapshot(
+            "2027-01-02",
+            [
+              makeItem({
+                metric: RETURNED,
+                date: "2027-01-02",
+                revision: 2,
+                value: "2",
+                period: ["2027-01-01", "2027-01-02"],
+                releasedAt: "2027-01-03T12:00:00Z",
+                replaces: r1.item_id,
+                version: V5,
+              }),
+            ],
+            { revision: 2, recordTime: "2027-01-03T12:00:30Z" },
+          ),
+        ],
+      },
+    ],
+    errors: [
+      {
+        subject: name(RETURNED, "2027-01-02", 2),
+        message: `correction ${name(RETURNED, "2027-01-02", 2)} of ${RETURNED} is on 2027-01-02, which its schedule quarter_start does not release on`,
+      },
+    ],
+    warnings: [],
+  },
+  {
+    name: "S9: a new methodology lists a point as a flow",
+    archives: [
+      day("2027-01-01"),
+      only(
+        "2027-01-02",
+        makeItem({
+          metric: POINT,
+          date: "2027-01-02",
+          value: "5",
+          period: ["2027-01-02", "2027-01-03"],
+          version: V4,
+        }),
+      ),
+    ],
+    errors: [
+      {
+        subject: name(POINT, "2027-01-02"),
+        message: `series ${POINT} changed its kind from point to flow`,
+      },
+    ],
+    warnings: [],
+  },
+  {
+    name: "S9: a new methodology changes a series' unit",
+    archives: [
+      day("2027-03-30"),
+      day("2027-03-31", rel(SCRAPPED, "2027-03-31", "2027-01-01", "2027-04-01", "9")),
+      day(
+        "2027-04-01",
+        hold(
+          rel(SCRAPPED, "2027-03-31", "2027-01-01", "2027-04-01", "9"),
+          "2027-04-01",
+          undefined,
+          V5,
+        ),
+      ),
+    ],
+    errors: [
+      {
+        subject: name(SCRAPPED, "2027-04-01"),
+        message: `series ${SCRAPPED} changed its unit from count to usd`,
+      },
+    ],
+    warnings: [],
+  },
+  {
+    name: "not checked: a flow a methodology dropped and listed again, read from inside the gap",
+    snapshot_dates: ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"],
+    archives: [
+      only(
+        "2027-01-03",
+        makeItem({ metric: POINT, date: "2027-01-03", value: "340", version: V2 }),
+      ),
+      day("2027-01-04", rel(ISSUED, "2027-01-04", "2027-01-02", "2027-01-05", "300")),
+    ],
+    errors: [],
+    warnings: [
+      {
+        subject: ISSUED,
+        message: `series ${ISSUED} not checked between 2027-01-01 and 2027-01-04`,
+      },
+    ],
+  },
+  {
+    name: "valid for the series checks: a flow item without a period (I1) is skipped, and the next item is not compared across it",
+    archives: [
+      day("2026-12-31"),
+      day("2027-01-01", s1),
+      day(
+        "2027-01-02",
+        makeItem({ metric: SHIPPED, date: "2027-01-02", value: "7", period: null }),
+      ),
+      day("2027-01-03", s3),
+    ],
+    errors: [],
+    warnings: [],
+  },
 ];
 
 /* Reading flows (SPEC 9.6) ---------------------------------------- */
@@ -1013,7 +1239,7 @@ export function flowVectors(): unknown {
   }
   return {
     description:
-      "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S8 find over consecutive snapshots read, by item id (by series for a missing series and for warnings). Items in `series_checks` may cite a later methodology version of `methodology_versions` instead. `reading_checks`: the items of one flow series a reader holds, the amount per period SPEC 9.6 gives (`periods`), and the sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time not released). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY.",
+      "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S9 find over consecutive snapshots read, by item id (by series for a missing series and for warnings). Items in `series_checks` may cite a later methodology version of `methodology_versions` instead. `reading_checks`: the items of one flow series a reader holds, the amount per period SPEC 9.6 gives (`periods`), and the sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time not released). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY.",
     feed_id: FEED,
     methodology_url: METHODOLOGY_URL,
     methodology,

@@ -19,7 +19,15 @@ import {
   type MethodologyFetch,
 } from "@fairmint/cadf/consumer";
 import { canonicalize } from "@fairmint/cadf/core";
-import { describeMetric, dimensionsLabel, humanizeKey } from "./format";
+import {
+  dateOf,
+  describeMetric,
+  dimensionsLabel,
+  formatDate,
+  heldState,
+  humanizeKey,
+  valueDate,
+} from "./format";
 import { CHECK_NAMES, type ItemRecord } from "./session";
 
 /** A stored record with its typed item, and whether a consumer may use its value. */
@@ -170,12 +178,24 @@ export function buildSeries(
   }
   // A usable flow value is its period's latest revision (the latest
   // `released_at`), as a consumer reads it (SPEC 9.6); otherwise the candidate that `wins`.
+  // Of the items that carry that revision (it, or holds repeating it), the newest
+  // snapshot stands, so the card shows the period as held and its next release.
   const standing = (candidates: readonly Point[]): Point => {
     const usable = candidates.filter((p) => p.effective);
     if (usable.length > 0 && periodKey(usable[0].item) !== null) {
       const chosen = flowPeriods(usable.map((p) => p.item))[0]?.item;
-      const found = usable.find((p) => p.item === chosen);
-      if (found) return found;
+      const same = usable.filter(
+        ({ item }) =>
+          chosen !== undefined &&
+          item.value === chosen.value &&
+          item.release.released_at === chosen.release.released_at &&
+          item.release.value_as_of === chosen.release.value_as_of,
+      );
+      const newest = same.reduce<Point | undefined>(
+        (best, p) => (!best || p.item.as_of > best.item.as_of ? p : best),
+        undefined,
+      );
+      if (newest) return newest;
     }
     return candidates.reduce((held, p) => (wins(p, held, replacesOf) ? p : held));
   };
@@ -217,6 +237,26 @@ export function buildSeries(
   return series
     .map(({ metric: _m, fallbackName: _f, ...s }): Series => s)
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1));
+}
+
+/**
+ * The card's date line for a series' newest usable value, or null when it says
+ * nothing: the value is held (or may be), or it is older than the feed's newest
+ * snapshot `feedLatest` (no longer served, or another unit). A flow always
+ * names its period (SPEC 9.6).
+ */
+export function heldLine(series: Series, feedLatest: string | undefined): string | null {
+  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  if (!latest) return null;
+  const held = heldState(latest).held;
+  const stale = feedLatest !== undefined && dateOf(latest.as_of) < dateOf(feedLatest);
+  if (series.kind === "flow") {
+    const state = held === null ? " · held state unknown" : held ? " · held" : "";
+    return `${valueDate(latest)}${state}${stale ? ` · as of ${formatDate(dateOf(latest.as_of))}` : ""}`;
+  }
+  if (held === null) return "Held state unknown";
+  if (held) return `Held since ${formatDate(latest.release.value_as_of)}`;
+  return stale ? `As of ${formatDate(latest.release.value_as_of)}` : null;
 }
 
 /**

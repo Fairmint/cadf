@@ -72,7 +72,10 @@ export interface FollowedFeed {
    * or `signal` aborts; nothing changes then. Calls run one after another.
    */
   sync(options?: { signal?: AbortSignal }): Promise<SyncResult>;
-  /** The newest verified value of each series (`latestBySeries(items())`). */
+  /**
+   * The newest verified value of each series (`latestBySeries(items())`): for a
+   * flow, its newest period at its latest revision.
+   */
   latest(): CadfItem[];
   /** Every effective item: verified, not conflicted, corrections applied. */
   items(): CadfItem[];

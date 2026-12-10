@@ -334,16 +334,20 @@ async function stepDecide(
     const series = seriesKey(metric);
     const thresholdBy = metric.rule.large_change_holdout?.threshold_by ?? null;
     const previous = await adapters.store.loadPreviousRelease(key.feed_id, series, key.date);
-    if (
-      metric.kind === "flow" &&
-      metric.series_start !== undefined &&
-      previous?.period_start !== undefined &&
-      previous.period_start < `${metric.series_start}T00:00:00Z`
-    ) {
-      // SPEC.md 4.4: a flow's series_start never changes once it is released.
-      throw new PublisherError(
-        `${series}: series_start ${metric.series_start} is after its released period ${previous.period_start}/${previous.period_end}; a released flow keeps its series_start`,
-      );
+    if (metric.kind === "flow" && previous?.period_start !== undefined) {
+      // SPEC.md 4.4: a flow's series_start never changes once it is released,
+      // and its first release started at it.
+      const first = previous.first_period_start;
+      if (first === undefined) {
+        throw new PublisherError(
+          `${series}: the store returned a flow release without its first_period_start`,
+        );
+      }
+      if (first !== `${metric.series_start}T00:00:00Z`) {
+        throw new PublisherError(
+          `${series}: series_start ${metric.series_start} differs from its first released period, which starts ${first}; a released flow keeps its series_start`,
+        );
+      }
     }
     const result = decideMetric({
       metric,
@@ -614,6 +618,18 @@ async function runKey(
   only?: ReadonlySet<string>,
 ): Promise<SnapshotResult> {
   const { store } = ctx.adapters;
+  if (key.revision === 1) {
+    // The rules read the releases before this date; a later date decided
+    // already would leave this one's flow periods overlapping it (SPEC.md 4.4).
+    // A past date changes only through a correction. Checked before opening,
+    // so a refused date leaves nothing behind.
+    const latest = await store.latestDecidedDate(key.feed_id);
+    if (latest !== null && latest > key.date && !(await store.loadSnapshot(key))?.decide) {
+      throw new PublisherError(
+        `snapshot ${key.date}: ${latest} is already decided; a date is decided only after every earlier one, and a past date changes only through a correction`,
+      );
+    }
+  }
   let state = await store.openSnapshot(key, supersedes);
   const save = async <S extends StepName>(step: S, output: StepOutputs[S]): Promise<void> => {
     await store.saveStep(key, step, output);
@@ -673,7 +689,8 @@ async function runKey(
 /**
  * Runs (or resumes) revision 1 of the snapshot for `date`. A late run
  * publishes the missed day: `as_of` is the day described, and the
- * declaration's record time shows when it was made.
+ * declaration's record time shows when it was made. Refused once a later date
+ * is decided: dates are decided oldest first.
  */
 export async function runSnapshot(ctx: PublisherContext, date: string): Promise<SnapshotResult> {
   return runKey(ctx, { feed_id: ctx.methodology.feed_id, date, revision: 1 }, null);

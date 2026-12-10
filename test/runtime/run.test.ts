@@ -827,6 +827,7 @@ describe("feed job over a store without incompleteDates", () => {
       loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
       discardCompute: (k) => inner.discardCompute(k),
+      latestDecidedDate: (f) => inner.latestDecidedDate(f),
       saveStep: (k, s, o) => inner.saveStep(k, s, o),
       ...logMethodsOf(inner),
     };

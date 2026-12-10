@@ -2,7 +2,11 @@
  * VERIFY "Check the release rules" for flows (SPEC 4 and 4.4): each series
  * over consecutive snapshots, as pure functions of the archives read.
  *
- * - S1: a flow series' first release starts at its `series_start`.
+ * - S1: a flow series' first release starts at its `series_start`. A series
+ *   is known to be new only when every snapshot from the feed's first one was
+ *   read; one that first appears later is checked only as far as the read
+ *   snapshots allow, so a series a methodology dropped and listed again is
+ *   never mistaken for a new one.
  * - S2: each next flow item is a hold or a release. A hold keeps the period
  *   and repeats `value`, `value_as_of` and `released_at` of the latest
  *   revision of that period's release recorded at or before it. A release
@@ -17,7 +21,9 @@
  * - S6: a series, point or flow, is in every snapshot after its first, while
  *   the snapshot's methodology lists it.
  * - S7: a flow's `series_start` never changes once it is released.
- * - S8: a flow correction corrects a release, never a hold.
+ * - S8: a flow correction corrects a release, never a hold, and passes the
+ *   release rule of the methodology it cites (not frozen, a release day).
+ * - S9: a series keeps its kind and its unit.
  *
  * Only snapshots that were read are compared. Two read snapshots with an
  * unread one between them are reported as not checked, never as a gap.
@@ -133,7 +139,11 @@ function releaseEnd(entry: MethodologyMetric, date: string): string {
   return `${addDays(date, 1 - lagDays(entry.rule))}T00:00:00Z`;
 }
 
-/** True when the item ends where a release on `date` ends (S3), so it is that period's release. */
+/**
+ * True when the item ends where a release on `date` ends (S3). A hold can end
+ * there too (after a new methodology raised `lag_days`), so this alone never
+ * makes an item a release.
+ */
 function endsAtE(item: HashedItem, date: string, methodology: SeriesInput["methodology"]): boolean {
   const found = entryOf(item, methodology);
   return found !== null && item.period_end === releaseEnd(found.entry, date);
@@ -187,8 +197,9 @@ function holdRuleErrors(
 }
 
 /**
- * S1 to S8 over the archives read, for every series they hold. Items whose
- * period fails the item checks (I1, I2) are left to them.
+ * S1 to S9 over the archives read, for every series they hold. Items whose
+ * period fails the item checks (I1, I2), or disagrees with their kind, are
+ * left to them.
  */
 export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
   const errors: SeriesFinding[] = [];
@@ -232,7 +243,30 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
     return null;
   };
 
+  /** True when the item is a flow item with a period the item checks accept. */
+  const flowWithPeriod = (item: HashedItem): boolean => {
+    const kind =
+      entryOf(item, input.methodology)?.entry.kind ?? (isFlowItem(item) ? "flow" : "point");
+    return kind === "flow" && isFlowItem(item) && validPeriod(item);
+  };
+  /** The read dates in the unbroken run of consecutive snapshots from the feed's first one. */
+  const fromFeedStart = new Set<string>();
+  if (known !== null && read[0] === known[0]) {
+    for (const [i, date] of read.entries()) {
+      const prevDate = read[i - 1];
+      if (i > 0 && (prevDate === undefined || !consecutive(prevDate, date))) break;
+      fromFeedStart.add(date);
+    }
+  }
+  /** The snapshot date before `date`: from the log, else the day before. */
+  const dateBefore = (date: string): string =>
+    (known ? known.filter((d) => d < date).at(-1) : undefined) ?? addDays(date, -1);
+  /** Per series and read date: whether its revision 1 item was found to be a release or a hold. */
+  const classified = new Map<string, Map<string, "release" | "hold">>();
+
   for (const name of [...names].sort()) {
+    const classes = new Map<string, "release" | "hold">();
+    classified.set(name, classes);
     /** The read date of each period's release, by period. */
     const releasedOn = new Map<string, string>();
     /** The series' last flow item in the current run of consecutive read snapshots. */
@@ -247,23 +281,20 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
       const linked = prevDate !== undefined && consecutive(prevDate, date);
       const before = seen;
       if (cur) {
+        if (lastAny) checkKindAndUnit(cur.item, lastAny);
         seen = true;
         lastAny = cur.item;
       }
       if (!linked) {
         last = undefined;
         inRun = cur !== undefined;
-        if (!cur || !isFlowItem(cur.item) || !validPeriod(cur.item)) continue;
-        if (!before && known !== null && known[0] === date) checkFirst(cur, date);
-        else {
-          if (prevDate !== undefined)
-            warnings.push({
-              subject: name,
-              message: `series ${name} not checked between ${prevDate} and ${date}`,
-            });
-          if (endsAtE(cur.item, date, input.methodology))
-            releasedOn.set(periodText(cur.item), date);
-        }
+        if (!cur || !flowWithPeriod(cur.item)) continue;
+        if (!before && fromFeedStart.has(date)) checkFirst(cur, date);
+        else if (prevDate !== undefined)
+          warnings.push({
+            subject: name,
+            message: `series ${name} not checked between ${prevDate} and ${date}`,
+          });
         last = { ...cur, date };
         continue;
       }
@@ -276,23 +307,53 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
           });
         continue;
       }
-      const wasInRun = inRun;
       inRun = true;
-      if (!isFlowItem(cur.item)) continue;
-      if (!validPeriod(cur.item)) {
+      if (!flowWithPeriod(cur.item)) {
         last = undefined;
         continue;
       }
       if (!last) {
-        if (!wasInRun && !before) checkFirst(cur, date);
-        else if (endsAtE(cur.item, date, input.methodology))
-          releasedOn.set(periodText(cur.item), date);
+        // A series not seen before is new when every earlier snapshot was read, or
+        // when the snapshot before lists it (S6: once released, it would be there).
+        // Otherwise a methodology may have dropped it and listed it again (SPEC 4.4).
+        if (!before) {
+          if (
+            fromFeedStart.has(date) ||
+            (prevDate !== undefined && entryIn(methodologyOn(prevDate), cur.item))
+          )
+            checkFirst(cur, date);
+          else if (!startsAtSeriesStart(cur.item))
+            warnings.push({
+              subject: name,
+              message: `series ${name} not checked between ${known?.[0] ?? read[0]} and ${date}`,
+            });
+        }
         last = { ...cur, date };
         continue;
       }
       compared++;
       compare(cur, last, date);
       last = { ...cur, date };
+    }
+
+    function checkKindAndUnit(item: HashedItem, prev: HashedItem): void {
+      const a = entryOf(prev, input.methodology)?.entry.kind;
+      const b = entryOf(item, input.methodology)?.entry.kind;
+      if (a !== undefined && b !== undefined && a !== b)
+        errors.push({
+          subject: item.item_id,
+          message: `series ${name} changed its kind from ${a} to ${b}`,
+        });
+      if (prev.unit !== item.unit)
+        errors.push({
+          subject: item.item_id,
+          message: `series ${name} changed its unit from ${prev.unit} to ${item.unit}`,
+        });
+    }
+
+    function startsAtSeriesStart(item: HashedItem): boolean {
+      const start = entryOf(item, input.methodology)?.entry.series_start;
+      return start !== undefined && item.period_start === `${start}T00:00:00Z`;
     }
 
     function compare(cur: Observed, prev: Observed & { date: string }, date: string): void {
@@ -308,9 +369,10 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
       if (samePeriod(item, p)) checkHold(cur, prev, date);
       else if (item.period_start === p.period_end) release(item, date, p);
       // A wrong period that repeats the last release is a hold that moved; any other is a release.
-      else if (item.release.released_at === p.release.released_at)
+      else if (item.release.released_at === p.release.released_at) {
+        classes.set(date, "hold");
         errors.push({ subject: item.item_id, message: `held flow ${name} changed its period` });
-      else {
+      } else {
         errors.push({
           subject: item.item_id,
           message: `flow ${name} released ${periodText(item)} but the previous period ended ${p.period_end}`,
@@ -320,6 +382,7 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
     }
 
     function release(item: HashedItem, date: string, prev?: HashedItem): void {
+      classes.set(date, "release");
       releasedOn.set(periodText(item), date);
       // Not before: snapshots released in one catch-up run may share a released_at.
       if (prev && compareUtcTimestamps(item.release.released_at, prev.release.released_at) < 0)
@@ -342,6 +405,7 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
     }
 
     function checkHold(cur: Observed, prev: Observed & { date: string }, date: string): void {
+      classes.set(date, "hold");
       const releaseDate = releasedOn.get(periodText(cur.item));
       // The release's archive holds every revision of the period: the release and its corrections.
       const revisions =
@@ -378,18 +442,55 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
     }
   }
 
-  // S8: a correction replaces a release. The release ends at E for its own date; a hold does not.
+  // S8: a correction replaces a release, and passes the release rule it cites.
   for (const date of read) {
     for (const [name, observed] of all.get(date) ?? []) {
       const r1 = first.get(date)?.get(name);
-      const correction = observed.find((o) => o.revision > 1 && isFlowItem(o.item));
-      if (!r1 || !correction || !validPeriod(r1.item)) continue;
-      if (entryOf(r1.item, input.methodology) && !endsAtE(r1.item, date, input.methodology))
-        errors.push({
-          subject: correction.item.item_id,
-          message: `correction ${correction.item.item_id} corrects the held item ${r1.item.item_id}`,
+      const corrections = observed.filter((o) => o.revision > 1 && isFlowItem(o.item));
+      if (!r1 || corrections.length === 0 || !validPeriod(r1.item)) continue;
+      const found = classified.get(name)?.get(date);
+      // Unclassified (the snapshot before was not read): an item that does not
+      // end at E is no release; one that does may still be a hold after a raised lag.
+      const held =
+        found === "hold" ||
+        (found === undefined &&
+          entryOf(r1.item, input.methodology) !== null &&
+          !endsAtE(r1.item, date, input.methodology));
+      if (found === undefined && !held && entryOf(r1.item, input.methodology) !== null)
+        warnings.push({
+          subject: name,
+          message: `series ${name} not checked between ${dateBefore(date)} and ${date}`,
         });
+      for (const correction of corrections) {
+        const id = correction.item.item_id;
+        if (held)
+          errors.push({
+            subject: id,
+            message: `correction ${id} corrects the held item ${r1.item.item_id}`,
+          });
+        const rule = entryOf(correction.item, input.methodology);
+        if (!rule) continue;
+        // Its period is the release's (I5), whose end S3 checked under the release's
+        // methodology; a correction citing a later version may have another lag.
+        if (isFrozen(rule.m, rule.entry))
+          errors.push({
+            subject: id,
+            message: `correction ${id} of ${name} was published while frozen`,
+          });
+        else if (!isReleaseDay(rule.entry.rule.schedule, date))
+          errors.push({
+            subject: id,
+            message: `correction ${id} of ${name} is on ${date}, which its schedule ${rule.entry.rule.schedule} does not release on`,
+          });
+      }
     }
   }
-  return { errors, warnings, compared };
+  const unique = new Set<string>();
+  const dedupedWarnings = warnings.filter((w) => {
+    const k = `${w.subject}\n${w.message}`;
+    if (unique.has(k)) return false;
+    unique.add(k);
+    return true;
+  });
+  return { errors, warnings: dedupedWarnings, compared };
 }

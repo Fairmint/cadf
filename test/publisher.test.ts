@@ -277,6 +277,7 @@ function crashAfter(step: StepName) {
       loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
       discardCompute: (k) => inner.discardCompute(k),
+      latestDecidedDate: (f) => inner.latestDecidedDate(f),
       ...logMethodsOf(inner),
       async saveStep(k, s, o) {
         await inner.saveStep(k, s, o);
@@ -577,6 +578,7 @@ describe("corrections", () => {
       loadSnapshot: (k) => store.loadSnapshot(k),
       loadMetricValue: (f, m, d) => store.loadMetricValue(f, m, d),
       discardCompute: (k) => store.discardCompute(k),
+      latestDecidedDate: (f) => store.latestDecidedDate(f),
       saveStep: (k, s, o) => store.saveStep(k, s, o),
       ...logMethodsOf(store),
       async loadPreviousRelease(f, m, d) {
@@ -841,6 +843,7 @@ describe("overlapping runs", () => {
       loadPreviousRelease: (f, m, d) => env.store.loadPreviousRelease(f, m, d),
       loadMetricValue: (f, m, d) => env.store.loadMetricValue(f, m, d),
       discardCompute: (k) => env.store.discardCompute(k),
+      latestDecidedDate: (f) => env.store.latestDecidedDate(f),
       ...logMethodsOf(env.store),
       async saveStep(k, s, o) {
         if (s === "decide") {
@@ -878,6 +881,7 @@ describe("runThrough over a store without incompleteDates", () => {
         loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
         loadMetricValue: (f, m, d) => inner.loadMetricValue(f, m, d),
         discardCompute: (k) => inner.discardCompute(k),
+        latestDecidedDate: (f) => inner.latestDecidedDate(f),
         saveStep: (k, s, o) => inner.saveStep(k, s, o),
         ...logMethodsOf(inner),
       }),

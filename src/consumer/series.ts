@@ -47,12 +47,32 @@ export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
 
 /**
  * The newest item of each series, in `itemSeriesKey` order. Pass effective items
- * (`store.items()`), so corrections are already applied.
+ * (`store.items()`), so corrections are already applied. A point's is the item
+ * with the newest `as_of`. A flow's is its newest period at the latest
+ * `released_at` (SPEC.md 9.6): a hold published before a correction of its
+ * period has a newer `as_of` but repeats the replaced value. Among items that
+ * carry that same release (the release and its holds), the newest snapshot.
  */
 export function latestBySeries(items: readonly CadfItem[]): CadfItem[] {
   return [...seriesOf(items)]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .flatMap(([, list]) => list.slice(-1));
+    .flatMap(([, list]) => {
+      const newest = list.at(-1);
+      if (newest?.period_start === undefined || newest.period_end === undefined) {
+        return newest ? [newest] : [];
+      }
+      const flows = list.filter((i) => i.period_start !== undefined && i.period_end !== undefined);
+      const chosen = flowPeriods(flows).at(-1)?.item ?? newest;
+      const same = flows.filter(
+        (i) =>
+          i.period_start === chosen.period_start &&
+          i.period_end === chosen.period_end &&
+          i.value === chosen.value &&
+          i.release.released_at === chosen.release.released_at &&
+          i.release.value_as_of === chosen.release.value_as_of,
+      );
+      return [same.at(-1) ?? chosen];
+    });
 }
 
 /** A flow's amount over one period (SPEC.md 9.6). */

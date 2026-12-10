@@ -16,9 +16,11 @@ To register, open a pull request that adds `extensions/<dns-name>/README.md` wit
   an amount over the item's period. The registry is informative: a validator reads the kind from the
   methodology, which the item's hash fixes.
 - **Naming.** A flow's name SHOULD be a past-participle event (`widgets_shipped`,
-  `shares_issued`), and a point's SHOULD name what is counted or measured (`widgets_count`). The
-  unit goes only in **Unit**, never in the name (`traffic_consumed` in `bytes`, not
-  `traffic_bytes`).
+  `shares_issued`), and a point's SHOULD name what is counted or measured. A measurement unit
+  (`bytes`, `cc`, `usd`, ...) goes only in **Unit**, never in a new key's name (`traffic_consumed`
+  in `bytes`, not `traffic_bytes`); a point that counts things MAY end in `_count`
+  (`widgets_count`). Keys registered before this rule, such as `equity/valuation_usd`, keep their
+  names: a registered key never changes.
 - **Definition** says what is counted and, for a flow, which event places it in a period. A flow
   whose source sees the period edges only approximately states its edge rule, measured so adjacent
   periods add up.
@@ -36,9 +38,9 @@ retired at the sunset. A retired key is never used again, with any meaning.
 A retired key moves from the active table to a **Retired keys** table in the same file, which keeps
 its registration as it was:
 
-| Key | Unit | Kind (as registered) | Definition (as registered) | Retired in | Replaced by | Reason |
-| --- | --- | --- | --- | --- | --- | --- |
-| `example.com/widgets_shipped_count` | `count` | point | Widgets shipped on the snapshot's day | spec 0.3 / cadf 0.11.0 | `example.com/widgets_shipped` | Registered as a point but measured one day's activity |
+| Key | Unit | Kind (as registered) | Dimensions (as registered) | Definition (as registered) | Retired in | Replaced by | Reason |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `example.com/widgets_shipped_count` | `count` | point | none | Widgets shipped on the snapshot's day | spec 0.3 / cadf 0.11.0 | `example.com/widgets_shipped` | Registered as a point but measured one day's activity |
 
 **Replaced by** names an active key, or says `none`.
 

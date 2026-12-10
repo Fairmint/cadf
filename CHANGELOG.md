@@ -37,7 +37,8 @@ or a flow, and a flow's period follows one rule that anyone can check.
   that cannot compute the period yet delays the snapshot. A hold repeats the latest revision of
   its period recorded on the ledger before it. A flow correction corrects a release, never a hold,
   and is released after the item it replaces. A series stays in every snapshot while its
-  methodology lists it.
+  methodology lists it, and keeps its kind and unit across methodology versions (a new kind or
+  unit is a new key).
 - Schemas: `period_start` and `period_end` must be UTC midnights (`$defs/periodBoundary`).
   Schema ids moved to `https://fairmint.github.io/cadf/schema/0.3/`.
 - Types: `SPEC_VERSION` is `"0.3"`, `METHODOLOGY_FORMAT` is `"0.2"`, `MethodologyMetric.kind` is
@@ -63,14 +64,19 @@ or a flow, and a flow's period follows one rule that anyone can check.
   `value_as_of` and `released_at`. `min_contributors` on a flow counts contributors with a
   non-zero amount in the period. A flow correction recomputes the period of the item it replaces;
   correcting a held flow item is refused. A methodology that moves a released flow's
-  `series_start` later is refused at the decide step.
+  `series_start`, earlier or later, is refused at the decide step. A gated flow whose source
+  returns no per-contributor values is not held: deciding it throws, so the snapshot waits. A
+  date is no longer decided after a later one (a run, a backfill or a lowered `feedStart`): the
+  run refuses it, since its flow periods would overlap the later one's.
   `previewNextReleases` and `previewNextRelease` cover points only.
 - Types: `ComputeRequest`, `Period`, `SourceParams` (now in `types`), `DayAmount`;
   `MetricValue.period_start`, `PreviousRelease.period_start`/`period_end` and
   `MetricDecision.period_start`/`period_end`. A `Store` must return the period of a flow's
-  previous release from `loadPreviousRelease`, and count a correction (revision 2 or later)
+  previous release from `loadPreviousRelease`, with `first_period_start` (its first released
+  period's start), and count a correction (revision 2 or later)
   only once its anchor step is saved: a hold decided while a correction is decided but not yet
   anchored then repeats the revision before it, as the validator expects (`MemoryStore` does).
+  A `Store` must also implement `latestDecidedDate(feedId)`.
   `lagDays` moved to the rules' date helpers (same
   export).
 - `checkMethodology` names the flow rules in words (a flow without `series_start`, or with
@@ -85,24 +91,29 @@ or a flow, and a flow's period follows one rule that anyone can check.
   `item.period`, and the consumer's `verifyItem` gains `checks.period`, a failure that is not
   retried. I5 is `correctionPeriodErrors`, run in `snapshotCorrectionErrors`; it also requires a
   flow correction to be released after the item it replaces. The new `flowSeriesProblems` (S1 to
-  S8) checks each series over the consecutive snapshots read, as the new check `series`: first
+  S9) checks each series over the consecutive snapshots read, as the new check `series`: first
   release, holds that repeat the latest revision recorded before them, contiguous releases, the
   release end and day, holds only for a reason the rule allows, a series missing from a snapshot
-  (points too), an unchanged `series_start`, and corrections of releases only. A series with an
+  (points too), an unchanged `series_start`, corrections of releases only that pass the release rule they cite,
+  and an unchanged kind and unit. A series is taken as new only when every earlier snapshot was
+  read or the snapshot before lists it, and an item is a release only when compared with the
+  item before it, never because it ends at E (a hold can, after a raised `lag_days`). A series with an
   unread snapshot in between is a warning (`series <series> not checked between <d1> and <d2>`),
   never a gap, and the check passes only when it compared a pair and left nothing unchecked
   (`SeriesProblems.compared`). The profile check's text for
   a point with a period is now `<key> is a point and must not carry a period`.
 - Vectors: `vectors/flows.json` holds methodologies, items and series of snapshots, valid and
   invalid, across methodology versions, each with the exact problems VERIFY's M1 to M3, I1 to
-  I5 and S1 to S8 report, and `reading_checks`: the amount a reader takes per period and over
+  I5 and S1 to S9 report, and `reading_checks`: the amount a reader takes per period and over
   ranges (SPEC 9.6).
 - Consumer: `flowPeriods(items)` reads one flow series as one amount per distinct period, oldest
   first: the period's item with the latest `release.released_at` stands (SPEC 9.6), which is its
   latest revision the reader holds, directly or through a hold, so a held period counts once.
   `sumFlow(items, from, to)` adds the periods in `[from, to)` and throws on a range off the grid,
   one that splits a period (or names a day that does not exist), overlapping periods, or time no released period covers. Both are
-  exported from the package root and `/consumer` with the type `FlowPeriod`.
+  exported from the package root and `/consumer` with the type `FlowPeriod`. `latestBySeries`
+  (and `FeedFollower.latest()`) gives a flow's newest period at its latest `released_at`, not
+  the item with the newest `as_of`, so a hold published before a correction no longer wins.
 - Server: every Atom `entry/updated` is the item's `as_of` (a flow's was its `period_end`). A
   flow's `entry/summary` states only its period, such as `for 9 Dec 2026 (UTC)` or
   `for 1 Oct – 31 Dec 2026 (UTC)`, and never claims the value is held.

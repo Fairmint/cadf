@@ -152,6 +152,11 @@ hash fixes it. For a profile key it MUST equal the kind the profile declares
 repository) also lists a kind for each key; it is informative, and a
 validator reads the kind from the methodology.
 
+A series keeps its kind and its unit: every methodology version of a feed
+that lists a metric key (with the same dimensions) MUST give it the kind and
+unit the earlier versions gave it. A different kind or unit is a new key, and
+the old key is retired. A validator checks it across consecutive snapshots.
+
 - A **point** is a level at the snapshot's cutoff, such as the holders of
   record at the end of the day. A point item MUST NOT carry `period_start`
   or `period_end`. Points are never added: the sum of two days' points
@@ -890,7 +895,8 @@ An entry MUST also satisfy these rules, which a validator checks:
 - A `large_change_holdout`'s `threshold_by` names a point of the same
   methodology.
 - A later methodology version keeps a released flow's `series_start`
-  (section 4.4); a validator checks it across consecutive snapshots.
+  (section 4.4), and every series' kind and unit (section 3.3); a validator
+  checks both across consecutive snapshots.
 
 A flow whose source measures period boundaries only approximately MUST state
 its edge rule in `description` (section 3.3). No public data shows whether

@@ -24,7 +24,7 @@ import {
   shorten,
   valueDate,
 } from "../src/lib/format";
-import { buildSeries, flowBars, zeroBasedDomain } from "../src/lib/series";
+import { buildSeries, flowBars, heldLine, zeroBasedDomain } from "../src/lib/series";
 import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
@@ -449,7 +449,12 @@ function flowRecord(
     period_start: `${start}T00:00:00Z`,
     period_end: `${end}T00:00:00Z`,
     value,
-    release: { ...base.release, value_as_of: start, released_at: releasedAt },
+    // SPEC 3.3: a flow's value_as_of is the last day its period covers.
+    release: {
+      ...base.release,
+      value_as_of: new Date(Date.parse(`${end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10),
+      released_at: releasedAt,
+    },
   };
   return {
     key: it.item_id,
@@ -464,7 +469,7 @@ describe("flows (SPEC 9.6)", () => {
   const ids = (records: ItemRecord[]) => new Set(records.map((r) => canonicalize(r.raw)));
   const methodologies = new Map<string, MethodologyFetch>();
 
-  it("give one point per distinct period, the release standing for its holds", () => {
+  it("give one point per distinct period, the newest hold standing for its release", () => {
     const records = [
       flowRecord("2026-12-01", "2026-12-01", "2026-12-02", "3"),
       flowRecord("2026-12-04", "2026-12-02", "2026-12-05", "9"),
@@ -475,11 +480,28 @@ describe("flows (SPEC 9.6)", () => {
     expect(series?.kind).toBe("flow");
     expect(series?.points.map((p) => [p.item.period_start, p.item.as_of, p.item.value])).toEqual([
       ["2026-12-01T00:00:00Z", "2026-12-01T23:59:59Z", "3"],
-      ["2026-12-02T00:00:00Z", "2026-12-04T23:59:59Z", "9"],
+      ["2026-12-02T00:00:00Z", "2026-12-06T23:59:59Z", "9"],
     ]);
     expect(
       buildSeries([record({ as_of: "2026-12-01T23:59:59Z" })], new Set(), methodologies)[0]?.kind,
     ).toBe("point");
+  });
+
+  it("say a flow is held, and that it is missing from the newest snapshot", () => {
+    const records = [
+      flowRecord("2026-12-04", "2026-12-02", "2026-12-05", "9"),
+      flowRecord("2026-12-05", "2026-12-02", "2026-12-05", "9"),
+      flowRecord("2026-12-06", "2026-12-02", "2026-12-05", "9"),
+    ];
+    const [series] = buildSeries(records, ids(records), methodologies);
+    if (!series) throw new Error("no series");
+    expect(heldLine(series, "2026-12-06T23:59:59Z")).toBe("Dec 2 – Dec 4, 2026 · held");
+    expect(heldLine(series, "2026-12-08T23:59:59Z")).toBe(
+      "Dec 2 – Dec 4, 2026 · held · as of Dec 6, 2026",
+    );
+    const released = buildSeries(records.slice(0, 1), ids(records), methodologies)[0];
+    if (!released) throw new Error("no series");
+    expect(heldLine(released, "2026-12-04T23:59:59Z")).toBe("Dec 2 – Dec 4, 2026");
   });
 
   it("take the latest revision over a hold published before the correction", () => {

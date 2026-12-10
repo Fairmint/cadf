@@ -3,7 +3,7 @@
  * revision held (latest `released_at`), and sums over distinct periods only.
  */
 import { describe, expect, it } from "vitest";
-import { type CadfItem, flowPeriods, sumFlow } from "../../src/consumer/index.js";
+import { type CadfItem, flowPeriods, latestBySeries, sumFlow } from "../../src/consumer/index.js";
 import { example } from "./publisher.js";
 
 const BASE = example("item-flow.json") as unknown as CadfItem;
@@ -34,6 +34,26 @@ function flow(
     ...(revision > 1 ? { replaces: revision === 2 ? id : `${id}:r${revision - 1}` } : {}),
   };
 }
+
+describe("latestBySeries on a flow", () => {
+  it("takes the newest period's latest revision, not a hold published before its correction", () => {
+    const items = [
+      flow("2027-01-01", "2027-01-01", "2027-01-02", "3"),
+      flow("2027-01-02", "2027-01-01", "2027-01-02", "3"),
+      flow("2027-01-01", "2027-01-01", "2027-01-02", "4", 2, "2027-01-02T12:00:00Z"),
+    ];
+    expect(latestBySeries(items).map((i) => i.value)).toEqual(["4"]);
+  });
+
+  it("takes the newest snapshot that carries the newest period's release", () => {
+    const items = [
+      flow("2027-01-01", "2027-01-01", "2027-01-02", "3"),
+      flow("2027-01-02", "2027-01-02", "2027-01-03", "5"),
+      flow("2027-01-03", "2027-01-02", "2027-01-03", "5"),
+    ];
+    expect(latestBySeries(items).map((i) => i.item_id)).toEqual([`${ID}:2027-01-03`]);
+  });
+});
 
 describe("flowPeriods", () => {
   it("counts a held period once, oldest period first", () => {

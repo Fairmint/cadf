@@ -246,6 +246,14 @@ export class MemoryStore implements Store {
       );
   }
 
+  async latestDecidedDate(feedId: string): Promise<string | null> {
+    return (
+      this.sorted(feedId)
+        .filter((s) => s.decide !== undefined)
+        .at(-1)?.key.date ?? null
+    );
+  }
+
   async loadPreviousRelease(
     feedId: string,
     metricKey: string,
@@ -258,8 +266,7 @@ export class MemoryStore implements Store {
       if (s.key.revision > 1 && !s.anchor) continue;
       byDate.set(s.key.date, [...(byDate.get(s.key.date) ?? []), { decide: s.decide }]);
     }
-    const dates = [...byDate.entries()].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));
-    for (const [date, revisions] of dates) {
+    const effective = (date: string, revisions: { decide: DecideOutput }[]) => {
       // Effective decision: the latest revision that decided this series.
       let found: PreviousRelease | null = null;
       for (const { decide } of revisions) {
@@ -284,9 +291,16 @@ export class MemoryStore implements Store {
           ...(item.period_end !== undefined ? { period_end: item.period_end } : {}),
         };
       }
-      if (found) return found;
-    }
-    return null;
+      return found;
+    };
+    const releases = [...byDate.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([date, revisions]) => effective(date, revisions))
+      .filter((r): r is PreviousRelease => r !== null);
+    const latest = releases.at(-1);
+    if (!latest) return null;
+    const first = releases[0]?.period_start;
+    return first === undefined ? latest : { ...latest, first_period_start: first };
   }
 
   async loadMetricValue(

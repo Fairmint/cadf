@@ -2,7 +2,7 @@
  * The extension registry (`extensions/<dns-name>/README.md`, SPEC 3.2): every
  * registered key is a well-formed extension key under its own directory's DNS
  * name, listed once, with a unit and a kind (SPEC 3.3) the table's header
- * promises. A retired key (`## Retired keys`) is never active again, and names
+ * promises. A retired key keeps its registration: unit, kind, dimensions and definition. A retired key (`## Retired keys`) is never active again, and names
  * the active key that replaces it, or `none`.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -17,6 +17,7 @@ const RETIRED_HEADER = [
   "Key",
   "Unit",
   "Kind (as registered)",
+  "Dimensions (as registered)",
   "Definition (as registered)",
   "Retired in",
   "Replaced by",
@@ -93,9 +94,19 @@ describe("extensions registry", () => {
     it("keeps each retired key's registration, and names an active replacement or none", () => {
       if (retired.length === 0) return;
       expect(retiredHeader).toEqual(RETIRED_HEADER);
-      for (const [key, unit, kind, definition, retiredIn, replacedBy, reason] of retired) {
+      for (const [
+        key,
+        unit,
+        kind,
+        dimensions,
+        definition,
+        retiredIn,
+        replacedBy,
+        reason,
+      ] of retired) {
         expect(unit, key).toMatch(/^`[a-z_]+`$/);
         expect(["point", "flow"], key).toContain(kind);
+        expect(dimensions, key).toBeTruthy();
         expect(definition, key).toBeTruthy();
         expect(retiredIn, key).toMatch(/^spec \d+\.\d+ \/ cadf \d+\.\d+\.\d+$/);
         expect(reason, key).toBeTruthy();

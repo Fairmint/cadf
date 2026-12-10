@@ -193,6 +193,13 @@ the change replaced (see [History log](#history-log)). As a last guard, the publ
 decision and computed values name different methodologies, which only overlapping runs produce,
 before anything is anchored.
 
+A store's `loadPreviousRelease` returns, for a flow, its first released period's start
+(`first_period_start`): the publisher refuses a methodology that moves a released flow's
+`series_start`. Its `latestDecidedDate(feedId)` names the latest decided date: a date is decided
+only after every earlier one, so lowering `feedStart` below a decided date makes the run refuse
+the earlier dates (their flow periods would overlap). A past date changes only through a
+correction.
+
 A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
 example as one indexed query on the step each snapshot reached. With it, a run reads only the days
 that are not complete (and the preview days) instead of every day since the feed's start.

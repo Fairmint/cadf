@@ -449,6 +449,12 @@ export interface PreviousRelease {
   /** A flow's released period; absent on a point. */
   period_start?: string;
   period_end?: string;
+  /**
+   * A flow's first released period's `period_start`, which is its
+   * `series_start` (SPEC.md 4.4); absent on a point. Required on a flow: the
+   * publisher refuses a methodology whose `series_start` differs from it.
+   */
+  first_period_start?: string;
 }
 
 /**
@@ -486,6 +492,13 @@ export interface Store {
     metricKey: string,
     beforeDate: string,
   ): Promise<PreviousRelease | null>;
+  /**
+   * The latest snapshot date of the feed with a saved decide step (any
+   * revision), or null. A new date is decided only after every earlier one:
+   * the release rules read the releases before it, so deciding an older date
+   * after a later one would, for a flow, overlap the later period.
+   */
+  latestDecidedDate(feedId: string): Promise<string | null>;
   /**
    * Drops the saved compute step of a snapshot whose decide step is not saved,
    * returning it to `open`, so it can be computed again: a correction refused

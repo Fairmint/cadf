@@ -453,9 +453,11 @@ function decideFlow(input: RuleInput): RuleResult {
 
   if (rule.min_contributors !== null) {
     if (!value.contributions) {
-      return hold("rule needs per-contributor values and the source returned none", [
-        "rule_input_missing",
-      ]);
+      // SPEC 4.4: a flow is held only when its gate failed; an unevaluated gate
+      // did not, so the snapshot waits until the amount can be decided.
+      throw new Error(
+        `${series} is a flow with min_contributors and the source returned no per-contributor values; it cannot be held for that`,
+      );
     }
     const seen = new Set<string>();
     let active = 0;

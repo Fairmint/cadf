@@ -116,7 +116,8 @@ and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.m
 
 A **series** is one asset's metric with one set of dimensions in one unit, where the asset is its
 `id_scheme` and `id` together: `itemSeriesKey(item)` returns that identity, `seriesOf(items)` groups items by it (oldest first), and `latestBySeries(items)` keeps
-the newest of each. A repeated value with an unchanged `value_as_of` means "not released since"
+the newest of each: a point's newest `as_of`, a flow's newest period at its latest revision
+([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). A repeated value with an unchanged `value_as_of` means "not released since"
 ([SPEC 4.2](../spec/SPEC.md#42-held-values)), never "no activity".
 
 ### Points and flows

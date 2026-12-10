@@ -94,8 +94,10 @@ ask for, is a good candidate for a profile key; the extension key keeps its mean
 
 For every key, profile or extension: the kind is `point` (a level at the cutoff) or `flow` (an
 amount over the item's period), and the methodology entry that publishes the key states the same
-kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); the unit goes
-only in the unit, never in the name. Before 1.0 a key MAY be retired in a minor version; from 1.0
+kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
+unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
+counts things MAY end in `_count`; keys registered before this rule (such as
+`equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired in a minor version; from 1.0
 it is deprecated first, with a sunset date, and retired at the sunset. A retired key moves to a
 **Retired keys** table ([format](extensions/README.md#retired-keys)) and is never used again.
 

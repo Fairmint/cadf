@@ -698,7 +698,7 @@ when it has any, and `<s>/<e>` is the item's period:
 
 | Check | What must hold in the published items |
 | --- | --- |
-| S1, series start | An item whose series is absent from the snapshot before it and from every earlier snapshot read, or that is in the feed's first snapshot, is the series' first release. Its `period_start` is its `series_start` at `T00:00:00Z`: `flow <series> first released <s>/<e>, not from its series_start <d>` |
+| S1, series start | An item is the series' first release when it is in the feed's first snapshot, when its series is absent from every earlier snapshot of the feed (known only when every snapshot since the feed's first one, which the log lists, was read), or when its series is absent from the consecutive snapshot before it although that snapshot's methodology lists it (S6: a released series would be there). Its `period_start` is its `series_start` at `T00:00:00Z`: `flow <series> first released <s>/<e>, not from its series_start <d>`. A series that first appears otherwise may be one a methodology dropped and listed again, whose next release starts at P, not at `series_start`: when its `period_start` is not its `series_start`, it is not checked (below) |
 | S2, hold | An item with the previous item's period is a hold. Of that period's release and its corrections (all in the archive of the release's date), take the one whose declaration's `record_time` is the latest not after the hold's own. The hold repeats its `value`, `release.value_as_of` and `release.released_at`. So a hold published before a correction keeps the earlier value, and one published after it repeats the corrected value. Otherwise: `held flow <series> does not repeat the latest revision of <s>/<e> published before it` |
 | S2, release | An item with another period is a release and starts at the previous item's `period_end`, with no gap and no overlap. When it does not, and it repeats the previous item's `release.released_at`, it is a hold that moved: `held flow <series> changed its period`; otherwise: `flow <series> released <s>/<e> but the previous period ended <p>`. Its `release.released_at` is not before the previous item's: `flow <series> released <s>/<e> at <t>, before the previous release at <p>` |
 | S3, release end | A release's `period_end` is E for its snapshot under its methodology: the start of the day after the value date, which is the snapshot date minus `lag_days`: `flow <series> released <s>/<e> on <d>, but its rule ends that period at <E>` |
@@ -706,7 +706,8 @@ when it has any, and `<s>/<e>` is the item's period:
 | S5, hold reason | A hold is on a snapshot its rule does not release a new period on: the schedule does not release, the metric is frozen, the rule has a `min_contributors` gate, or E is not after the hold's `period_end` (for example after a new methodology raised `lag_days`). Otherwise: `flow <series> held <s>/<e> on <d>, but its rule releases a period ending <E> on that snapshot` |
 | S6, presence | A series, point or flow, that is in a snapshot is in the next one too, unless that snapshot's methodology no longer lists it: `series <series> is missing from the snapshot of <d>`. The next item is then compared with the series' last item read, so a gap behind a missing item is reported too |
 | S7, series start kept | Two consecutive items of a flow cite methodology entries with the same `series_start`: `flow <series> changed its series_start from <a> to <b>` |
-| S8, corrections | A flow correction corrects a release: the revision 1 item of its date ends at E for that date under its methodology. Otherwise: `correction <id> corrects the held item <replaced>` |
+| S8, corrections | A flow correction corrects a release: the revision 1 item of its date is a release by S2 (its period differs from the series' item in the consecutive snapshot before it) or the series' first release (S1). Ending at E does not make an item a release: after a new methodology raised `lag_days`, a hold can end at E. Otherwise: `correction <id> corrects the held item <replaced>`. When the snapshot before was not read, an item that does not end at E is a hold; one that does is not checked (below). A correction also passes the release rule of the methodology entry it cites: not frozen, `correction <id> of <series> was published while frozen`; on a snapshot its schedule releases on, `correction <id> of <series> is on <d>, which its schedule <s> does not release on`. Its period is the release's (I5), whose end S3 checks |
+| S9, kind and unit kept | A series keeps its kind and its unit across methodology versions: a different kind or unit is a new key (SPEC section 3.3). Each item is compared with the series' last item read, of either kind: `series <series> changed its kind from <a> to <b>`; `series <series> changed its unit from <a> to <b>` |
 | Correction | A correction keeps the period of the item it replaces ([Check an item](#check-an-item), step 8, I5) |
 | Rule parts | The methodology sets none of `round_down`, `never_decrease`, `large_change_holdout` and `max_share` on a flow ([Check an item](#check-an-item), step 7, M2) |
 
@@ -716,9 +717,11 @@ log lists every snapshot of a feed with a log; without one, only snapshots of
 adjacent days are known to be consecutive. A validator that did not read a
 snapshot between two it read reports the series as not checked between them,
 never as a gap or a failure. S2 needs the archive of the period's release,
-which holds every revision of it. The release's date is known when a release
-was seen in the run of consecutive snapshots read, or when an item ends at
-E for its own date (S3). Without that archive, a hold is compared only with
+which holds every revision of it. The release's date is known when the release
+was seen in the run of consecutive snapshots read: compared with the item
+before it (S2), or found to be the series' first release (S1). An item that
+merely ends at E for its own date may be a hold, so it does not tell the
+release's date. Without that archive, a hold is compared only with
 the previous item: when it repeats it, nothing is reported; when it does
 not, a correction may be in an archive not read, and it is reported as not
 checked. The reference validator reports the warning

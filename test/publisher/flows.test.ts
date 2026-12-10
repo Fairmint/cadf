@@ -510,8 +510,10 @@ describe("publishing a flow", () => {
         },
       ]);
     }
+    // Every snapshot of the feed is read, as its log would list them.
     const found = flowSeriesProblems({
       archives,
+      snapshotDates: [...archives.keys()],
       methodology: () => env.ctx.methodology,
     });
     expect({ errors: found.errors, warnings: found.warnings }).toEqual({
@@ -520,13 +522,25 @@ describe("publishing a flow", () => {
     });
   });
 
-  it("refuses a methodology that moves a released flow's series_start later", async () => {
-    const env = makeEnv(methodologyOf());
-    await runDays(env, "2027-03-01", "2027-03-02");
-    env.ctx.methodology = methodologyOf({}, { name: "widgets-0.2", seriesStart: "2027-03-05" });
-    await expect(runDays(env, "2027-03-03", "2027-03-03")).rejects.toThrow(
-      `${FLOW}: series_start 2027-03-05 is after its released period 2027-03-02T00:00:00Z/2027-03-03T00:00:00Z; a released flow keeps its series_start`,
+  it("refuses a methodology that moves a released flow's series_start, earlier or later", async () => {
+    for (const seriesStart of ["2027-03-05", "2027-03-02", "2027-02-01"]) {
+      const env = makeEnv(methodologyOf());
+      await runDays(env, "2027-03-01", "2027-03-02");
+      env.ctx.methodology = methodologyOf({}, { name: "widgets-0.2", seriesStart });
+      await expect(runDays(env, "2027-03-03", "2027-03-03")).rejects.toThrow(
+        `${FLOW}: series_start ${seriesStart} differs from its first released period, which starts 2027-03-01T00:00:00Z; a released flow keeps its series_start`,
+      );
+    }
+  });
+
+  it("refuses to decide a date before one already decided, so periods never overlap", async () => {
+    const env = makeEnv(methodologyOf(), "2027-03-03");
+    await runDays(env, "2027-03-03", "2027-03-03");
+    expect(flowItems(env).map(periodOf)).toEqual(["2027-03-01/2027-03-04"]);
+    await expect(runSnapshot(env.ctx, "2027-03-02")).rejects.toThrow(
+      "snapshot 2027-03-02: 2027-03-03 is already decided; a date is decided only after every earlier one, and a past date changes only through a correction",
     );
+    expect(env.store.list(FEED).some((s) => s.key.date === "2027-03-02")).toBe(false);
   });
 
   it("refuses to correct a held flow item", async () => {
@@ -663,6 +677,34 @@ describe("the flow rules in the engine", () => {
         previous: null,
       }),
     ).toThrow(`the true value of flow ${FLOW} has no period_start`);
+  });
+
+  it("refuses to decide a gated flow whose source gave no contributions, rather than hold it", () => {
+    const gated = { ...metric, rule: { ...metric.rule, min_contributors: "2" } };
+    const value = {
+      metric_key: FLOW,
+      cutoff: "2027-03-06T00:00:00Z",
+      period_start: "2027-03-05T00:00:00Z",
+      value: "7",
+      input_hashes: [],
+    };
+    expect(() => decideMetric({ ...base, metric: gated, value, previous: null })).toThrow(
+      `${FLOW} is a flow with min_contributors and the source returned no per-contributor values; it cannot be held for that`,
+    );
+    const released = decideMetric({
+      ...base,
+      metric: gated,
+      value: {
+        ...value,
+        contributions: ["a", "b"].map((id) => ({
+          contributor_id: id,
+          value: "1",
+          disclosure: null,
+        })),
+      },
+      previous: null,
+    });
+    expect(released.decision.action).toBe("release");
   });
 });
 
