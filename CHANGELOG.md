@@ -25,7 +25,7 @@ contains:
 - The Canton anchor: the Daml package `cadf-declaration` 0.5.0, package id
   `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090`, which publishers and every
   observer's participant vet ([`daml/README.md`](daml/README.md)), and its Daml JS bindings
-  (`@fairmint/cadf/daml-js`). Declarations created under the earlier vetted releases 0.1.0, 0.2.0
-  and 0.4.0 are still on the ledger: the validator (`DECLARATION_RELEASES`,
-  `KNOWN_DECLARATION_PACKAGES`) and the bindings recognize their package ids, and
-  `CADF_CHECK_PACKAGES` lists 0.2.0, 0.4.0 and 0.5.0.
+  (`@fairmint/cadf/daml-js`).
+
+It recognises only that package: a validator, checker or daml-js lookup that named an earlier
+`cadf-declaration` package id moves to 0.5.0.

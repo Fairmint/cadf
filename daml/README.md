@@ -140,16 +140,11 @@ CI rebuilds the DAR on every push and fails unless its SHA-256 and package id ar
 
 | Version | File | SHA-256 | Package id |
 | --- | --- | --- | --- |
-| 0.1.0 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
-| 0.2.0 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
-| 0.4.0 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
 | 0.5.0 | `cadf-declaration-0.5.0.dar` | `24081cd064ee7ae0d2d8c04b743e474e2e1548120d64442a8f2d7630969b5f97` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
 
-0.5.0 is the release publishers vet, create with and pin as their package selection preference.
-0.1.0, 0.2.0 and 0.4.0 are listed because declarations created under them can still be on the
-ledger, and checks exercise them through 0.5.0. The validator recognizes every release here by its
-package id (`DECLARATION_RELEASES`, `src/internal/protocol.ts`), and `bun run daml-js` refuses a
-build that is not listed and registers the template in `daml-js/` under every package id here.
+The validator recognizes the release by this package id (`DECLARATION_RELEASES`,
+`src/internal/protocol.ts`), and `bun run daml-js` refuses a build that is not listed here. It is
+the release publishers vet, create with and pin as their package selection preference.
 
 A tag `daml-v<version>` attaches the DAR and a `SHA256SUMS` file to the GitHub release
 ([`../.github/workflows/daml.yml`](../.github/workflows/daml.yml)).

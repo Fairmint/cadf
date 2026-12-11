@@ -131,7 +131,7 @@ exports.CadfDeclaration = damlTypes.assembleTemplate(
 );
 
 
-damlTypes.registerTemplate(exports.CadfDeclaration, ['2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090', '16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d', 'f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85', 'b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a', '#cadf-declaration']);
+damlTypes.registerTemplate(exports.CadfDeclaration, ['2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090', '#cadf-declaration']);
 
 
 

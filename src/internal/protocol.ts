@@ -23,38 +23,17 @@ export function isDeclarationPackageTemplateId(id: string): boolean {
 }
 
 /**
- * Released builds of `cadf-declaration` the validator recognizes, oldest first
- * (SPEC.md section 15). 0.5.0 is the release publishers vet, create with and
- * pin; 0.1.0, 0.2.0 and 0.4.0 were vetted before it, and declarations created
- * under them are still on the ledger. (0.3.0 was never vetted, so no
- * declaration has its package id.) `checkChoice` marks the releases whose
+ * The released build of `cadf-declaration` (SPEC.md section 15). Its
  * `CadfDeclaration_Check` returns the declaration unchanged (`pure this`), so a
- * disclosure check may run through them; 0.1.0 has no check. Add a release
+ * disclosure check may run through it. A list, so a future release is added
  * here when it is published: the publisher pins the last one.
  */
 export const DECLARATION_RELEASES: ReadonlyArray<{
   readonly version: string;
   readonly packageId: string;
-  readonly checkChoice: boolean;
 }> = [
-  {
-    version: "0.1.0",
-    packageId: "16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d",
-    checkChoice: false,
-  },
-  {
-    version: "0.2.0",
-    packageId: "f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85",
-    checkChoice: true,
-  },
-  {
-    version: "0.4.0",
-    packageId: "b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a",
-    checkChoice: true,
-  },
   {
     version: "0.5.0",
     packageId: "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090",
-    checkChoice: true,
   },
 ];

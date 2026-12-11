@@ -21,7 +21,7 @@ export const KNOWN_DECLARATION_PACKAGES: ReadonlyArray<{
   package_id: r.packageId,
 }));
 
-/** The choice a party that is not a stakeholder exercises to check a declaration (0.2.0 and later). */
+/** The choice a party that is not a stakeholder exercises to check a declaration. */
 export const CADF_CHECK_CHOICE = "CadfDeclaration_Check";
 
 /**
@@ -29,12 +29,10 @@ export const CADF_CHECK_CHOICE = "CadfDeclaration_Check";
  * unchanged, oldest first. A disclosure check exercises the choice through
  * one of these, pinned by package id: by package name alone, the
  * participants would run whichever vetted `cadf-declaration` they prefer,
- * and a later or custom upgrade's check could return other fields. Under
- * smart contract upgrades a declaration created under any released version
- * (0.1.0 included) is exercised through the pinned package.
+ * and a custom upgrade's check could return other fields.
  */
 export const CADF_CHECK_PACKAGES: ReadonlyArray<{ version: string; package_id: string }> =
-  DECLARATION_RELEASES.filter((r) => r.checkChoice).map((r) => ({
+  DECLARATION_RELEASES.map((r) => ({
     version: r.version,
     package_id: r.packageId,
   }));
