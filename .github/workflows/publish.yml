@@ -10,8 +10,7 @@
 #
 # Each run runs node.yml's checks (typecheck, biome, generated files, tests, build), publishes through
 # npm trusted publishing (OIDC: no token secret), then tags the commit ts-v<version>. The package is
-# restricted (private) for now, and npm adds provenance only for a public package from a public
-# repository, so there is none until both are public. Tags for the Daml package are daml-v<version>
+# public and this repository is public, so npm adds provenance. Tags for the Daml package are daml-v<version>
 # (daml.yml), so the two never collide. Runs never overlap (concurrency below), so each one sees the
 # tag the previous one pushed.
 #
@@ -55,9 +54,8 @@ jobs:
 
       - name: Which version to publish
         id: version
-        # The package is restricted (private) on npm, so an unauthenticated `npm view` answers 404 whether
-        # or not a version exists, and this job holds no read token. The ts-v<version> tags are the record
-        # instead: this job pushes one right after it publishes. If a publish succeeded but its tag push
+        # The ts-v<version> tags are the record of what was released: this job pushes one right after it
+        # publishes. If a publish succeeded but its tag push
         # failed, the next run picks the same version and npm refuses it ("cannot publish over the
         # previously published versions"); push the missing tag on the commit that published it.
         run: |
@@ -148,7 +146,23 @@ jobs:
       # Trusted publishing (OIDC): do not set NODE_AUTH_TOKEN. prepack rebuilds dist from a clean state.
       - name: Publish to npm
         if: steps.version.outputs.publish == 'true'
-        run: npm publish
+        run: npm publish --access public
+
+      # `--access public` is honoured when a package is first published; an already-restricted package
+      # may stay restricted. Trusted publishing (OIDC) covers `npm publish` only, so `npm access` cannot
+      # flip it from here: check anonymously and fail loudly with the one-time manual fix.
+      - name: Verify the package is public
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@fairmint%2fcadf/$VERSION")"
+            [[ "$code" == "200" ]] && { echo "@fairmint/cadf@$VERSION is publicly readable."; exit 0; }
+            echo "anonymous registry lookup answered $code; retrying"; sleep 10
+          done
+          echo "::error::@fairmint/cadf is not publicly readable. An @fairmint owner must run: npm access set status=public @fairmint/cadf"
+          exit 1
 
       - name: Tag ts-v${{ steps.version.outputs.version }}
         if: steps.version.outputs.publish == 'true'
