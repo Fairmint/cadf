@@ -141,8 +141,8 @@ export function notReadable(lookup: DeclarationLookup): string {
 /**
  * VERIFY route A step 4: every active declaration of the feed other than the
  * head is in the head's log. One with a history is the newest declaration of
- * its own entry and its log is a prefix of the head's (an earlier head still
- * active, which the publisher has yet to archive); one without is a declaration from before the feed
+ * its own entry and its log is a prefix of the head's (a head a 0.4.0 extend
+ * left active, which the publisher has yet to archive); one without is a declaration from before the feed
  * moved to a log, with an entry committing its root, `as_of` and revision.
  * Anything else forks the log.
  */

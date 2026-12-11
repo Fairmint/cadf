@@ -436,8 +436,9 @@ them, in a feed with a log:
    Every one other than the head that has a history must be a prefix of the
    head's log: its `history.root` is the root of the log's first
    `history.size` entries, and its contract id is that entry's newest
-   declaration (an earlier head the publisher has yet to archive). One that
-   is not is a fork: a failure. An active declaration
+   declaration (a head that an extend under 0.4.0 left active, which the
+   publisher has yet to archive; SPEC section 15). One that is not is a
+   fork: a failure. An active declaration
    with no history is allowed: one not yet archived after the feed moved to
    a log. Each declaration checked, the head included, must have an entry
    in the head's log that lists it (as `contract_id` or among
@@ -584,7 +585,7 @@ Then:
    `merkleRoot`, `signingKeyId`, `supersedes` and `history` equal the
    archive's values. Its `publisher` is the publisher party from discovery.
    When the disclosed contract's `templateId` was sent, its package id is
-   the released one (SPEC section 15) or the one discovery pins. Without it the ledger has not said
+   one SPEC section 15 lists or the one discovery pins. Without it the ledger has not said
    which package created the contract: report the package as not confirmed,
    a failure.
 2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`

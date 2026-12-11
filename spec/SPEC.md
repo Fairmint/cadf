@@ -467,8 +467,8 @@ A declaration with a history is entry `size - 1` of its own log, the last
 one: its `log_index` is `size - 1`.
 
 The template is `Cadf.Declaration:CadfDeclaration` in the Daml package
-`cadf-declaration`; section 15 lists the released version, and a
-validator accepts only released package ids. It has four choices:
+`cadf-declaration`; section 15 lists the released versions, and a
+validator accepts only those package ids. It has four choices:
 `CadfDeclaration_Check` (nonconsuming), with which any party can confirm a
 declaration on the ledger through explicit disclosure;
 `CadfDeclaration_Advance` (consuming), which archives the declaration and
@@ -500,7 +500,9 @@ which discovery states (`history`, section 9.1):
   `previous` is the head and whose observers are the head's. The advance
   archives the head in the same transaction, so a log has one active
   declaration, its head. Declarations created before the feed moved to a
-  log (below) may also stay active.
+  log (below), and a head that an extend under the earlier release 0.4.0
+  left active (section 15), may also stay active until the publisher
+  archives them.
 
   Each log MUST extend the one before it. A declaration MUST NOT be
   followed twice, and a publisher MUST NOT create a declaration with a
@@ -1051,10 +1053,17 @@ none or has a `size` of at least 1, a `root` of 64 lowercase hexadecimal charact
 
 | Version | Daml SDK | LF target | DAR | SHA-256 | Package id |
 | --- | --- | --- | --- | --- | --- |
+| 0.1.0 | 3.4.11 | 2.1 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
+| 0.2.0 | 3.4.11 | 2.1 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
+| 0.4.0 | 3.4.11 | 2.1 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
 | 0.5.0 | 3.4.11 | 2.1 | `cadf-declaration-0.5.0.dar` | `24081cd064ee7ae0d2d8c04b743e474e2e1548120d64442a8f2d7630969b5f97` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
 
-A later version MUST be a smart contract upgrade of this one, so a declaration created under an
-earlier version can be exercised through a later one. The check choice is:
+0.5.0 is the version to vet, create with and exercise. 0.1.0, 0.2.0 and 0.4.0 were vetted before
+it, and declarations created under them can still be on the ledger, so a validator recognizes their
+package ids too; do not vet them for new declarations. Each version is a smart contract upgrade of
+the one before, and a later version MUST be one of 0.5.0, so a declaration created under an earlier
+version can be exercised through a later one. 0.1.0 has no choice and no `history` field; 0.2.0
+adds the check; 0.4.0's `CadfDeclaration_Extend` left the declaration active. The check choice is:
 
 ```daml
 nonconsuming choice CadfDeclaration_Check : CadfDeclaration
@@ -1129,7 +1138,7 @@ contract keys that could make a feed's head unique). Validators check the log ro
 only a reader of the declarations sees a second chain (section 16).
 
 The build is reproducible: `dpm build` of this source with the SDK above gives these bytes. A
-validator recognizes a declaration by this package id and the template name. A publisher
+validator recognizes a declaration by these package ids and the template name. A publisher
 creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
 bindings. Each participant that hosts the publisher or an observer must vet 0.5.0 before the
 first declaration created or exercised under it: an observer is an informee of the advance that
