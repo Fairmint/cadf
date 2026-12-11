@@ -318,18 +318,18 @@ testAdvanceCorrection = do
   stored <- queryContractId publisher corrected
   fmap (.supersedes) stored === Some (Some first)
 
--- | A declaration without a history (every declaration created before
--- 0.3.0) advances into a log of any size: how a feed's declarations move
+-- | A declaration without a history (one that keeps every declaration
+-- active) advances into a log of any size: how a feed's declarations move
 -- into one.
 testAdvanceFromNoHistory : Script ()
 testAdvanceFromNoHistory = do
   Parties{..} <- setupParties
-  legacy <- submit publisher do createCmd (rootDeclaration publisher [])
-  let next = nextInLog publisher [] legacy 14
-  newCid <- submit publisher do exerciseCmd legacy CadfDeclaration_Advance with next
+  plain <- submit publisher do createCmd (rootDeclaration publisher [])
+  let next = nextInLog publisher [] plain 14
+  newCid <- submit publisher do exerciseCmd plain CadfDeclaration_Advance with next
   stored <- queryContractId publisher newCid
   fmap (fmap (.size) . (.history)) stored === Some (Some 15)
-  gone <- queryContractId publisher legacy
+  gone <- queryContractId publisher plain
   gone === None
 
 -- | The two choices that create a feed's next declaration. Both apply the
@@ -389,8 +389,8 @@ testNextAuthority = forA_ [Advance, Extend] \step -> do
   submitMustFail (actAs outsider <> disclose disclosure) do stepCmd step first next
 
 -- | Extending archives the current declaration and creates the next one in
--- the same transaction, as advancing does. Its signature stays 0.4.0's
--- (nonconsuming), so the archive is its first child event.
+-- the same transaction, as advancing does. Its signature is nonconsuming,
+-- so the archive is its first child event.
 testExtendConsumes : Script ()
 testExtendConsumes = do
   Parties{..} <- setupParties
@@ -433,17 +433,17 @@ testOneSuccessor = forA_ [(a, b) | a <- [Advance, Extend], b <- [Advance, Extend
   stillActive <- queryContractId publisher again
   assertMsg "a refused transaction leaves the declaration active" (isSome stillActive)
 
--- | A declaration without a history (every declaration created before
--- 0.3.0) extends into a log of any size, and is archived as it does.
+-- | A declaration without a history (one that keeps every declaration
+-- active) extends into a log of any size, and is archived as it does.
 testExtendFromNoHistory : Script ()
 testExtendFromNoHistory = do
   Parties{..} <- setupParties
-  legacy <- submit publisher do createCmd (rootDeclaration publisher [])
+  plain <- submit publisher do createCmd (rootDeclaration publisher [])
   newCid <- submit publisher do
-    exerciseCmd legacy CadfDeclaration_Extend with next = nextInLog publisher [] legacy 14
+    exerciseCmd plain CadfDeclaration_Extend with next = nextInLog publisher [] plain 14
   stored <- queryContractId publisher newCid
   fmap (fmap (.size) . (.history)) stored === Some (Some 15)
-  gone <- queryContractId publisher legacy
+  gone <- queryContractId publisher plain
   gone === None
 
 -- | An observer change replaces the declaration with a copy that differs in
@@ -480,9 +480,9 @@ testChangeObserversRules = do
   submitMustFail (actAs outsider <> disclose disclosure) do change [observer, outsider]
   submitMustFail publisher do change [outsider]
   submitMustFail publisher do change [third, outsider]
-  legacy <- submit publisher do createCmd (rootDeclaration publisher [observer])
+  plain <- submit publisher do createCmd (rootDeclaration publisher [observer])
   submitMustFail publisher do
-    exerciseCmd legacy CadfDeclaration_ChangeObservers with newObservers = []
+    exerciseCmd plain CadfDeclaration_ChangeObservers with newObservers = []
   stillActive <- queryContractId publisher first
   assertMsg "a refused change leaves the declaration active" (isSome stillActive)
   -- Control: a removal and then an addition each pass.

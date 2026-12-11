@@ -1,4 +1,4 @@
-/** `CantonDeclarationLedger.changeObservers` under the pinned release (0.5.0 on). */
+/** `CantonDeclarationLedger.changeObservers` under the pinned release. */
 import { describe, expect, it } from "vitest";
 
 import { CADF_DECLARATION_PACKAGE_ID, CantonDeclarationLedger } from "../../src/canton/index.js";
@@ -67,7 +67,7 @@ describe("CantonDeclarationLedger observer changes", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    // A successor left beside the head, as an earlier release's Extend did.
+    // A successor left beside the head, created directly by the publisher.
     await ledger.createDeclaration(
       {
         ...FIRST,

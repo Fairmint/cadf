@@ -120,14 +120,6 @@ export interface AddOptions {
   readonly signed?: boolean;
 }
 
-/** Version 1 of the state (0.6 and earlier), which `fromJSON` still reads. */
-export interface ItemStoreStateV1 {
-  readonly version: 1;
-  readonly items: readonly { readonly item: JsonObject; readonly verified: boolean }[];
-  readonly conflicted: readonly string[];
-  readonly supersessions: readonly Supersession[];
-}
-
 /**
  * Copies that are not verified, kept per id and in the whole store. Past
  * either limit the oldest rejected copy goes, else the oldest pending copy
@@ -545,34 +537,24 @@ export class ItemStore {
   /**
    * A store from `toJSON` output: the same copies, statuses and
    * supersessions. Copies are not checked again: the state is trusted as the
-   * store wrote it. Version 1 state is read too: its unverified copies become
-   * `pending` (checked again on the next sync), and its conflict flags are
-   * dropped, because a conflict now needs two verified copies, which the
-   * copies themselves show.
+   * store wrote it.
    */
-  static fromJSON(state: ItemStoreState | ItemStoreStateV1): ItemStore {
+  static fromJSON(state: ItemStoreState): ItemStore {
     const fail = (why: string): never => {
       throw new Error(`not an item store state: ${why}`);
     };
     if (!isJsonObject(state)) return fail("not an object");
     const { version } = state;
-    if (version !== 1 && version !== 2)
-      throw new Error(`unknown item store state version ${String(version)}`);
+    if (version !== 2) throw new Error(`unknown item store state version ${String(version)}`);
     if (!Array.isArray(state.items)) return fail("items is not a list");
     if (!Array.isArray(state.supersessions)) return fail("supersessions is not a list");
     const store = new ItemStore();
     for (const entry of state.items as readonly unknown[]) {
       if (!isJsonObject(entry)) return fail("an item entry is not an object");
       const status: CopyStatus | null =
-        version === 1
-          ? typeof entry.verified === "boolean"
-            ? entry.verified
-              ? "verified"
-              : "pending"
-            : null
-          : entry.status === "verified" || entry.status === "pending" || entry.status === "rejected"
-            ? entry.status
-            : null;
+        entry.status === "verified" || entry.status === "pending" || entry.status === "rejected"
+          ? entry.status
+          : null;
       if (status === null) return fail("an item entry has no status");
       const since = typeof entry.since === "string" ? entry.since : new Date().toISOString();
       if (store.addCopy(entry.item, status, entry.signed === true, since).outcome === "invalid")

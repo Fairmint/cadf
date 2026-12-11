@@ -17,7 +17,7 @@ import { type Discovery, discover, discoveryUrl, selectFeed } from "./discovery.
 import { ConsumerError, type FetchOptions, fetchOf, isJsonObject } from "./http.js";
 import type { PollState } from "./poll.js";
 import { latestBySeries } from "./series.js";
-import { ItemStore, type ItemStoreState, type ItemStoreStateV1 } from "./store.js";
+import { ItemStore, type ItemStoreState } from "./store.js";
 import { observed, type SyncEvent, type SyncOptions, type SyncResult, syncFeed } from "./sync.js";
 
 /** Everything a followed feed keeps between runs, as plain JSON (`toJSON`). */
@@ -29,13 +29,10 @@ export interface FollowState {
   readonly feedId: string | null;
   /** Where the next poll starts; null before the first sync. */
   readonly poll: PollState | null;
-  readonly store: ItemStoreState | ItemStoreStateV1;
+  readonly store: ItemStoreState;
   /** Every head of the feed's log seen so far; each later log must extend them (SPEC.md 6, History). */
   readonly heads: readonly RecordedHead[];
 }
-
-/** Version 1 of the state (0.9 and earlier), which `followFeed` still reads: it recorded no heads. */
-export type FollowStateV1 = Omit<FollowState, "version" | "heads"> & { readonly version: 1 };
 
 export type FollowEvent =
   | SyncEvent
@@ -47,7 +44,7 @@ export interface FollowOptions
   /** The feed to follow. Default: the publisher's only feed (it throws when there are several). */
   feedId?: string;
   /** What `toJSON()` returned last time; omit or null to start from the feed's first item. */
-  state?: FollowState | FollowStateV1 | null;
+  state?: FollowState | null;
   /** Called at each step, for progress display (`SyncEvent`, plus `discovered`). */
   onEvent?: (event: FollowEvent) => void;
   /**
@@ -127,7 +124,7 @@ class Follower implements FollowedFeed {
       return;
     }
     if (!isJsonObject(state)) throw new Error("not a follow state: not an object");
-    if (state.version !== 1 && state.version !== 2)
+    if (state.version !== 2)
       throw new Error(`unknown follow state version ${String(state.version)}`);
     if (state.discoveryUrl !== this.url)
       throw new Error(`the saved state follows ${String(state.discoveryUrl)}, not ${this.url}`);
@@ -138,7 +135,7 @@ class Follower implements FollowedFeed {
     this.feedId = options.feedId ?? state.feedId;
     this.poll = pollStateOf(state.poll);
     this.store = ItemStore.fromJSON(state.store);
-    this.heads = state.version === 1 ? [] : headsOf(state.heads);
+    this.heads = headsOf(state.heads);
   }
 
   sync(call: { signal?: AbortSignal } = {}): Promise<SyncResult> {

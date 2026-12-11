@@ -296,9 +296,9 @@ export async function archiveLogMembers(
 /**
  * After a snapshot's declaration is anchored: records the declaration it
  * advanced past, and archives every other declaration of the feed still
- * active that the log now commits to (those from before the log, and a head
- * `@fairmint/cadf` 0.10 kept active by extending it), so the head is the
- * feed's one active declaration. Resumable: each archive has its own command
+ * active that the log now commits to (those from before the log, and any
+ * created directly while the head was active), so the head is the feed's one
+ * active declaration. Resumable: each archive has its own command
  * id, and a declaration already gone from the ledger is only recorded.
  */
 export async function settleLog(ctx: PublisherContext, state: SnapshotState): Promise<void> {

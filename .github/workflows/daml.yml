@@ -3,7 +3,7 @@
 # - Every push and pull request: build both packages, run the Daml Script
 #   tests, print the DAR's SHA-256 and package id, and check them against the
 #   "Released DAR" table in daml/README.md.
-# - A tag `daml-v<version>` (for example daml-v0.1.0): the same, then attach the
+# - A tag `daml-v<version>` (for example daml-v0.5.0): the same, then attach the
 #   DAR to the GitHub release for that tag with a SHA256SUMS file. A tag whose
 #   DAR does not match the specification fails before anything is published.
 # - The Daml JS bindings in daml-js/ (`@fairmint/cadf/daml-js`) regenerate
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # The DAR's name comes from daml/daml.yaml, and a release tag must name that same version: a tag
-      # daml-v0.2.0 on a tree still at 0.1.0 would otherwise publish the old DAR under the new tag.
+      # daml-v0.6.0 on a tree still at 0.5.0 would otherwise publish the old DAR under the new tag.
       - name: Package version and release tag
         run: |
           version="$(awk '$1 == "version:" { print $2 }' daml/daml.yaml)"

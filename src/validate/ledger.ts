@@ -243,9 +243,9 @@ function templateErrors(
   const released = KNOWN_DECLARATION_PACKAGES.some(
     (p) => p.package_name === t.package_name && p.template === t.template && p.package_id === pkg,
   );
-  // The pin names the release the publisher creates under now. A publisher creates by package
-  // name, so after an upgrade its earlier declarations keep the package that created them: any
-  // known release passes too, as does the pin when this validator does not know it yet.
+  // The pin names the release the publisher creates under now; any known release passes too
+  // (after an upgrade, earlier declarations keep the package that created them), as does the pin
+  // when this validator does not know it yet.
   if (pkg !== t.package_id && !released)
     errors.push(
       `package id ${pkg} is not ${t.package_id !== null ? `${t.package_id} or another released cadf-declaration` : "a released cadf-declaration"}`,

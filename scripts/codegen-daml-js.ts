@@ -8,12 +8,8 @@
  * at the copies (`daml-js/deps/<name>/`), so the bindings need only `@daml/types` and
  * `@mojotech/json-type-validation`, the consumer's own copies (peer dependencies: the template
  * registry of `@daml/types` is module state, so the bindings must share the consumer's instance).
- * One change besides: codegen registers the template under the built package's id only, so this
- * adds the package id of every earlier version listed under "Released DAR" in `daml/README.md`.
- * Each version upgrades the one before (new fields are trailing and optional, and the decoders
- * default them), so a declaration the ledger reports under an earlier package id resolves and
- * decodes too. Otherwise the output is codegen's. The daml workflow regenerates it and fails on a
- * difference.
+ * Otherwise the output is codegen's. It refuses a built package that is not under "Released DAR"
+ * in `daml/README.md`. The daml workflow regenerates it and fails on a difference.
  *
  * Usage: bun scripts/codegen-daml-js.ts [path/to/cadf-declaration-<version>.dar]
  */
@@ -100,7 +96,7 @@ try {
       writeFileSync(path, text);
     }
   }
-  // Register the template under every earlier released package id as well (see the header).
+  // The built package must be the released one (see the header).
   const built = /exports\.packageId = '([0-9a-f]{64})';/.exec(
     readFileSync(join(out, "index.js"), "utf8"),
   )?.[1];
@@ -113,17 +109,6 @@ try {
   if (!released.includes(built)) {
     throw new Error(`the built package ${built} is not under Released DAR in daml/README.md`);
   }
-  const earlier = released.filter((id) => id !== built);
-  const registration = `registerTemplate(exports.CadfDeclaration, ['${built}', `;
-  const module = join(out, "Cadf/Declaration/module.js");
-  const moduleText = readFileSync(module, "utf8");
-  if (moduleText.split(registration).length !== 2) {
-    throw new Error(`expected one CadfDeclaration registration in ${module}`);
-  }
-  writeFileSync(
-    module,
-    moduleText.replace(registration, `${registration}${earlier.map((id) => `'${id}', `).join("")}`),
-  );
 
   // The package is ESM ("type": "module"); codegen's output is CommonJS.
   writeFileSync(join(out, "package.json"), `${JSON.stringify({ type: "commonjs" }, null, 2)}\n`);

@@ -436,8 +436,7 @@ them, in a feed with a log:
    Every one other than the head that has a history must be a prefix of the
    head's log: its `history.root` is the root of the log's first
    `history.size` entries, and its contract id is that entry's newest
-   declaration (a head that a 0.4.0 `CadfDeclaration_Extend` left active,
-   section 6). One that is not is a fork: a failure. An active declaration
+   declaration. One that is not is a fork: a failure. An active declaration
    with no history is allowed: one not yet archived after the feed moved to
    a log. Each declaration checked, the head included, must have an entry
    in the head's log that lists it (as `contract_id` or among
@@ -482,19 +481,15 @@ active, each snapshot's declaration, with the archive's `declaration`
 members. It uses the nonconsuming choice `CadfDeclaration_Check`
 (section 15):
 
-- The check pins the package id of the newest released version with the
-  choice, 0.5.0 (its package id is in
-  [section 15](SPEC.md#15-reference-contract)). A
-  declaration with a history cannot be exercised through 0.2.0, which has no
-  `history` field. By package name alone, the participants would run
-  whichever vetted package called `cadf-declaration` they prefer, and the
-  check choice of a later or custom upgrade could return other fields than
-  the declaration's. The command names the template by package name and
-  sends the package id as `packageIdSelectionPreference`: Canton 3.x
-  deprecates the package-id form of a command's template id. The response
-  check in step 1 enforces the pin. Under smart contract upgrades a
-  declaration created under any earlier release is exercised through the
-  pinned package.
+- The check pins the package id of the released version, 0.5.0 (its
+  package id is in [section 15](SPEC.md#15-reference-contract)). By package
+  name alone, the participants would run whichever vetted package called
+  `cadf-declaration` they prefer, and the check choice of a custom upgrade
+  could return other fields than the declaration's. The command names the
+  template by package name and sends the package id as
+  `packageIdSelectionPreference`: Canton 3.x deprecates the package-id form
+  of a command's template id. The response check in step 1 enforces the
+  pin.
 - The checker's participant must upload and vet that package, and so must
   the publisher's participant, which confirms every check. A publisher
   whose participant does not vet it cannot be checked this way.
@@ -588,9 +583,7 @@ Then:
    `merkleRoot`, `signingKeyId`, `supersedes` and `history` equal the
    archive's values. Its `publisher` is the publisher party from discovery.
    When the disclosed contract's `templateId` was sent, its package id is
-   one the specification lists or the one discovery pins. A publisher
-   creates by package name, so after it upgrades, its earlier declarations
-   keep the release that created them. Without it the ledger has not said
+   the released one (SPEC section 15) or the one discovery pins. Without it the ledger has not said
    which package created the contract: report the package as not confirmed,
    a failure.
 2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`

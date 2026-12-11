@@ -292,8 +292,7 @@ deduplication or retry window. A declaration that another command already create
 being advanced stops the write: the current declaration has its successor, and another would fork
 the log. Every command prefers the newest `cadf-declaration` release
 (`CADF_DECLARATION_PACKAGE_ID`, the last entry of the release list); the publisher's participant
-and every observer's must vet it. Observer changes need 0.5.0: until its package id is in the
-list, `CantonDeclarationLedger.changeObservers` refuses them.
+and every observer's must vet it.
 
 ## History log
 
@@ -318,15 +317,12 @@ included, in the order they were anchored.
   then archived, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). A
   declaration without a history cannot change observers, so the run refuses to plan the move
   unless the configured observers are those of the newest earlier declaration: move with them,
-  then change them. Any other earlier declaration still active, such as a head a 0.4.0 extend
-  left active, is archived the same way, so the feed keeps exactly one.
+  then change them. Any other earlier declaration still active is archived the same way, so the
+  feed keeps exactly one.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
-is submitted, so a resumed run sends the same command. A snapshot that `@fairmint/cadf` 0.10
-planned to extend the head, or to advance it with observers other than the head's, cannot finish
-here (the saved plan is not replanned, and 0.5.0 refuses the advance): finish it with 0.10
-before upgrading or unvetting 0.4.0. The log has one writer
-per feed:
+is submitted, so a resumed run sends the same command; a saved plan with an action other than a
+create or an advance is refused, never anchored. The log has one writer per feed:
 `Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
 an earlier one holds a position it has not anchored. A correction left unfinished with its position
 reserved therefore runs before any later day.

@@ -741,14 +741,14 @@ describe("the ledger check through explicit disclosure", () => {
     }
   });
 
-  it("passes a declaration created under another released version than the one discovery pins", async () => {
-    // Discovery pins 0.1.0; after the publisher's participant vets a newer release its new
-    // declarations are created under it (it creates by package name), and its earlier ones stay
-    // under 0.1.0.
-    const upgraded = `${CADF_CHECK_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
+  it("passes a declaration created under a released version other than the one discovery pins", async () => {
+    // Discovery pins a newer release this validator does not know yet; the publisher's earlier
+    // declarations keep the released package that created them.
+    const released = `${CADF_CHECK_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
     const { model, declarations, ledger } = await publisherRunModel("root", {
-      templateId: upgraded,
+      templateId: released,
     });
+    model.discovery.declaration_template.package_id = "8".repeat(64);
     const r = await validateByDisclosure(model, disclosureLedgerFor(model, ledger));
     if (!r.ok) throw new Error(formatReport(r));
     expect(r.counts.ledger.pass).toBe(declarations);

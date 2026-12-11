@@ -53,9 +53,8 @@ export interface ServingConfig {
   settleSeconds: number;
   /**
    * Serve each declaration's `template_id` and `synchronizer_id` in the
-   * archive when the reader supplies them (SPEC 9.4). Default false: a reader
-   * on `@fairmint/cadf` 0.6.0 or earlier refuses an archive that carries
-   * them, so turn it on only once the feed's readers have upgraded.
+   * archive when the reader supplies them (SPEC 9.4). Default false: turn it
+   * on once the feed's readers accept these members.
    */
   serveDisclosureReference?: boolean;
 }

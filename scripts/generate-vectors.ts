@@ -352,7 +352,7 @@ async function snapshotVectors() {
 
 type Built = Awaited<ReturnType<typeof snapshotVectors>>;
 
-/** cadf-declaration 0.5.0: the release a declaration with a history runs on (SPEC 15). */
+/** cadf-declaration 0.5.0 (SPEC 15), by version, so a later release leaves the vectors unchanged. */
 const HISTORY_PACKAGE_ID = (() => {
   const release = DECLARATION_RELEASES.find((r) => r.version === "0.5.0");
   if (!release) throw new Error("cadf-declaration 0.5.0 is not listed in DECLARATION_RELEASES");
@@ -582,7 +582,7 @@ function examples(b: Built): void {
     supersessions: [{ item_id: b.cServed.replaces, replaced_by: b.cServed.item_id }],
     items: [...b.served, b.cServed],
   });
-  // A history declaration runs on cadf-declaration 0.5.0; the synchronizer id is illustrative.
+  // The declaration runs on cadf-declaration 0.5.0; the synchronizer id is illustrative.
   const EXAMPLE_TEMPLATE_ID = `${HISTORY_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
   const EXAMPLE_SYNCHRONIZER_ID = `example-synchronizer::1220${label("snapshot/synchronizer-id")}`;
   // The example feed's log so far: the snapshot (entry 0) and its correction (entry 1), the head.

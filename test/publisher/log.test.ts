@@ -249,8 +249,8 @@ describe("history log: observer changes", () => {
   });
 });
 
-describe("history log: a snapshot planned to extend the head", () => {
-  it("is refused at anchoring: only the version that planned it finishes it", async () => {
+describe("history log: a snapshot planned with an unknown action", () => {
+  it("is refused at anchoring, never anchored as a create", async () => {
     const env = setup();
     await runSnapshot(env.ctx, day(0));
     const ledger = env.ctx.adapters.ledger;
@@ -265,17 +265,20 @@ describe("history log: a snapshot planned to extend the head", () => {
     const state = must(await env.store.loadSnapshot(key));
     const plan = must(state.log);
     if (plan.history !== "log") throw new Error("expected a log plan");
-    // As @fairmint/cadf 0.10 saved it when a full-mode feed dropped an observer.
+    // A stored plan is JSON: its action may be one this version does not know.
     env.ctx.adapters.store = storeWith(env.store, {
       openSnapshot: async (k, s) => {
         const opened = await env.store.openSnapshot(k, s);
-        return k.date === day(1) ? { ...opened, log: { ...plan, action: "extend" } } : opened;
+        return k.date === day(1)
+          ? { ...opened, log: { ...plan, action: "extend" as never } }
+          : opened;
       },
     });
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(
-      /planned to extend the head, which this version no longer does/,
+      'planned with unknown log action "extend"',
     );
     expect(env.ledger.declarations).toHaveLength(1);
+    expect(env.ledger.active()).toHaveLength(1);
   });
 });
 
@@ -285,8 +288,8 @@ describe("history log: a feed whose declarations predate it", () => {
     await runThrough(env.ctx, day(3));
     env.clock.advance(3_600_000);
     await runCorrection(env.ctx, day(1), [ONBOARDED]);
-    const legacy = env.ledger.declarations.map((d) => d.ref.contract_id);
-    expect(legacy).toHaveLength(5);
+    const unlogged = env.ledger.declarations.map((d) => d.ref.contract_id);
+    expect(unlogged).toHaveLength(5);
     env.ctx.config.history = "log";
     // The second archive fails once: the run stops and a rerun finishes it.
     const ledger = env.ctx.adapters.ledger;
@@ -311,10 +314,10 @@ describe("history log: a feed whose declarations predate it", () => {
       `${day(4)} r1`,
     ]);
     const head = must(env.ledger.declarations.at(-1));
-    expect(head.args.history).toMatchObject({ size: "6", previous: legacy[4] });
+    expect(head.args.history).toMatchObject({ size: "6", previous: unlogged[4] });
     expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([head.ref.contract_id]);
     expect([...env.ledger.archives].sort()).toEqual(
-      legacy
+      unlogged
         .slice(0, 4)
         .map((cid) => archiveCommandId(FEED, cid))
         .sort(),

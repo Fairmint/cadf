@@ -41,9 +41,9 @@ function entry(i: number) {
 
 /**
  * A log of `n` entries as served: the log document and each entry's archive
- * snapshot with its log members, the first `legacy` created without a history.
+ * snapshot with its log members, the first `unlogged` created without a history.
  */
-function servedLog(n: number, legacy = 0): { doc: LogDocument; snapshots: ArchiveSnapshot[] } {
+function servedLog(n: number, unlogged = 0): { doc: LogDocument; snapshots: ArchiveSnapshot[] } {
   const entries = Array.from({ length: n }, (_, i) => entry(i));
   const leaves = entries.map(logLeafHash);
   const root = logRoot(entries);
@@ -69,14 +69,14 @@ function servedLog(n: number, legacy = 0): { doc: LogDocument; snapshots: Archiv
         created_event_blob: null,
         supersedes: null,
         log_index: String(i),
-        history: i < legacy ? null : history(i),
+        history: i < unlogged ? null : history(i),
       },
       log_proof: {
         head_size: String(n),
         head_root: root,
         inclusion_path: logInclusionPath(entries, i),
       },
-      consistency_proof: i <= legacy ? null : consistencyProof(leaves, i, i + 1),
+      consistency_proof: i <= unlogged ? null : consistencyProof(leaves, i, i + 1),
       padding_leaves: [],
       items: [],
     }),
@@ -269,7 +269,7 @@ describe("forkErrors", () => {
     declaration: { ...ledgerDeclaration(), asOf: entry(i).asOf, merkleRoot: rootOf(i), history },
   });
 
-  it("allows the head, a declaration whose log is a prefix, and a legacy declaration with an entry", () => {
+  it("allows the head, a declaration whose log is a prefix, and an unlogged declaration with an entry", () => {
     const h = (i: number) => ({
       size: String(i + 1),
       root: logRoot(Array.from({ length: i + 1 }, (_, k) => entry(k))),
@@ -298,15 +298,15 @@ describe("forkErrors", () => {
     expect(forkErrors(log, [other])).toEqual([expect.stringMatching(/is not a prefix/)]);
   });
 
-  it("fails a legacy declaration whose entry commits another root", () => {
-    const legacy = listed(1, null);
-    legacy.declaration.merkleRoot = rootOf(9);
-    expect(forkErrors(log, [legacy])).toEqual([
+  it("fails an unlogged declaration whose entry commits another root", () => {
+    const unlogged = listed(1, null);
+    unlogged.declaration.merkleRoot = rootOf(9);
+    expect(forkErrors(log, [unlogged])).toEqual([
       expect.stringMatching(/no history and its entry in the head's log commits root/),
     ]);
   });
 
-  it("fails a legacy declaration whose entry has another as_of or revision", () => {
+  it("fails an unlogged declaration whose entry has another as_of or revision", () => {
     const moved = listed(1, null);
     moved.declaration.asOf = entry(2).asOf;
     expect(forkErrors(log, [moved])).toEqual([

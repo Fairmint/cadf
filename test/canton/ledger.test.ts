@@ -305,7 +305,7 @@ describe("CantonDeclarationLedger history log", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    // A successor created without consuming the head, as an earlier release's Extend did.
+    // A successor created without consuming the head, directly by the publisher.
     await ledger.createDeclaration(nextOf(head.contract_id, "2", "2026-12-02"), "cmd-other");
     const next = { ...nextOf(head.contract_id, "2", "2026-12-03"), merkle_root: "d".repeat(64) };
     await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
@@ -390,7 +390,7 @@ describe("CantonDeclarationLedger history log", () => {
   it("anchors a correction while an older revision of its date stays active and is pruned", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    // An earlier release's Extend left D r1 active under its successor.
+    // D r1 was left active under its successor (created directly, not through the advance).
     const r1 = await ledger.createDeclaration(FIRST, "cmd-d-r1");
     const day2 = await ledger.createDeclaration(
       nextOf(r1.contract_id, "2", "2026-12-02"),
@@ -440,10 +440,10 @@ describe("CantonDeclarationLedger history log", () => {
   it("archives once, and treats an archive retried after a lost reply as done", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    const legacy = await ledger.createDeclaration(ARGS, "cmd-legacy");
+    const unlogged = await ledger.createDeclaration(ARGS, "cmd-unlogged");
     fake.loseNextReply = true;
-    await ledger.archiveDeclaration(legacy.contract_id, "cmd-archive");
-    await ledger.archiveDeclaration(legacy.contract_id, "cmd-archive");
+    await ledger.archiveDeclaration(unlogged.contract_id, "cmd-archive");
+    await ledger.archiveDeclaration(unlogged.contract_id, "cmd-archive");
     expect(await ledger.activeDeclarations("example-equity")).toEqual([]);
     expect(fake.submits).toBe(2);
   });
@@ -451,7 +451,7 @@ describe("CantonDeclarationLedger history log", () => {
   it("lists the feed's active declarations, those without a history included", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    await ledger.createDeclaration(ARGS, "cmd-legacy");
+    await ledger.createDeclaration(ARGS, "cmd-unlogged");
     await ledger.createDeclaration({ ...ARGS, feed_id: "other-feed" }, "cmd-other");
     expect(await ledger.activeDeclarations("example-equity")).toEqual([
       {

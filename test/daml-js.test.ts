@@ -27,18 +27,15 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(lookupTemplate(`${bindings.packageId}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
   });
 
-  it("registers the template under every released package id", () => {
+  it("registers the template under the released package id", () => {
     const readme = readFileSync(new URL("../daml/README.md", import.meta.url), "utf8");
     const released = [
       ...readme.matchAll(/^\| [\d.]+ \| `[^`]+` \| `[0-9a-f]{64}` \| `([0-9a-f]{64})` \|$/gm),
     ].map(([, id]) => id);
-    // 0.1.0 and 0.2.0 are still on the ledger: declarations created under them must resolve too.
-    expect(released).toContain("16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d");
-    expect(released).toContain("f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85");
     for (const id of released) {
       expect(lookupTemplate(`${id}:Cadf.Declaration:CadfDeclaration`)).toBe(template);
     }
-    // The validator accepts a declaration from every release, these bindings' own included.
+    // The validator's release list is the README's, these bindings' own package included.
     expect(DECLARATION_RELEASES.map((r) => r.packageId)).toEqual(released);
     expect(released).toContain(bindings.packageId);
   });
@@ -78,8 +75,5 @@ describe("@fairmint/cadf/daml-js", () => {
       history: { size: "2", root: "2".repeat(64), previous: "00ab" },
     };
     expect(template.decoder.runWithException(withHistory)).toEqual(withHistory);
-    // A declaration created before 0.3.0 has no history member at all.
-    const { history: _, ...before030 } = args;
-    expect(template.decoder.runWithException(before030)).toEqual(args);
   });
 });

@@ -46,7 +46,7 @@ export function must<T>(value: T | null | undefined): T {
 export const FEED_ID = "example-equity";
 /** A placeholder party for tests only. */
 export const PARTY = `example-publisher::1220${"ab".repeat(32)}`;
-export const PACKAGE_ID = "16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d";
+export const PACKAGE_ID = "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090";
 export const TEMPLATE_ID = `${PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
 
 export const keyA = ed25519SeedSigner("fixture-key-a", new Uint8Array(32).fill(3));
