@@ -7,8 +7,7 @@
  * active), from the head through `CadfDeclaration_Advance`, or as a copy of
  * the head with other observers through `CadfDeclaration_ChangeObservers`,
  * and a declaration the log has taken over is archived. Every command prefers
- * the newest `cadf-declaration` release (`CADF_DECLARATION_PACKAGE_ID`), so it
- * never runs an older release's choices.
+ * the released `cadf-declaration` package (`CADF_DECLARATION_PACKAGE_ID`).
  *
  * Idempotent by command id, which the ledger alone cannot guarantee: command
  * deduplication lasts only for the participant's deduplication period, and a
@@ -51,17 +50,14 @@ import type {
 /** Template id by package name: resolves to whichever vetted version of `cadf-declaration`. */
 export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
 
-const NEWEST_RELEASE = DECLARATION_RELEASES[
-  DECLARATION_RELEASES.length - 1
-] as (typeof DECLARATION_RELEASES)[number];
-
 /**
  * The package every command prefers (`packageIdSelectionPreference`): the
- * newest release. Pinning it keeps a command off an older release's choices
- * while that release stays vetted (0.4.0's `CadfDeclaration_Extend` kept the
- * declaration active).
+ * newest release. Pinning it keeps a command on that package's choices
+ * whatever else a participant has vetted.
  */
-export const CADF_DECLARATION_PACKAGE_ID = NEWEST_RELEASE.packageId;
+export const CADF_DECLARATION_PACKAGE_ID = (
+  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as (typeof DECLARATION_RELEASES)[number]
+).packageId;
 
 /** The choices the client exercises on a declaration. */
 export type DeclarationChoice =
@@ -450,11 +446,6 @@ export class CantonDeclarationLedger implements LedgerClient {
     observers: readonly string[],
     commandId: string,
   ): Promise<DeclarationRef> {
-    if (!NEWEST_RELEASE.changeObservers) {
-      throw new LedgerAnchorError(
-        `command ${commandId}: cadf-declaration ${NEWEST_RELEASE.version} has no CadfDeclaration_ChangeObservers; observer changes need a newer release`,
-      );
-    }
     const publisher = this.options.publisherParty;
     const before = createArguments(publisher, declaration);
     const held = activeEventsOf(await this.readActive()).find((e) => e.contractId === current);
@@ -614,7 +605,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     const earlier = ancestorsOf(expected.supersedes, candidates);
     if (current !== null) earlier.add(current);
     // The supersedes chain breaks at an archived revision, so an older revision still active
-    // (a legacy declaration, or a head an earlier version extended) is recognized by its log:
+    // (one from before the feed moved to a log, or one created directly) is recognized by its log:
     // this command creates exactly the entry at expected.history.size, and a declaration below
     // it is earlier.
     for (const e of candidates)

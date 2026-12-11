@@ -315,11 +315,9 @@ export interface CommitOutput {
 /**
  * How a declaration enters the feed's log: `create` for a feed's first
  * declaration, `advance` (`CadfDeclaration_Advance`, which archives the head)
- * for every later one. `extend` is only in a plan saved by `@fairmint/cadf`
- * 0.10, which kept the head active; such a snapshot is refused at its anchor
- * step (finish it with 0.10 before upgrading).
+ * for every later one.
  */
-export type LogAction = "create" | "advance" | "extend";
+export type LogAction = "create" | "advance";
 
 /**
  * The snapshot's place in the feed's log, fixed before anything is submitted
@@ -615,8 +613,7 @@ export interface LedgerClient {
   /**
    * Replaces the active declaration `current`, whose arguments are
    * `declaration`, with a copy whose observers are `observers`, through
-   * `CadfDeclaration_ChangeObservers` (cadf-declaration 0.5.0 and later), in
-   * a transaction of its own. The change either removes observers or adds
+   * `CadfDeclaration_ChangeObservers`, in a transaction of its own. The change either removes observers or adds
    * them.
    */
   changeObservers(
@@ -667,9 +664,8 @@ export interface PublisherConfig {
   history?: HistoryMode;
   /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
-   * when the ledger client recorded them (SPEC 9.4). Default false: a reader on
-   * `@fairmint/cadf` 0.6.0 or earlier refuses an archive that carries them, so
-   * turn it on only once the feed's readers have upgraded.
+   * when the ledger client recorded them (SPEC 9.4). Default false: turn it on
+   * once the feed's readers accept these members.
    */
   serveDisclosureReference?: boolean;
 }

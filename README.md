@@ -324,7 +324,7 @@ rebuilt history):
 - uses: actions/setup-node@v7
   with:
     node-version: '24'
-- run: npx --yes @fairmint/cadf@0.10.0 validate "$FEED_URL" --since start --json > cadf-report.json
+- run: npx --yes @fairmint/cadf@0.12.0 validate "$FEED_URL" --since start --json > cadf-report.json
   env:
     FEED_URL: https://feeds.example.com/cadf
 ```

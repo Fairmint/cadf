@@ -23,7 +23,7 @@ DAR is small and vets on any participant. Section 6 of the
 | `observers` | `[Party]` | Observers. Each observer's participant must vet this package first |
 | `feedId` | `Text` | Non-empty |
 | `asOf` | `Time` | The instant the snapshot describes |
-| `specVersion` | `Text` | For example `0.2` |
+| `specVersion` | `Text` | For example `0.3` |
 | `profiles` | `[Text]` | For example `["equity/0.1"]` |
 | `methodologyHash` | `Text` | 64 lowercase hexadecimal characters |
 | `mode` | `Mode` (`Root` or `Full`) | |
@@ -102,9 +102,8 @@ What a check costs and shows:
 
 - It is a ledger transaction: the checker's participant pays its traffic.
 - The participants of the checker and of the publisher must both vet the released version the
-  check pins by package id (0.5.0, the newest release in the validator's list): the exercise runs
-  with that package, whichever version created the declaration, and the publisher's participant
-  confirms it. A checker never relies on the package name alone, which would run whatever version
+  check pins by package id (0.5.0): the exercise runs with that package, and the publisher's
+  participant confirms it. A checker never relies on the package name alone, which would run whatever version
   the participants prefer: it sends the package id as its package selection preference and checks
   the exercised event's package. Observers are not informees of the check, so their participants
   need not.
@@ -132,7 +131,8 @@ match the SHA-256 recorded in the specification. Any source or SDK change gives 
 release it as a new version that upgrades this one (smart contract upgrade: new fields only as
 trailing `Optional` fields, new choices and new data types allowed), never as a replacement under
 the same version. CI does not check this; before releasing, run
-`dpm upgrade-check --both <0.5.0 DAR> <new DAR>` against the 0.5.0 DAR from its GitHub release.
+`dpm upgrade-check --both <0.5.0 DAR> <new DAR>` against the 0.5.0 DAR, rebuilt from this source
+(its SHA-256 must match the table below).
 
 ## Released DAR
 
@@ -140,17 +140,11 @@ CI rebuilds the DAR on every push and fails unless its SHA-256 and package id ar
 
 | Version | File | SHA-256 | Package id |
 | --- | --- | --- | --- |
-| 0.1.0 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
-| 0.2.0 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
-| 0.3.0 | `cadf-declaration-0.3.0.dar` | `190fcf59f6a62c13eb3607e4b355b381f7fe363709a2cb8de26e91007939b70b` | `61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7` |
-| 0.4.0 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
 | 0.5.0 | `cadf-declaration-0.5.0.dar` | `24081cd064ee7ae0d2d8c04b743e474e2e1548120d64442a8f2d7630969b5f97` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
 
-Every release is listed because declarations created under 0.1.0, 0.2.0 and 0.4.0 can still be
-on the ledger, and checks exercise them through 0.5.0. The validator recognizes them by these
-package ids (`DECLARATION_RELEASES`, `src/internal/protocol.ts`), and `bun run daml-js` registers
-the template in `daml-js/` under every package id here. 0.5.0 is the release publishers vet,
-create with and pin as their package selection preference; 0.3.0 was never vetted: do not vet it.
+The validator recognizes the release by this package id (`DECLARATION_RELEASES`,
+`src/internal/protocol.ts`), and `bun run daml-js` refuses a build that is not listed here. It is
+the release publishers vet, create with and pin as their package selection preference.
 
 A tag `daml-v<version>` attaches the DAR and a `SHA256SUMS` file to the GitHub release
 ([`../.github/workflows/daml.yml`](../.github/workflows/daml.yml)).

@@ -75,12 +75,12 @@ interface HistoryFeed {
 
 /**
  * The example feed run by the publisher with `history` `keep-active` through
- * `legacyThrough` (none when null), then with a log through `through`, and a
+ * `keepActiveThrough` (none when null), then with a log through `through`, and a
  * correction of `correct` after it: a feed moved to a log.
  */
 async function historyFeed(args: {
   mode?: PublicationMode;
-  legacyThrough?: string | null;
+  keepActiveThrough?: string | null;
   through: string;
   correct?: string;
 }): Promise<HistoryFeed> {
@@ -127,9 +127,9 @@ async function historyFeed(args: {
       salt: () => sha256Hex(utf8(`salt-${salt++}`)),
     },
   };
-  if (args.legacyThrough) {
-    clock.set(new Date(`${args.legacyThrough}T23:59:59Z`));
-    await runThrough(ctx, args.legacyThrough);
+  if (args.keepActiveThrough) {
+    clock.set(new Date(`${args.keepActiveThrough}T23:59:59Z`));
+    await runThrough(ctx, args.keepActiveThrough);
   }
   ctx.config.history = "log";
   clock.set(new Date(`${args.through}T23:59:59Z`));
@@ -632,7 +632,7 @@ describe("discovery and the archive of a feed with a log", () => {
   });
 
   it("serves a keep-active feed's archive without log members", async () => {
-    const feed = await historyFeed({ legacyThrough: "2026-12-28", through: "2026-12-28" });
+    const feed = await historyFeed({ keepActiveThrough: "2026-12-28", through: "2026-12-28" });
     const keepActive: FeedServerContext = {
       ...feed.context,
       config: { ...feed.context.config, history: "keep-active" },
@@ -651,7 +651,7 @@ describe("discovery and the archive of a feed with a log", () => {
 describe("a feed moved to a log, end to end", () => {
   it("passes the validator and the consumer, and fails a rebuilt history", async () => {
     const feed = await historyFeed({
-      legacyThrough: "2026-12-29",
+      keepActiveThrough: "2026-12-29",
       through: "2027-01-01",
       correct: "2026-12-31",
     });
@@ -662,11 +662,11 @@ describe("a feed moved to a log, end to end", () => {
     const log = await getJson<LogDocument>(context, `/${feed.feedId}/log`);
     // Three declarations from before the log, then three days and a correction in it.
     expect(log.head.history.size).toBe("7");
-    const legacy = await getJson<ArchiveDocument>(context, `/${feed.feedId}/archive/2026-12-28`);
-    expect(schemaProblems("archive", legacy)).toEqual([]);
-    expect(legacy.snapshots[0]?.declaration.history).toBeNull();
-    expect(legacy.snapshots[0]?.consistency_proof).toBeNull();
-    // The legacy declarations are archived: the head's log commits to them.
+    const unlogged = await getJson<ArchiveDocument>(context, `/${feed.feedId}/archive/2026-12-28`);
+    expect(schemaProblems("archive", unlogged)).toEqual([]);
+    expect(unlogged.snapshots[0]?.declaration.history).toBeNull();
+    expect(unlogged.snapshots[0]?.consistency_proof).toBeNull();
+    // The unlogged declarations are archived: the head's log commits to them.
     expect(feed.ledger.active().map((d) => d.ref.contract_id)).toEqual([log.head.contract_id]);
 
     const http = {

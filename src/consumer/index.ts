@@ -69,7 +69,6 @@ export {
   type FollowedFeed,
   type FollowOptions,
   type FollowState,
-  type FollowStateV1,
   followFeed,
 } from "./follow.js";
 export {
@@ -111,7 +110,6 @@ export {
   type CopyStatus,
   ItemStore,
   type ItemStoreState,
-  type ItemStoreStateV1,
   type StoredItem,
   UNKNOWN_KEY_GRACE_MS,
   type UnverifiedCopy,

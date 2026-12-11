@@ -488,9 +488,10 @@ async function stepAnchor(ctx: PublisherContext, state: SnapshotState): Promise<
   const args = declarationArgs(ctx, state);
   const plan = state.log;
   const { ledger } = ctx.adapters;
-  if (plan?.history === "log" && plan.action === "extend")
+  // A stored plan is JSON: an action this version does not know is refused, never anchored as a create.
+  if (plan?.history === "log" && plan.action !== "create" && plan.action !== "advance")
     throw new PublisherError(
-      `snapshot ${state.key.date} r${state.key.revision} was planned to extend the head, which this version no longer does; finish it with @fairmint/cadf 0.10`,
+      `snapshot ${state.key.date} r${state.key.revision} was planned with unknown log action ${JSON.stringify(plan.action)}`,
     );
   const ref =
     plan?.history === "log" && plan.action === "advance" && args.history?.previous
@@ -574,7 +575,7 @@ export function archiveSnapshot(
       // Full mode: the blob carries the items; every item here is public.
       created_event_blob: anchor.created_event_blob,
       // With the blob, what a party that is not an observer needs to disclose the declaration.
-      // Opt-in: readers on `@fairmint/cadf` 0.6.0 or earlier refuse an archive that carries them.
+      // Opt-in (`serveDisclosureReference`).
       ...(ctx.config.serveDisclosureReference === true
         ? {
             ...(anchor.template_id ? { template_id: anchor.template_id } : {}),

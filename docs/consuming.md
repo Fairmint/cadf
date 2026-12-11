@@ -294,8 +294,9 @@ A page's `supersessions` are not signed and retire nothing on their own: one no 
 confirms is listed by `store.unconfirmedSupersessions()` (and, for the pages a sync read,
 `SyncResult.unconfirmedSupersessions`), worth a warning.
 
-The saved state is versioned. `ItemStore.fromJSON` and `followFeed` read every earlier version, so
-an upgrade keeps a consumer's history.
+The saved state is versioned (version 2). `ItemStore.fromJSON` and `followFeed` refuse a version
+they do not know; a later release that changes the state reads this version too, so an upgrade
+keeps a consumer's history.
 
 ## What verification proves
 

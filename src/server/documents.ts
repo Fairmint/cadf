@@ -33,7 +33,7 @@ import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
 export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
 
-/** The newest `cadf-declaration` release (0.4.0): discovery's default `declaration_template.package_id`. */
+/** The newest `cadf-declaration` release: discovery's default `declaration_template.package_id`. */
 export const DECLARATION_PACKAGE_ID = (
   DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as { packageId: string }
 ).packageId;
@@ -115,7 +115,7 @@ export function buildArchive(
           tree_size: String(s.treeSize),
           created_event_blob: servedBlob(s.mode, s.createdEventBlob, s.items),
           // With the blob, what a party that is not an observer needs to disclose the declaration.
-          // Opt-in: readers on `@fairmint/cadf` 0.6.0 or earlier refuse an archive that carries them.
+          // Opt-in (`disclosureReference`).
           ...(options.disclosureReference === true
             ? {
                 ...(s.templateId ? { template_id: s.templateId } : {}),

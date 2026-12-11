@@ -467,17 +467,17 @@ A declaration with a history is entry `size - 1` of its own log, the last
 one: its `log_index` is `size - 1`.
 
 The template is `Cadf.Declaration:CadfDeclaration` in the Daml package
-`cadf-declaration`; section 15 lists every released version, and a
-validator accepts only those package ids. It has four choices:
-`CadfDeclaration_Check` (since 0.2.0, nonconsuming), with which any party
-can confirm a declaration on the ledger through explicit disclosure;
-`CadfDeclaration_Advance` (since 0.3.0, consuming), which archives the
-declaration and creates the next one; `CadfDeclaration_Extend` (since
-0.4.0), which under 0.4.0 created the next one and left the exercised one
-active, and since 0.5.0 archives it as the advance does; and
-`CadfDeclaration_ChangeObservers` (since 0.5.0, consuming), which replaces a
-declaration by a copy with other observers. A publisher creates and
-exercises under 0.5.0.
+`cadf-declaration`; section 15 lists the released version, and a
+validator accepts only released package ids. It has four choices:
+`CadfDeclaration_Check` (nonconsuming), with which any party can confirm a
+declaration on the ledger through explicit disclosure;
+`CadfDeclaration_Advance` (consuming), which archives the declaration and
+creates the next one; `CadfDeclaration_Extend`, nonconsuming in signature,
+which archives the declaration in its body and otherwise does what the
+advance does (publishers use the advance); and
+`CadfDeclaration_ChangeObservers` (consuming), which replaces a declaration
+by a copy with other observers. A publisher creates and exercises under
+0.5.0.
 
 The command that creates a declaration, directly or through a choice,
 MUST have a command id deterministic for (feed, date, revision), so a
@@ -492,7 +492,7 @@ which discovery states (`history`, section 9.1):
 
 - **Log** (`log`, RECOMMENDED). Every declaration carries `history`. The
   feed's first declaration is created directly, with size 1 and no
-  `previous`; since 0.5.0 the ledger refuses a declaration whose log has
+  `previous`; the ledger refuses a declaration whose log has
   more than one entry and no `previous` (it cannot refuse a second start of
   size 1; see section 16). Every later one is created by exercising
   `CadfDeclaration_Advance` on the head, with `next` the new declaration,
@@ -500,20 +500,17 @@ which discovery states (`history`, section 9.1):
   `previous` is the head and whose observers are the head's. The advance
   archives the head in the same transaction, so a log has one active
   declaration, its head. Declarations created before the feed moved to a
-  log (below), and a head a 0.4.0 extend left active, may also stay
-  active.
+  log (below) may also stay active.
 
   Each log MUST extend the one before it. A declaration MUST NOT be
   followed twice, and a publisher MUST NOT create a declaration with a
   history other than the feed's first except by advancing the head (or by
   an observer change of it, below): two declarations that follow one log are a fork, which a validator
-  fails. The ledger checks the link, the publisher, the feed, the size and,
-  since 0.5.0, the observers, and lets one transaction only archive the
-  head; it does not check the log root, which validators rebuild (section
-  12), and cannot stop the publisher, its sole signatory, from creating a
-  declaration directly. Since 0.5.0 `CadfDeclaration_Extend` does what the
-  advance does; a head that a 0.4.0 extend left active beside its successor
-  is archived by the publisher.
+  fails. The ledger checks the link, the publisher, the feed, the size and
+  the observers, and lets one transaction only archive the head; it does
+  not check the log root, which validators rebuild (section 12), and cannot
+  stop the publisher, its sole signatory, from creating a declaration
+  directly.
 - **Keep active** (`keep-active`). Every declaration has no history and
   stays active for the life of the feed, as each one's own proof.
 
@@ -1049,23 +1046,15 @@ package `cadf-declaration` (source in [Fairmint/cadf `daml/`](https://github.com
 `daml-prim` and `daml-stdlib`. Its `ensure` clause refuses a create unless
 `feedId` is non-empty, `methodologyHash` and `merkleRoot` are each 64 lowercase hexadecimal
 characters, `items` is empty in `Root` mode and non-empty in `Full` mode, and `history` is
-none or has a `size` of at least 1 and a `root` of 64 lowercase hexadecimal characters, and since
-0.5.0 a `previous` when its `size` is more than 1.
+none or has a `size` of at least 1, a `root` of 64 lowercase hexadecimal characters, and a
+`previous` when its `size` is more than 1.
 
 | Version | Daml SDK | LF target | DAR | SHA-256 | Package id |
 | --- | --- | --- | --- | --- | --- |
-| 0.1.0 | 3.4.11 | 2.1 | `cadf-declaration-0.1.0.dar` | `0484d2771ec92c0c9087550618042b03588def7319b95565e46d8f46b16665c9` | `16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d` |
-| 0.2.0 | 3.4.11 | 2.1 | `cadf-declaration-0.2.0.dar` | `905628e18c9c9b6c10a7235d5162993629980b97d78153a46d5767e56f83e457` | `f574e2f3fcdbc847da4029cfca87423aa1b356baaa8ea7fe9c74120c21d81d85` |
-| 0.3.0 | 3.4.11 | 2.1 | `cadf-declaration-0.3.0.dar` | `190fcf59f6a62c13eb3607e4b355b381f7fe363709a2cb8de26e91007939b70b` | `61d7b2fca74e28cdd2c59f4c6c241cd97600e1070d5368d44a279506a991a4b7` |
-| 0.4.0 | 3.4.11 | 2.1 | `cadf-declaration-0.4.0.dar` | `90c5f1301712f3f950ed00b85e09821c77dcad4229a07a9de9a943a6dced23fa` | `b35b75fbbb6c24ca9ba3cf04d38ec24e81ef480ea1683165521f1565a75aa32a` |
 | 0.5.0 | 3.4.11 | 2.1 | `cadf-declaration-0.5.0.dar` | `24081cd064ee7ae0d2d8c04b743e474e2e1548120d64442a8f2d7630969b5f97` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
 
-0.3.0 was superseded by 0.4.0 before this text listed it: do not vet it. It is listed so that a
-validator recognizes a declaration created under it.
-
-Each version is a smart contract upgrade of the one before, so a declaration created under an
-earlier version can be exercised through a later one. Version 0.1.0 has no choice. Version 0.2.0
-adds the check and changes nothing else:
+A later version MUST be a smart contract upgrade of this one, so a declaration created under an
+earlier version can be exercised through a later one. The check choice is:
 
 ```daml
 nonconsuming choice CadfDeclaration_Check : CadfDeclaration
@@ -1081,12 +1070,10 @@ and changes nothing. A party that is not a stakeholder can see the contract only
 disclosure: it submits the exercise with the served `created_event_blob` (of the log document's
 head, or of the archive's declaration in a feed that keeps every declaration active; and, when
 served, `template_id` and `synchronizer_id`, the latter as a hint) as a disclosed contract. The
-exercise pins the package id of the newest released version with the choice (0.5.0): a declaration
-with a history cannot be exercised through 0.2.0, which has no such field. It names the template by
+exercise pins the package id of the released version (0.5.0). It names the template by
 package name and sends that package id as its package selection preference (the package-id template
 id in commands is deprecated in Canton 3.x). The choice that runs is then the released one above,
-not whichever vetted package named `cadf-declaration` the participants prefer; under smart contract
-upgrades a declaration created under any earlier version is exercised through it. The checker
+not whichever vetted package named `cadf-declaration` the participants prefer. The checker
 confirms that the exercised event reports that package, which also catches a participant that
 ignores the preference. The check's package says nothing of the package that created the
 declaration: only a sent `template_id` makes the ledger confirm that. The submitting participant
@@ -1097,13 +1084,10 @@ fields. Each check is a transaction that the checker's participant pays traffic 
 an informee, sees which party checked. The participants of the checker and of the publisher must vet
 the pinned version; observers are not informees of a check.
 
-Version 0.3.0 adds the trailing optional field `history` (type `History`: `size : Int`,
-`root : Text`, `previous : Optional (ContractId CadfDeclaration)`), its `ensure` rule, and the
-consuming choice `CadfDeclaration_Advance`. Version 0.4.0 adds the nonconsuming choice
-`CadfDeclaration_Extend`, which created `next` and left the declaration active. Version 0.5.0
-makes the extend archive the declaration in its body (an upgrade cannot change a choice's
-consumption), adds the observer check to `assertFollows`, and adds
-`CadfDeclaration_ChangeObservers`:
+The field `history` is trailing and optional (type `History`: `size : Int`, `root : Text`,
+`previous : Optional (ContractId CadfDeclaration)`). The choices that follow a declaration or change
+its observers are below. `CadfDeclaration_Extend` is nonconsuming in signature and archives the
+declaration in its body, so it does what the advance does:
 
 ```daml
 choice CadfDeclaration_Advance : ContractId CadfDeclaration
@@ -1135,9 +1119,9 @@ choice CadfDeclaration_ChangeObservers : ContractId CadfDeclaration
 ```
 
 `assertFollows` refuses a `next` with another publisher or feed, with no history, with other
-observers (since 0.5.0), or whose `history.previous` is not the declaration exercised; when that
+observers, or whose `history.previous` is not the declaration exercised; when that
 declaration has a history, `next`'s `size` must be one more. A declaration without a history can be
-followed by a log of any size, which is how a feed moves to a log (section 6). Since 0.5.0 every
+followed by a log of any size, which is how a feed moves to a log (section 6). Every
 choice that follows a declaration archives it, so conflict detection lets it have one successor.
 The ledger checks nothing else: not the log root, and not that a feed has one chain, since the
 publisher as sole signatory can create a declaration with a history directly (Canton 3.x has no
@@ -1145,14 +1129,13 @@ contract keys that could make a feed's head unique). Validators check the log ro
 only a reader of the declarations sees a second chain (section 16).
 
 The build is reproducible: `dpm build` of this source with the SDK above gives these bytes. A
-validator recognizes a declaration by these package ids and the template name. A publisher
+validator recognizes a declaration by this package id and the template name. A publisher
 creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
 bindings. Each participant that hosts the publisher or an observer must vet 0.5.0 before the
 first declaration created or exercised under it: an observer is an informee of the advance that
 archives a declaration it observes and of the create of the next one. A publisher creates and
 exercises with 0.5.0 as its package selection preference, which is also the package a check
-names. While 0.4.0 stays vetted, a command that pins it runs its extend, which leaves the
-declaration active: once its feeds run on 0.5.0, a publisher unvets 0.4.0 and 0.3.0.
+names.
 
 ## 16. Enforcement boundary
 
@@ -1165,9 +1148,9 @@ A guarantee marked publisher trust has no check that can fail.
 
 | Guarantee | Enforced by | Where |
 | --- | --- | --- |
-| A declaration is well formed: a non-empty `feedId`; `methodologyHash`, `merkleRoot` and any history root 64 lowercase hex characters; `items` non-empty in `Full` mode and empty in `Root` mode; any history `size` at least 1, and a history of more than one entry names its `previous` (since 0.5.0) | Ledger (`ensure`) | Section 15 |
+| A declaration is well formed: a non-empty `feedId`; `methodologyHash`, `merkleRoot` and any history root 64 lowercase hex characters; `items` non-empty in `Full` mode and empty in `Root` mode; any history `size` at least 1, and a history of more than one entry names its `previous` | Ledger (`ensure`) | Section 15 |
 | A declaration exists, is signed by the publisher and is active now | Ledger; a validator sees it only as a reader or any party | [VERIFY, route A and B](VERIFY.md#check-a-declaration-on-canton) |
-| A declaration created through `CadfDeclaration_Advance` or `CadfDeclaration_Extend` has the same publisher, feed and (since 0.5.0) observers as the one it follows, a history naming that one as `previous` and, when that one has a history, one entry more. Since 0.5.0 both choices archive the declaration they follow, so it has one successor through the choices; `CadfDeclaration_ChangeObservers` keeps the snapshot and history and only removes or only adds observers. A declaration the publisher creates directly passes no such check | Ledger (`assertFollows`, consuming choices) | Section 15 |
+| A declaration created through `CadfDeclaration_Advance` or `CadfDeclaration_Extend` has the same publisher, feed and observers as the one it follows, a history naming that one as `previous` and, when that one has a history, one entry more. Both choices archive the declaration they follow, so it has one successor through the choices; `CadfDeclaration_ChangeObservers` keeps the snapshot and history and only removes or only adds observers. A declaration the publisher creates directly passes no such check | Ledger (`assertFollows`, consuming choices) | Section 15 |
 | The head's log root is the root of the feed's snapshot roots in order, and every served snapshot has its entry in it | Validator, rebuilt from the log document and the archive | [VERIFY, Check the log](VERIFY.md#check-the-log), steps 1 to 3 |
 | An item is unaltered, in its snapshot root, in the log, signed by a key valid at its anchor time, and under the methodology it names | Validator, from the public routes | Section 12, [VERIFY, Check an item](VERIFY.md#check-an-item) |
 | Each item's id (section 3.1), its profile's vocabulary and disclosure rules (section 11), its kind and period against its methodology entry (section 3.3), its release block (section 4.1: `value_as_of` not after the snapshot date, `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |

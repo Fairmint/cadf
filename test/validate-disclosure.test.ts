@@ -12,7 +12,6 @@ import {
   CADF_CHECK_PACKAGES,
   type DeclarationContext,
   disclosureDeclarationFetcher,
-  KNOWN_DECLARATION_PACKAGES,
   type LedgerDeclaration,
   LedgerError,
 } from "../src/validate/index.js";
@@ -132,18 +131,13 @@ describe("disclosure declaration fetcher", () => {
       "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090",
     );
     expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
-    // A check runs the newest check package by default. 0.3.0 is known, but superseded before
-    // vetting, so never offered for a check.
-    expect(KNOWN_DECLARATION_PACKAGES.map((p) => p.version)).toContain("0.3.0");
-    expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.3.0");
+    // A check runs the newest check package by default.
     expect(CADF_CHECK_PACKAGES.at(-1)?.package_id).toBe(CADF_CHECK_PACKAGE_ID);
-    // 0.1.0 has no check choice, so it is never a check package.
-    expect(CADF_CHECK_PACKAGES.map((p) => p.version)).not.toContain("0.1.0");
     expect(() =>
       disclosureDeclarationFetcher({
         url: "http://ledger.invalid",
         checker: CHECKER,
-        checkPackageId: "16750394bbcc829841e803e96156207cd971c59e616799de43adc70ce7f0789d",
+        checkPackageId: "9".repeat(64),
       }),
     ).toThrow(/not a released cadf-declaration package with CadfDeclaration_Check/);
   });
