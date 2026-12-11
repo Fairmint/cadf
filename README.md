@@ -19,8 +19,6 @@ Daml contract, and `@fairmint/cadf`, the TypeScript SDK and `cadf` CLI. Apache-2
 npm install @fairmint/cadf
 ```
 
-The package is restricted to the `@fairmint` npm organization for now (see [Releases](#releases)).
-
 ```js
 // npm install @fairmint/cadf, then: node quickstart.mjs
 import { followFeed } from "@fairmint/cadf";
@@ -397,9 +395,8 @@ Re-running the workflow on a commit that already has a `ts-v` tag publishes noth
 succeeded but its tag push failed, the next run picks the same version and npm refuses it: push the
 missing tag on the commit that published it.
 
-The package is restricted (private to the `@fairmint` npm organization) for now; installing it needs
-an npm token with read access to `@fairmint`. npm adds provenance only for a public package published
-from a public repository, so releases carry none until both are made public.
+The package is public on npm: installing it needs no token. Releases published through trusted
+publishing from this public repository carry npm provenance.
 
 ## Contributing
 

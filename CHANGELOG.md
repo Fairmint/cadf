@@ -9,6 +9,10 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
+## Unreleased
+
+- The package is now public on npm (`publishConfig.access` is `public`); installing it needs no token.
+
 ## 0.12.0
 
 The first release with release notes; notes for later releases start here. `@fairmint/cadf`

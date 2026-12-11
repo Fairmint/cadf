@@ -10,8 +10,7 @@
 #
 # Each run runs node.yml's checks (typecheck, biome, generated files, tests, build), publishes through
 # npm trusted publishing (OIDC: no token secret), then tags the commit ts-v<version>. The package is
-# restricted (private) for now, and npm adds provenance only for a public package from a public
-# repository, so there is none until both are public. Tags for the Daml package are daml-v<version>
+# public and this repository is public; the publish asks for provenance explicitly. Tags for the Daml package are daml-v<version>
 # (daml.yml), so the two never collide. Runs never overlap (concurrency below), so each one sees the
 # tag the previous one pushed.
 #
@@ -55,9 +54,8 @@ jobs:
 
       - name: Which version to publish
         id: version
-        # The package is restricted (private) on npm, so an unauthenticated `npm view` answers 404 whether
-        # or not a version exists, and this job holds no read token. The ts-v<version> tags are the record
-        # instead: this job pushes one right after it publishes. If a publish succeeded but its tag push
+        # The ts-v<version> tags are the record of what was released: this job pushes one right after it
+        # publishes. If a publish succeeded but its tag push
         # failed, the next run picks the same version and npm refuses it ("cannot publish over the
         # previously published versions"); push the missing tag on the commit that published it.
         run: |
@@ -72,11 +70,13 @@ jobs:
           already="$(awk -v h="$head" '$1 == h { sub("refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' <<<"$tags" | sort -u)"
           if [[ -n "$already" ]]; then
             echo "$head is already released as $already; nothing to publish."
+            # The public check still runs for that version: a re-run after a failed check must keep failing.
+            echo "check_version=$(sed 's/^ts-v//' <<<"$already" | sort -V | tail -n1)" >> "$GITHUB_OUTPUT"
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Prints "<version> <commit of the newest tag, or -> <bumped: package.json is newer>".
-          read -r version newest_commit bumped < <(TAGS="$tags" node -e '
+          # Prints "<version> <commit of the newest tag, or -> <bumped: package.json is newer> <newest tag version, or ->".
+          read -r version newest_commit bumped newest_version < <(TAGS="$tags" node -e '
             const parse = (v) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v); return m && m.slice(1).map(Number); };
             const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
             const pkg = parse(require("./package.json").version);
@@ -93,7 +93,7 @@ jobs:
             const newest = [...commits.keys()].map(parse).sort(cmp).at(-1);
             const bumped = !newest || cmp(pkg, newest) > 0;
             const next = bumped ? pkg : [newest[0], newest[1], newest[2] + 1];
-            console.log(next.join("."), newest ? commits.get(newest.join(".")) : "-", bumped);
+            console.log(next.join("."), newest ? commits.get(newest.join(".")) : "-", bumped, newest ? newest.join(".") : "-");
           ')
           [[ -n "$version" ]] || { echo "::error::could not work out the version"; exit 1; }
           # A patch release only when something that ships changed since the newest release: the
@@ -106,6 +106,7 @@ jobs:
             shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
             if [[ -z "$shipped" ]]; then
               echo "Nothing that ships changed since $newest_commit (docs, demo, tests or CI only); nothing to publish."
+              echo "check_version=$newest_version" >> "$GITHUB_OUTPUT"
               echo "publish=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -113,6 +114,7 @@ jobs:
           fi
           echo "Publishing $version."
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "check_version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -148,7 +150,7 @@ jobs:
       # Trusted publishing (OIDC): do not set NODE_AUTH_TOKEN. prepack rebuilds dist from a clean state.
       - name: Publish to npm
         if: steps.version.outputs.publish == 'true'
-        run: npm publish
+        run: npm publish --access public --provenance
 
       - name: Tag ts-v${{ steps.version.outputs.version }}
         if: steps.version.outputs.publish == 'true'
@@ -159,3 +161,22 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "ts-v$VERSION" -m "@fairmint/cadf $VERSION"
           git push origin "ts-v$VERSION"
+
+      # Publishing with access=public sets the package public, like `npm access set status=public`.
+      # This check is a safety net, after the tag so a failure cannot leave a published version untagged.
+      # It runs on every run, for the version just published or else the newest released one, so a re-run
+      # after a failed check (the tag already exists, nothing to publish) keeps failing until it is public.
+      # Trusted publishing (OIDC) covers `npm publish` only, so `npm access` cannot run from here.
+      - name: Verify the package is public
+        if: steps.version.outputs.check_version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.check_version }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            # A transport failure (DNS, TLS, timeout) must not abort under errexit: count it as a retry.
+            code="$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@fairmint%2fcadf/$VERSION")" || code=000
+            [[ "$code" == "200" ]] && { echo "@fairmint/cadf@$VERSION is publicly readable."; exit 0; }
+            echo "anonymous registry lookup answered $code; retrying"; sleep 10
+          done
+          echo "::error::@fairmint/cadf is not publicly readable. An @fairmint owner must run: npm access set status=public @fairmint/cadf"
+          exit 1

@@ -113,8 +113,7 @@ export function CodePanel({
         {source}
       </Code>
       <Text size="sm" c="dimmed">
-        Install with <Code>npm install @fairmint/cadf</Code> (restricted to the @fairmint npm
-        organization for now). The{" "}
+        Install with <Code>npm install @fairmint/cadf</Code>. The{" "}
         <Anchor href={`${REPO}/docs/consuming.md`}>consuming guide</Anchor> explains each step.
       </Text>
     </Stack>
