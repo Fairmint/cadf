@@ -10,7 +10,7 @@
 #
 # Each run runs node.yml's checks (typecheck, biome, generated files, tests, build), publishes through
 # npm trusted publishing (OIDC: no token secret), then tags the commit ts-v<version>. The package is
-# public and this repository is public, so npm adds provenance. Tags for the Daml package are daml-v<version>
+# public and this repository is public; the publish asks for provenance explicitly. Tags for the Daml package are daml-v<version>
 # (daml.yml), so the two never collide. Runs never overlap (concurrency below), so each one sees the
 # tag the previous one pushed.
 #
@@ -146,11 +146,21 @@ jobs:
       # Trusted publishing (OIDC): do not set NODE_AUTH_TOKEN. prepack rebuilds dist from a clean state.
       - name: Publish to npm
         if: steps.version.outputs.publish == 'true'
-        run: npm publish --access public
+        run: npm publish --access public --provenance
 
-      # `--access public` is honoured when a package is first published; an already-restricted package
-      # may stay restricted. Trusted publishing (OIDC) covers `npm publish` only, so `npm access` cannot
-      # flip it from here: check anonymously and fail loudly with the one-time manual fix.
+      - name: Tag ts-v${{ steps.version.outputs.version }}
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "ts-v$VERSION" -m "@fairmint/cadf $VERSION"
+          git push origin "ts-v$VERSION"
+
+      # Publishing with access=public sets the package public, like `npm access set status=public`.
+      # This check is a safety net, after the tag so a failure cannot leave a published version untagged.
+      # Trusted publishing (OIDC) covers `npm publish` only, so `npm access` cannot run from here.
       - name: Verify the package is public
         if: steps.version.outputs.publish == 'true'
         env:
@@ -163,13 +173,3 @@ jobs:
           done
           echo "::error::@fairmint/cadf is not publicly readable. An @fairmint owner must run: npm access set status=public @fairmint/cadf"
           exit 1
-
-      - name: Tag ts-v${{ steps.version.outputs.version }}
-        if: steps.version.outputs.publish == 'true'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "ts-v$VERSION" -m "@fairmint/cadf $VERSION"
-          git push origin "ts-v$VERSION"

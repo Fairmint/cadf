@@ -119,9 +119,9 @@ Maintainers release; contributors do not need to do anything.
   CI alone releases nothing. The workflow runs the CI checks, publishes to npm through
   [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token) and tags the commit
   `ts-v<version>`. The package is public and the repository is public, so
-  releases carry npm provenance. The workflow fails if the package is not publicly readable after a
-  publish; if it is still restricted, an `@fairmint` owner runs
-  `npm access set status=public @fairmint/cadf` once. If a publish succeeded but its tag push failed, push the
+  releases carry npm provenance. Publishing with `--access public` makes the package public; a check
+  after the tag fails the run if it is still not publicly readable, and then an `@fairmint` owner
+  runs `npm access set status=public @fairmint/cadf` once. If a publish succeeded but its tag push failed, push the
   missing tag on the commit that published it.
 - **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
   "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
