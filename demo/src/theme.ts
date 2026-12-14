@@ -126,7 +126,8 @@ export const theme = createTheme({
 /*
  * White text on shade 5 fails WCAG AA for every palette, so filled and text variants use indigo 6
  * and the status scales 7, in both schemes; shade 5 still drives focus rings. Dark mode also swaps
- * Mantine's surfaces and text for Fairmint's charcoal.
+ * Mantine's surfaces, text and the indigo and gray steps for Fairmint's charcoal roles, so
+ * `indigo.6` there is #6366F1, readable on charcoal.
  */
 const AA_SHADE = { indigo: 6, success: 7, warning: 7, error: 7 } as const;
 const RAMPS = { indigo, success, warning, error } as const;
@@ -174,6 +175,27 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     "--mantine-color-indigo-light": charcoal.brandSubtle,
     "--mantine-color-indigo-light-hover": charcoal.brandSubtleHover,
     "--mantine-color-indigo-light-color": charcoal.primaryActive,
+    "--mantine-primary-color-3": charcoal.primaryActive,
+    "--mantine-primary-color-4": charcoal.primaryActive,
+    "--mantine-primary-color-6": charcoal.primary,
+    "--mantine-primary-color-7": charcoal.primaryHover,
+    "--mantine-primary-color-8": charcoal.primaryHover,
+    "--mantine-primary-color-9": charcoal.brandSubtle,
+    "--mantine-color-indigo-3": charcoal.primaryActive,
+    "--mantine-color-indigo-4": charcoal.primaryActive,
+    "--mantine-color-indigo-6": charcoal.primary,
+    "--mantine-color-indigo-7": charcoal.primaryHover,
+    "--mantine-color-indigo-8": charcoal.primaryHover,
+    "--mantine-color-indigo-9": charcoal.brandSubtle,
+    "--mantine-color-indigo-outline": charcoal.primaryActive,
+    "--mantine-color-gray-filled": charcoal.border,
+    "--mantine-color-gray-filled-hover": "#B8C2D0",
+    "--mantine-color-gray-4": "#B8C2D0",
+    "--mantine-color-gray-5": charcoal.textTertiary,
+    "--mantine-color-gray-6": charcoal.textSecondary,
+    "--mantine-color-gray-7": charcoal.border,
+    "--mantine-color-gray-8": charcoal.chrome,
+    "--mantine-color-gray-9": charcoal.canvas,
     "--mantine-color-gray-light": charcoal.control,
     "--mantine-color-gray-light-color": charcoal.textSecondary,
     "--mantine-color-success-light": charcoal.successBg,

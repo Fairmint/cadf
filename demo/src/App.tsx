@@ -249,7 +249,7 @@ export function App() {
               >
                 {busy ? "Trying…" : "Try again"}
               </Button>
-              <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
+              <Button size="xs" variant="subtle" color="error" onClick={drawer.open}>
                 See the steps
               </Button>
             </Group>
