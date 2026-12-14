@@ -17,10 +17,10 @@ import type { Step, StepStatus } from "../lib/session";
 
 const COLOR: Record<StepStatus, string> = {
   pending: "gray",
-  running: "blue",
-  ok: "teal",
-  warn: "yellow",
-  fail: "red",
+  running: "indigo",
+  ok: "success",
+  warn: "warning",
+  fail: "error",
   skipped: "gray",
 };
 

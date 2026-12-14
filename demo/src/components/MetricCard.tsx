@@ -42,12 +42,16 @@ export function MetricCard({
         {latest ? formatValue(latest.value, latest.unit) : "–"}
       </Text>
       {line.length > 0 ? (
-        <Text size="xs" c={notVerified ? "red" : "dimmed"}>
+        <Text size="xs" c={notVerified ? "error" : "dimmed"}>
           {line.join(" · ")}
         </Text>
       ) : null}
       <Box mt="auto" pt="md">
-        {spark.length > 1 ? <Sparkline h={48} connectNulls={false} data={spark} /> : <Box h={48} />}
+        {spark.length > 1 ? (
+          <Sparkline h={48} color="indigo.6" connectNulls={false} data={spark} />
+        ) : (
+          <Box h={48} />
+        )}
       </Box>
     </Card>
   );
