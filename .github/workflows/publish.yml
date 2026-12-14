@@ -167,16 +167,17 @@ jobs:
       # It runs on every run, for the version just published or else the newest released one, so a re-run
       # after a failed check (the tag already exists, nothing to publish) keeps failing until it is public.
       # Trusted publishing (OIDC) covers `npm publish` only, so `npm access` cannot run from here.
+      # npm takes a few minutes to serve a new version (0.12.1 took about five), so it waits up to ten.
       - name: Verify the package is public
         if: steps.version.outputs.check_version != ''
         env:
           VERSION: ${{ steps.version.outputs.check_version }}
         run: |
-          for i in 1 2 3 4 5 6; do
+          for i in $(seq 1 20); do
             # A transport failure (DNS, TLS, timeout) must not abort under errexit: count it as a retry.
             code="$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@fairmint%2fcadf/$VERSION")" || code=000
             [[ "$code" == "200" ]] && { echo "@fairmint/cadf@$VERSION is publicly readable."; exit 0; }
-            echo "anonymous registry lookup answered $code; retrying"; sleep 10
+            echo "anonymous registry lookup answered $code; retrying"; sleep 30
           done
-          echo "::error::@fairmint/cadf is not publicly readable. An @fairmint owner must run: npm access set status=public @fairmint/cadf"
+          echo "::error::@fairmint/cadf@$VERSION is not publicly readable after ten minutes. An @fairmint owner must run: npm access set status=public @fairmint/cadf"
           exit 1
