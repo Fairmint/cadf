@@ -236,7 +236,7 @@ export function App() {
         ) : null}
 
         {failedStep && !unknownFeed ? (
-          <Alert color="error" title="Could not read this feed" mb="lg">
+          <Alert color="red" title="Could not read this feed" mb="lg">
             {failureAdvice(failedStep, source.kind === "custom")}
             <Group gap="xs" mt="sm">
               <Button
@@ -249,7 +249,7 @@ export function App() {
               >
                 {busy ? "Trying…" : "Try again"}
               </Button>
-              <Button size="xs" variant="subtle" color="error" onClick={drawer.open}>
+              <Button size="xs" variant="subtle" color="gray" onClick={drawer.open}>
                 See the steps
               </Button>
             </Group>
@@ -288,7 +288,7 @@ export function App() {
             {unreadable.length > 0 ? (
               <Stack gap={4} mt="md">
                 {unreadable.map((r) => (
-                  <Text key={r.key} size="sm" c="error" style={{ overflowWrap: "anywhere" }}>
+                  <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
                     Could not read {r.name}: {r.verification.checks.schema.problems[0] ?? "invalid"}
                   </Text>
                 ))}
@@ -353,7 +353,7 @@ export function App() {
   );
 }
 
-const STATUS_COLOR = { ok: "success", warn: "warning", fail: "error" } as const;
+const STATUS_COLOR = { ok: "teal", warn: "yellow", fail: "red" } as const;
 
 /** The one status on the page: what the store holds, coloured by state. Opens the steps. */
 function StatusButton({ status, onClick }: { status: StoreStatus | null; onClick: () => void }) {
