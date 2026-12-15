@@ -28,7 +28,8 @@ const gray: MantineColorsTuple = [
   "#111927",
 ];
 
-// Dark mode: Fairmint's charcoal surfaces in place of Mantine's warm gray.
+// Dark mode: Fairmint's charcoal surfaces in place of Mantine's warm gray. Shade 7 is the page;
+// shade 8 (segmented control tracks) is one step lighter so the track shows against it.
 const dark: MantineColorsTuple = [
   "#FFFFFF",
   "#E7E9F0",
@@ -38,7 +39,7 @@ const dark: MantineColorsTuple = [
   "#202329",
   "#17191D",
   "#111214",
-  "#111214",
+  "#1B1D21",
   "#111214",
 ];
 
