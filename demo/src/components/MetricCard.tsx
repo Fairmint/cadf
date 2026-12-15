@@ -47,7 +47,11 @@ export function MetricCard({
         </Text>
       ) : null}
       <Box mt="auto" pt="md">
-        {spark.length > 1 ? <Sparkline h={48} connectNulls={false} data={spark} /> : <Box h={48} />}
+        {spark.length > 1 ? (
+          <Sparkline h={48} color="indigo.5" connectNulls={false} data={spark} />
+        ) : (
+          <Box h={48} />
+        )}
       </Box>
     </Card>
   );

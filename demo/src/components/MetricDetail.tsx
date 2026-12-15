@@ -178,7 +178,7 @@ function FlowChart({ points, unit }: { points: readonly Point[]; unit: string })
       h={220}
       data={rows as FlowBarRow[]}
       dataKey="date"
-      series={[{ name: "value", label: "Value", color: "blue.6" }]}
+      series={[{ name: "value", label: "Value", color: "indigo.5" }]}
       barChartProps={{ barCategoryGap: 0, barGap: 0 }}
       barProps={{
         // A period's bar starts on its first day and spans every day it covers.
@@ -265,7 +265,7 @@ export function MetricDetail({
               exact: p.item.value,
             }))}
             dataKey="date"
-            series={[{ name: "value", label: "Value", color: "blue.6" }]}
+            series={[{ name: "value", label: "Value", color: "indigo.5" }]}
             curveType="linear"
             connectNulls={false}
             tooltipProps={{
