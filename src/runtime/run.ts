@@ -221,9 +221,10 @@ async function runDays(
     let snapshot: SnapshotResult;
     try {
       // Decided but not finished (its anchor failed, say): only the
-      // methodology the decision used may finish it, even after a deploy or a
-      // freeze change. One computed but not decided is computed again under
-      // the effective methodology instead.
+      // methodology the decision used may finish it, as far as methodologyFor
+      // can give it (the service's resolves freeze changes; a host that bundles
+      // earlier methodology files can resolve those too). One computed but not
+      // decided is computed again under the effective methodology instead.
       const decided = state?.decide ? state.compute?.methodology_sha256 : undefined;
       if (decided !== undefined && methodologyHash(methodology) !== decided) {
         const found = await deps.methodologyFor(decided);

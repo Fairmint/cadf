@@ -13,8 +13,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 - The package is now public on npm (`publishConfig.access` is `public`); installing it needs no token.
 - `runJob` finishes a daily snapshot decided but not anchored under the methodology it was decided
-  with (`methodologyFor`), instead of failing every sweep once the methodology or the freezes
-  changed. No methodology found fails the run, naming the hash.
+  with (`methodologyFor`), instead of failing every sweep once the freezes changed. A changed
+  methodology file is recovered only if the host's `methodologyFor` resolves earlier files; no
+  methodology found fails the run, naming the hash.
 
 ## 0.12.0
 
