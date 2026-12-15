@@ -235,9 +235,10 @@ list is not empty, or the freeze is recorded and holds nothing. `effectiveMethod
 freezes in force at a snapshot's cutoff on top of the file, and `freezeStatus` lists what holds each
 series. `methodologyWithHash` (the job's required `methodologyFor`) finds the file plus the freezes
 of some past time by its hash: a correction that reserved its log entry with no request left in the
-queue finishes under the methodology it was decided with, even after the freezes changed. When no
-past freezes reproduce that hash, the run alerts the correction as failed, naming the hash, and
-every later snapshot waits for it.
+queue finishes under the methodology it was decided with, even after the freezes changed, and so
+does a day decided but not finished (its anchor failed, say). When no past freezes reproduce that
+hash, the run alerts the correction or day as failed, naming the hash, and every later snapshot
+waits for it. A day computed but not decided is computed again under the freezes in force.
 
 ## Corrections
 

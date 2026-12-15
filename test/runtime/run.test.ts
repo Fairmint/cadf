@@ -24,7 +24,7 @@ import {
   previewLines,
   runJob,
 } from "../../src/runtime/index.js";
-import { ledgerWith, logMethodsOf } from "../helpers/delegate.js";
+import { ledgerWith, logMethodsOf, storeWith } from "../helpers/delegate.js";
 import { exampleMethodology, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
 
 function must<T>(value: T | null | undefined): T {
@@ -809,6 +809,106 @@ describe("feed job: a correction that holds the log entry", () => {
       kind: "failed",
       what: expect.stringMatching(/r2; every later snapshot waits/),
     });
+  }, 60_000);
+});
+
+describe("feed job: a day decided but not anchored", () => {
+  const DAY = "2026-06-04";
+  const first = new Date("2026-06-04T00:30:00Z");
+  const failing = new Date("2026-06-05T00:30:00Z");
+  const later = new Date("2026-06-06T00:30:00Z");
+  const key = (date: string) => ({ feed_id: exampleMethodology().feed_id, date, revision: 1 });
+
+  /** Makes the next declaration fail once, after the snapshot was decided and its log entry reserved. */
+  function failNextAnchor(h: ReturnType<typeof harness>): void {
+    const ledger = h.env.ctx.adapters.ledger;
+    let armed = true;
+    const once = () => {
+      if (!armed) return;
+      armed = false;
+      throw new Error("ledger timeout");
+    };
+    h.env.ctx.adapters.ledger = ledgerWith(ledger, {
+      createDeclaration: async (args, id) => {
+        once();
+        return ledger.createDeclaration(args, id);
+      },
+      advanceDeclaration: async (current, next, id) => {
+        once();
+        return ledger.advanceDeclaration(current, next, id);
+      },
+    });
+  }
+
+  /** Publishes through the day before DAY, then decides DAY and fails its anchor. */
+  async function decidedUnanchored(h: ReturnType<typeof harness>): Promise<string> {
+    await runJob(h.deps, first);
+    failNextAnchor(h);
+    await expect(runJob(h.deps, failing)).rejects.toThrow(/ledger timeout/);
+    const state = must(await h.store.loadSnapshot(key(DAY)));
+    expect(state.decide).toBeDefined();
+    expect(state.anchor).toBeUndefined();
+    return must(state.compute).methodology_sha256;
+  }
+
+  it("finishes it under the methodology it was decided with after the methodology changed", async () => {
+    const h = harness();
+    const base = h.deps.methodology;
+    const decided = await decidedUnanchored(h);
+    expect(decided).toBe(methodologyHash(base));
+    const today = { ...base, name: "example-equity-0.2" };
+    h.deps.effectiveMethodology = async () => today;
+
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.waiting).toBeNull();
+    expect(resumed.snapshots.map((x) => x.date)).toEqual([DAY, "2026-06-05"]);
+    const day = must(await h.store.loadSnapshot(key(DAY)));
+    expect(day.publish).toBeDefined();
+    expect(must(day.compute).methodology_sha256).toBe(decided);
+    const next = must(await h.store.loadSnapshot(key("2026-06-05")));
+    expect(must(next.compute).methodology_sha256).toBe(methodologyHash(today));
+  }, 60_000);
+
+  it("fails the run, naming the hash, when no methodology reproduces it", async () => {
+    const h = harness();
+    const decided = await decidedUnanchored(h);
+    h.deps.effectiveMethodology = async () => ({
+      ...h.deps.methodology,
+      name: "example-equity-0.2",
+    });
+    h.deps.methodologyFor = async () => null;
+
+    await expect(runJob(h.deps, later)).rejects.toThrow(
+      `snapshot ${DAY} was decided under methodology ${decided}, which the freeze history does not reproduce`,
+    );
+    expect(h.alerts.at(-1)).toMatchObject({ kind: "failed", what: `snapshot ${DAY}` });
+    expect(await h.store.loadSnapshot(key("2026-06-05"))).toBeNull();
+    expect((await h.store.loadSnapshot(key(DAY)))?.anchor).toBeUndefined();
+  }, 60_000);
+
+  it("computes a day computed but not decided again under the effective methodology", async () => {
+    const h = harness();
+    await runJob(h.deps, first);
+    const inner = h.env.ctx.adapters.store;
+    h.env.ctx.adapters.store = storeWith(inner, {
+      saveStep: async (k, step, output) => {
+        if (step === "decide") throw new Error("injected crash");
+        return inner.saveStep(k, step, output);
+      },
+    });
+    await expect(runJob(h.deps, failing)).rejects.toThrow(/injected crash/);
+    const computed = must(await h.store.loadSnapshot(key(DAY)));
+    expect(computed.decide).toBeUndefined();
+    expect(must(computed.compute).methodology_sha256).toBe(methodologyHash(h.deps.methodology));
+
+    h.env.ctx.adapters.store = inner;
+    const today = { ...h.deps.methodology, name: "example-equity-0.2" };
+    h.deps.effectiveMethodology = async () => today;
+    h.deps.methodologyFor = async () => null;
+    const resumed = await runJob(h.deps, later);
+    expect(resumed.snapshots.map((x) => x.date)).toEqual([DAY, "2026-06-05"]);
+    const day = must(await h.store.loadSnapshot(key(DAY)));
+    expect(must(day.compute).methodology_sha256).toBe(methodologyHash(today));
   }, 60_000);
 });
 

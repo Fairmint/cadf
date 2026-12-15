@@ -33,7 +33,8 @@
  * methodology as they stood at each snapshot's cutoff (for a correction, when
  * it was requested). A snapshot computed but not yet decided when the
  * methodology changes is computed again under the new one; one already
- * decided finishes only under the methodology it was decided with.
+ * decided finishes only under the methodology it was decided with, which
+ * `methodologyFor` finds by its hash (none found fails the run).
  */
 import {
   isSnapshotComplete,
@@ -91,8 +92,9 @@ export interface JobDeps {
   /**
    * The methodology, freezes included, whose hash is `sha256`, or null
    * (`methodologyWithHash`). A held correction with no running request
-   * finishes under it: the freezes in force now may differ from those it was
-   * decided under. Null blocks that correction, alerted as failed.
+   * finishes under it, and so does a day decided but not finished: the
+   * methodology or the freezes in force now may differ from those it was
+   * decided under. Null blocks that correction or day, alerted as failed.
    */
   methodologyFor(sha256: string): Promise<Methodology | null>;
   /**
@@ -207,16 +209,30 @@ async function runDays(
   if (through < feedStart) return;
   for (const date of await datesToVisit(deps, base, feedStart, through)) {
     const key = { feed_id: feedId, date, revision: 1 };
-    if (isSnapshotComplete(await base.adapters.store.loadSnapshot(key))) {
+    const state = await base.adapters.store.loadSnapshot(key);
+    if (isSnapshotComplete(state)) {
       // A preview its day's run did not get to send (failed, or the process died).
       if (deps.previews && previewDue(deps, date, through)) {
         await sendPreview(deps, date, through, result, failure);
       }
       continue;
     }
-    const methodology = await deps.effectiveMethodology(dayCutoff(date));
+    let methodology = await deps.effectiveMethodology(dayCutoff(date));
     let snapshot: SnapshotResult;
     try {
+      // Decided but not finished (its anchor failed, say): only the
+      // methodology the decision used may finish it, even after a deploy or a
+      // freeze change. One computed but not decided is computed again under
+      // the effective methodology instead.
+      const decided = state?.decide ? state.compute?.methodology_sha256 : undefined;
+      if (decided !== undefined && methodologyHash(methodology) !== decided) {
+        const found = await deps.methodologyFor(decided);
+        if (found === null)
+          throw new PublisherError(
+            `snapshot ${date} was decided under methodology ${decided}, which the freeze history does not reproduce`,
+          );
+        methodology = found;
+      }
       snapshot = await runSnapshot(deps.context(methodology), date);
     } catch (error) {
       if (notReady(deps, error)) {
