@@ -5,6 +5,7 @@
 import {
   CADF_DECLARATION_TEMPLATE_ID,
   type CreateArguments,
+  type DeclarationCommand,
   type DeclarationLedgerApi,
 } from "../../src/canton/index.js";
 import type { DeclarationArgs } from "../../src/publisher/index.js";
@@ -23,9 +24,10 @@ export const ARGS: DeclarationArgs = {
   merkle_root: "b".repeat(64),
   items: [],
   signing_key_id: "example-equity-ed25519-0011223344556677",
+  revision: "1",
   supersedes: null,
   observers: [],
-  history: null,
+  history: { size: "1", root: "c".repeat(64), previous: null },
 };
 
 export interface Created {
@@ -71,6 +73,8 @@ export class FakeLedger implements DeclarationLedgerApi {
 
   /** Package preferences of every submit. */
   readonly preferences: string[][] = [];
+  /** The command of every submit. */
+  readonly commands: DeclarationCommand[] = [];
 
   async submitAndWaitForTransaction(
     params: Parameters<DeclarationLedgerApi["submitAndWaitForTransaction"]>[0],
@@ -79,6 +83,7 @@ export class FakeLedger implements DeclarationLedgerApi {
     this.preferences.push(params.packageIdSelectionPreference);
     const command = params.commands[0];
     if (!command) throw new Error("bad command");
+    this.commands.push(command);
     if (!this.dedupExpired && this.created.some((c) => c.commandId === params.commandId)) {
       throw new Error(
         "DUPLICATE_COMMAND(10,abc): A command with the given command id has already been successfully processed",
@@ -92,18 +97,29 @@ export class FakeLedger implements DeclarationLedgerApi {
       }
       next = command.CreateCommand.createArguments;
     } else {
-      const { contractId, choice, choiceArgument } = command.ExerciseCommand;
+      const { contractId, choiceArgument } = command.ExerciseCommand;
       const target = this.created.find((c) => c.contractId === contractId && c.active);
       if (!target) throw new Error(`CONTRACT_NOT_FOUND(11,abc): ${contractId}`);
-      if (
-        choice === "Archive" ||
-        choice === "CadfDeclaration_Advance" ||
-        choice === "CadfDeclaration_ChangeObservers"
-      )
-        archived.push(target);
-      if ("next" in choiceArgument) next = choiceArgument.next;
-      if ("newObservers" in choiceArgument)
-        next = { ...target.args, observers: choiceArgument.newObservers };
+      // Every choice the client exercises consumes the declaration (cadf-declaration 0.6.0).
+      archived.push(target);
+      if ("snapshot" in choiceArgument) {
+        const { logRoot, ...snapshot } = choiceArgument.snapshot;
+        const size = String(Number(target.args.history.size) + 1);
+        next = {
+          ...target.args,
+          ...snapshot,
+          history: { size, root: logRoot, previous: contractId },
+        };
+      }
+      if ("added" in choiceArgument)
+        next = { ...target.args, observers: [...target.args.observers, ...choiceArgument.added] };
+      if ("removed" in choiceArgument) {
+        const { removed } = choiceArgument;
+        next = {
+          ...target.args,
+          observers: target.args.observers.filter((o) => !removed.includes(o)),
+        };
+      }
     }
     for (const a of archived) a.active = false;
     const c = next === null ? null : this.create(params.commandId, next);

@@ -303,16 +303,18 @@ declaration's `history` holds the size and root of a log with one entry per decl
 included, in the order they were anchored.
 
 - A feed's first declaration is a plain create with a log of one entry.
-- Every later declaration exercises `CadfDeclaration_Advance` on the current one, which archives it
-  and creates the next in one transaction, with the current one's observers.
+- Every later declaration exercises `CadfDeclaration_Advance` on the current one with only the new
+  snapshot's fields and log root. The choice archives the current one and creates the next in one
+  transaction, with its publisher, feed and observers and a log one entry longer.
 - When `PublisherConfig.observers` changes, the next snapshot's `log` step first changes the head's
-  observers (`CadfDeclaration_ChangeObservers`): one command removes the dropped observers, a
-  later one adds the new ones, so a dropped observer sees nothing after its removal. Each change
+  observers: one command removes the dropped observers (`CadfDeclaration_RemoveObservers`), a
+  later one adds the new ones (`CadfDeclaration_AddObservers`), so a dropped observer sees nothing after its removal. Each change
   has a command id fixed by the declaration it replaces
   (`cadf-<feed_id>-observers-<remove|add>-<contract id prefix>`) and is saved with
   `Store.saveObserverChange`, so an interrupted run resumes it. The copy adds no log entry; the log
   document lists it in the entry's `observer_changes`.
-- A feed whose declarations predate the log (they have no `history`) moves into one on its next
+- A feed whose declarations predate the log (they have no `history`; possible only under
+  cadf-declaration 0.5.0) moves into one on its next
   snapshot: the log takes every earlier snapshot in anchoring order (anchor record time, then
   `as_of`, then revision), the new declaration advances the newest of them, and the others are
   then archived, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). A
@@ -328,8 +330,9 @@ create or an advance is refused, never anchored. The log has one writer per feed
 an earlier one holds a position it has not anchored. A correction left unfinished with its position
 reserved therefore runs before any later day.
 
-`"keep-active"` keeps every declaration active with no `history`, which the specification still
-allows. It applies only to a feed that has no log yet.
+`"keep-active"` kept every declaration active with no `history`. cadf-declaration 0.6.0 requires a
+history, so the ledger client refuses to create such a declaration; the option remains only until
+the specification drops keep-active.
 
 The server's `ServingConfig.history` should match the publisher's (default `"log"`); a feed whose
 reader has a log is served as a feed with a log whatever it says. A feed with a

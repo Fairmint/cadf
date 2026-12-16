@@ -481,7 +481,7 @@ active, each snapshot's declaration, with the archive's `declaration`
 members. It uses the nonconsuming choice `CadfDeclaration_Check`
 (section 15):
 
-- The check pins the package id of the released version, 0.5.0 (its
+- The check pins the package id of the released version, 0.6.0 (its
   package id is in [section 15](SPEC.md#15-reference-contract)). By package
   name alone, the participants would run whichever vetted package called
   `cadf-declaration` they prefer, and the check choice of a custom upgrade
@@ -553,7 +553,7 @@ Content-Type: application/json
 ```
 
 The exercise names the template by package name and pins the check package
-(0.5.0, above) in `packageIdSelectionPreference`, whatever the feed serves.
+(0.6.0, above) in `packageIdSelectionPreference`, whatever the feed serves.
 The disclosed contract's `templateId` is the served `template_id`, the
 package that created the declaration. Leave out the disclosed contract's
 `templateId` and `synchronizerId` members the feed does not serve. Do not
@@ -616,7 +616,7 @@ Then:
    message text, at the start of the `cause`. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`
    comes only when vetting changes while the check is in flight, and
    counts too. The declaration is not checkable by disclosure, and only the
-   publisher can change that (by vetting 0.5.0); nothing in the feed says
+   publisher can change that (by vetting 0.6.0); nothing in the feed says
    in advance whether it has. The refusal does not say whose participant
    lacks the package: a checker whose own participant does not vet it gets
    the same refusal, so vet it before checking. Report the declaration as

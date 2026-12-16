@@ -46,7 +46,7 @@ export function must<T>(value: T | null | undefined): T {
 export const FEED_ID = "example-equity";
 /** A placeholder party for tests only. */
 export const PARTY = `example-publisher::1220${"ab".repeat(32)}`;
-export const PACKAGE_ID = "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090";
+export const PACKAGE_ID = "b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f";
 export const TEMPLATE_ID = `${PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
 
 export const keyA = ed25519SeedSigner("fixture-key-a", new Uint8Array(32).fill(3));
@@ -397,6 +397,7 @@ export async function buildSnapshot(
       merkleRoot: commitment.root,
       items: [],
       signingKeyId: signer.keyId,
+      revision: String(revision),
       supersedes,
       history: null,
     },

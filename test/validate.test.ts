@@ -589,6 +589,7 @@ async function publisherRunModel(
             merkleRoot: d.args.merkle_root,
             items: d.args.items,
             signingKeyId: d.args.signing_key_id,
+            revision: d.args.revision,
             supersedes: d.args.supersedes,
             history: d.args.history,
           },

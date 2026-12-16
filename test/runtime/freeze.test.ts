@@ -292,7 +292,7 @@ describe("job replay under a freeze", () => {
     expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-15-r1");
     expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-03-r2");
     expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
-      "4e25257641ea7312c7e1a01ccd3491e9e8e368763d40f915518278dc4e6b6fdd",
+      "71d706f49dcdb3baf05a9d5bb52debef13a98e587dbd3f1de582b2219a7eaa7c",
     );
   }, 60_000);
 });

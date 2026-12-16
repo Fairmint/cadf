@@ -2,8 +2,8 @@
 
 The on-ledger anchor of a CADF snapshot: one Daml template, `Cadf.Declaration:CadfDeclaration`,
 with a nonconsuming check choice (`CadfDeclaration_Check`), an advance choice
-(`CadfDeclaration_Advance`), an extend choice (`CadfDeclaration_Extend`), an observer change choice
-(`CadfDeclaration_ChangeObservers`) and no dependency beyond `daml-prim` and `daml-stdlib`, so the
+(`CadfDeclaration_Advance`), two observer choices (`CadfDeclaration_AddObservers`,
+`CadfDeclaration_RemoveObservers`) and no dependency beyond `daml-prim` and `daml-stdlib`, so the
 DAR is small and vets on any participant. Section 6 of the
 [CADF specification](../spec/SPEC.md#6-declaration-and-anchor) says how a publisher fills it.
 
@@ -20,7 +20,7 @@ DAR is small and vets on any participant. Section 6 of the
 | Field | Type | Rule |
 | --- | --- | --- |
 | `publisher` | `Party` | Sole signatory |
-| `observers` | `[Party]` | Observers. Each observer's participant must vet this package first |
+| `observers` | `[Party]` | Observers, no duplicates, never the publisher. Each observer's participant must vet this package first |
 | `feedId` | `Text` | Non-empty |
 | `asOf` | `Time` | The instant the snapshot describes |
 | `specVersion` | `Text` | For example `0.3` |
@@ -30,48 +30,50 @@ DAR is small and vets on any participant. Section 6 of the
 | `merkleRoot` | `Text` | 64 lowercase hexadecimal characters |
 | `items` | `[Text]` | Empty in `Root` mode, non-empty in `Full` mode |
 | `signingKeyId` | `Text` | Key that signs the served items |
+| `revision` | `Int` | The snapshot's revision, from 1; `1` exactly when `supersedes` is none |
 | `supersedes` | `Optional (ContractId CadfDeclaration)` | Set on a correction |
-| `history` | `Optional History` | The feed's log as of this declaration; at least one entry, root 64 lowercase hexadecimal characters; a log of more than one entry names its `previous` |
+| `history` | `History` | The feed's log as of this declaration; at least one entry, root 64 lowercase hexadecimal characters; a log of more than one entry names its `previous`, a log of one names none |
 
 `History` has `size` (entries in the log, this declaration's included), `root` (the log's
 RFC 6962 root over every snapshot root of the feed, in order, this declaration's last) and
 `previous` (the declaration this one follows in the log; none for a feed's first declaration).
 An observer change copies `history` unchanged.
 
-Every snapshot must stay confirmable on the ledger for the life of the feed. A declaration
-without a history does that by staying active: the publisher never archives it. The template
-cannot stop a signatory from archiving its own contract, so this is a publisher rule, and a
-validator reports such a declaration once it is no longer active. A declaration with a history
-does it through the feed's active declaration, whose log commits to every earlier snapshot
-root.
+Every snapshot stays confirmable on the ledger for the life of the feed through the feed's
+active declaration, whose log commits to every earlier snapshot root. 0.6.0 has no declaration
+without a history, so there is no keep-active rule: a followed declaration is archived.
 
 ## Advance choice
 
-`choice CadfDeclaration_Advance : ContractId CadfDeclaration with next : CadfDeclaration`,
-controlled by the publisher, archives the declaration and creates `next` in the same transaction.
-It refuses a `next` that names another publisher or feed, carries no history, has other observers,
-or whose `history.previous` is not the declaration being advanced; when the current declaration has
-a history, `next`'s log must be exactly one entry longer. A declaration without a history can
-advance into a log of any size, which is how a feed's existing declarations move into one.
+`choice CadfDeclaration_Advance : ContractId CadfDeclaration with snapshot : Snapshot`, controlled
+by the publisher, archives the declaration and creates the next one in the same transaction. The
+argument carries only what changes from one snapshot to the next (`asOf`, `specVersion`,
+`profiles`, `methodologyHash`, `mode`, `merkleRoot`, `items`, `signingKeyId`, `revision`,
+`supersedes`, and the new log root `logRoot`). The choice copies `publisher`, `observers` and
+`feedId`, and builds the history itself: one entry longer, root `logRoot`, `previous` the
+declaration being advanced. A feed therefore cannot switch publisher, feed or observers in an
+advance, and its log cannot skip or repeat an entry. Conflict detection lets only one transaction
+archive a declaration, so each has one successor.
 
-## Extend choice
+The choice is consuming on purpose. A consuming exercise shows its whole transaction to the
+contract's observers, so each observer sees the new declaration created under the checked advance
+of the one it follows. Without the choice node an observer would see an archive and a create it
+could not tell from a direct create by the publisher.
 
-`nonconsuming choice CadfDeclaration_Extend : ContractId CadfDeclaration with next : CadfDeclaration`,
-controlled by the publisher, applies the rules of `CadfDeclaration_Advance` (one shared check),
-archives the declaration, then creates `next`: it does what the advance does. It is declared
-nonconsuming because a smart contract upgrade cannot change a choice's consumption; the archive is
-an action of its body. With either choice, once a declaration is followed it is archived, and conflict
-detection lets only one transaction archive it, so it has one successor. Publishers advance.
+## Observer choices
 
-## Observer change choice
+`choice CadfDeclaration_AddObservers : ContractId CadfDeclaration with added : [Party]` and
+`choice CadfDeclaration_RemoveObservers : ContractId CadfDeclaration with removed : [Party]`,
+controlled by the publisher, archive the declaration and create a copy with the observers
+changed, every other field unchanged, `history` included. An addition appends parties that are not
+yet observers; a removal drops parties that are. Neither accepts an empty list. The copy adds no
+entry to the log; the next declaration names the copy as `previous`.
 
-`choice CadfDeclaration_ChangeObservers : ContractId CadfDeclaration with newObservers : [Party]`,
-controlled by the publisher, archives the declaration and creates a copy of it with
-`newObservers`, every other field unchanged, `history` included. It refuses a declaration without a
-history, and a change that both removes and adds observers. A publisher that drops an observer and
-adds another removes first, then adds in a later transaction: the dropped observer sees the removal
-and nothing after it, not who joins and no later declaration. The copy adds no entry to the log;
-the next declaration names the copy as `previous`.
+The two are separate choices so that a party being dropped never sees what replaces it. A
+consuming exercise shows the whole transaction to the contract's observers, the dropped one
+included: the removal shows it the remaining observers and nothing after. A publisher that
+replaces an observer removes first, then adds in a later transaction, and advances only after the
+removal, so the dropped observer sees no later snapshot.
 
 The log's root is not checked on the ledger: building and checking RFC 6962 trees is the
 validator's job, against the archived snapshots. The choices check each step they make: the next
@@ -102,7 +104,7 @@ What a check costs and shows:
 
 - It is a ledger transaction: the checker's participant pays its traffic.
 - The participants of the checker and of the publisher must both vet the released version the
-  check pins by package id (0.5.0): the exercise runs with that package, and the publisher's
+  check pins by package id (0.6.0): the exercise runs with that package, and the publisher's
   participant confirms it. A checker never relies on the package name alone, which would run whatever version
   the participants prefer: it sends the package id as its package selection preference and checks
   the exercised event's package. Observers are not informees of the check, so their participants
@@ -122,17 +124,17 @@ runs the tests), then:
 ```bash
 dpm build --all             # from this directory
 (cd test && dpm test)       # Daml Script tests
-sha256sum .daml/dist/cadf-declaration-0.5.0.dar
-dpm inspect-dar --json .daml/dist/cadf-declaration-0.5.0.dar | jq -r .main_package_id
+sha256sum .daml/dist/cadf-declaration-0.6.0.dar
+dpm inspect-dar --json .daml/dist/cadf-declaration-0.6.0.dar | jq -r .main_package_id
 ```
 
 The build is reproducible: the same source and SDK version give the same bytes, so a rebuild must
 match the SHA-256 recorded in the specification. Any source or SDK change gives a new package id;
 release it as a new version that upgrades this one (smart contract upgrade: new fields only as
 trailing `Optional` fields, new choices and new data types allowed), never as a replacement under
-the same version. CI does not check this; before releasing, run
-`dpm upgrade-check --both <0.5.0 DAR> <new DAR>` against the 0.5.0 DAR, rebuilt from this source
-(its SHA-256 must match the table below).
+the same version. CI does not check this; before releasing a later version, run
+`dpm upgrade-check --both <0.6.0 DAR> <new DAR>` against the 0.6.0 DAR, rebuilt from this source
+(its SHA-256 must match the table below). 0.6.0 itself is a new start, not an upgrade of 0.5.0.
 
 ## Released DAR
 
@@ -140,7 +142,10 @@ CI rebuilds the DAR on every push and fails unless its SHA-256 and package id ar
 
 | Version | File | SHA-256 | Package id |
 | --- | --- | --- | --- |
-| 0.5.0 | `cadf-declaration-0.5.0.dar` | `24081cd064ee7ae0d2d8c04b743e474e2e1548120d64442a8f2d7630969b5f97` | `2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090` |
+| 0.6.0 | `cadf-declaration-0.6.0.dar` | `8861c9131ca98d09451ce68d5107a82aa097b8f9c48a60dde37a1183c4a590eb` | `b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f` |
+
+0.6.0 is a candidate (draft pull request): not tagged, released or vetted on any participant. It
+is not a smart contract upgrade of 0.5.0, which DevNet's `fairmint` feed still runs.
 
 The validator recognizes the release by this package id (`DECLARATION_RELEASES`,
 `src/internal/protocol.ts`), and `bun run daml-js` refuses a build that is not listed here. It is

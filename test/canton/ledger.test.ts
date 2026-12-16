@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CADF_DECLARATION_PACKAGE_ID,
+  CADF_DECLARATION_TEMPLATE_ID,
   CantonDeclarationLedger,
   LedgerAnchorError,
 } from "../../src/canton/index.js";
@@ -73,9 +74,14 @@ describe("CantonDeclarationLedger", () => {
       merkleRoot: "b".repeat(64),
       items: ["s:{}"],
       signingKeyId: ARGS.signing_key_id,
+      revision: "1",
       supersedes: "00prev",
-      history: null,
+      history: ARGS.history,
     });
+  });
+
+  it("refuses a declaration without a history: 0.6.0 has no keep-active declarations", () => {
+    expect(() => createArguments(PUBLISHER, { ...ARGS, history: null })).toThrow(/keep-active/);
   });
 
   it("creates once and returns the blob, update id, record time, template id and synchronizer", async () => {
@@ -292,6 +298,30 @@ describe("CantonDeclarationLedger history log", () => {
     const next = nextOf(head.contract_id, "2", "2026-12-02");
     const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2");
     expect(ref.contract_id).toBe("00cid2");
+    // The advance sends the snapshot alone: the contract keeps publisher, feed and observers
+    // and extends the log itself.
+    expect(fake.commands[1]).toEqual({
+      ExerciseCommand: {
+        templateId: CADF_DECLARATION_TEMPLATE_ID,
+        contractId: head.contract_id,
+        choice: "CadfDeclaration_Advance",
+        choiceArgument: {
+          snapshot: {
+            asOf: next.as_of,
+            specVersion: next.spec_version,
+            profiles: next.profiles,
+            methodologyHash: next.methodology_sha256,
+            mode: "Root",
+            merkleRoot: next.merkle_root,
+            items: [],
+            signingKeyId: next.signing_key_id,
+            revision: "1",
+            supersedes: null,
+            logRoot: "2".repeat(64),
+          },
+        },
+      },
+    });
     const active = await ledger.activeDeclarations("example-equity");
     expect(active.map((d) => d.contract_id)).toEqual(["00cid2"]);
     expect(active[0]?.history).toEqual(next.history);
@@ -448,7 +478,7 @@ describe("CantonDeclarationLedger history log", () => {
     expect(fake.submits).toBe(2);
   });
 
-  it("lists the feed's active declarations, those without a history included", async () => {
+  it("lists the feed's active declarations", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     await ledger.createDeclaration(ARGS, "cmd-unlogged");
@@ -459,7 +489,7 @@ describe("CantonDeclarationLedger history log", () => {
         as_of: "2026-12-01T00:00:00Z",
         merkle_root: "b".repeat(64),
         observers: [],
-        history: null,
+        history: ARGS.history,
       },
     ]);
   });

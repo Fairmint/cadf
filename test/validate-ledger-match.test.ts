@@ -53,6 +53,7 @@ describe("declarationMatchErrors", () => {
     ["methodology hash", { methodologyHash: "1".repeat(64) }, /methodologyHash differs/],
     ["signing key", { signingKeyId: "other-key" }, /signingKeyId other-key is not/],
     ["mode", { mode: "Full" }, /mode Full is not root/],
+    ["revision", { revision: "3" }, /revision 3 is not 2/],
     ["supersedes", { supersedes: null }, /supersedes nothing is not/],
     ["root-mode items", { items: ["x"] }, /a root-mode declaration carries items/],
   ])("reports another %s", (_, change, message) => {

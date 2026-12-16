@@ -576,6 +576,8 @@ export interface DeclarationArgs {
   /** Full mode: `<salt hex>:<canonical item>` per leaf in leaf order. Root mode: empty. */
   items: string[];
   signing_key_id: string;
+  /** The snapshot revision as a decimal string: "1", or "2" or more for a correction. */
+  revision: string;
   /** Contract id of the declaration this one corrects, or null. */
   supersedes: string | null;
   /** Observer parties, resolved from configuration. */
@@ -612,9 +614,10 @@ export interface LedgerClient {
   ): Promise<DeclarationRef>;
   /**
    * Replaces the active declaration `current`, whose arguments are
-   * `declaration`, with a copy whose observers are `observers`, through
-   * `CadfDeclaration_ChangeObservers`, in a transaction of its own. The change either removes observers or adds
-   * them.
+   * `declaration`, with a copy whose observers are `observers`, in a
+   * transaction of its own: through `CadfDeclaration_RemoveObservers` when
+   * the change removes observers, `CadfDeclaration_AddObservers` when it adds
+   * them. A change does one or the other, never both.
    */
   changeObservers(
     current: string,

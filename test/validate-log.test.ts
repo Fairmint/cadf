@@ -339,6 +339,7 @@ function ledgerDeclaration(): LedgerDeclaration {
     merkleRoot: rootOf(5),
     items: [],
     signingKeyId: "",
+    revision: "1",
     supersedes: null,
     history: null,
   };

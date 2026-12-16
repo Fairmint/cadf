@@ -477,6 +477,7 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
           ]
         : [],
     signing_key_id: state.anchor?.signing_key_id ?? ctx.adapters.signer.keyId,
+    revision: String(state.key.revision),
     supersedes: state.supersedes,
     observers: logged ? [...logged.observers] : [...(ctx.config.observers ?? [])],
     history: logged ? { ...logged.declaration_history } : null,

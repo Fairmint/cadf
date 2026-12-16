@@ -62,6 +62,7 @@ function onLedger(s: ArchiveSnapshot, log: LogDocument): LedgerDeclaration {
     merkleRoot: s.declaration.merkle_root,
     items: [],
     signingKeyId: s.signing_key_id,
+    revision: s.revision,
     supersedes: s.declaration.supersedes,
     history: s.declaration.history ?? null,
   };

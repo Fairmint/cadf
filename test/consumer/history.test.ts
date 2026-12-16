@@ -59,6 +59,7 @@ function activeHead(
       merkleRoot: head.merkle_root,
       items: [],
       signingKeyId: "",
+      revision: own?.revision ?? "1",
       supersedes: corrected?.contract_id ?? null,
       history: head.history,
     },

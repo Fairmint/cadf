@@ -11,6 +11,12 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- Pins cadf-declaration 0.6.0 (`b5cf3630…`), which replaces 0.5.0 and is not a smart contract
+  upgrade of it. Advances send only the new snapshot (`CadfDeclaration_Advance` with `snapshot`),
+  not the whole next declaration; observer changes use `CadfDeclaration_RemoveObservers` and
+  `CadfDeclaration_AddObservers`. Declarations carry `revision`, which the validator compares with
+  the snapshot's, and always carry `history`: the ledger client refuses keep-active declarations.
+  `CadfDeclaration_Extend` and `CadfDeclaration_ChangeObservers` are gone.
 - The package is now public on npm (`publishConfig.access` is `public`); installing it needs no token.
 - `runJob` finishes a daily snapshot decided but not anchored under the methodology it was decided
   with (`methodologyFor`), instead of failing every sweep once the freezes changed. A changed

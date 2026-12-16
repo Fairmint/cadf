@@ -352,10 +352,10 @@ async function snapshotVectors() {
 
 type Built = Awaited<ReturnType<typeof snapshotVectors>>;
 
-/** cadf-declaration 0.5.0 (SPEC 15), by version, so a later release leaves the vectors unchanged. */
+/** cadf-declaration 0.6.0 (SPEC 15), by version, so a later release leaves the vectors unchanged. */
 const HISTORY_PACKAGE_ID = (() => {
-  const release = DECLARATION_RELEASES.find((r) => r.version === "0.5.0");
-  if (!release) throw new Error("cadf-declaration 0.5.0 is not listed in DECLARATION_RELEASES");
+  const release = DECLARATION_RELEASES.find((r) => r.version === "0.6.0");
+  if (!release) throw new Error("cadf-declaration 0.6.0 is not listed in DECLARATION_RELEASES");
   return release.packageId;
 })();
 
