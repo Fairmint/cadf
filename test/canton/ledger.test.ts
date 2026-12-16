@@ -84,6 +84,12 @@ describe("CantonDeclarationLedger", () => {
     expect(() => createArguments(PUBLISHER, { ...ARGS, history: null })).toThrow(/keep-active/);
   });
 
+  it("refuses the publisher as an observer, which the template's ensure refuses", () => {
+    expect(() => createArguments(PUBLISHER, { ...ARGS, observers: [PUBLISHER] })).toThrow(
+      /cannot also be an observer/,
+    );
+  });
+
   it("creates once and returns the blob, update id, record time, template id and synchronizer", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });

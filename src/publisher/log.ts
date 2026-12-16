@@ -203,6 +203,10 @@ async function changeObservers(
 export async function planLog(ctx: PublisherContext, state: SnapshotState): Promise<LogOutput> {
   const { key } = state;
   const { store } = ctx.adapters;
+  const configured = ctx.config.observers ?? [];
+  if (new Set(configured).size !== configured.length) {
+    throw new PublisherError(`feed ${key.feed_id}: an observer is configured more than once`);
+  }
   if ((ctx.config.history ?? "log") === "keep-active") {
     if ((await store.loadLog(key.feed_id)).length > 0) {
       throw new PublisherError(`feed ${key.feed_id} has a log; it cannot go back to keep-active`);

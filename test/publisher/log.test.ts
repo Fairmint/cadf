@@ -240,6 +240,12 @@ describe("history log: observer changes", () => {
     await checkChain(env);
   });
 
+  it("refuses observers configured more than once, which the template's ensure refuses", async () => {
+    const env = setup({ observers: ["obs-a", "obs-a"] });
+    await expect(runSnapshot(env.ctx, day(0))).rejects.toThrow(/configured more than once/);
+    expect(env.ledger.declarations).toHaveLength(0);
+  });
+
   it("does nothing when the observers are unchanged", async () => {
     const env = setup({ observers: ["obs-a"] });
     await runThrough(env.ctx, day(2));

@@ -358,6 +358,18 @@ function assertFollows(currentId: string, current: DeclarationArgs, next: Declar
 }
 
 /**
+ * Aborts unless the template's `ensure` would accept `args`, for the rules a
+ * publisher can break. It still accepts a declaration without a history, which
+ * 0.6.0 refuses, until the publisher and the test fixtures drop keep-active.
+ */
+function ensure(args: DeclarationArgs): void {
+  if (new Set(args.observers).size !== args.observers.length)
+    throw new Error("observers must not repeat");
+  if ((args.revision === "1") !== (args.supersedes === null))
+    throw new Error("revision is 1 exactly when the declaration supersedes none");
+}
+
+/**
  * A ledger of declarations with an active set. Every write is idempotent by
  * command id; advance and observer changes check what the template checks.
  */
@@ -398,6 +410,7 @@ export class MemoryLedger implements LedgerClient {
   }
 
   private create(args: DeclarationArgs, commandId: string): DeclarationRef {
+    ensure(args);
     const digest = sha256Hex(utf8(`${commandId}\u0000${canonicalize(args)}`));
     const ref: DeclarationRef = {
       contract_id: `00${digest}`,
@@ -445,14 +458,17 @@ export class MemoryLedger implements LedgerClient {
     if (replayed) return replayed;
     const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
     if (!from) throw new InactiveDeclarationError(current);
-    if (!from.args.history) throw new Error("only a declaration with a history changes observers");
     const before = from.args.observers;
-    const removes = observers.every((o) => before.includes(o));
-    const adds = before.every((o) => observers.includes(o));
-    if (!removes && !adds)
+    const removed = before.filter((o) => !observers.includes(o));
+    const added = observers.filter((o) => !before.includes(o));
+    if ((removed.length === 0) === (added.length === 0))
       throw new Error("an observer change either removes observers or adds them");
+    // The order CadfDeclaration_RemoveObservers and CadfDeclaration_AddObservers give.
+    const next =
+      removed.length > 0 ? before.filter((o) => !removed.includes(o)) : [...before, ...added];
+    if (!same(next, observers)) throw new Error(`the change gives observers in the order ${next}`);
     from.active = false;
-    return this.reply(this.create({ ...from.args, observers: [...observers] }, commandId));
+    return this.reply(this.create({ ...from.args, observers: next }, commandId));
   }
 
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {

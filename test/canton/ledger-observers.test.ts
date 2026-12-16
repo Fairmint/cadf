@@ -69,6 +69,16 @@ describe("CantonDeclarationLedger observer changes", () => {
     expect(fake.submits).toBe(1);
   });
 
+  it("refuses to add the publisher as an observer", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    await expect(
+      ledger.changeObservers(head.contract_id, FIRST, [...FIRST.observers, PUBLISHER], "cmd-add"),
+    ).rejects.toThrow(/cannot also be an observer/);
+    expect(fake.submits).toBe(1);
+  });
+
   it("recovers a change whose reply was lost", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });

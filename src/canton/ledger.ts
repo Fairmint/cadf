@@ -168,6 +168,11 @@ export class LedgerAnchorError extends Error {
 
 /** Daml create arguments of a declaration (Ledger JSON API v2, camelCase). */
 export function createArguments(publisher: string, args: DeclarationArgs): CreateArguments {
+  if (args.observers.includes(publisher)) {
+    throw new LedgerAnchorError(
+      `feed ${args.feed_id}: the publisher ${publisher} cannot also be an observer`,
+    );
+  }
   if (args.history === null) {
     throw new LedgerAnchorError(
       `feed ${args.feed_id}: cadf-declaration 0.6.0 creates no declaration without a history (keep-active)`,
@@ -476,6 +481,11 @@ export class CantonDeclarationLedger implements LedgerClient {
     if (held && !argumentsMatch(held.createArgument, before)) {
       throw new LedgerAnchorError(
         `command ${commandId}: declaration ${current} is not the declaration given`,
+      );
+    }
+    if (observers.includes(publisher)) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: the publisher ${publisher} cannot also be an observer`,
       );
     }
     const removed = before.observers.filter((o) => !observers.includes(o));
