@@ -179,6 +179,7 @@ export async function startService(
       padToTreeSize: 0,
       methodologyUrl: urls.methodology,
       observers: config.observers,
+      publisherParty,
       feedStart: config.feedStart,
     },
     adapters: { sources, store, ledger, signer, archive, clock },

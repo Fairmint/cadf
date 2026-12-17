@@ -29,6 +29,16 @@ function describe(key: SnapshotKey): string {
   return `${key.date} r${key.revision}`;
 }
 
+/** The template's signatory is not an observer. Checked before anything is saved or submitted. */
+function assertPublisherIsNotObserver(ctx: PublisherContext, observers: readonly string[]): void {
+  const publisher = ctx.config.publisherParty;
+  if (publisher !== undefined && observers.includes(publisher)) {
+    throw new PublisherError(
+      `feed ${ctx.methodology.feed_id}: the publisher ${publisher} cannot also be an observer`,
+    );
+  }
+}
+
 /** The log entry of a snapshot (SPEC.md 5.7). */
 export function logEntryOf(key: SnapshotKey, merkleRoot: string): LogEntry {
   return { feedId: key.feed_id, asOf: snapshotAsOf(key.date), revision: key.revision, merkleRoot };
@@ -134,6 +144,7 @@ async function changeObservers(
   const { store, ledger } = ctx.adapters;
   let head = newestDeclaration(record) as string;
   const wanted = ctx.config.observers ?? [];
+  assertPublisherIsNotObserver(ctx, wanted);
   const kept = observers.filter((o) => wanted.includes(o));
   const steps: { step: "remove" | "add"; observers: string[] }[] = [];
   if (kept.length < observers.length) steps.push({ step: "remove", observers: kept });
@@ -169,6 +180,7 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
   if (new Set(configured).size !== configured.length) {
     throw new PublisherError(`feed ${key.feed_id}: an observer is configured more than once`);
   }
+  assertPublisherIsNotObserver(ctx, configured);
   if (!state.commit) throw new PublisherError("the log step needs the commit step");
   const { log, index } = await reservePosition(ctx, key);
   const root = merkleRoot(leavesOf(log.slice(0, index + 1)));

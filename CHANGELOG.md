@@ -46,8 +46,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 Migrating: a feed on 0.5.0 cannot advance under 0.6.0. Archive its 0.5.0 declarations
 (`archiveDeclaration`), unvet 0.5.0, then start the feed again under 0.6.0 with an empty store from a
-date after the last one 0.5.0 published (command ids and archive keys are per date); the feed id
-can stay. Readers drop the heads they recorded of the old log
+date after every date 0.5.0 anchored or archived, including one it did not finish publishing
+(command ids and archive keys are per date); the feed id can stay. Readers drop the heads, items
+and read cursor they kept from the old log, and reset or segregate sums taken from it
 ([Operating](docs/operating.md#retiring-a-release-that-is-not-an-upgrade)).
 
 ## 0.12.0

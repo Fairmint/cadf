@@ -247,6 +247,20 @@ describe("history log: observer changes", () => {
     expect(env.ledger.declarations).toHaveLength(0);
   });
 
+  it("refuses the publisher as an observer before it reserves a log entry or changes the head", async () => {
+    const first = setup({ observers: ["pub"], publisherParty: "pub" });
+    await expect(runSnapshot(first.ctx, day(0))).rejects.toThrow(/cannot also be an observer/);
+    expect(first.ledger.declarations).toHaveLength(0);
+    expect(await first.store.loadLog(FEED)).toEqual([]);
+
+    const env = setup({ observers: ["obs-a"], publisherParty: "pub" });
+    await runSnapshot(env.ctx, day(0));
+    env.ctx.config.observers = ["pub"];
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/cannot also be an observer/);
+    expect(env.ledger.active()[0]?.args.observers).toEqual(["obs-a"]);
+    expect((await env.store.loadLog(FEED)).map((r) => r.key.date)).toEqual([day(0)]);
+  });
+
   it("does nothing when the observers are unchanged", async () => {
     const env = setup({ observers: ["obs-a"] });
     await runThrough(env.ctx, day(2));

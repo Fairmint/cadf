@@ -647,8 +647,15 @@ export interface PublisherConfig {
    * Observer parties of the feed's declarations, resolved from configuration.
    * Default none. A change reaches the head through
    * observer changes before the next snapshot is planned (`changeObservers`).
+   * The publisher party is the signatory, not an observer.
    */
   observers?: string[];
+  /**
+   * The publisher party (the declaration's signatory). When set, a plan that
+   * names it as an observer is refused before a log entry is reserved or an
+   * observer change is submitted.
+   */
+  publisherParty?: string;
   /** First snapshot date of the feed; `runThrough` starts here. */
   feedStart?: string;
   /**

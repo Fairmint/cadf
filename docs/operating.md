@@ -348,15 +348,18 @@ advanced under 0.6.0. A feed on 0.5.0 starts again:
    `packageIdSelectionPreference`), so it works for a retired release while that package is still
    vetted on the publisher's participant and every observer's.
 3. Unvet the 0.5.0 package.
-4. Start the publisher on 0.6.0 with an empty store and archive, with `feedStart` after the last
-   date the old release published. Its first declaration starts a new log, under the same feed id.
-   Not earlier: a declaration's command id is `cadf-<feed_id>-<date>-r<revision>`, so a date
-   already anchored would reuse a command id the ledger may deduplicate, and an archive in
-   write-once storage refuses different bytes at a key it already holds.
+4. Start the publisher on 0.6.0 with an empty store and archive, with `feedStart` after every date
+   the old release anchored or archived, including a snapshot it did not finish publishing. Its
+   first declaration starts a new log, under the same feed id. Not earlier: a declaration's command
+   id is `cadf-<feed_id>-<date>-r<revision>`, so a date already anchored would reuse a command id
+   the ledger may deduplicate, and an archive in write-once storage refuses different bytes at a
+   key it already holds.
 
-The new log does not extend the old one, so a reader that recorded heads of the old log fails the
-feed (VERIFY, "Check the log", step 4) until it drops them. Do this only on a network where nothing
-needs preserving, and tell the feed's readers.
+The new log does not extend the old one. A reader drops the heads it recorded of the old log
+(VERIFY, "Check the log", step 4) and any items or read cursor it kept from that log, and starts
+again. A sum or latest value taken from the old items is not a value of the new log; reset it or
+keep it apart. Do this only on a network where nothing needs preserving, and tell the feed's
+readers.
 
 ## Methodology changes
 

@@ -1253,6 +1253,29 @@ describe("validateFeed on a feed with a log", () => {
         );
       });
 
+      it("does not call the head's own snapshot not the head when the head check fails", async () => {
+        const { archive, log, run } = setup();
+        const headSnap = archive.snapshots.find(
+          (s) => (s as ArchiveSnapshot).declaration.contract_id === log.head.contract_id,
+        ) as ArchiveSnapshot | undefined;
+        if (!headSnap) throw new Error("no snapshot for the head");
+        const read = lookups(archive, log);
+        const declared = onLedger(headSnap, log);
+        declared.merkleRoot = "f".repeat(64);
+        read.set(log.head.contract_id, {
+          status: "active",
+          template_id: log.head.template_id ?? null,
+          declaration: declared,
+        });
+        const report = await run({ ledger: ledger(read, []) });
+        const ledgerFindings = findings(report, "ledger").join("\n");
+        expect(ledgerFindings).not.toMatch(/is not the head/);
+        expect(ledgerFindings).toMatch(/wrong root/);
+        expect(report.snapshots.find((s) => s.contract_id === log.head.contract_id)?.anchored).toBe(
+          "not_anchored",
+        );
+      });
+
       it("fails a snapshot whose own declaration is still active beside the head", async () => {
         const { archive, log, run } = setup();
         const first = archive.snapshots[0] as ArchiveSnapshot;

@@ -217,14 +217,31 @@ async function checkLoggedDeclaration(
   }
   for (const w of "warnings" in lookup ? (lookup.warnings ?? []) : []) s.r.warn("ledger", cid, w);
   if (lookup.status === "active") {
-    // The head is the feed's one active declaration (SPEC 6); this one is not the head.
+    // The head is the feed's one active declaration (SPEC 6). This contract is that head when
+    // the ids match: a failed head check must not also call it "not the head".
+    const isHead = cid === log.head.contract_id;
     const errors = [
-      `${which(entry)} is active, but it is not the head ${log.head.contract_id}; a feed has one active declaration`,
+      ...(isHead
+        ? []
+        : [
+            `${which(entry)} is active, but it is not the head ${log.head.contract_id}; a feed has one active declaration`,
+          ]),
       ...declarationMatchErrors(lookup, entry.snapshot, d),
       ...prefixErrors(log, cid, lookup.declaration, "it"),
     ];
-    s.r.expect("ledger", cid, errors, "only the head is active");
-    s.anchor(entry, "not_anchored", errors.join("; "));
+    if (errors.length > 0) {
+      s.r.expect(
+        "ledger",
+        cid,
+        errors,
+        isHead ? "the head matches its snapshot" : "only the head is active",
+      );
+    }
+    s.anchor(
+      entry,
+      "not_anchored",
+      errors.length > 0 ? errors.join("; ") : "the head was not confirmed",
+    );
     return;
   }
   // Not active (the head may also have moved on since the log was read): the log commits to it, so

@@ -429,8 +429,11 @@ them:
    equal the archive's values; its create's update id and record time equal
    the anchor's `update_id` and `record_time`; and its `history` is a
    prefix of the head's log: its `history.root` is the root of the log's
-   first `history.size` entries, and its contract id is that entry's newest
-   declaration. A declaration still active must be the head and match it;
+   first `history.size` entries, and its contract id is that entry's
+   `contract_id` or one of its `observer_changes` (an observer change copies
+   the declaration; the archive still names the one that anchored the
+   snapshot, which is not the newest after the copy). A declaration still
+   active must be the head and match it;
    any other found active fails (step 4). Otherwise, archived or replaced
    by an observer change, it passes as covered by the head when its entry
    is in the head's log ([Check an item](#check-an-item), step 9), and it
