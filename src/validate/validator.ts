@@ -7,7 +7,7 @@
  * 3. Every item: schema, id grammar, signature against a published key,
  *    inclusion proof against its anchor's root, methodology hash and rule,
  *    release block, profile rules.
- * 4. In a feed with a log, the log document: rebuilt to its head's root, and
+ * 4. The log document: rebuilt to its head's root, and
  *    extending every head recorded before (`recordedHeads`).
  * 5. Archive for every date seen: revisions, `supersedes` chain, corrections
  *    replacing the latest earlier revision, each root rebuilt from its items
@@ -15,11 +15,9 @@
  *    against the log.
  * 6. Flow series over consecutive snapshots read: each item a hold or a
  *    release, periods contiguous from `series_start` (`flowSeriesProblems`).
- * 7. Optionally (`ledger`), on Canton: in a feed with a log, the head is
- *    active and holds the log's root and size, no other active declaration
- *    forks the log, and each archived snapshot is covered by the head;
- *    otherwise each declaration is still active and names the same root,
- *    methodology hash and signing key.
+ * 7. Optionally (`ledger`), on Canton: the head is active, holds the log's
+ *    root and size and is the feed's one active declaration, and each
+ *    archived snapshot is covered by the head.
  *
  * Every problem is reported; nothing stops at the first failure.
  */
@@ -122,7 +120,7 @@ function checkDroppedFeeds(s: Session, listed: readonly DiscoveryFeed[]): void {
     s.r.fail(
       "log",
       id,
-      `discovery no longer lists feed ${id}, but ${n} head(s) of it were recorded: a feed with a log is never removed silently`,
+      `discovery no longer lists feed ${id}, but ${n} head(s) of it were recorded: a feed is never removed silently`,
     );
   }
 }

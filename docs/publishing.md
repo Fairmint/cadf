@@ -132,7 +132,7 @@ carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
 | `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](../README.md#validate-a-feed); neither for an open local ledger |
 | `CADF_SIGNING_SEED` | Ed25519 seed, 64 hex characters (required with a ledger). Do not change it: the service lists only the key of this seed, so a new seed would leave earlier items without a listed key. Rotating a key means a library host that also lists the retired key ([SPEC 7](../spec/SPEC.md#7-signatures)) |
-| `CADF_OBSERVERS` | Observer parties of each declaration, comma-separated |
+| `CADF_OBSERVERS` | Observer parties of each declaration, comma-separated; no party twice, never the publisher |
 | `CADF_DISPLAY_NAME`, `CADF_FEED_TITLE` | Names shown in discovery and the Atom feed |
 | `CADF_STATE_DIR` | Where the store and the archive live (default `./cadf-state`) |
 | `CADF_HOST`, `CADF_PORT` | Listen address (default `0.0.0.0:8080`) |
@@ -162,8 +162,7 @@ It leaves out what a deployment decides for itself:
 - **A small active set.** Before every write the anchor lists the publisher party's active
   declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an
   answer longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413).
-  A feed with a log keeps about one active declaration, so the limit counts the party's feeds, not
-  its days; past it anchoring fails, never silently. A publisher beyond it gives
+  A feed keeps one active declaration, so the limit counts the party's feeds, not its days; past it anchoring fails, never silently. A publisher beyond it gives
   `CantonDeclarationLedger` a `DeclarationLedgerApi` that reads the streaming endpoint.
 - **One instance per feed.** Runs must not overlap. The service runs one at a time, but a second
   process on the same state would fork the log; the store refuses that, and the run fails.

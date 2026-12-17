@@ -1,8 +1,8 @@
 /**
  * The history log as `src/server` serves it (SPEC.md 9.4, 9.5): the log
  * route, the discovery members, the archive's log members, and the whole
- * path from a publisher run that moves a feed to a log, through the shipped
- * routes, to the validator and the consumer.
+ * path from a publisher run, through the shipped routes, to the validator and
+ * the consumer.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -74,13 +74,11 @@ interface HistoryFeed {
 }
 
 /**
- * The example feed run by the publisher with `history` `keep-active` through
- * `keepActiveThrough` (none when null), then with a log through `through`, and a
- * correction of `correct` after it: a feed moved to a log.
+ * The example feed run by the publisher through `through`, and a correction
+ * of `correct` after it.
  */
 async function historyFeed(args: {
   mode?: PublicationMode;
-  keepActiveThrough?: string | null;
   through: string;
   correct?: string;
 }): Promise<HistoryFeed> {
@@ -105,7 +103,6 @@ async function historyFeed(args: {
       methodologyUrl: feedUrls(BASE_URL, methodology.feed_id).methodology,
       observers: [],
       feedStart: FEED_START,
-      history: "keep-active",
     },
     adapters: {
       sources: {
@@ -127,11 +124,6 @@ async function historyFeed(args: {
       salt: () => sha256Hex(utf8(`salt-${salt++}`)),
     },
   };
-  if (args.keepActiveThrough) {
-    clock.set(new Date(`${args.keepActiveThrough}T23:59:59Z`));
-    await runThrough(ctx, args.keepActiveThrough);
-  }
-  ctx.config.history = "log";
   clock.set(new Date(`${args.through}T23:59:59Z`));
   await runThrough(ctx, args.through);
   if (args.correct) {
@@ -148,7 +140,6 @@ async function historyFeed(args: {
       configuredKeys: [],
       pageSize: 500,
       settleSeconds: 0,
-      history: "log",
       serveDisclosureReference: true,
     },
     bundled: bundledMethodologyFrom(methodology),
@@ -203,6 +194,7 @@ function memoryLedgerFetcher(ledger: MemoryLedger, readsArchived = false): Decla
     merkleRoot: d.args.merkle_root,
     items: d.args.items,
     signingKeyId: d.args.signing_key_id,
+    revision: d.args.revision,
     supersedes: d.args.supersedes,
     history: d.args.history,
   });
@@ -442,43 +434,18 @@ describe("the log route", () => {
     expect(served.snapshots[0]?.log_proof?.head_size).toBe("3");
   });
 
-  it("answers 404 for a feed that keeps every declaration active, or has no head yet", async () => {
+  it("answers 404 for a feed whose log has no head yet", async () => {
     const feed = await historyFeed({ through: "2026-12-28" });
     const noHead: FeedServerContext = {
       ...feed.context,
       reader: withLog(feed.context.reader, () => null),
     };
-    const keepActive: FeedServerContext = {
-      ...noHead,
-      config: { ...noHead.config, history: "keep-active" },
-    };
-    const refused = await get(keepActive, `/${feed.feedId}/log`);
-    expect(refused.status).toBe(404);
-    expect(JSON.parse(refused.body)).toMatchObject({
-      error: "log_not_found",
-      message: expect.stringMatching(/keeps every declaration active/),
-    });
     const empty = await get(noHead, `/${feed.feedId}/log`);
     expect(empty.status).toBe(404);
     expect(JSON.parse(empty.body)).toMatchObject({
       error: "log_not_found",
       message: expect.stringMatching(/has no log head yet/),
     });
-  });
-
-  it("serves the log of a feed configured to keep every declaration active once it has one", async () => {
-    const feed = await historyFeed({ through: "2026-12-28" });
-    const keepActive: FeedServerContext = {
-      ...feed.context,
-      config: { ...feed.context.config, history: "keep-active" },
-    };
-    const served = await get(keepActive, `/${feed.feedId}/log`);
-    expect(served.status).toBe(200);
-    const archive = await getJson<ArchiveDocument>(
-      keepActive,
-      `/${feed.feedId}/archive/2026-12-28`,
-    );
-    expect(archive.snapshots[0]?.declaration).toHaveProperty("log_index");
   });
 
   it("answers 503 for a log that does not rebuild to its head's root", async () => {
@@ -540,28 +507,16 @@ describe("discovery and the archive of a feed with a log", () => {
     });
     expect(d.declaration_template.package_id).toBe(DECLARATION_PACKAGE_ID);
 
-    // A feed never returns to keep active: a log head overrides the configuration.
-    const configured = { ...feed.context.config, history: "keep-active" as const };
-    const withLogHead = await getJson<DiscoveryDocument>(
-      { ...feed.context, config: configured },
+    // Before its first declaration is published the feed still lists its log.
+    const noHead = await getJson<DiscoveryDocument>(
+      { ...feed.context, reader: withLog(feed.context.reader, () => null) },
       "/.well-known/canton-asset-feed.json",
     );
-    expect(withLogHead.feeds[0]).toMatchObject({
+    expect(schemaProblems("discovery", noHead)).toEqual([]);
+    expect(noHead.feeds[0]).toMatchObject({
       history: "log",
       log_url: `${BASE_URL}/${feed.feedId}/log`,
     });
-
-    const keepActive = await getJson<DiscoveryDocument>(
-      {
-        ...feed.context,
-        config: configured,
-        reader: withLog(feed.context.reader, () => null),
-      },
-      "/.well-known/canton-asset-feed.json",
-    );
-    expect(schemaProblems("discovery", keepActive)).toEqual([]);
-    expect(keepActive.feeds[0]?.history).toBe("keep-active");
-    expect(keepActive.feeds[0]).not.toHaveProperty("log_url");
   });
 
   it("serves each snapshot's position, history and proofs, the inclusion one against the current head", async () => {
@@ -630,43 +585,23 @@ describe("discovery and the archive of a feed with a log", () => {
     );
     expect(moved.snapshots[0]?.log_proof?.head_size).toBe("6");
   });
-
-  it("serves a keep-active feed's archive without log members", async () => {
-    const feed = await historyFeed({ keepActiveThrough: "2026-12-28", through: "2026-12-28" });
-    const keepActive: FeedServerContext = {
-      ...feed.context,
-      config: { ...feed.context.config, history: "keep-active" },
-    };
-    const archive = await getJson<ArchiveDocument>(
-      keepActive,
-      `/${feed.feedId}/archive/2026-12-28`,
-    );
-    expect(schemaProblems("archive", archive)).toEqual([]);
-    const s = archive.snapshots[0];
-    expect(s?.declaration).not.toHaveProperty("log_index");
-    expect(s).not.toHaveProperty("log_proof");
-  });
 });
 
-describe("a feed moved to a log, end to end", () => {
+describe("a feed with a log, end to end", () => {
   it("passes the validator and the consumer, and fails a rebuilt history", async () => {
-    const feed = await historyFeed({
-      keepActiveThrough: "2026-12-29",
-      through: "2027-01-01",
-      correct: "2026-12-31",
-    });
+    const feed = await historyFeed({ through: "2027-01-01", correct: "2026-12-31" });
     let context = feed.context;
     const fetch = fetchOver(() => context);
     const ledger = memoryLedgerFetcher(feed.ledger);
 
     const log = await getJson<LogDocument>(context, `/${feed.feedId}/log`);
-    // Three declarations from before the log, then three days and a correction in it.
+    // Six days and a correction, every one in the log.
     expect(log.head.history.size).toBe("7");
-    const unlogged = await getJson<ArchiveDocument>(context, `/${feed.feedId}/archive/2026-12-28`);
-    expect(schemaProblems("archive", unlogged)).toEqual([]);
-    expect(unlogged.snapshots[0]?.declaration.history).toBeNull();
-    expect(unlogged.snapshots[0]?.consistency_proof).toBeNull();
-    // The unlogged declarations are archived: the head's log commits to them.
+    const earlier = await getJson<ArchiveDocument>(context, `/${feed.feedId}/archive/2026-12-28`);
+    expect(schemaProblems("archive", earlier)).toEqual([]);
+    expect(earlier.snapshots[0]?.declaration.history?.size).toBe("2");
+    expect(earlier.snapshots[0]?.consistency_proof).not.toBeNull();
+    // Every earlier declaration is archived: the head's log commits to them.
     expect(feed.ledger.active().map((d) => d.ref.contract_id)).toEqual([log.head.contract_id]);
 
     const http = {
@@ -858,7 +793,7 @@ describe("the validator's ledger check of a feed with a log", () => {
 });
 
 describe("a null consistency_proof", () => {
-  it("fails in the consumer when the previous snapshot, on an earlier date, has a history", async () => {
+  it("fails in the consumer past the log's first entry", async () => {
     const feed = await historyFeed({ through: "2026-12-29" });
     const handler = fetchOver(() => feed.context);
     const fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -872,8 +807,11 @@ describe("a null consistency_proof", () => {
     const f = selectFeed(discovery);
     const { log } = await verifyLog(f, { discovery, fetch });
     const checked = await verifyArchive(f, "2026-12-29", { discovery, log, fetch });
-    expect(checked.snapshots[0]?.problems).toContainEqual(
-      "log: consistency_proof is null, yet the previous declaration has a history",
+    expect(checked.ok).toBe(false);
+    expect(checked.problems).toContainEqual(
+      expect.stringMatching(
+        /schema: \$\.snapshots\[0\]\.consistency_proof expected array, got null/,
+      ),
     );
   });
 });

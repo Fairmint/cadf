@@ -11,11 +11,13 @@ import type { AddressInfo } from "node:net";
 import { sha256Hex, toBase64, utf8 } from "../../src/core/bytes.js";
 import { canonicalize } from "../../src/core/canonical-json.js";
 import { commitItems, makeItemId, signItem, stampAnchor } from "../../src/core/item.js";
+import { type LogEntry, logRoot } from "../../src/core/log.js";
 import { paddingLeafHash } from "../../src/core/merkle.js";
 import { ed25519SeedSigner, type Signer } from "../../src/core/signing.js";
 import type {
   ArchiveSnapshot,
   CadfItem,
+  DeclarationHistory,
   DiscoveryDocument,
   HashedItem,
 } from "../../src/core/types.js";
@@ -46,7 +48,7 @@ export function must<T>(value: T | null | undefined): T {
 export const FEED_ID = "example-equity";
 /** A placeholder party for tests only. */
 export const PARTY = `example-publisher::1220${"ab".repeat(32)}`;
-export const PACKAGE_ID = "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090";
+export const PACKAGE_ID = "b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f";
 export const TEMPLATE_ID = `${PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
 
 export const keyA = ed25519SeedSigner("fixture-key-a", new Uint8Array(32).fill(3));
@@ -62,7 +64,7 @@ export interface FeedModel {
   /** Snapshots in publication order (published at their record times, moved forward if needed). */
   snapshots: ArchiveSnapshot[];
   ledger: Map<string, DeclarationLookup>;
-  /** The feed's log, served when discovery's `history` is `log` (a publisher run's). */
+  /** The feed's log (every feed keeps one); without it the log route answers 404. */
   log?: PublishedLog;
   pageSize: number;
   /** Served path to a raw body that replaces the route's own. */
@@ -157,7 +159,6 @@ export function contextFor(model: FeedModel, base: string): FeedServerContext {
       ...(d.declaration_template.package_id
         ? { declarationPackageId: d.declaration_template.package_id }
         : {}),
-      history: feed.history,
       configuredKeys: d.signing_keys,
       pageSize: model.pageSize,
       settleSeconds: 0,
@@ -381,7 +382,12 @@ export async function buildSnapshot(
         tree_size: String(commitment.tree_size),
         created_event_blob: null,
         supersedes,
+        // Placeholders until the snapshot enters the log (`logOver`); the server serves the real ones.
+        log_index: "0",
+        history: { size: "1", root: "0".repeat(64), previous: null },
       },
+      log_proof: { head_size: "1", head_root: "0".repeat(64), inclusion_path: [] },
+      consistency_proof: null,
       padding_leaves: paddingSalts.map(paddingLeafHash),
       items,
     },
@@ -397,7 +403,9 @@ export async function buildSnapshot(
       merkleRoot: commitment.root,
       items: [],
       signingKeyId: signer.keyId,
+      revision: String(revision),
       supersedes,
+      // Set when the snapshot enters the log (`logOver`).
       history: null,
     },
   };
@@ -423,7 +431,8 @@ export async function discoveryFor(
         methodology_url: `${base}/methodology/${methodology.name}`,
         mode: "root",
         anchored: true,
-        history: "keep-active",
+        history: "log",
+        log_url: `${base}/${FEED_ID}/log`,
       },
     ],
     signing_keys: await Promise.all(
@@ -507,14 +516,67 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
   return {
     discovery: await discoveryFor(base, m, opts.discoveryKeys ?? [signer]),
     methodologies: new Map([[`/methodology/${m.name}`, canonicalize(m)]]),
+    ...logOver(snaps),
+    pageSize: 4,
+  };
+}
+
+/**
+ * Enters the snapshots into the feed's log in publication order, as a
+ * publisher does: each declaration's `history` commits to every entry
+ * through its own, the first is created and every later one advances the
+ * one before, so only the last (the head) is active on the ledger.
+ */
+export function logOver(
+  snaps: { snapshot: ArchiveSnapshot; ledger: LedgerDeclaration }[],
+): Pick<FeedModel, "snapshots" | "ledger" | "log"> {
+  const entries: LogEntry[] = snaps.map(({ snapshot: s }) => ({
+    feedId: FEED_ID,
+    asOf: s.as_of,
+    revision: s.revision,
+    merkleRoot: s.declaration.merkle_root,
+  }));
+  const histories: DeclarationHistory[] = snaps.map((_, i) => ({
+    size: String(i + 1),
+    root: logRoot(entries.slice(0, i + 1)),
+    previous: i === 0 ? null : must(snaps[i - 1]).snapshot.declaration.contract_id,
+  }));
+  const last = snaps.length - 1;
+  for (const [i, s] of snaps.entries()) {
+    const history = must(histories[i]);
+    s.snapshot.declaration.log_index = String(i);
+    s.snapshot.declaration.history = history;
+    s.ledger.history = history;
+  }
+  const head = must(snaps[last]).snapshot.declaration;
+  return {
     snapshots: snaps.map((s) => s.snapshot),
     ledger: new Map(
-      snaps.map((s) => [
+      snaps.map((s, i): [string, DeclarationLookup] => [
         s.snapshot.declaration.contract_id,
-        { status: "active" as const, template_id: TEMPLATE_ID, declaration: s.ledger },
+        i === last
+          ? { status: "active", template_id: TEMPLATE_ID, declaration: s.ledger }
+          : { status: "archived", template_id: TEMPLATE_ID, declaration: s.ledger },
       ]),
     ),
-    pageSize: 4,
+    log: {
+      entries: snaps.map(({ snapshot: s }, i) => ({
+        logIndex: i,
+        date: s.as_of.slice(0, 10),
+        revision: Number(s.revision),
+        merkleRoot: s.declaration.merkle_root,
+        contractId: s.declaration.contract_id,
+        history: must(histories[i]),
+        active: i === last,
+      })),
+      head: {
+        updateId: head.update_id,
+        recordTime: head.record_time,
+        mode: head.mode,
+        createdEventBlob: head.created_event_blob,
+        observers: [],
+      },
+    },
   };
 }
 

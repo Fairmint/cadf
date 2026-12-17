@@ -1,7 +1,7 @@
 /**
- * The ledger check of a feed with a log (VERIFY "Check a declaration on
- * Canton"): the head is confirmed once, and every other active declaration of
- * the feed a reader sees must be a prefix of the head's log. Shared by
+ * The ledger check of a feed (VERIFY "Check a declaration on Canton"): the
+ * head is confirmed once, and it must be the feed's one active declaration.
+ * Shared by
  * `cadf validate --ledger` and the consumer.
  */
 import type { DiscoveryDocument } from "../core/types.js";
@@ -15,7 +15,7 @@ import {
   type LedgerDeclaration,
   type ListedDeclaration,
 } from "./ledger.js";
-import { declarationsOf, type FeedLog, newestDeclarationOf } from "./log.js";
+import { declarationsOf, type FeedLog } from "./log.js";
 
 export type HeadCheck =
   | {
@@ -139,64 +139,44 @@ export function notReadable(lookup: DeclarationLookup): string {
 }
 
 /**
- * VERIFY route A step 4: every active declaration of the feed other than the
- * head is in the head's log. One with a history is the newest declaration of
- * its own entry and its log is a prefix of the head's (an earlier head still
- * active, which the publisher has yet to archive); one without is a declaration from before the feed
- * moved to a log, with an entry committing its root, `as_of` and revision.
- * Anything else forks the log.
+ * VERIFY route A step 4: the head is the feed's one active declaration.
+ * Every other active declaration of the feed fails: an earlier declaration
+ * of the head's log the publisher has not archived, or one outside the log,
+ * which forks it.
  */
 export function forkErrors(log: FeedLog, listed: readonly ListedDeclaration[]): string[] {
   const errors: string[] = [];
   const publisher = log.document.publisher.party_id;
+  const head = log.head.contract_id;
   for (const l of listed) {
     const x = l.declaration;
-    if (
-      x.feedId !== log.feedId ||
-      x.publisher !== publisher ||
-      l.contract_id === log.head.contract_id
-    )
-      continue;
-    const which = `fork: active declaration ${l.contract_id}`;
-    errors.push(...prefixErrors(log, l.contract_id, x, which));
-    // An observer change consumes the declaration it replaces, so one still active beside its copy
-    // was created again directly: two declarations of one entry are active.
-    const entry = log.entries.find((e) => declarationsOf(e).includes(l.contract_id));
-    if (x.history !== null && entry && newestDeclarationOf(entry) !== l.contract_id)
-      errors.push(
-        `${which} is active, but an observer change replaced it with ${newestDeclarationOf(entry)}`,
-      );
+    if (x.feedId !== log.feedId || x.publisher !== publisher || l.contract_id === head) continue;
+    const index = log.entries.findIndex((e) => declarationsOf(e).includes(l.contract_id));
+    errors.push(
+      index < 0
+        ? `fork: active declaration ${l.contract_id} is not in the head's log`
+        : `active declaration ${l.contract_id} (log entry ${index}) is not the head ${head}; a feed has one active declaration`,
+    );
   }
   return errors;
 }
 
 /**
  * A declaration of the feed other than the head, as the ledger holds it,
- * against the head's log: one with a history is a declaration of its own
- * entry (the one that anchored it or an observer change of it), its root is
- * that entry's, and its log is a prefix of the head's; one without is a
- * declaration from before the feed moved to a log. Either way it declares
- * its entry's `as_of` and revision (`entryMatchErrors`). `which` names it in
- * the problems.
+ * against the head's log: it is a declaration of its own entry (the one
+ * that anchored it or an observer change of it), its root is that entry's,
+ * its log is a prefix of the head's, and it declares its entry's `as_of`
+ * and revision (`entryMatchErrors`). `which` names it in the problems.
  */
 export function prefixErrors(
   log: FeedLog,
   contractId: string,
-  x: Pick<LedgerDeclaration, "history" | "merkleRoot" | "asOf" | "supersedes">,
+  x: Pick<LedgerDeclaration, "history" | "merkleRoot" | "asOf" | "revision" | "supersedes">,
   which: string,
 ): string[] {
   const index = log.entries.findIndex((e) => declarationsOf(e).includes(contractId));
   const h = x.history;
-  if (h === null) {
-    const entry = index < 0 ? undefined : log.entries[index];
-    if (!entry) return [`${which} has no history and no entry in the head's log`];
-    const errors: string[] = [];
-    if (entry.merkle_root !== x.merkleRoot)
-      errors.push(
-        `${which} has no history and its entry in the head's log commits root ${entry.merkle_root}, not its root ${x.merkleRoot}`,
-      );
-    return [...errors, ...entryMatchErrors(log, index, x, which)];
-  }
+  if (h === null) return [`${which} has no history; every declaration carries one`];
   const size = Number(h.size);
   const prefix =
     size <= log.size &&
@@ -212,14 +192,15 @@ export function prefixErrors(
  * The `as_of` and revision a declaration declares against those its entry at
  * `index` commits. The log leaf hashes neither the contract id nor the
  * declaration's own fields, so this is what ties the entry to it besides
- * the root. A declaration carries no revision: its `supersedes` is none
- * exactly on revision 1, and otherwise names a declaration of the entry of
- * the same `as_of` and the revision before.
+ * the root. The declaration's revision must be its entry's (a declaration
+ * with none fails); its `supersedes` is none exactly on revision 1, and
+ * otherwise names a declaration of the entry of the same `as_of` and the
+ * revision before.
  */
 export function entryMatchErrors(
   log: FeedLog,
   index: number,
-  x: Pick<LedgerDeclaration, "asOf" | "supersedes">,
+  x: Pick<LedgerDeclaration, "asOf" | "revision" | "supersedes">,
   which: string,
 ): string[] {
   const entry = log.entries[index];
@@ -227,6 +208,11 @@ export function entryMatchErrors(
   const errors: string[] = [];
   if (!sameInstant(entry.as_of, x.asOf))
     errors.push(`${which} has asOf ${x.asOf}; its entry in the head's log has ${entry.as_of}`);
+  if (x.revision === null) errors.push(`${which} has no revision; every declaration carries one`);
+  else if (x.revision !== entry.revision)
+    errors.push(
+      `${which} has revision ${x.revision}; its entry in the head's log has revision ${entry.revision}`,
+    );
   const corrects = x.supersedes;
   if ((entry.revision === "1") !== (corrects === null)) {
     errors.push(

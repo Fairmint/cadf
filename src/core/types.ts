@@ -68,7 +68,6 @@ export type Visibility = "public" | "restricted";
 export type Aggregation = "publisher" | "asset" | "record";
 export type PublicationMode = "root" | "full";
 export type Network = "mainnet" | "devnet" | "testnet" | "localnet";
-export type HistoryMode = "log" | "keep-active";
 
 export interface Asset {
   id_scheme: "cip0056-instrument" | "registry-scoped" | "isin" | "cusip";
@@ -205,10 +204,10 @@ export interface DiscoveryFeed {
   methodology_url: string;
   mode: PublicationMode;
   anchored: boolean;
-  /** `log` when the feed keeps a history log (SPEC.md section 6, History). */
-  history: HistoryMode;
-  /** The feed's log document. Present exactly when `history` is `log`. */
-  log_url?: string;
+  /** Always `log`: every feed keeps a history log (SPEC.md section 6, History). */
+  history: "log";
+  /** The feed's log document. */
+  log_url: string;
 }
 
 export interface DiscoveryDocument {
@@ -247,10 +246,10 @@ export interface ArchiveDeclaration {
    */
   synchronizer_id?: string;
   supersedes: string | null;
-  /** Position of the declaration's entry in the feed's log. Feeds with a log only. */
-  log_index?: string;
-  /** The declaration's `history` as created; `null` for one created without it. Feeds with a log only. */
-  history?: DeclarationHistory | null;
+  /** Position of the declaration's entry in the feed's log. */
+  log_index: string;
+  /** The declaration's `history` as created. */
+  history: DeclarationHistory;
 }
 
 export interface ArchiveSnapshot {
@@ -260,13 +259,13 @@ export interface ArchiveSnapshot {
   methodology_sha256: string;
   signing_key_id: string;
   declaration: ArchiveDeclaration;
-  /** Inclusion of this snapshot's entry in the head's log. Feeds with a log only. */
-  log_proof?: LogProof;
+  /** Inclusion of this snapshot's entry in the head's log. */
+  log_proof: LogProof;
   /**
    * Consistency proof from the log of `history.previous` to this declaration's
-   * log; `null` when there is no such earlier log. Feeds with a log only.
+   * log; `null` only for the feed's first declaration (`log_index` 0).
    */
-  consistency_proof?: string[] | null;
+  consistency_proof: string[] | null;
   /** Leaf hashes of padding leaves, in leaf order after the items. */
   padding_leaves: string[];
   items: CadfItem[];

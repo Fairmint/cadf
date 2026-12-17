@@ -105,7 +105,7 @@ export function publishedLogOf(
     throw new Error(`the log head ${last.contract_id} has no matching anchor step`);
   }
   const entries = records.slice(0, end + 1).map((r) => {
-    if (r.contract_id === null)
+    if (r.contract_id === null || r.history === null)
       throw new Error(`log entry ${r.log_index} is before the head but not anchored`);
     return {
       logIndex: r.log_index,
@@ -124,8 +124,7 @@ export function publishedLogOf(
   // After an observer change the head is the copy, with its own create and observers.
   const change = last.observer_changes.at(-1);
   const created = change ?? anchor;
-  const observers =
-    change?.observers ?? (state.log?.history === "log" ? state.log.observers : null);
+  const observers = change?.observers ?? state.log?.observers ?? null;
   return {
     entries,
     head: {

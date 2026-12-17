@@ -2,11 +2,13 @@
  * In-memory reference implementations of every publisher adapter. They
  * follow each interface's contract exactly (idempotent saves that refuse a
  * different second write, a log with one writer per feed, a ledger
- * idempotent by command id that checks what `CadfDeclaration_Advance` and
- * `CadfDeclaration_ChangeObservers` check, an archive that never overwrites) and serve
- * as the model for persistent adapters.
+ * idempotent by command id that holds every declaration to the template's
+ * `ensure` and builds what `CadfDeclaration_Advance`,
+ * `CadfDeclaration_AddObservers` and `CadfDeclaration_RemoveObservers` build,
+ * an archive that never overwrites) and serve as the model for persistent
+ * adapters.
  */
-import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
+import { HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { DeclarationHistory } from "../core/types.js";
 import { addDays } from "../rules/dates.js";
@@ -186,8 +188,9 @@ export class MemoryStore implements Store {
     return (this.logs.get(feedId) ?? []).map((id, index) => {
       const state = this.snapshots.get(id) as SnapshotState;
       const contractId = state.anchor?.contract_id ?? null;
-      const history: DeclarationHistory | null =
-        state.log?.history === "log" ? { ...state.log.declaration_history } : null;
+      const history: DeclarationHistory | null = state.log
+        ? { ...state.log.declaration_history }
+        : null;
       const changes = structuredClone(this.observerChanges.get(id) ?? []);
       const newest = changes.at(-1)?.contract_id ?? contractId;
       return {
@@ -226,12 +229,6 @@ export class MemoryStore implements Store {
     if (newest !== replaced)
       throw new Error(`log entry ${logIndex} of ${feedId} is now ${newest}, not ${replaced}`);
     this.observerChanges.set(id, [...changes, structuredClone(change)]);
-  }
-
-  async anchoredSnapshots(feedId: string): Promise<SnapshotState[]> {
-    return this.sorted(feedId)
-      .filter((s) => s.anchor !== undefined)
-      .map((s) => this.withLogIndex(s));
   }
 
   private sorted(feedId: string): SnapshotState[] {
@@ -331,6 +328,12 @@ export interface MemoryLedgerOptions {
   synchronizerId?: string;
   /** Reported as each create's `template_id` when set; by default none is reported. */
   templateId?: string;
+  /**
+   * The publisher party (the template's signatory). `DeclarationArgs` does
+   * not name it, so the `ensure` clause that the publisher is not an
+   * observer is checked only when this is set.
+   */
+  publisher?: string;
 }
 
 /** The ledger's rejection of a command on a declaration that is not active. */
@@ -342,24 +345,55 @@ export class InactiveDeclarationError extends Error {
 }
 
 /**
- * Aborts unless `next` may follow `current` in its feed's log, as the
- * template's `assertFollows` does.
+ * Aborts unless `next` is what `CadfDeclaration_Advance` on `current`
+ * creates: the same feed and observers (the choice copies them; the
+ * publisher too, which `DeclarationArgs` does not carry) and a history one
+ * entry longer whose `previous` is `current`. The choice takes the log's
+ * root from the snapshot and does not check it.
  */
-function assertFollows(currentId: string, current: DeclarationArgs, next: DeclarationArgs): void {
+function assertAdvances(currentId: string, current: DeclarationArgs, next: DeclarationArgs): void {
   if (next.feed_id !== current.feed_id) throw new Error("next must be for the same feed");
   if (!same(next.observers, current.observers))
     throw new Error("next must have the same observers");
   const h = next.history;
-  if (!h) throw new Error("next must carry a history");
   if (h.previous !== currentId) throw new Error("next must name this declaration as previous");
-  if (current.history && Number(h.size) !== Number(current.history.size) + 1) {
+  if (Number(h.size) !== Number(current.history.size) + 1)
     throw new Error("next's log must be one entry longer");
-  }
+}
+
+const POSITIVE_INT_RE = /^[1-9][0-9]*$/;
+
+/**
+ * Aborts unless the template's `ensure` accepts `args`, clause by clause.
+ * `publisher` is the signatory when the ledger knows it.
+ */
+function ensure(args: DeclarationArgs, publisher: string | undefined): void {
+  if (args.feed_id === "") throw new Error("feedId must not be empty");
+  if (!HASH_HEX_RE.test(args.methodology_sha256))
+    throw new Error("methodologyHash must be 64 lowercase hex characters");
+  if (!HASH_HEX_RE.test(args.merkle_root))
+    throw new Error("merkleRoot must be 64 lowercase hex characters");
+  if ((args.mode === "root") !== (args.items.length === 0))
+    throw new Error("items are empty exactly in root mode");
+  if (!POSITIVE_INT_RE.test(args.revision)) throw new Error("revision must be at least 1");
+  if ((args.revision === "1") !== (args.supersedes === null))
+    throw new Error("revision is 1 exactly when the declaration supersedes none");
+  if (new Set(args.observers).size !== args.observers.length)
+    throw new Error("observers must not repeat");
+  if (publisher !== undefined && args.observers.includes(publisher))
+    throw new Error("the publisher must not be an observer");
+  const h = args.history;
+  if (!POSITIVE_INT_RE.test(h.size)) throw new Error("history.size must be at least 1");
+  if (!HASH_HEX_RE.test(h.root))
+    throw new Error("history.root must be 64 lowercase hex characters");
+  if ((h.size === "1") !== (h.previous === null))
+    throw new Error("history.previous is none exactly when the log has one entry");
 }
 
 /**
  * A ledger of declarations with an active set. Every write is idempotent by
- * command id; advance and observer changes check what the template checks.
+ * command id; every declaration it creates passes the template's `ensure`,
+ * and advance and observer changes check what their choices check.
  */
 export class MemoryLedger implements LedgerClient {
   readonly declarations: MemoryDeclaration[] = [];
@@ -398,6 +432,7 @@ export class MemoryLedger implements LedgerClient {
   }
 
   private create(args: DeclarationArgs, commandId: string): DeclarationRef {
+    ensure(args, this.options.publisher);
     const digest = sha256Hex(utf8(`${commandId}\u0000${canonicalize(args)}`));
     const ref: DeclarationRef = {
       contract_id: `00${digest}`,
@@ -429,9 +464,12 @@ export class MemoryLedger implements LedgerClient {
     if (replayed) return replayed;
     const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
     if (!from) throw new InactiveDeclarationError(current);
-    assertFollows(current, from.args, next);
+    assertAdvances(current, from.args, next);
+    // create() checks ensure and only then records the successor. Deactivate the head after that
+    // succeeds, so a rejection leaves the head active.
+    const created = this.create(next, commandId);
     from.active = false;
-    return this.reply(this.create(next, commandId));
+    return this.reply(created);
   }
 
   async changeObservers(
@@ -445,14 +483,18 @@ export class MemoryLedger implements LedgerClient {
     if (replayed) return replayed;
     const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
     if (!from) throw new InactiveDeclarationError(current);
-    if (!from.args.history) throw new Error("only a declaration with a history changes observers");
     const before = from.args.observers;
-    const removes = observers.every((o) => before.includes(o));
-    const adds = before.every((o) => observers.includes(o));
-    if (!removes && !adds)
+    const removed = before.filter((o) => !observers.includes(o));
+    const added = observers.filter((o) => !before.includes(o));
+    if ((removed.length === 0) === (added.length === 0))
       throw new Error("an observer change either removes observers or adds them");
+    // The order CadfDeclaration_RemoveObservers and CadfDeclaration_AddObservers give.
+    const next =
+      removed.length > 0 ? before.filter((o) => !removed.includes(o)) : [...before, ...added];
+    if (!same(next, observers)) throw new Error(`the change gives observers in the order ${next}`);
+    const created = this.create({ ...from.args, observers: next }, commandId);
     from.active = false;
-    return this.reply(this.create({ ...from.args, observers: [...observers] }, commandId));
+    return this.reply(created);
   }
 
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {

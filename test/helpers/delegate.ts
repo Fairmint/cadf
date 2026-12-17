@@ -4,10 +4,7 @@
  */
 import type { LedgerClient, Store } from "../../src/publisher/index.js";
 
-type LogMethods = Pick<
-  Store,
-  "appendLog" | "loadLog" | "markArchived" | "saveObserverChange" | "anchoredSnapshots"
->;
+type LogMethods = Pick<Store, "appendLog" | "loadLog" | "markArchived" | "saveObserverChange">;
 
 /** The store's log methods, passed through to `store`. */
 export function logMethodsOf(store: Store): LogMethods {
@@ -17,7 +14,6 @@ export function logMethodsOf(store: Store): LogMethods {
     markArchived: (f, ids) => store.markArchived(f, ids),
     saveObserverChange: (f, i, replaced, change) =>
       store.saveObserverChange(f, i, replaced, change),
-    anchoredSnapshots: (f) => store.anchoredSnapshots(f),
   };
 }
 

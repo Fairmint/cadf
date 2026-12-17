@@ -40,16 +40,16 @@ describe("@fairmint/cadf/daml-js", () => {
     expect(released).toContain(bindings.packageId);
   });
 
-  it("has Archive, the check, the advance, the extend and the observer change as its only choices", () => {
+  it("has Archive, the check, the advance and the observer additions and removals as its only choices", () => {
     const choices = Object.values(template).flatMap((v) =>
       v !== null && typeof v === "object" && "choiceName" in v ? [v.choiceName] : [],
     );
     expect(choices.sort()).toEqual([
       "Archive",
+      "CadfDeclaration_AddObservers",
       "CadfDeclaration_Advance",
-      "CadfDeclaration_ChangeObservers",
       "CadfDeclaration_Check",
-      "CadfDeclaration_Extend",
+      "CadfDeclaration_RemoveObservers",
     ]);
   });
 
@@ -66,14 +66,12 @@ describe("@fairmint/cadf/daml-js", () => {
       merkleRoot: "1".repeat(64),
       items: [],
       signingKeyId: "key",
+      revision: "1",
       supersedes: null,
-      history: null,
-    };
-    expect(template.decoder.runWithException(args)).toEqual(args);
-    const withHistory = {
-      ...args,
       history: { size: "2", root: "2".repeat(64), previous: "00ab" },
     };
-    expect(template.decoder.runWithException(withHistory)).toEqual(withHistory);
+    expect(template.decoder.runWithException(args)).toEqual(args);
+    // 0.6.0: every declaration carries a history.
+    expect(() => template.decoder.runWithException({ ...args, history: null })).toThrow();
   });
 });

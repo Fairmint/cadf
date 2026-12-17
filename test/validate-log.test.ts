@@ -41,9 +41,9 @@ function entry(i: number) {
 
 /**
  * A log of `n` entries as served: the log document and each entry's archive
- * snapshot with its log members, the first `unlogged` created without a history.
+ * snapshot with its log members.
  */
-function servedLog(n: number, unlogged = 0): { doc: LogDocument; snapshots: ArchiveSnapshot[] } {
+function servedLog(n: number): { doc: LogDocument; snapshots: ArchiveSnapshot[] } {
   const entries = Array.from({ length: n }, (_, i) => entry(i));
   const leaves = entries.map(logLeafHash);
   const root = logRoot(entries);
@@ -69,14 +69,14 @@ function servedLog(n: number, unlogged = 0): { doc: LogDocument; snapshots: Arch
         created_event_blob: null,
         supersedes: null,
         log_index: String(i),
-        history: i < unlogged ? null : history(i),
+        history: history(i),
       },
       log_proof: {
         head_size: String(n),
         head_root: root,
         inclusion_path: logInclusionPath(entries, i),
       },
-      consistency_proof: i <= unlogged ? null : consistencyProof(leaves, i, i + 1),
+      consistency_proof: i === 0 ? null : consistencyProof(leaves, i, i + 1),
       padding_leaves: [],
       items: [],
     }),
@@ -175,18 +175,43 @@ describe("snapshotLogErrors", () => {
   it("passes every snapshot of a log, and of the spec's example archive", () => {
     const { doc, snapshots } = servedLog(13);
     const log = verified(doc);
-    for (const s of snapshots) expect(snapshotLogErrors(s, log, true)).toEqual([]);
+    for (const s of snapshots) expect(snapshotLogErrors(s, log)).toEqual([]);
 
     const exampleLog = verified(example("log.json") as unknown as LogDocument);
     const archive = example("archive.json") as unknown as { snapshots: ArchiveSnapshot[] };
-    for (const s of archive.snapshots) expect(snapshotLogErrors(s, exampleLog, true)).toEqual([]);
+    for (const s of archive.snapshots) expect(snapshotLogErrors(s, exampleLog)).toEqual([]);
   });
 
-  it("passes declarations from before the move to a log, which have no history or proof", () => {
-    const { doc, snapshots } = servedLog(6, 3);
+  it("fails a snapshot served without a history", () => {
+    const { doc, snapshots } = servedLog(4);
     const log = verified(doc);
-    for (const [i, s] of snapshots.entries())
-      expect(snapshotLogErrors(s, log, i > 0 && i - 1 >= 3)).toEqual([]);
+    for (const s of snapshots) {
+      const { history: _, ...declaration } = s.declaration;
+      const unhistoried = { ...s, declaration } as unknown as ArchiveSnapshot;
+      expect(snapshotLogErrors(unhistoried, log)).toContainEqual(
+        expect.stringMatching(/no history; every declaration carries one/),
+      );
+      const nulled = { ...s, declaration: { ...s.declaration, history: null } };
+      expect(snapshotLogErrors(nulled as unknown as ArchiveSnapshot, log)).toContainEqual(
+        expect.stringMatching(/no history/),
+      );
+    }
+  });
+
+  it("fails a null consistency_proof past the log's first entry, and one served for it", () => {
+    const { doc, snapshots } = servedLog(5);
+    const log = verified(doc);
+    for (const [i, s] of snapshots.entries()) {
+      if (i === 0) {
+        expect(snapshotLogErrors(s, log)).toEqual([]);
+        expect(snapshotLogErrors({ ...s, consistency_proof: [] }, log)).toEqual([
+          "consistency_proof is served for the log's first entry",
+        ]);
+      } else
+        expect(snapshotLogErrors({ ...s, consistency_proof: null }, log)).toEqual([
+          `consistency_proof is null at log_index ${i}; only entry 0 has none`,
+        ]);
+    }
   });
 
   it("fails a snapshot that is not its entry, or whose history or proofs are wrong", () => {
@@ -194,7 +219,7 @@ describe("snapshotLogErrors", () => {
     const log = verified(doc);
     const s = snapshots[4] as ArchiveSnapshot;
     const history = s.declaration.history as NonNullable<ArchiveSnapshot["declaration"]["history"]>;
-    const errorsOf = (changed: ArchiveSnapshot) => snapshotLogErrors(changed, log, true);
+    const errorsOf = (changed: ArchiveSnapshot) => snapshotLogErrors(changed, log);
 
     expect(errorsOf({ ...s, revision: "2" })).toContainEqual(
       expect.stringMatching(/entry 4 is not this snapshot/),
@@ -212,7 +237,7 @@ describe("snapshotLogErrors", () => {
       expect.stringMatching(/consistency_proof does not prove/),
     );
     expect(errorsOf({ ...s, consistency_proof: null })).toContainEqual(
-      expect.stringMatching(/previous declaration has a history/),
+      expect.stringMatching(/consistency_proof is null at log_index 4/),
     );
     const path = s.log_proof?.inclusion_path ?? [];
     const proof = {
@@ -225,7 +250,7 @@ describe("snapshotLogErrors", () => {
     );
     const { declaration, ...unindexed } = s;
     const { log_index: _, ...rest } = declaration;
-    expect(errorsOf({ ...unindexed, declaration: rest })).toEqual([
+    expect(errorsOf({ ...unindexed, declaration: rest } as ArchiveSnapshot)).toEqual([
       expect.stringMatching(/no log_index/),
     ]);
   });
@@ -233,7 +258,7 @@ describe("snapshotLogErrors", () => {
   it("asks to read both again when the archive's proof names a newer head", () => {
     const newer = servedLog(8);
     const log = verified(servedLog(7).doc);
-    expect(snapshotLogErrors(newer.snapshots[2] as ArchiveSnapshot, log, true)).toContainEqual(
+    expect(snapshotLogErrors(newer.snapshots[2] as ArchiveSnapshot, log)).toContainEqual(
       expect.stringMatching(/a new head arrived/),
     );
   });
@@ -261,68 +286,81 @@ describe("itemLogErrors", () => {
 });
 
 describe("forkErrors", () => {
-  const { doc } = servedLog(6, 2);
+  const { doc } = servedLog(6);
   const log = verified(doc);
-  const listed = (i: number, history: LedgerDeclaration["history"]): ListedDeclaration => ({
+  const h = (i: number) => ({
+    size: String(i + 1),
+    root: logRoot(Array.from({ length: i + 1 }, (_, k) => entry(k))),
+    previous: i === 0 ? null : cid(i - 1),
+  });
+  const listed = (i: number, history: LedgerDeclaration["history"] = h(i)): ListedDeclaration => ({
     contract_id: cid(i),
     template_id: "t",
     declaration: { ...ledgerDeclaration(), asOf: entry(i).asOf, merkleRoot: rootOf(i), history },
   });
 
-  it("allows the head, a declaration whose log is a prefix, and an unlogged declaration with an entry", () => {
-    const h = (i: number) => ({
+  it("passes when the head is the feed's one active declaration", () => {
+    const otherFeed = listed(3);
+    otherFeed.declaration.feedId = "another-feed";
+    expect(forkErrors(log, [listed(5), otherFeed])).toEqual([]);
+  });
+
+  it("fails a second active declaration, even one whose log is a prefix of the head's", () => {
+    expect(forkErrors(log, [listed(5), listed(3)])).toEqual([
+      `active declaration ${cid(3)} (log entry 3) is not the head ${cid(5)}; a feed has one active declaration`,
+    ]);
+  });
+
+  it("fails an active declaration the log does not hold as a fork", () => {
+    const unknown: ListedDeclaration = { ...listed(0), contract_id: "00unknown" };
+    const forked = listed(3, { size: "4", root: "55".repeat(32), previous: cid(2) });
+    forked.contract_id = "00forked";
+    expect(forkErrors(log, [unknown, forked])).toEqual([
+      "fork: active declaration 00unknown is not in the head's log",
+      "fork: active declaration 00forked is not in the head's log",
+    ]);
+  });
+});
+
+describe("prefixErrors", () => {
+  const { doc } = servedLog(6);
+  const log = verified(doc);
+  const x = (i: number): LedgerDeclaration => ({
+    ...ledgerDeclaration(),
+    asOf: entry(i).asOf,
+    merkleRoot: rootOf(i),
+    history: {
       size: String(i + 1),
       root: logRoot(Array.from({ length: i + 1 }, (_, k) => entry(k))),
-      previous: cid(i - 1),
-    });
-    expect(forkErrors(log, [listed(5, h(5)), listed(3, h(3)), listed(0, null)])).toEqual([]);
+      previous: i === 0 ? null : cid(i - 1),
+    },
   });
 
-  it("fails an active declaration that forks the log, or one the log does not hold", () => {
-    const fork = { size: "4", root: "55".repeat(32), previous: cid(2) };
-    const unknown: ListedDeclaration = { ...listed(0, null), contract_id: "00unknown" };
-    expect(forkErrors(log, [listed(3, fork), unknown])).toEqual([
-      expect.stringMatching(/^fork: active declaration/),
-      expect.stringMatching(/no history and no entry/),
+  it("fails a declaration with no history", () => {
+    expect(prefixErrors(log, cid(1), { ...x(1), history: null }, "it")).toEqual([
+      "it has no history; every declaration carries one",
     ]);
   });
 
-  it("fails an active declaration whose root is not its entry's", () => {
-    const h = {
-      size: "4",
-      root: logRoot(Array.from({ length: 4 }, (_, k) => entry(k))),
-      previous: cid(2),
-    };
-    const other = listed(3, h);
-    other.declaration.merkleRoot = rootOf(9);
-    expect(forkErrors(log, [other])).toEqual([expect.stringMatching(/is not a prefix/)]);
-  });
-
-  it("fails an unlogged declaration whose entry commits another root", () => {
-    const unlogged = listed(1, null);
-    unlogged.declaration.merkleRoot = rootOf(9);
-    expect(forkErrors(log, [unlogged])).toEqual([
-      expect.stringMatching(/no history and its entry in the head's log commits root/),
+  it("fails a declaration whose root or log is not its entry's", () => {
+    expect(prefixErrors(log, cid(3), { ...x(3), merkleRoot: rootOf(9) }, "it")).toEqual([
+      expect.stringMatching(/is not a prefix/),
     ]);
   });
 
-  it("fails an unlogged declaration whose entry has another as_of or revision", () => {
-    const moved = listed(1, null);
-    moved.declaration.asOf = entry(2).asOf;
-    expect(forkErrors(log, [moved])).toEqual([
+  it("fails a declaration whose entry has another as_of or revision", () => {
+    expect(prefixErrors(log, cid(1), { ...x(1), asOf: entry(2).asOf }, "it")).toEqual([
       expect.stringMatching(
         /has asOf 2027-01-03T23:59:59Z; its entry in the head's log has 2027-01-02/,
       ),
     ]);
-    const correction = listed(1, null);
-    correction.declaration.supersedes = cid(0);
-    expect(forkErrors(log, [correction])).toEqual([
+    expect(prefixErrors(log, cid(1), { ...x(1), supersedes: cid(0) }, "it")).toEqual([
       expect.stringMatching(/corrects 00c+0; its entry in the head's log has revision 1$/),
     ]);
     // The same instant written with a fraction is the same as_of.
-    const precise = listed(1, null);
-    precise.declaration.asOf = "2027-01-02T23:59:59.000000Z";
-    expect(forkErrors(log, [precise])).toEqual([]);
+    expect(
+      prefixErrors(log, cid(1), { ...x(1), asOf: "2027-01-02T23:59:59.000000Z" }, "it"),
+    ).toEqual([]);
   });
 });
 
@@ -339,6 +377,7 @@ function ledgerDeclaration(): LedgerDeclaration {
     merkleRoot: rootOf(5),
     items: [],
     signingKeyId: "",
+    revision: "1",
     supersedes: null,
     history: null,
   };
@@ -382,7 +421,7 @@ describe("the ledger's history", () => {
     expect(headMatchErrors(found, doc.head, FEED, d)).toEqual([]);
     const stale = { ...found, declaration: { ...found.declaration, history: null } };
     expect(headMatchErrors(stale, doc.head, FEED, d)).toEqual([
-      expect.stringMatching(/^history \(none\) is not the served size 6/),
+      "the declaration has no history; every declaration carries one",
     ]);
   });
 });
@@ -409,6 +448,7 @@ describe("the head against its log entry", () => {
     ...ledgerDeclaration(),
     merkleRoot: rootOf(2),
     asOf: entry(1).asOf,
+    revision: "2",
     supersedes: cid(1),
     history: doc.head.history,
   };
@@ -432,7 +472,33 @@ describe("the head against its log entry", () => {
     });
   });
 
-  it("fails a head whose revision is not its entry's", async () => {
+  it("fails a head whose ledger revision is not its entry's", async () => {
+    expect(await confirm({ revision: "3" })).toEqual({
+      status: "failed",
+      problems: ["the head has revision 3; its entry in the head's log has revision 2"],
+    });
+    // Revision 1 with no supersedes is consistent on its own, but not the entry's revision 2.
+    expect(await confirm({ revision: "1", supersedes: null })).toEqual({
+      status: "failed",
+      problems: [
+        "the head has revision 1; its entry in the head's log has revision 2",
+        expect.stringMatching(/^the head corrects nothing; its entry .* has revision 2$/),
+      ],
+    });
+  });
+
+  it("fails a head with no revision or no history", async () => {
+    expect(await confirm({ revision: null })).toEqual({
+      status: "failed",
+      problems: ["the head has no revision; every declaration carries one"],
+    });
+    expect(await confirm({ history: null })).toEqual({
+      status: "failed",
+      problems: ["the declaration has no history; every declaration carries one"],
+    });
+  });
+
+  it("fails a head whose supersedes does not fit its entry's revision", async () => {
     expect(await confirm({ supersedes: null })).toEqual({
       status: "failed",
       problems: [expect.stringMatching(/^the head corrects nothing; its entry .* has revision 2$/)],
@@ -455,6 +521,12 @@ describe("the head against its log entry", () => {
     expect(prefixErrors(log, cid(2), x, "it")).toEqual([]);
     expect(prefixErrors(log, cid(2), { ...x, asOf: entry(0).asOf }, "it")).toEqual([
       expect.stringMatching(/^it has asOf 2027-01-01T23:59:59Z; its entry/),
+    ]);
+    expect(prefixErrors(log, cid(2), { ...x, revision: "3" }, "it")).toEqual([
+      "it has revision 3; its entry in the head's log has revision 2",
+    ]);
+    expect(prefixErrors(log, cid(2), { ...x, revision: null }, "it")).toEqual([
+      "it has no revision; every declaration carries one",
     ]);
   });
 });
@@ -479,15 +551,15 @@ describe("observer changes in the log", () => {
   it("takes the last entry's newest declaration as the head, and an entry's newest as previous", () => {
     const { doc, snapshots } = changed();
     const log = verified(doc);
-    expect(snapshotLogErrors(snapshots[4] as ArchiveSnapshot, log, true)).toEqual([]);
-    expect(snapshotLogErrors(snapshots[5] as ArchiveSnapshot, log, true)).toEqual([]);
+    expect(snapshotLogErrors(snapshots[4] as ArchiveSnapshot, log)).toEqual([]);
+    expect(snapshotLogErrors(snapshots[5] as ArchiveSnapshot, log)).toEqual([]);
     // The declaration an observer change replaced is not what the next one follows.
     const stale = changed().snapshots[4] as ArchiveSnapshot;
     stale.declaration.history = {
       ...(stale.declaration.history as NonNullable<typeof stale.declaration.history>),
       previous: cid(3),
     };
-    expect(snapshotLogErrors(stale, log, true)).toEqual([
+    expect(snapshotLogErrors(stale, log)).toEqual([
       expect.stringMatching(/^history.previous is 00c+3; the entry before is 00e3/),
     ]);
   });
@@ -515,7 +587,7 @@ describe("observer changes in the log", () => {
     expect(verifyLogDocument(doc, FEED).errors).toEqual([`declaration ${cid(2)} is listed twice`]);
   });
 
-  it("finds an observer change's own entry in the prefix and fork checks", () => {
+  it("finds an observer change's own entry in the prefix check, and only the head is active", () => {
     const log = verified(changed().doc);
     const h3 = {
       size: "4",
@@ -534,13 +606,15 @@ describe("observer changes in the log", () => {
       template_id: "t",
       declaration: copy,
     };
-    expect(forkErrors(log, [listed])).toEqual([]);
-    // The declaration the copy replaced is consumed: active beside it, it was created again.
-    const original = { ...copy, history: h3 };
-    expect(forkErrors(log, [{ ...listed, contract_id: cid(3), declaration: original }])).toEqual([
-      expect.stringMatching(/^fork: active declaration 00c+3 is active, but an observer change/),
+    // Only the head is active: an earlier entry's copy, or the declaration it replaced, is not.
+    expect(forkErrors(log, [listed])).toEqual([
+      expect.stringMatching(/^active declaration 00e3.* \(log entry 3\) is not the head 00e5b/),
     ]);
-    // A copy the log does not list is a fork, whatever it holds.
+    expect(forkErrors(log, [{ ...listed, contract_id: cid(3) }])).toEqual([
+      expect.stringMatching(/^active declaration 00c+3 \(log entry 3\) is not the head/),
+    ]);
+    // The head's newest copy passes; one the log does not list is a fork, whatever it holds.
+    expect(forkErrors(log, [{ ...listed, contract_id: oc("e5b") }])).toEqual([]);
     expect(forkErrors(log, [{ ...listed, contract_id: oc("stray") }])).toEqual([
       expect.stringMatching(/^fork: active declaration 00stray/),
     ]);

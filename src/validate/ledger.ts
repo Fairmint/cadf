@@ -1,7 +1,7 @@
 /**
  * The optional on-ledger check of `cadf validate --ledger` (SPEC.md section
- * 12, step 7): is the declaration that commits a snapshot (the head, in a
- * feed with a log) active, and does it name the root, methodology hash and
+ * 12, step 7): is the declaration that commits a snapshot (the feed's head)
+ * active, and does it name the root, methodology hash and
  * signing key the feed serves?
  *
  * `DeclarationFetcher` is the pluggable part; `jsonApiDeclarationFetcher`
@@ -46,8 +46,17 @@ export interface LedgerDeclaration {
   merkleRoot: string;
   items: string[];
   signingKeyId: string;
+  /**
+   * The snapshot revision as a decimal string, as parsed; null on a
+   * declaration created before 0.6.0. Every check that judges a declaration
+   * fails a null revision.
+   */
+  revision: string | null;
   supersedes: string | null;
-  /** The declaration's log (SPEC.md 5.7), or null for one created without it. */
+  /**
+   * The declaration's log (SPEC.md 5.7), as parsed; null for one created
+   * without it. Every check that judges a declaration fails a null history.
+   */
   history: DeclarationHistory | null;
 }
 
@@ -189,6 +198,15 @@ function parseHistory(raw: unknown): DeclarationHistory | null {
   return { size, root: str(h, "root"), previous };
 }
 
+function parseRevision(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  // The JSON API writes a Daml Int as a decimal string; accept a safe number too.
+  const r = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : raw;
+  if (typeof r !== "string" || !/^[1-9][0-9]*$/.test(r))
+    throw new LedgerError("declaration revision is not a positive integer");
+  return r;
+}
+
 /** Normalizes a verbose JSON API v2 `createArgument` of `CadfDeclaration`. */
 export function parseDeclarationArgument(arg: unknown): LedgerDeclaration {
   if (!isRecord(arg)) throw new LedgerError("createArgument is not a record");
@@ -212,6 +230,7 @@ export function parseDeclarationArgument(arg: unknown): LedgerDeclaration {
     merkleRoot: str(arg, "merkleRoot"),
     items: strList(arg, "items"),
     signingKeyId: str(arg, "signingKeyId"),
+    revision: parseRevision(arg.revision),
     supersedes,
     history: parseHistory(arg.history),
   };
@@ -263,6 +282,7 @@ function historyMatchErrors(
   ledger: DeclarationHistory | null,
   served: DeclarationHistory | null,
 ): string[] {
+  if (ledger === null) return ["the declaration has no history; every declaration carries one"];
   const same =
     ledger === null || served === null
       ? ledger === served
@@ -350,6 +370,9 @@ export function declarationMatchErrors(
     errors.push(`signingKeyId ${x.signingKeyId} is not ${s.signing_key_id}`);
   if (x.mode.toLowerCase() !== s.declaration.mode)
     errors.push(`mode ${x.mode} is not ${s.declaration.mode}`);
+  if (x.revision === null)
+    errors.push("the declaration has no revision; every declaration carries one");
+  else if (x.revision !== s.revision) errors.push(`revision ${x.revision} is not ${s.revision}`);
   if (x.supersedes !== s.declaration.supersedes)
     errors.push(
       `supersedes ${x.supersedes ?? "nothing"} is not ${s.declaration.supersedes ?? "nothing"}`,

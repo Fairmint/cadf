@@ -20,11 +20,13 @@ import {
   FeedHttpError,
   feedUrls,
   ifNoneMatchHits,
+  logMembersFinder,
   MemoryFeedReader,
   methodologyText,
   parseSigningKeys,
   publishedSnapshotOf,
   publisherUrls,
+  servedLog,
   signingKeys,
   strongEtag,
 } from "../../src/server/index.js";
@@ -207,7 +209,7 @@ describe("MemoryFeedReader", () => {
     ).toEqual([]);
   });
 
-  it("serves template and synchronizer ids in the archive only when configured to", () => {
+  it("serves template and synchronizer ids in the archive only when configured to", async () => {
     const published = fx.store.list(fx.methodology.feed_id).flatMap((s) => {
       const p = publishedSnapshotOf(s);
       return p ? [p] : [];
@@ -220,11 +222,17 @@ describe("MemoryFeedReader", () => {
       synchronizerId: "example-synchronizer::1220test",
     };
     const date = first.date;
-    const off = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m");
+    const log = await fx.context.reader.feedLog(fx.methodology.feed_id);
+    if (!log) throw new Error("no log");
+    const logMembers = logMembersFinder(servedLog(fx.methodology.feed_id, log));
+    const off = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m", {
+      logMembers,
+    });
     expect(off.snapshots[0]?.declaration).not.toHaveProperty("template_id");
     expect(off.snapshots[0]?.declaration).not.toHaveProperty("synchronizer_id");
     const on = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m", {
       disclosureReference: true,
+      logMembers,
     });
     expect(on.snapshots[0]?.declaration.template_id).toBe(withIds.templateId);
     expect(on.snapshots[0]?.declaration.synchronizer_id).toBe(withIds.synchronizerId);

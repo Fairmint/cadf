@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CADF_DECLARATION_PACKAGE_ID,
+  CADF_DECLARATION_TEMPLATE_ID,
   CantonDeclarationLedger,
   LedgerAnchorError,
 } from "../../src/canton/index.js";
@@ -73,9 +74,16 @@ describe("CantonDeclarationLedger", () => {
       merkleRoot: "b".repeat(64),
       items: ["s:{}"],
       signingKeyId: ARGS.signing_key_id,
+      revision: "1",
       supersedes: "00prev",
-      history: null,
+      history: ARGS.history,
     });
+  });
+
+  it("refuses the publisher as an observer, which the template's ensure refuses", () => {
+    expect(() => createArguments(PUBLISHER, { ...ARGS, observers: [PUBLISHER] })).toThrow(
+      /cannot also be an observer/,
+    );
   });
 
   it("creates once and returns the blob, update id, record time, template id and synchronizer", async () => {
@@ -292,6 +300,30 @@ describe("CantonDeclarationLedger history log", () => {
     const next = nextOf(head.contract_id, "2", "2026-12-02");
     const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2");
     expect(ref.contract_id).toBe("00cid2");
+    // The advance sends the snapshot alone: the contract keeps publisher, feed and observers
+    // and extends the log itself.
+    expect(fake.commands[1]).toEqual({
+      ExerciseCommand: {
+        templateId: CADF_DECLARATION_TEMPLATE_ID,
+        contractId: head.contract_id,
+        choice: "CadfDeclaration_Advance",
+        choiceArgument: {
+          snapshot: {
+            asOf: next.as_of,
+            specVersion: next.spec_version,
+            profiles: next.profiles,
+            methodologyHash: next.methodology_sha256,
+            mode: "Root",
+            merkleRoot: next.merkle_root,
+            items: [],
+            signingKeyId: next.signing_key_id,
+            revision: "1",
+            supersedes: null,
+            logRoot: "2".repeat(64),
+          },
+        },
+      },
+    });
     const active = await ledger.activeDeclarations("example-equity");
     expect(active.map((d) => d.contract_id)).toEqual(["00cid2"]);
     expect(active[0]?.history).toEqual(next.history);
@@ -318,13 +350,21 @@ describe("CantonDeclarationLedger history log", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    // The successor ends before the new entry, so it looks earlier by size; it still follows the head.
-    await ledger.createDeclaration(nextOf(head.contract_id, "2", "2026-12-02"), "cmd-other");
-    const next = { ...nextOf(head.contract_id, "3", "2026-12-03"), merkle_root: "d".repeat(64) };
-    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
-      /already follows 00cid1; command cmd-2 would fork the log/,
+    const day2 = await ledger.advanceDeclaration(
+      head.contract_id,
+      nextOf(head.contract_id, "2", "2026-12-02"),
+      "cmd-2",
     );
-    expect(fake.submits).toBe(2);
+    // The successor ends before the new entry, so it looks earlier by size; it still follows day2.
+    await ledger.createDeclaration(
+      { ...nextOf(day2.contract_id, "2", "2026-12-03"), merkle_root: "e".repeat(64) },
+      "cmd-other",
+    );
+    const next = { ...nextOf(day2.contract_id, "3", "2026-12-04"), merkle_root: "d".repeat(64) };
+    await expect(ledger.advanceDeclaration(day2.contract_id, next, "cmd-3")).rejects.toThrow(
+      /already follows 00cid2; command cmd-3 would fork the log/,
+    );
+    expect(fake.submits).toBe(3);
   });
 
   it("refuses to advance past a successor that the new declaration's supersedes chain names", async () => {
@@ -357,8 +397,8 @@ describe("CantonDeclarationLedger history log", () => {
       "socket hang up",
     );
     fake.dedupExpired = true;
-    // The active-set read misses the successor once, so the submit runs and the
-    // ledger rejects it because the head is no longer active.
+    // The pre-check's active-set read misses the successor once. The next read finds it,
+    // so the retry returns that declaration and does not exercise again.
     const realAcs = fake.getActiveContracts.bind(fake);
     let first = true;
     fake.getActiveContracts = async (params) => {
@@ -427,6 +467,37 @@ describe("CantonDeclarationLedger history log", () => {
     expect(r3Ref.contract_id).toBe("00cid5");
   });
 
+  it("refuses an advance the choice would not create, before consuming the head", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    await expect(
+      ledger.advanceDeclaration(
+        head.contract_id,
+        nextOf(head.contract_id, "3", "2026-12-02"),
+        "cmd-size",
+      ),
+    ).rejects.toThrow(/history size/);
+    await expect(
+      ledger.advanceDeclaration(
+        head.contract_id,
+        { ...nextOf(head.contract_id, "2", "2026-12-02"), observers: ["obs::1220"] },
+        "cmd-obs",
+      ),
+    ).rejects.toThrow(/observers/);
+    await expect(
+      ledger.advanceDeclaration(
+        head.contract_id,
+        { ...nextOf(head.contract_id, "2", "2026-12-02"), feed_id: "other-feed" },
+        "cmd-feed",
+      ),
+    ).rejects.toThrow(/feed/);
+    expect(fake.submits).toBe(1);
+    expect((await ledger.activeDeclarations("example-equity")).map((d) => d.contract_id)).toEqual([
+      head.contract_id,
+    ]);
+  });
+
   it("refuses a successor that names another previous", async () => {
     const ledger = new CantonDeclarationLedger({
       api: new FakeLedger(),
@@ -440,18 +511,50 @@ describe("CantonDeclarationLedger history log", () => {
   it("archives once, and treats an archive retried after a lost reply as done", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    const unlogged = await ledger.createDeclaration(ARGS, "cmd-unlogged");
+    const created = await ledger.createDeclaration(ARGS, "cmd-first");
     fake.loseNextReply = true;
-    await ledger.archiveDeclaration(unlogged.contract_id, "cmd-archive");
-    await ledger.archiveDeclaration(unlogged.contract_id, "cmd-archive");
+    await ledger.archiveDeclaration(created.contract_id, "cmd-archive");
+    await ledger.archiveDeclaration(created.contract_id, "cmd-archive");
     expect(await ledger.activeDeclarations("example-equity")).toEqual([]);
     expect(fake.submits).toBe(2);
   });
 
-  it("lists the feed's active declarations, those without a history included", async () => {
+  it("archives a declaration under the package that created it, so 0.5.0 contracts can be retired", async () => {
+    // cadf-declaration 0.5.0, which 0.6.0 does not upgrade.
+    const earlier = "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090";
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    await ledger.createDeclaration(ARGS, "cmd-unlogged");
+    const old = await ledger.createDeclaration(ARGS, "cmd-old");
+    fake.templateId = `${earlier}:Cadf.Declaration:CadfDeclaration`;
+    await ledger.archiveDeclaration(old.contract_id, "cmd-archive-old");
+    expect(fake.commands.at(-1)).toMatchObject({
+      ExerciseCommand: { contractId: old.contract_id, choice: "Archive" },
+    });
+    expect(fake.preferences.at(-1)).toEqual([earlier]);
+    expect(await ledger.activeDeclarations("example-equity")).toEqual([]);
+  });
+
+  it("archives a declaration of the newest release under the newest package", async () => {
+    const fake = new FakeLedger();
+    fake.templateId = `${CADF_DECLARATION_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const current = await ledger.createDeclaration(ARGS, "cmd-current");
+    await ledger.archiveDeclaration(current.contract_id, "cmd-archive-current");
+    expect(fake.preferences.at(-1)).toEqual([CADF_DECLARATION_PACKAGE_ID]);
+    // A ledger that reports the template by name names no package: the newest one is preferred.
+    fake.templateId = CADF_DECLARATION_TEMPLATE_ID;
+    const byName = await ledger.createDeclaration(
+      { ...ARGS, as_of: "2026-12-02T00:00:00Z" },
+      "cmd-n",
+    );
+    await ledger.archiveDeclaration(byName.contract_id, "cmd-archive-by-name");
+    expect(fake.preferences.at(-1)).toEqual([CADF_DECLARATION_PACKAGE_ID]);
+  });
+
+  it("lists the feed's active declarations", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    await ledger.createDeclaration(ARGS, "cmd-first");
     await ledger.createDeclaration({ ...ARGS, feed_id: "other-feed" }, "cmd-other");
     expect(await ledger.activeDeclarations("example-equity")).toEqual([
       {
@@ -459,7 +562,7 @@ describe("CantonDeclarationLedger history log", () => {
         as_of: "2026-12-01T00:00:00Z",
         merkle_root: "b".repeat(64),
         observers: [],
-        history: null,
+        history: ARGS.history,
       },
     ]);
   });

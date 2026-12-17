@@ -195,5 +195,13 @@ describe("serviceConfigFromEnv", () => {
     });
     expect(config.demo).toBe(false);
     expect(config.signingSeed).toHaveLength(32);
+    expect(() =>
+      serviceConfigFromEnv({
+        ...withLedger,
+        CADF_PUBLISHER_PARTY: "p::1220ab",
+        CADF_SIGNING_SEED: "ab".repeat(32),
+        CADF_OBSERVERS: "other::1, p::1220ab",
+      }),
+    ).toThrow(/CADF_OBSERVERS must not name the publisher party/);
   });
 });

@@ -41,13 +41,11 @@
           "methodology_url",
           "mode",
           "anchored",
-          "history"
+          "history",
+          "log_url"
         ],
         "additionalProperties": false,
-        "$comment": "log_url is present exactly when the feed keeps a log (SPEC.md section 9.1).",
-        "if": { "properties": { "history": { "const": "log" } } },
-        "then": { "required": ["log_url"] },
-        "else": { "properties": { "log_url": false } },
+        "$comment": "Every feed keeps a history log (SPEC.md section 6); history is always log.",
         "properties": {
           "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
           "title": { "$ref": "common.schema.json#/$defs/nonEmpty" },
@@ -65,7 +63,7 @@
           "methodology_url": { "$ref": "common.schema.json#/$defs/url" },
           "mode": { "$ref": "common.schema.json#/$defs/mode" },
           "anchored": { "type": "boolean" },
-          "history": { "enum": ["log", "keep-active"] },
+          "history": { "const": "log" },
           "log_url": { "$ref": "common.schema.json#/$defs/url" }
         }
       }

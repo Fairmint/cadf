@@ -214,7 +214,7 @@ interface SyncLog {
   poll: FeedPoll | null;
   readonly verified: { readonly verification: ItemVerification; readonly recheck: boolean }[];
   readonly archives: ArchiveVerification[];
-  /** The feed's history log, when it keeps one. */
+  /** The feed's history log, once read. */
   logCheck: LogVerification | null;
   readonly stored: { readonly item: SyncedItem; readonly recheck: boolean }[];
 }

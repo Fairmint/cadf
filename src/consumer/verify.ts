@@ -8,13 +8,7 @@
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
-import type {
-  ArchiveDocument,
-  ArchiveSnapshot,
-  CadfItem,
-  DiscoveryFeed,
-  LogDocumentEntry,
-} from "../core/types.js";
+import type { ArchiveDocument, ArchiveSnapshot, CadfItem, DiscoveryFeed } from "../core/types.js";
 import { errorText, itemIdOf } from "../internal/util.js";
 import {
   itemDeclarationErrors,
@@ -23,11 +17,9 @@ import {
   snapshotRootErrors,
 } from "../validate/checks.js";
 import {
-  entryHasHistory,
   type FeedLog,
   itemLogErrors,
   logProofErrors,
-  previousEntryToJudge,
   snapshotLogErrors,
   unservedEntryErrors,
 } from "../validate/log.js";
@@ -314,7 +306,7 @@ export interface ArchiveVerification {
  * bound to the snapshot that holds it, and, for every item in `bind` (items
  * from the feed's pages), that the archive holds the same item under the
  * declaration its anchor names. Each later revision must correct the latest
- * earlier one (SPEC.md 8). In a feed with a log, each snapshot's entry,
+ * earlier one (SPEC.md 8). Each snapshot's entry,
  * history and proofs are checked against `log` (`verifyLog`; without it,
  * only that each `log_proof` folds), and each bound item's root against its
  * snapshot's `log_proof`. With `log`, every log entry of the date must be a
@@ -338,9 +330,7 @@ export async function verifyArchive(
     // Every log entry of the date goes unserved with it.
     problems: [
       problem,
-      ...(feed.history === "log" && context.log
-        ? unservedEntryErrors(context.log, date, []).map((e) => `log: ${e}`)
-        : []),
+      ...(context.log ? unservedEntryErrors(context.log, date, []).map((e) => `log: ${e}`) : []),
     ],
     snapshots: [],
     bindings: bind.map((raw) => ({
@@ -365,7 +355,7 @@ export async function verifyArchive(
   if (archive.feed_id !== feed.feed_id)
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
   if (archive.date !== date) problems.push(`date ${archive.date} is not the requested ${date}`);
-  if (feed.history === "log" && context.log)
+  if (context.log)
     problems.push(
       ...unservedEntryErrors(context.log, date, archive.snapshots).map((e) => `log: ${e}`),
     );
@@ -383,7 +373,7 @@ export async function verifyArchive(
       ...snapshotChainErrors(date, s, i, previous),
       ...snapshotCorrectionErrors(s, archive.snapshots.slice(0, i)),
       ...snapshotRootErrors(s),
-      ...(await archiveLogErrors(feed, s, archive.snapshots, context.log ?? null, context)),
+      ...archiveLogErrors(feed, s, context.log ?? null),
     ];
     // The root commits to every item it holds: one of another feed breaks the snapshot.
     for (const item of s.items)
@@ -433,7 +423,7 @@ export async function verifyArchive(
     const errors = [
       ...problems.map((p) => `archive: ${p}`),
       ...itemDeclarationErrors(item, canonical, snapshot, date),
-      ...(feed.history === "log" ? itemLogErrors(item, snapshot).map((e) => `log: ${e}`) : []),
+      ...itemLogErrors(item, snapshot).map((e) => `log: ${e}`),
     ];
     if (verified && verified.snapshotProblems.length > 0)
       errors.push(`its snapshot r${snapshot.revision} fails its checks`);
@@ -451,49 +441,8 @@ export async function verifyArchive(
   };
 }
 
-/**
- * VERIFY "Check a snapshot" step 6 for one snapshot of an archive date,
- * prefixed `log: `. A null `consistency_proof` is judged from the previous
- * entry's snapshot: on this date, or else from the archive of its date.
- */
-async function archiveLogErrors(
-  feed: DiscoveryFeed,
-  s: ArchiveSnapshot,
-  sameDate: readonly ArchiveSnapshot[],
-  log: FeedLog | null,
-  options: FetchOptions,
-): Promise<string[]> {
-  if (feed.history !== "log")
-    return s.declaration.log_index === undefined
-      ? []
-      : ["log: a feed that keeps every declaration active serves no log_index"];
-  if (log === null) return logProofErrors(s, feed.feed_id).map((e) => `log: ${e}`);
-  const entry = previousEntryToJudge(s, log);
-  let previousHasHistory: boolean | undefined;
-  if (entry) {
-    let known = entryHasHistory(entry, sameDate);
-    const url = archiveUrl(feed, entry.as_of.slice(0, 10));
-    if (known === null) known = await servedHasHistory(url, entry, options);
-    if (known === null)
-      return [
-        `log: consistency_proof is null and the previous entry's snapshot is not served at ${url}`,
-      ];
-    previousHasHistory = known;
-  }
-  return snapshotLogErrors(s, log, previousHasHistory).map((e) => `log: ${e}`);
-}
-
-/** Whether the archive at `url` serves `entry`'s declaration with a history; null when it cannot tell. */
-async function servedHasHistory(
-  url: string,
-  entry: Pick<LogDocumentEntry, "contract_id">,
-  options: FetchOptions,
-): Promise<boolean | null> {
-  try {
-    const got = await getJson(url, options);
-    const parsed = got ? parseDocument("archive", got.value) : null;
-    return parsed?.ok ? entryHasHistory(entry, parsed.value.snapshots) : null;
-  } catch {
-    return null;
-  }
+/** VERIFY "Check a snapshot" step 6 for one snapshot of an archive date, prefixed `log: `. */
+function archiveLogErrors(feed: DiscoveryFeed, s: ArchiveSnapshot, log: FeedLog | null): string[] {
+  const errors = log === null ? logProofErrors(s, feed.feed_id) : snapshotLogErrors(s, log);
+  return errors.map((e) => `log: ${e}`);
 }

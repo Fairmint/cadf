@@ -3,14 +3,7 @@
 import { archiveUrl } from "../consumer/discovery.js";
 import type { ArchiveSnapshot, DiscoveryFeed } from "../core/types.js";
 import { snapshotChainErrors, snapshotCorrectionErrors, snapshotRootErrors } from "./checks.js";
-import {
-  entryHasHistory,
-  type FeedLog,
-  logProofErrors,
-  previousEntryToJudge,
-  snapshotLogErrors,
-  unservedEntryErrors,
-} from "./log.js";
+import { logProofErrors, snapshotLogErrors, unservedEntryErrors } from "./log.js";
 import { parseDocument } from "./schemas.js";
 import type { Session } from "./session.js";
 
@@ -89,50 +82,18 @@ async function checkSnapshotLog(
   snapshot: ArchiveSnapshot,
   subject: string,
 ): Promise<boolean> {
-  if (feed.history !== "log") {
-    if (snapshot.declaration.log_index !== undefined)
-      s.r.fail("log", subject, "a feed that keeps every declaration active serves no log_index");
-    return false;
-  }
   const log = s.logs.get(feed.feed_id);
   if (!log) {
     // Without a verified log document only the served proof can be folded.
     s.r.expect("log", subject, logProofErrors(snapshot, feed.feed_id), "log_proof folds");
     return false;
   }
-  const previous = await previousHasHistory(s, feed, snapshot, log);
   return s.r.expect(
     "log",
     subject,
-    previous.error ? [previous.error] : snapshotLogErrors(snapshot, log, previous.known),
+    snapshotLogErrors(snapshot, log),
     "entry, history and proofs match the log",
   );
-}
-
-/**
- * Whether the declaration before a snapshot that serves a null
- * `consistency_proof` has a history, from its snapshot: one this run saw, or
- * else the archive of its date, read for it.
- */
-async function previousHasHistory(
-  s: Session,
-  feed: DiscoveryFeed,
-  snapshot: ArchiveSnapshot,
-  log: FeedLog,
-): Promise<{ known?: boolean; error?: string }> {
-  const entry = previousEntryToJudge(snapshot, log);
-  if (!entry) return {};
-  const seen = s.declaration(feed.feed_id, entry.contract_id);
-  if (seen) return { known: (seen.snapshot.declaration.history ?? null) !== null };
-  const url = archiveUrl(feed, entry.as_of.slice(0, 10));
-  const got = await s.getJson("archive", url);
-  const doc = got && s.parsed("archive", url, parseDocument("archive", got.value));
-  const known = doc ? entryHasHistory(entry, doc.snapshots) : null;
-  return known === null
-    ? {
-        error: `consistency_proof is null and the previous entry's snapshot is not served at ${url}`,
-      }
-    : { known };
 }
 
 /** VERIFY "Check the log" step 3: every log entry of a date checked is served by its archive; false when one is not. */

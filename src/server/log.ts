@@ -22,13 +22,11 @@ import { FeedHttpError } from "./context.js";
 import type { PublisherIdentity } from "./documents.js";
 import type { PublishedLog, PublishedLogEntry } from "./reader.js";
 
-type HeadEntry = PublishedLogEntry & { history: DeclarationHistory };
-
 /** A log checked for serving: its entries rebuild to the head's root. */
 export interface ServedLog {
   feedId: string;
   log: PublishedLog;
-  head: HeadEntry;
+  head: PublishedLogEntry;
   /** Leaf hashes, in log order. */
   leaves: string[];
 }
@@ -44,8 +42,7 @@ function unavailable(message: string): FeedHttpError {
 function entryProblem(entries: readonly PublishedLogEntry[]): string | null {
   for (const [i, e] of entries.entries()) {
     if (e.logIndex !== i) return `entry ${i} has log index ${e.logIndex}`;
-    if (e.history !== null && e.history.size !== String(i + 1))
-      return `entry ${i} has history size ${e.history.size}`;
+    if (e.history.size !== String(i + 1)) return `entry ${i} has history size ${e.history.size}`;
   }
   return null;
 }
@@ -58,7 +55,7 @@ function entryProblem(entries: readonly PublishedLogEntry[]): string | null {
  */
 export function servedLog(feedId: string, log: PublishedLog): ServedLog {
   const last = log.entries.at(-1);
-  if (!last?.history) throw unavailable(`the log of ${feedId} has no head`);
+  if (!last) throw unavailable(`the log of ${feedId} has no head`);
   const problem = entryProblem(log.entries);
   if (problem) throw unavailable(`the log of ${feedId} is malformed: ${problem}`);
   const leaves = log.entries.map((e) =>
@@ -71,7 +68,7 @@ export function servedLog(feedId: string, log: PublishedLog): ServedLog {
   );
   if (merkleRoot(leaves) !== last.history.root)
     throw unavailable(`the log of ${feedId} does not rebuild to its head's root`);
-  return { feedId, log, head: { ...last, history: last.history }, leaves };
+  return { feedId, log, head: last, leaves };
 }
 
 /**
@@ -178,21 +175,24 @@ export function buildLogConsistency(served: ServedLog, from: number): LogConsist
 
 type LogMembers = Pick<ArchiveSnapshot, "log_proof" | "consistency_proof"> & {
   log_index: string;
-  history: DeclarationHistory | null;
+  history: DeclarationHistory;
 };
 
 /**
- * Finds archive snapshots in the log by date and revision. Answers null for
- * a snapshot the log does not hold (published before the feed's log started
- * and not entered yet), which is then served without log members.
+ * Finds archive snapshots in the log by date and revision. Every published
+ * snapshot is a log entry (SPEC.md 9.4); one the log does not hold is the
+ * host's failure (503 `log_unavailable`).
  */
 export function logMembersFinder(
   served: ServedLog,
-): (snapshot: { date: string; revision: number; contractId: string }) => LogMembers | null {
+): (snapshot: { date: string; revision: number; contractId: string }) => LogMembers {
   const byId = new Map(served.log.entries.map((e) => [snapshotId(e.date, e.revision), e]));
   return (snapshot) => {
     const entry = byId.get(snapshotId(snapshot.date, snapshot.revision));
-    if (!entry) return null;
+    if (!entry)
+      throw unavailable(
+        `${snapshotId(snapshot.date, snapshot.revision)} is published but not in the log of ${served.feedId}`,
+      );
     if (entry.contractId !== snapshot.contractId)
       throw unavailable(
         `log entry ${entry.logIndex} names ${entry.contractId}, not the declaration of ${snapshotId(snapshot.date, snapshot.revision)}`,
@@ -204,9 +204,6 @@ export function logMembersFinder(
 function logMembers(served: ServedLog, entry: PublishedLogEntry): LogMembers {
   const { leaves, head } = served;
   const i = entry.logIndex;
-  const previous = served.log.entries[i - 1];
-  // Only a previous declaration that carries a history has a log to be consistent with.
-  const consistent = entry.history?.previous != null && previous?.history != null;
   return {
     log_index: String(i),
     history: entry.history,
@@ -215,6 +212,6 @@ function logMembers(served: ServedLog, entry: PublishedLogEntry): LogMembers {
       head_root: head.history.root,
       inclusion_path: inclusionPath(leaves, i),
     },
-    consistency_proof: consistent ? consistencyProof(leaves, i, i + 1) : null,
+    consistency_proof: i === 0 ? null : consistencyProof(leaves, i, i + 1),
   };
 }

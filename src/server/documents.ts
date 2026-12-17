@@ -14,7 +14,6 @@ import {
   type CadfItem,
   type DiscoveryDocument,
   type FeedDocument,
-  type HistoryMode,
   type Network,
   type PublicationMode,
   type SigningKey,
@@ -90,16 +89,16 @@ export function buildArchive(
   fallbackMethodologyUrl: string,
   options: {
     disclosureReference?: boolean;
-    /** The feed's log, when it keeps one: each snapshot it holds gets its log members. */
-    logMembers?: ReturnType<typeof logMembersFinder>;
-  } = {},
+    /** The log members of each snapshot, from the feed's log (`logMembersFinder`). */
+    logMembers: ReturnType<typeof logMembersFinder>;
+  },
 ): ArchiveDocument {
   return {
     spec_version: SPEC_VERSION,
     feed_id: feedId,
     date,
     snapshots: snapshots.map((s): ArchiveSnapshot => {
-      const log = options.logMembers?.(s) ?? null;
+      const log = options.logMembers(s);
       return {
         revision: String(s.revision),
         as_of: snapshotAsOf(date),
@@ -123,9 +122,11 @@ export function buildArchive(
               }
             : {}),
           supersedes: s.supersedes,
-          ...(log ? { log_index: log.log_index, history: log.history } : {}),
+          log_index: log.log_index,
+          history: log.history,
         },
-        ...(log ? { log_proof: log.log_proof, consistency_proof: log.consistency_proof } : {}),
+        log_proof: log.log_proof,
+        consistency_proof: log.consistency_proof,
         padding_leaves: s.paddingLeafHashes,
         items: s.items,
       };
@@ -141,7 +142,6 @@ export interface DiscoveryFeedInput {
   urls: Urls;
   methodologyUrl: string;
   mode: PublicationMode;
-  history: HistoryMode;
 }
 
 /** The discovery document of a base URL: the publisher, and every feed it serves there. */
@@ -171,8 +171,8 @@ export function buildDiscovery(args: {
       methodology_url: f.methodologyUrl,
       mode: f.mode,
       anchored: true,
-      history: f.history,
-      ...(f.history === "log" ? { log_url: f.urls.log } : {}),
+      history: "log",
+      log_url: f.urls.log,
     })),
     signing_keys: args.signingKeys,
     observer_parties: args.observers,

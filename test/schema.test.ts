@@ -129,11 +129,29 @@ describe("history log members", () => {
     s.consistency_proof = null;
     return s;
   };
-  it("a snapshot of a feed with a log, or of one without, validates", () => {
+  /** Entry 1, which follows a previous declaration and its log. */
+  const second = (s: Record<string, any>) => {
+    withLog(s).declaration.log_index = "1";
+    s.declaration.history = { size: "2", root: H, previous: "00previous" };
+    s.consistency_proof = [H];
+    return s;
+  };
+  it("a snapshot with its log members validates, first or later", () => {
     expect(validateDocument("archive", archive(withLog(snapshot())))).toEqual([]);
-    expect(validateDocument("archive", archive(snapshot()))).toEqual([]);
+    expect(validateDocument("archive", archive(second(snapshot())))).toEqual([]);
   });
   const archiveCases: [string, (s: Record<string, any>) => void][] = [
+    ["no log members at all", () => {}],
+    ["no history", (s) => delete withLog(s).declaration.history],
+    ["a null history", (s) => (withLog(s).declaration.history = null)],
+    ["no consistency_proof", (s) => delete withLog(s).consistency_proof],
+    ["a null consistency_proof past entry 0", (s) => (second(s).consistency_proof = null)],
+    [
+      "a null history.previous past entry 0",
+      (s) => (second(s).declaration.history.previous = null),
+    ],
+    ["a consistency_proof at entry 0", (s) => (withLog(s).consistency_proof = [H])],
+    ["a history.previous at entry 0", (s) => (withLog(s).declaration.history.previous = "00x")],
     ["log_index without log_proof", (s) => delete withLog(s).log_proof],
     ["log_proof without log_index", (s) => delete withLog(s).declaration.log_index],
     ["log_index without history", (s) => delete withLog(s).declaration.history],
@@ -161,7 +179,7 @@ describe("history log members", () => {
     delete noHistory.head.history;
     expect(validateDocument("log", noHistory).length).toBeGreaterThan(0);
   });
-  it("requires log_url exactly when a feed keeps a log", () => {
+  it("requires every feed to keep a log: history log and a log_url", () => {
     const feed = (history: string, logUrl?: string) => {
       const d = read("spec/examples/discovery.json");
       d.spec_version = "0.3";
@@ -172,10 +190,12 @@ describe("history log members", () => {
     };
     const url = "https://feed.example.com/example-equity/log";
     expect(feed("log", url)).toBe(0);
-    expect(feed("keep-active")).toBe(0);
-    expect(feed("log")).toBeGreaterThan(0);
+    // Keep-active feeds are gone: refused with or without a log_url.
+    expect(feed("keep-active")).toBeGreaterThan(0);
     expect(feed("keep-active", url)).toBeGreaterThan(0);
-    expect(feed("sometimes")).toBeGreaterThan(0);
+    // A feed without its log_url.
+    expect(feed("log")).toBeGreaterThan(0);
+    expect(feed("sometimes", url)).toBeGreaterThan(0);
   });
   it("refuses any spec version but 0.3", () => {
     for (const version of ["0.1", "0.2"]) {

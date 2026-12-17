@@ -34,14 +34,14 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   const binding = decl
     ? {
         declaration: itemDeclarationErrors(item, seen.canonical, decl.snapshot, decl.date),
-        log: feed.history === "log" ? itemLogErrors(item, decl.snapshot) : [],
+        log: itemLogErrors(item, decl.snapshot),
       }
     : {
         declaration: [`declaration ${anchor.contract_id} is not in the archive for ${date}`],
         log: [],
       };
   s.r.expect("declaration", id, binding.declaration);
-  if (decl && feed.history === "log") s.r.expect("item.log", id, binding.log);
+  if (decl) s.r.expect("item.log", id, binding.log);
   const bound = binding.declaration.length === 0 && binding.log.length === 0;
 
   for (const w of own.release.warnings) s.r.warn("item.release", id, w);

@@ -2,11 +2,11 @@
  * The publisher's `LedgerClient` on Canton: writes `CadfDeclaration`s
  * through the Ledger JSON API v2, by package name and template name (no
  * generated bindings), as the publisher party. The caller resolves that party
- * and its ledger credentials from its own configuration. A declaration is
- * created plainly (a feed's first, or one that keeps every declaration
- * active), from the head through `CadfDeclaration_Advance`, or as a copy of
- * the head with other observers through `CadfDeclaration_ChangeObservers`,
- * and a declaration the log has taken over is archived. Every command prefers
+ * and its ledger credentials from its own configuration. A feed's first
+ * declaration is created plainly; every later one comes from the head
+ * through `CadfDeclaration_Advance`, which takes only the next snapshot; and
+ * the head's observers change through `CadfDeclaration_RemoveObservers` or
+ * `CadfDeclaration_AddObservers`. Every command prefers
  * the released `cadf-declaration` package (`CADF_DECLARATION_PACKAGE_ID`).
  *
  * Idempotent by command id, which the ledger alone cannot guarantee: command
@@ -62,7 +62,8 @@ export const CADF_DECLARATION_PACKAGE_ID = (
 /** The choices the client exercises on a declaration. */
 export type DeclarationChoice =
   | "CadfDeclaration_Advance"
-  | "CadfDeclaration_ChangeObservers"
+  | "CadfDeclaration_AddObservers"
+  | "CadfDeclaration_RemoveObservers"
   | "Archive";
 
 /** One Ledger JSON API v2 command of the client. */
@@ -74,8 +75,9 @@ export type DeclarationCommand =
         contractId: string;
         choice: DeclarationChoice;
         choiceArgument:
-          | { next: CreateArguments }
-          | { newObservers: string[] }
+          | { snapshot: SnapshotArguments }
+          | { added: string[] }
+          | { removed: string[] }
           | Record<string, never>;
       };
     };
@@ -129,10 +131,24 @@ export type CreateArguments = {
   merkleRoot: string;
   items: string[];
   signingKeyId: string;
+  /** A Daml `Int`, sent as a decimal string. */
+  revision: string;
   supersedes: string | null;
-  /** Daml `Optional History`; `size` is a Daml `Int`, sent as a decimal string. */
-  history: { size: string; root: string; previous: string | null } | null;
+  /** Daml `History`; `size` is a Daml `Int`, sent as a decimal string. */
+  history: { size: string; root: string; previous: string | null };
 };
+
+/** `CadfDeclaration_Advance`'s argument: what the next declaration changes. */
+export type SnapshotArguments = Omit<
+  CreateArguments,
+  "publisher" | "observers" | "feedId" | "history"
+> & { logRoot: string };
+
+/** The advance's argument for `next`, which follows the head. */
+export function snapshotArguments(next: CreateArguments): SnapshotArguments {
+  const { publisher: _p, observers: _o, feedId: _f, history, ...snapshot } = next;
+  return { ...snapshot, logRoot: history.root };
+}
 
 /**
  * Ledger JSON API v2 `TransactionFormat`: every event visible to the given
@@ -151,6 +167,11 @@ export class LedgerAnchorError extends Error {
 
 /** Daml create arguments of a declaration (Ledger JSON API v2, camelCase). */
 export function createArguments(publisher: string, args: DeclarationArgs): CreateArguments {
+  if (args.observers.includes(publisher)) {
+    throw new LedgerAnchorError(
+      `feed ${args.feed_id}: the publisher ${publisher} cannot also be an observer`,
+    );
+  }
   return {
     publisher,
     observers: [...args.observers],
@@ -163,8 +184,9 @@ export function createArguments(publisher: string, args: DeclarationArgs): Creat
     merkleRoot: args.merkle_root,
     items: [...args.items],
     signingKeyId: args.signing_key_id,
+    revision: args.revision,
     supersedes: args.supersedes,
-    history: args.history ? { ...args.history } : null,
+    history: { ...args.history },
   };
 }
 
@@ -225,8 +247,7 @@ function historyOf(value: unknown): DeclarationHistory | null | undefined {
 
 function sameHistory(actual: unknown, expected: CreateArguments["history"]): boolean {
   const h = historyOf(actual);
-  if (h === undefined) return false;
-  if (h === null || expected === null) return h === expected;
+  if (h === undefined || h === null) return false;
   return h.size === expected.size && h.root === expected.root && h.previous === expected.previous;
 }
 
@@ -245,6 +266,7 @@ function argumentsMatch(actual: unknown, expected: CreateArguments): boolean {
     list(actual.items) === JSON.stringify(expected.items) &&
     list(actual.observers) === JSON.stringify(expected.observers) &&
     actual.signingKeyId === expected.signingKeyId &&
+    String(actual.revision) === expected.revision &&
     (actual.supersedes ?? null) === expected.supersedes &&
     sameHistory(actual.history, expected.history)
   );
@@ -389,7 +411,6 @@ function activeEventsOf(response: unknown): Record<string, unknown>[] {
 
 /** Whether a declaration with this `history` was created before the entry `expected` appends. */
 function precedesEntry(history: unknown, expected: CreateArguments): boolean {
-  if (expected.history === null) return false;
   const h = historyOf(history);
   if (h === undefined) return false;
   return h === null || Number(h.size) < Number(expected.history.size);
@@ -397,6 +418,33 @@ function precedesEntry(history: unknown, expected: CreateArguments): boolean {
 
 function argumentOf(event: Record<string, unknown>): Record<string, unknown> {
   return event.createArgument as Record<string, unknown>;
+}
+
+function sameStrings(actual: readonly unknown[], expected: readonly string[]): boolean {
+  return actual.length === expected.length && actual.every((value, i) => value === expected[i]);
+}
+
+/**
+ * Fields `CadfDeclaration_Advance` copies from the head. The snapshot does not
+ * carry them, so a `next` that disagrees is not the declaration the choice creates.
+ */
+function inheritedAdvanceMismatches(
+  held: Record<string, unknown>,
+  expected: CreateArguments,
+): string[] {
+  const actual = argumentOf(held);
+  const history = historyOf(actual.history);
+  const mismatches: string[] = [];
+  if (actual.publisher !== expected.publisher) mismatches.push("publisher");
+  if (actual.feedId !== expected.feedId) mismatches.push("feed");
+  if (!sameStrings(Array.isArray(actual.observers) ? actual.observers : [], expected.observers)) {
+    mismatches.push("observers");
+  }
+  const size = history ? Number(history.size) : Number.NaN;
+  if (!Number.isSafeInteger(size) || size + 1 !== Number(expected.history.size)) {
+    mismatches.push("history size");
+  }
+  return mismatches;
 }
 
 export class CantonDeclarationLedger implements LedgerClient {
@@ -422,8 +470,20 @@ export class CantonDeclarationLedger implements LedgerClient {
     commandId: string,
   ): Promise<DeclarationRef> {
     const expected = createArguments(this.options.publisherParty, next);
-    if (expected.history?.previous !== current) {
+    if (expected.history.previous !== current) {
       throw new LedgerAnchorError(`command ${commandId}: next must name ${current} as previous`);
+    }
+    // The choice copies publisher, feed and observers and sets the log size itself. Check those
+    // against the live head before it is consumed. A head already gone is a retry: write recovers
+    // the successor when this command created it.
+    const held = activeEventsOf(await this.readActive()).find((e) => e.contractId === current);
+    if (held) {
+      const mismatches = inheritedAdvanceMismatches(held, expected);
+      if (mismatches.length > 0) {
+        throw new LedgerAnchorError(
+          `command ${commandId}: advancing ${current} would not create the declaration given (${mismatches.join(", ")})`,
+        );
+      }
     }
     return this.write(
       {
@@ -431,7 +491,7 @@ export class CantonDeclarationLedger implements LedgerClient {
           templateId: CADF_DECLARATION_TEMPLATE_ID,
           contractId: current,
           choice: "CadfDeclaration_Advance",
-          choiceArgument: { next: expected },
+          choiceArgument: { snapshot: snapshotArguments(expected) },
         },
       },
       expected,
@@ -456,14 +516,37 @@ export class CantonDeclarationLedger implements LedgerClient {
         `command ${commandId}: declaration ${current} is not the declaration given`,
       );
     }
-    const expected = createArguments(publisher, { ...declaration, observers: [...observers] });
+    if (observers.includes(publisher)) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: the publisher ${publisher} cannot also be an observer`,
+      );
+    }
+    const removed = before.observers.filter((o) => !observers.includes(o));
+    const added = observers.filter((o) => !before.observers.includes(o));
+    if ((removed.length === 0) === (added.length === 0)) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: an observer change either removes observers or adds them`,
+      );
+    }
+    // The order the choices give: a removal keeps the rest in place, an addition appends.
+    const produced =
+      removed.length > 0
+        ? before.observers.filter((o) => !removed.includes(o))
+        : [...before.observers, ...added];
+    if (!sameStrings(produced, [...observers])) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: the change gives observers in the order ${produced.join(", ")}`,
+      );
+    }
+    const expected: CreateArguments = { ...before, observers: produced };
     return this.write(
       {
         ExerciseCommand: {
           templateId: CADF_DECLARATION_TEMPLATE_ID,
           contractId: current,
-          choice: "CadfDeclaration_ChangeObservers",
-          choiceArgument: { newObservers: [...observers] },
+          ...(removed.length > 0
+            ? { choice: "CadfDeclaration_RemoveObservers" as const, choiceArgument: { removed } }
+            : { choice: "CadfDeclaration_AddObservers" as const, choiceArgument: { added } }),
         },
       },
       expected,
@@ -472,10 +555,20 @@ export class CantonDeclarationLedger implements LedgerClient {
     );
   }
 
+  /**
+   * Archives a declaration under the package that created it, so a
+   * declaration of an earlier release that is not an upgrade of the newest
+   * (0.5.0 under 0.6.0) can still be archived while its package is vetted.
+   */
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {
-    const isActive = async () =>
-      activeEventsOf(await this.readActive()).some((e) => e.contractId === contractId);
-    if (!(await isActive())) return;
+    const find = async () =>
+      activeEventsOf(await this.readActive()).find((e) => e.contractId === contractId);
+    const held = await find();
+    if (!held) return;
+    const packageId =
+      typeof held.templateId === "string" && isDeclarationPackageTemplateId(held.templateId)
+        ? (held.templateId.split(":")[0] as string)
+        : CADF_DECLARATION_PACKAGE_ID;
     try {
       await this.submit(
         {
@@ -487,10 +580,11 @@ export class CantonDeclarationLedger implements LedgerClient {
           },
         },
         commandId,
+        packageId,
       );
     } catch (error) {
       // A lost reply or a retry: the archive is done once the declaration is gone.
-      if (await isActive()) throw error;
+      if (await find()) throw error;
     }
   }
 
@@ -529,13 +623,17 @@ export class CantonDeclarationLedger implements LedgerClient {
     });
   }
 
-  private submit(command: DeclarationCommand, commandId: string): Promise<unknown> {
+  private submit(
+    command: DeclarationCommand,
+    commandId: string,
+    packageId: string = CADF_DECLARATION_PACKAGE_ID,
+  ): Promise<unknown> {
     return this.options.api.submitAndWaitForTransaction({
       commands: [command],
       commandId,
       submissionId: `${commandId}-${randomUUID()}`,
       actAs: this.parties,
-      packageIdSelectionPreference: [CADF_DECLARATION_PACKAGE_ID],
+      packageIdSelectionPreference: [packageId],
       transactionFormat: transactionFormatFor(this.parties),
     });
   }
@@ -605,7 +703,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     const earlier = ancestorsOf(expected.supersedes, candidates);
     if (current !== null) earlier.add(current);
     // The supersedes chain breaks at an archived revision, so an older revision still active
-    // (one from before the feed moved to a log, or one created directly) is recognized by its log:
+    // (one created directly, not through the head) is recognized by its log:
     // this command creates exactly the entry at expected.history.size, and a declaration below
     // it is earlier.
     for (const e of candidates)

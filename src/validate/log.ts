@@ -11,6 +11,7 @@ import { merkleRoot, nodeHash, splitPoint } from "../core/merkle.js";
 import type {
   ArchiveSnapshot,
   CadfItem,
+  DeclarationHistory,
   DiscoveryDocument,
   LogConsistencyDocument,
   LogDocument,
@@ -348,21 +349,16 @@ export function logProofErrors(s: ArchiveSnapshot, feedId: string): string[] {
 /**
  * VERIFY "Check a snapshot" step 6, for a snapshot of `log`'s feed: the
  * log's entry at `log_index` is this snapshot's (as_of, revision, root,
- * contract id); a `history` has size `log_index + 1`, the root of that
+ * contract id); its `history` has size `log_index + 1`, the root of that
  * prefix and the entry before as `previous`; `log_proof` folds to a head of
- * this log; and a `consistency_proof` verifies from the previous log, or is
- * null when there was none. `previousHasHistory` says whether the
- * declaration before has a `history`, when the caller has seen its snapshot.
+ * this log; and `consistency_proof` verifies from the previous log, null
+ * only for the log's first entry.
  */
-export function snapshotLogErrors(
-  s: ArchiveSnapshot,
-  log: FeedLog,
-  previousHasHistory?: boolean,
-): string[] {
+export function snapshotLogErrors(s: ArchiveSnapshot, log: FeedLog): string[] {
   const d = s.declaration;
   const index = sizeOf(d.log_index ?? "");
   if (index === null)
-    return ["the snapshot has no log_index; a feed with a log has an entry for every snapshot"];
+    return ["the snapshot has no log_index; every snapshot has an entry in the feed's log"];
   const entry = log.entries[index];
   if (!entry) return [`log_index ${index} is past the log's ${log.size} entries`];
   const errors: string[] = [];
@@ -375,7 +371,7 @@ export function snapshotLogErrors(
     errors.push(
       `the log's entry ${index} is not this snapshot (as_of, revision, root or contract id differ)`,
     );
-  errors.push(...historyErrors(s, log, index, previousHasHistory));
+  errors.push(...historyErrors(s, log, index));
   errors.push(...logProofErrors(s, log.feedId));
   const proof = s.log_proof;
   const headSize = proof ? sizeOf(proof.head_size) : null;
@@ -392,45 +388,11 @@ export function snapshotLogErrors(
   return errors;
 }
 
-/**
- * The log entry before `s`'s, when judging `s`'s null `consistency_proof`
- * needs that entry's declaration: `s` has a history naming a previous
- * declaration and serves no proof, which is right only when that declaration
- * has no history (the first declaration after a feed moved to a log). Null
- * when nothing more is needed.
- */
-export function previousEntryToJudge(s: ArchiveSnapshot, log: FeedLog): LogDocumentEntry | null {
-  const h = s.declaration.history;
-  if (!h || h.previous === null || s.consistency_proof !== null) return null;
-  const index = sizeOf(s.declaration.log_index ?? "");
-  return index === null || index === 0 ? null : (log.entries[index - 1] ?? null);
-}
-
-/**
- * Whether the declaration of `entry` has a history, from the archive of its
- * date (`snapshots`), or null when that archive does not serve it.
- */
-export function entryHasHistory(
-  entry: Pick<LogDocumentEntry, "contract_id">,
-  snapshots: readonly ArchiveSnapshot[],
-): boolean | null {
-  const own = snapshots.find((x) => x.declaration.contract_id === entry.contract_id);
-  return own === undefined ? null : (own.declaration.history ?? null) !== null;
-}
-
-function historyErrors(
-  s: ArchiveSnapshot,
-  log: FeedLog,
-  index: number,
-  previousHasHistory: boolean | undefined,
-): string[] {
-  const h = s.declaration.history;
-  if (h === undefined || h === null) {
-    // A declaration created before the feed moved to a log has no history and no proof.
-    return s.consistency_proof === null || s.consistency_proof === undefined
-      ? []
-      : ["consistency_proof is served for a declaration with no history"];
-  }
+function historyErrors(s: ArchiveSnapshot, log: FeedLog, index: number): string[] {
+  // Served documents are untrusted: a member the types require may still be missing.
+  const h: DeclarationHistory | null | undefined = s.declaration.history;
+  if (h === undefined || h === null)
+    return ["the snapshot has no history; every declaration carries one"];
   const errors: string[] = [];
   const size = index + 1;
   if (h.size !== String(size))
@@ -443,11 +405,11 @@ function historyErrors(
     errors.push(
       `history.previous is ${h.previous ?? "null"}; the entry before is ${previous ?? "none"}`,
     );
-  const proof = s.consistency_proof;
+  const proof: string[] | null | undefined = s.consistency_proof;
   if (proof === undefined) errors.push("the snapshot has no consistency_proof member");
   else if (proof === null) {
-    if (h.previous !== null && previousHasHistory === true)
-      errors.push("consistency_proof is null, yet the previous declaration has a history");
+    if (index > 0)
+      errors.push(`consistency_proof is null at log_index ${index}; only entry 0 has none`);
   } else if (index === 0) errors.push("consistency_proof is served for the log's first entry");
   else if (!verifyConsistency(index, size, log.rootAt(index), h.root, proof))
     errors.push(

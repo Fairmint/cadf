@@ -12,6 +12,8 @@ const declaration: ArchiveDeclaration = {
   tree_size: "1",
   created_event_blob: null,
   supersedes: null,
+  log_index: "0",
+  history: { size: "1", root: "c".repeat(64), previous: null },
 };
 
 function fetcherAnswering(status: number, body: string) {

@@ -51,6 +51,7 @@ function contractsOf(pub: FakePublisher): Map<string, JsonObject> {
         merkleRoot: d.merkle_root ?? null,
         items: [],
         signingKeyId: s.signing_key_id ?? null,
+        revision: s.revision ?? null,
         supersedes: d.supersedes ?? null,
         history: d.history ?? null,
       },
@@ -116,7 +117,8 @@ async function scenario(
   const feed = await serve(pub);
   onTestFinished(feed.close);
   const contracts = contractsOf(pub);
-  const archived = new Set<string>();
+  // The head advanced the declaration before it, which the advance archived.
+  const archived = new Set<string>([PREVIOUS]);
   change?.(contracts, archived);
   const ledger = await fakeLedger(contracts, archived);
   const run = await runNode(project.dir, "canton-ledger.mjs", feed.origin, {
@@ -148,6 +150,14 @@ describe("the Canton ledger snippet", () => {
     ]);
   });
 
+  it("fails a second active declaration beside the head", async () => {
+    const { run } = await scenario((_, archived) => archived.delete(PREVIOUS));
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain(
+      `history log: active declaration ${PREVIOUS} (log entry 0) is not the head ${HEAD}; a feed has one active declaration`,
+    );
+  });
+
   it("fails a head whose log differs from the served one", async () => {
     const { run } = await scenario((contracts) => {
       const head = contracts.get(HEAD)?.createArgument as JsonObject;
@@ -164,34 +174,6 @@ describe("the Canton ledger snippet", () => {
     const missing = await scenario((contracts) => contracts.delete(HEAD));
     expect(missing.run.code).toBe(1);
     expect(missing.run.stderr).toMatch(/history log: .*the head is not on the ledger/);
-  });
-
-  it("checks each declaration of a feed that keeps every one active", async () => {
-    const { run, requests, contracts } = await scenario(
-      (contracts) => {
-        const [first] = [...contracts.keys()];
-        const created = contracts.get(first ?? "");
-        if (!created) throw new Error("the example archive has two snapshots");
-        (created.createArgument as JsonObject).merkleRoot = "0".repeat(64);
-      },
-      (pub) => {
-        const [feed] = pub.model.discovery.feeds as JsonObject[];
-        if (!feed) throw new Error("the example discovery lists a feed");
-        feed.history = "keep-active";
-        delete feed.log_url;
-        for (const s of pub.model.archive.snapshots as JsonObject[]) {
-          const d = s.declaration as JsonObject;
-          delete d.log_index;
-          delete d.history;
-          delete s.log_proof;
-          delete s.consistency_proof;
-        }
-      },
-    );
-    expect(run.code).toBe(1);
-    expect(run.stderr).toMatch(/r1 \(.*\): wrong root: ledger has 0{64}/);
-    expect(run.stdout).toContain("2026-12-31 r2: on Canton and matches");
-    expect(requests.map((r) => r.contractId).sort()).toEqual([...contracts.keys()].sort());
   });
 
   it("fails an item the feed serves altered, though its archive and declaration match", async () => {

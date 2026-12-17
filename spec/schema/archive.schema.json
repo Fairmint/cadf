@@ -21,17 +21,31 @@
           "methodology_sha256",
           "signing_key_id",
           "declaration",
+          "log_proof",
+          "consistency_proof",
           "padding_leaves",
           "items"
         ],
         "additionalProperties": false,
-        "$comment": "A snapshot of a feed with a log carries log_index, history, log_proof and consistency_proof; a snapshot of a feed that keeps every declaration active carries none of them.",
+        "$comment": "Every snapshot is a log entry (SPEC.md section 9.4). Only the feed's first entry (log_index 0) has a null consistency_proof and a null history.previous; every later one has both.",
         "if": {
-          "properties": { "declaration": { "required": ["log_index"] } }
+          "properties": { "declaration": { "properties": { "log_index": { "const": "0" } } } }
         },
-        "then": { "required": ["log_proof", "consistency_proof"] },
+        "then": {
+          "properties": {
+            "consistency_proof": { "type": "null" },
+            "declaration": { "properties": { "history": { "properties": { "previous": { "type": "null" } } } } }
+          }
+        },
         "else": {
-          "properties": { "log_proof": false, "consistency_proof": false }
+          "properties": {
+            "consistency_proof": { "$ref": "common.schema.json#/$defs/consistencyProof" },
+            "declaration": {
+              "properties": {
+                "history": { "properties": { "previous": { "$ref": "common.schema.json#/$defs/nonEmpty" } } }
+              }
+            }
+          }
         },
         "properties": {
           "revision": { "$ref": "common.schema.json#/$defs/positiveUint" },
@@ -49,13 +63,11 @@
               "merkle_root",
               "tree_size",
               "created_event_blob",
-              "supersedes"
+              "supersedes",
+              "log_index",
+              "history"
             ],
             "additionalProperties": false,
-            "dependentRequired": {
-              "log_index": ["history"],
-              "history": ["log_index"]
-            },
             "properties": {
               "contract_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
               "update_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
@@ -72,9 +84,7 @@
                 "anyOf": [{ "$ref": "common.schema.json#/$defs/nonEmpty" }, { "type": "null" }]
               },
               "log_index": { "$ref": "common.schema.json#/$defs/uint" },
-              "history": {
-                "anyOf": [{ "$ref": "common.schema.json#/$defs/history" }, { "type": "null" }]
-              }
+              "history": { "$ref": "common.schema.json#/$defs/history" }
             }
           },
           "log_proof": {

@@ -62,6 +62,7 @@ function onLedger(s: ArchiveSnapshot, log: LogDocument): LedgerDeclaration {
     merkleRoot: s.declaration.merkle_root,
     items: [],
     signingKeyId: s.signing_key_id,
+    revision: s.revision,
     supersedes: s.declaration.supersedes,
     history: s.declaration.history ?? null,
   };
@@ -169,36 +170,6 @@ describe("validateFeed on a feed with a log", () => {
     expect(one.heads[0]).toEqual(dropped);
   });
 
-  it("fails a feed with recorded heads whose discovery says keep-active", async () => {
-    const { publisher, archive, run } = setup();
-    const recorded: RecordedHead = {
-      feed_id: "example-equity",
-      size: "2",
-      root: "77".repeat(32),
-      contract_id: "00earlier",
-      seen_at: "2027-01-01T00:00:00Z",
-    };
-    const discovery = publisher.model.discovery as { feeds: Record<string, unknown>[] };
-    const feed = discovery.feeds[0] as Record<string, unknown>;
-    feed.history = "keep-active";
-    delete feed.log_url;
-    for (const s of archive.snapshots as unknown as {
-      [k: string]: unknown;
-      declaration: Record<string, unknown>;
-    }[]) {
-      delete s.log_proof;
-      delete s.consistency_proof;
-      delete s.declaration.log_index;
-      delete s.declaration.history;
-    }
-    const report = await run({ recordedHeads: [recorded] });
-    expect(report.ok).toBe(false);
-    expect(findings(report, "log")).toContainEqual(
-      expect.stringMatching(/^fail discovery says keep-active, but 1 head\(s\) of this feed/),
-    );
-    expect(report.heads).toEqual([recorded]);
-  });
-
   describe("a discovery document a consumer refuses", () => {
     /** A head of the log's first entry, which the log extends. */
     function firstHead(log: LogDocument): RecordedHead {
@@ -224,28 +195,25 @@ describe("validateFeed on a feed with a log", () => {
       const discovery = publisher.model.discovery as { feeds: JsonObject[] };
       const real = discovery.feeds[0] as JsonObject;
       const empty = `${BASE}/empty`;
-      const keepActive: JsonObject = {
+      const elsewhere: JsonObject = {
         ...real,
-        history: "keep-active",
         feed_url: `${empty}/feed.json`,
         atom_url: `${empty}/feed.atom`,
         archive_url_template: `${empty}/archive/{date}`,
+        log_url: `${empty}/log`,
       };
-      delete keepActive.log_url;
-      // The keep-active listing first: the log of the second is never read.
-      discovery.feeds = [keepActive, real];
+      // The listing served elsewhere first: the log of the second is never read.
+      discovery.feeds = [elsewhere, real];
       const report = await run({ recordedHeads: [recorded] });
       expect(findings(report, "discovery")).toContain("fail feed example-equity is listed twice");
-      expect(findings(report, "log")).toContainEqual(
-        expect.stringMatching(/^fail discovery says keep-active, but 1 head\(s\)/),
-      );
+      expect(findings(report, "log")).toContainEqual(expect.stringMatching(/^fail HTTP 404/));
       expect(publisher.log.some((l) => l.startsWith("/example-equity/"))).toBe(false);
       expect(report.heads).toEqual([recorded]);
 
       // The listing with the log first: it is checked, and its head is still withheld. The
       // second listing is not checked at all: its URL that does not parse is not reported.
       const notAUrl = "https://[not-a-host]/feed.atom";
-      discovery.feeds = [real, { ...keepActive, atom_url: notAUrl }];
+      discovery.feeds = [real, { ...elsewhere, atom_url: notAUrl }];
       publisher.log.length = 0;
       const again = await run({ recordedHeads: [recorded] });
       expect(findings(again, "discovery")).toContain("fail feed example-equity is listed twice");
@@ -262,16 +230,17 @@ describe("validateFeed on a feed with a log", () => {
       const other: JsonObject = {
         ...real,
         feed_id: "other-feed",
-        history: "keep-active",
         feed_url: `${BASE}/other/feed.json`,
         atom_url: `${BASE}/other/feed.atom`,
         archive_url_template: `${BASE}/other/archive/{date}`,
+        log_url: `${BASE}/other/log`,
       };
-      delete other.log_url;
       discovery.feeds = [real, other, other];
       for (const report of [await run(), await run({ feedId: "example-equity" })]) {
         expect(findings(report, "discovery")).toContain("fail feed other-feed is listed twice");
-        expect(findings(report, "log").filter((f) => f.startsWith("fail"))).toEqual([]);
+        // Only the other feed's log fails (it serves none); example-equity's passes.
+        const logFailures = report.findings.filter((f) => f.check === "log" && f.status === "fail");
+        expect(logFailures.every((f) => f.subject === `${BASE}/other/log`)).toBe(true);
         expect(report.heads).toEqual([]);
       }
     });
@@ -667,9 +636,8 @@ describe("validateFeed on a feed with a log", () => {
           feed_url: `${BASE}/decoy-feed/feed.json`,
           atom_url: `${BASE}/decoy-feed/feed.atom`,
           archive_url_template: `${BASE}/decoy-feed/archive/{date}`,
-          history: "keep-active",
+          log_url: `${BASE}/decoy-feed/log`,
         };
-        delete decoy.log_url;
         discovery.feeds.unshift(decoy);
         publisher.model.raw.set(
           "/decoy-feed/feed.json",
@@ -760,9 +728,11 @@ describe("validateFeed on a feed with a log", () => {
     it("records it whatever fails in another feed", async () => {
       const { publisher, run } = setup();
       const discovery = publisher.model.discovery as { feeds: Record<string, unknown>[] };
-      const other: Record<string, unknown> = { ...discovery.feeds[0], feed_id: "other-feed" };
-      other.history = "keep-active";
-      delete other.log_url;
+      const other: Record<string, unknown> = {
+        ...discovery.feeds[0],
+        feed_id: "other-feed",
+        log_url: `${BASE}/other-feed/log`,
+      };
       discovery.feeds.push(other);
       const otherHead: RecordedHead = {
         feed_id: "other-feed",
@@ -772,9 +742,8 @@ describe("validateFeed on a feed with a log", () => {
         seen_at: "2027-01-01T00:00:00Z",
       };
       const report = await run({ recordedHeads: [otherHead] });
-      expect(findings(report, "log")).toContainEqual(
-        expect.stringMatching(/^fail discovery says keep-active, but 1 head\(s\) of this feed/),
-      );
+      // The other feed serves no log: its recorded head is kept.
+      expect(findings(report, "log")).toContainEqual(expect.stringMatching(/^fail HTTP 404/));
       expect(report.heads.map((h) => [h.feed_id, h.size])).toEqual([
         ["other-feed", "1"],
         ["example-equity", "2"],
@@ -862,7 +831,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(findings(report, "ledger")).toEqual(
         expect.arrayContaining([
           "pass the head of example-equity is active and holds the log's root and size",
-          "pass no active declaration forks the log",
+          "pass the head is the feed's one active declaration",
           "pass declaration for 2026-12-31 r1 is covered by the head",
           "pass the head matches its snapshot",
         ]),
@@ -884,6 +853,21 @@ describe("validateFeed on a feed with a log", () => {
       expect(findings(report, "ledger")).toEqual([
         expect.stringMatching(/^fail fork: active declaration 00fork/),
       ]);
+    });
+
+    it("fails a second active declaration, even an earlier one of the head's log", async () => {
+      const { archive, log, run } = setup();
+      const first = archive.snapshots[0] as ArchiveSnapshot;
+      const earlier: ListedDeclaration = {
+        contract_id: first.declaration.contract_id,
+        template_id: log.head.template_id ?? "",
+        declaration: onLedger(first, log),
+      };
+      const report = await run({ ledger: ledger(lookups(archive, log), [earlier]) });
+      expect(findings(report, "ledger")).toContainEqual(
+        `fail active declaration ${first.declaration.contract_id} (log entry 0) is not the head ${log.head.contract_id}; a feed has one active declaration`,
+      );
+      expect(report.heads).toEqual([]);
     });
 
     it("records no head of its own when the ledger refuses the head or a fork is listed", async () => {
@@ -961,9 +945,8 @@ describe("validateFeed on a feed with a log", () => {
         feed_url: `${BASE}/other-feed/feed.json`,
         atom_url: `${BASE}/other-feed/feed.atom`,
         archive_url_template: `${BASE}/other-feed/archive/{date}`,
-        history: "keep-active",
+        log_url: `${BASE}/other-feed/log`,
       };
-      delete other.log_url;
       discovery.feeds.push(other);
       // The other feed serves example-equity's archive as its own.
       publisher.model.raw.set(
@@ -1050,6 +1033,7 @@ describe("validateFeed on a feed with a log", () => {
             declaration: {
               ...onLedger(head, log),
               merkleRoot: newRoot,
+              revision: "3",
               supersedes: head.declaration.contract_id,
               history: moved.head.history,
             },
@@ -1132,6 +1116,7 @@ describe("validateFeed on a feed with a log", () => {
         contract(newBlob, {
           ...onLedger(served, log),
           merkleRoot: newRoot,
+          revision: "3",
           supersedes: served.declaration.contract_id,
           history,
         }),
@@ -1215,8 +1200,7 @@ describe("validateFeed on a feed with a log", () => {
 
       it("does not anchor a snapshot whose entry is not in the head's log, nor any when the head failed", async () => {
         const { archive, log, run } = setup();
-        const first = archive.snapshots[0] as ArchiveSnapshot;
-        first.declaration.log_index = "1";
+        misplace(archive.snapshots[0] as ArchiveSnapshot);
         const report = await run({ ledger: ledger(lookups(archive, log), []) });
         expect(anchors(report)).toEqual([
           ["2026-12-31", "1", "not_anchored", null],
@@ -1269,7 +1253,30 @@ describe("validateFeed on a feed with a log", () => {
         );
       });
 
-      it("anchors a snapshot through its own active declaration when the log lists it active", async () => {
+      it("does not call the head's own snapshot not the head when the head check fails", async () => {
+        const { archive, log, run } = setup();
+        const headSnap = archive.snapshots.find(
+          (s) => (s as ArchiveSnapshot).declaration.contract_id === log.head.contract_id,
+        ) as ArchiveSnapshot | undefined;
+        if (!headSnap) throw new Error("no snapshot for the head");
+        const read = lookups(archive, log);
+        const declared = onLedger(headSnap, log);
+        declared.merkleRoot = "f".repeat(64);
+        read.set(log.head.contract_id, {
+          status: "active",
+          template_id: log.head.template_id ?? null,
+          declaration: declared,
+        });
+        const report = await run({ ledger: ledger(read, []) });
+        const ledgerFindings = findings(report, "ledger").join("\n");
+        expect(ledgerFindings).not.toMatch(/is not the head/);
+        expect(ledgerFindings).toMatch(/wrong root/);
+        expect(report.snapshots.find((s) => s.contract_id === log.head.contract_id)?.anchored).toBe(
+          "not_anchored",
+        );
+      });
+
+      it("fails a snapshot whose own declaration is still active beside the head", async () => {
         const { archive, log, run } = setup();
         const first = archive.snapshots[0] as ArchiveSnapshot;
         const listed = log.entries.find((e) => e.contract_id === first.declaration.contract_id);
@@ -1282,7 +1289,12 @@ describe("validateFeed on a feed with a log", () => {
           declaration: onLedger(first, log),
         });
         const report = await run({ ledger: ledger(read, []) });
-        expect(report.snapshots[0]).toMatchObject({ anchored: "anchored", via: "declaration" });
+        expect(report.snapshots[0]).toMatchObject({ anchored: "not_anchored" });
+        expect(findings(report, "ledger")).toContainEqual(
+          expect.stringMatching(
+            /^fail declaration for 2026-12-31 r1 is active, but it is not the head .*; a feed has one active declaration/,
+          ),
+        );
       });
 
       it("is in the JSON form of the report", async () => {
@@ -1402,8 +1414,7 @@ describe("validateFeed on a feed with a log", () => {
 
     it("fails an archived declaration whose entry is not in the head's log", async () => {
       const { archive, log, run } = setup();
-      const first = archive.snapshots[0] as ArchiveSnapshot;
-      first.declaration.log_index = "1";
+      misplace(archive.snapshots[0] as ArchiveSnapshot);
       const report = await run({ ledger: ledger(lookups(archive, log), []) });
       expect(findings(report, "ledger")).toContainEqual(
         "fail declaration for 2026-12-31 r1 is not active and its entry is not in the head's log",
@@ -1411,6 +1422,16 @@ describe("validateFeed on a feed with a log", () => {
     });
   });
 });
+
+/**
+ * Serves the first snapshot as entry 1, with the log members a later entry
+ * has, so the archive is well formed but the snapshot is not in the log.
+ */
+function misplace(first: ArchiveSnapshot): void {
+  first.declaration.log_index = "1";
+  first.declaration.history = { ...first.declaration.history, previous: "00misplaced" };
+  first.consistency_proof = ["0".repeat(64)];
+}
 
 describe("validateFeed and syncFeed on the same served documents", () => {
   /** The validator's and the consumer's recorded head sizes and failing item indexes. */

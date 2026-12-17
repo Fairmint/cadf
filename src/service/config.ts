@@ -114,6 +114,16 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
       `${SERVICE_ENV.signingSeed} is required: a new key at each start would break the feed`,
     );
 
+  const observers = (text(SERVICE_ENV.observers) ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  if (publisherParty !== null && observers.includes(publisherParty)) {
+    problems.push(
+      `${SERVICE_ENV.observers} must not name the publisher party ${SERVICE_ENV.publisherParty}`,
+    );
+  }
+
   if (problems.length > 0) throw new Error(`invalid configuration:\n- ${problems.join("\n- ")}`);
   return {
     methodologyFile,
@@ -128,10 +138,7 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
     displayName: text(SERVICE_ENV.displayName) ?? publisherParty ?? "CADF demo publisher",
     feedTitle: text(SERVICE_ENV.feedTitle) ?? null,
     feedStart,
-    observers: (text(SERVICE_ENV.observers) ?? "")
-      .split(",")
-      .map((p) => p.trim())
-      .filter((p) => p !== ""),
+    observers,
     signingSeed: seedText === undefined ? null : Uint8Array.from(Buffer.from(seedText, "hex")),
     sweepMinutes,
     settleSeconds,

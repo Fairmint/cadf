@@ -23,8 +23,8 @@
  *    one that is not an object included, is left to step 3.
  * 3. `verifyItem(raw, context)`, `verifyLog(feed, context)` and
  *    `verifyArchive(feed, date, context)`: VERIFY.md's item, log and snapshot
- *    checks, the same functions `cadf validate` runs. In a feed with a log, a
- *    past snapshot is committed by the head: `verifyLog` rebuilds the log,
+ *    checks, the same functions `cadf validate` runs. A past snapshot
+ *    is committed by the head: `verifyLog` rebuilds the log,
  *    checks it extends every head recorded before and, given a ledger
  *    fetcher, confirms the head on Canton; `verifyArchive` checks each
  *    snapshot's entry and proofs against it.

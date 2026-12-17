@@ -200,7 +200,7 @@ The example has a complete point source and flow source.
 
 `CantonDeclarationLedger` (`@fairmint/cadf/canton`) anchors each snapshot as a `CadfDeclaration`
 as the publisher party: the feed's first declaration is created, and each later one advances the
-current one, so the feed keeps one active declaration over a log of every snapshot
+current one, so the feed keeps exactly one active declaration over a log of every snapshot
 ([Operating, "History log"](docs/operating.md#history-log)). It takes the three Ledger JSON API v2
 calls it makes as a structural type (`DeclarationLedgerApi`), so any client works and the package
 depends on no Canton SDK. A retried run never creates a second declaration.
@@ -281,8 +281,8 @@ printed first).
 | `--feed <feed_id>` | Only this feed of the discovery document |
 | `--profile <file>` | An extra `profile.json` (repeatable) |
 | `--max-pages <n>` | Page limit per walk (default 1000) |
-| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A). In a feed with a log: the head is active with the log's root and size, no other active declaration forks the log, and each declaration's entry, the head's included, is in the head's log with its date and revision. In a feed that keeps every declaration active: each declaration |
-| `--disclosure` | With `--ledger`: check as any party instead, by exercising `CadfDeclaration_Check` with the served blob as a disclosed contract (VERIFY route B). One transaction per head, or per declaration in a feed without a log; no fork check |
+| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A): the head is active with the log's root and size, no active declaration of the feed but the head exists, and each declaration's entry, the head's included, is in the head's log with its date and revision |
+| `--disclosure` | With `--ledger`: check as any party instead, by exercising `CadfDeclaration_Check` with the served blob as a disclosed contract (VERIFY route B). One transaction per head; no fork check |
 | `--json` | Print the report as JSON |
 | `--verbose` | List passed checks too |
 
@@ -302,13 +302,12 @@ printed first).
 Checking by disclosure (`--disclosure`):
 
 - Any party on a participant connected to the declarations' synchronizer can check, provided that
-  participant and the publisher's both vet cadf-declaration 0.5.0, the package the check runs.
+  participant and the publisher's both vet cadf-declaration 0.6.0, the package the check runs.
 - Each check is a transaction, and the publisher's participant sees which party checked.
-- If the publisher's participant has not vetted 0.5.0, Canton refuses the check and the head (or
-  each declaration) is reported as not checked.
+- If the publisher's participant has not vetted 0.6.0, Canton refuses the check and the head is
+  reported as not checked.
 - A disclosure check confirms only an active declaration: the publisher's participant refuses one
-  of a declaration that was advanced. In a feed with a log that is the head, served in the log
-  document; the head's log covers every earlier snapshot.
+  of a declaration that was advanced. That is the head, served in the log document; the head's log covers every earlier snapshot.
 - The declaration's package is confirmed only when the feed serves `template_id`. A publisher
   turns that on with two settings: `PublisherConfig.serveDisclosureReference` writes the members
   into the archived object, and `ServingConfig.serveDisclosureReference` serves them. Set both:

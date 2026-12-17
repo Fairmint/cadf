@@ -23,6 +23,7 @@ import {
   runThrough,
 } from "../src/publisher/index.js";
 import { addDays } from "../src/rules/dates.js";
+import { publishedLogOf } from "../src/server/index.js";
 import { loadMethodology } from "../src/validate/check-discovery.js";
 import {
   bundledProfiles,
@@ -49,6 +50,7 @@ import {
   fixtureMethodology,
   keyA,
   keyB,
+  logOver,
   modelLedger,
   must,
   PACKAGE_ID,
@@ -98,11 +100,12 @@ describe("cadf validate against a fixture feed", () => {
     expect(r.stats.declarations).toBe(4);
     expect(r.counts["item.signature"].pass).toBe(10);
     expect(r.counts["item.anchor"].pass).toBe(10);
-    expect(r.counts.ledger.pass).toBe(4);
-    // A feed that keeps every declaration active anchors each snapshot through its own.
-    expect(r.snapshots.map((a) => [a.anchored, a.via])).toEqual(
-      Array(4).fill(["anchored", "declaration"]),
-    );
+    // The head, then each snapshot: the head's own matches it, the others are in its log.
+    expect(r.counts.ledger.pass).toBe(5);
+    expect(r.snapshots.map((a) => [a.anchored, a.via])).toEqual([
+      ...Array(3).fill(["anchored", "log"]),
+      ["anchored", "declaration"],
+    ]);
     expect(r.counts["feed.etag"].pass).toBeGreaterThanOrEqual(2);
     expect(r.counts.correction.fail).toBe(0);
   });
@@ -195,22 +198,23 @@ describe("cadf validate against a fixture feed", () => {
     expectFailure(r, "item.signature", /signing key fixture-key-b is not published/);
   });
 
-  it("fails an archived declaration with --ledger", async () => {
+  it("passes the archived declarations the head advanced past, and fails an archived head", async () => {
     const model = await buildModel(server.base);
-    const cid = must(model.snapshots[1]).declaration.contract_id;
+    const earlier = must(model.snapshots[1]).declaration.contract_id;
+    expect(model.ledger.get(earlier)?.status).toBe("archived");
+    const cid = must(model.snapshots[3]).declaration.contract_id;
     model.ledger.set(cid, { status: "archived", template_id: TEMPLATE_ID });
     const r = await validate(model, { ledger: true });
-    expectFailure(r, "ledger", /is archived/);
-    expect(fails(r).map((f) => f.subject)).toEqual([cid]);
-    expect(r.snapshots.filter((a) => a.anchored !== "anchored")).toEqual([
-      expect.objectContaining({ contract_id: cid, anchored: "not_anchored" }),
-    ]);
+    expectFailure(r, "ledger", /archived/);
+    expect(fails(r).filter((f) => f.subject === cid).length).toBeGreaterThan(0);
+    expect(r.snapshots.every((a) => a.anchored === "not_anchored")).toBe(true);
   });
 
   it("couldn't check a snapshot whose ledger lookup failed", async () => {
     const model = await buildModel(server.base);
     server.model = model;
-    const cid = must(model.snapshots[1]).declaration.contract_id;
+    // The head: every other snapshot is checked through it.
+    const cid = must(model.snapshots[3]).declaration.contract_id;
     const ledger = modelLedger(() => server.model);
     const r = await validateFeed({
       baseUrl: server.base,
@@ -539,8 +543,6 @@ async function publisherRunModel(
       observers: [],
       feedStart: "2026-12-28",
       serveDisclosureReference: serveDisclosureReference,
-      // These tests check each declaration on the ledger; the log's checks are in validate-history.
-      history: "keep-active",
     },
     adapters: {
       sources: {
@@ -575,7 +577,7 @@ async function publisherRunModel(
       ledger.declarations.map((d) => [
         d.ref.contract_id,
         {
-          status: "active" as const,
+          status: d.active ? ("active" as const) : ("archived" as const),
           template_id: TEMPLATE_ID,
           declaration: {
             publisher: PARTY,
@@ -589,17 +591,27 @@ async function publisherRunModel(
             merkleRoot: d.args.merkle_root,
             items: d.args.items,
             signingKeyId: d.args.signing_key_id,
+            revision: d.args.revision,
             supersedes: d.args.supersedes,
             history: d.args.history,
           },
         },
       ]),
     ),
+    log: must(
+      publishedLogOf(await store.loadLog(methodology.feed_id), store.list(methodology.feed_id)),
+    ),
     pageSize: 5,
   };
   must(model.discovery.feeds[0]).feed_id = methodology.feed_id;
   must(model.discovery.feeds[0]).mode = mode;
   return { model, declarations: published.length, ledger };
+}
+
+/** The snapshot of the feed's head: the one active declaration, through which the rest are checked. */
+function headSnapshot(model: FeedModel) {
+  const cid = must(model.log?.entries.at(-1)).contractId;
+  return must(model.snapshots.find((s) => s.declaration.contract_id === cid));
 }
 
 describe("a publisher run passes validation", () => {
@@ -612,13 +624,13 @@ describe("a publisher run passes validation", () => {
 
   it("validates a full-mode feed, whose declarations carry every leaf", async () => {
     const { model, declarations } = await publisherRunModel("full");
-    const first = must(model.snapshots[0]);
-    expect(first.declaration.mode).toBe("full");
-    expect(must(first.items[0]).evidence.anchor?.mode).toBe("full");
-    const entry = must(model.ledger.get(first.declaration.contract_id));
+    const head = headSnapshot(model);
+    expect(head.declaration.mode).toBe("full");
+    expect(must(head.items[0]).evidence.anchor?.mode).toBe("full");
+    const entry = must(model.ledger.get(head.declaration.contract_id));
     if (entry.status !== "active") throw new Error("fixture declaration is not active");
     expect(entry.declaration.mode).toBe("Full");
-    expect(entry.declaration.items.length).toBe(Number(first.declaration.tree_size));
+    expect(entry.declaration.items.length).toBe(Number(head.declaration.tree_size));
     const r = await validate(model, { ledger: true });
     if (!r.ok) throw new Error(formatReport(r));
     expect(r.stats.declarations).toBe(declarations);
@@ -626,7 +638,7 @@ describe("a publisher run passes validation", () => {
 
   it("fails a full-mode declaration whose entries differ from the served items", async () => {
     const { model } = await publisherRunModel("full");
-    const entry = must(model.ledger.get(must(model.snapshots[0]).declaration.contract_id));
+    const entry = must(model.ledger.get(headSnapshot(model).declaration.contract_id));
     if (entry.status !== "active") throw new Error("fixture declaration is not active");
     const items = [...entry.declaration.items];
     items[0] = `${"0".repeat(64)}:${must(items[0]).split(":").slice(1).join(":")}`;
@@ -640,7 +652,7 @@ describe("a publisher run passes validation", () => {
 
   it("fails a root-mode declaration that carries items", async () => {
     const { model } = await publisherRunModel("root");
-    const entry = must(model.ledger.get(must(model.snapshots[0]).declaration.contract_id));
+    const entry = must(model.ledger.get(headSnapshot(model).declaration.contract_id));
     if (entry.status !== "active") throw new Error("fixture declaration is not active");
     entry.declaration = { ...entry.declaration, items: ["00:"] };
     expectFailure(
@@ -664,13 +676,13 @@ function disclosureLedgerFor(model: FeedModel, ledger: MemoryLedger): FakeDisclo
   fake.hosted.add(CHECKER);
   for (const d of ledger.declarations) {
     const entry = must(model.ledger.get(d.ref.contract_id));
-    if (entry.status !== "active") continue;
+    if (entry.status !== "active" && entry.status !== "archived") continue;
     fake.contracts.set(d.ref.contract_id, {
       blob: d.ref.created_event_blob,
       templateId: d.ref.template_id ?? TEMPLATE_ID,
       synchronizerId: d.ref.synchronizer_id ?? "example-synchronizer::1220test",
-      active: true,
-      declaration: entry.declaration,
+      active: entry.status === "active",
+      declaration: must(entry.declaration),
     });
   }
   return fake;
@@ -701,8 +713,11 @@ describe("the ledger check through explicit disclosure", () => {
     const fake = disclosureLedgerFor(model, ledger);
     const r = await validateByDisclosure(model, fake);
     if (!r.ok) throw new Error(formatReport(r));
-    expect(r.counts.ledger.pass).toBe(declarations);
-    expect(fake.seen.length).toBe(declarations);
+    // The head, then each snapshot through it: the disclosure check runs once, on the head.
+    expect(r.counts.ledger.pass).toBe(declarations + 1);
+    expect(fake.seen.map((x) => x.body.commands.disclosedContracts?.[0]?.contractId)).toEqual([
+      headSnapshot(model).declaration.contract_id,
+    ]);
     expect(r.findings.filter((f) => f.check === "ledger" && f.status === "warn")).toEqual([]);
   });
 
@@ -713,7 +728,7 @@ describe("the ledger check through explicit disclosure", () => {
     });
     const r = await validateByDisclosure(model, disclosureLedgerFor(model, ledger));
     if (!r.ok) throw new Error(formatReport(r));
-    expect(r.counts.ledger.pass).toBe(declarations);
+    expect(r.counts.ledger.pass).toBe(declarations + 1);
   });
 
   it("fails a declaration whose package it cannot confirm: the archive serves no template id", async () => {
@@ -751,7 +766,7 @@ describe("the ledger check through explicit disclosure", () => {
     model.discovery.declaration_template.package_id = "8".repeat(64);
     const r = await validateByDisclosure(model, disclosureLedgerFor(model, ledger));
     if (!r.ok) throw new Error(formatReport(r));
-    expect(r.counts.ledger.pass).toBe(declarations);
+    expect(r.counts.ledger.pass).toBe(declarations + 1);
   });
 
   it("serves template and synchronizer ids only when the publisher opts in", async () => {
@@ -774,7 +789,8 @@ describe("the ledger check through explicit disclosure", () => {
     fake.failWith = { status: 400, body: { code: "PACKAGE_NOT_VETTED_BY_RECIPIENTS" } };
     const r = await validateByDisclosure(model, fake);
     expect(r.counts.ledger.fail).toBe(0);
-    expect(r.counts.ledger.skip).toBe(declarations);
+    // The head and each snapshot through it, and the fork check route B cannot run.
+    expect(r.counts.ledger.skip).toBe(declarations + 2);
   });
 
   it("reports declarations as not checked from Canton's routing refusal of an unvetted check package", async () => {
@@ -786,13 +802,14 @@ describe("the ledger check through explicit disclosure", () => {
     fake.vetted.clear();
     const r = await validateByDisclosure(model, fake);
     expect(r.counts.ledger.fail).toBe(0);
-    expect(r.counts.ledger.skip).toBe(declarations);
+    // The head and each snapshot through it, and the fork check route B cannot run.
+    expect(r.counts.ledger.skip).toBe(declarations + 2);
   });
 
-  it("fails a declaration the publisher archived", async () => {
+  it("fails a head the publisher archived", async () => {
     const { model, ledger } = await publisherRunModel("root", { templateId: TEMPLATE_ID });
     const fake = disclosureLedgerFor(model, ledger);
-    must(fake.contracts.get(must(model.snapshots[0]).declaration.contract_id)).active = false;
+    must(fake.contracts.get(headSnapshot(model).declaration.contract_id)).active = false;
     expectFailure(
       await validateByDisclosure(model, fake),
       "ledger",
@@ -800,11 +817,11 @@ describe("the ledger check through explicit disclosure", () => {
     );
   });
 
-  it("fails a served blob that is not the declaration's", async () => {
+  it("fails a served head blob that is not the head's", async () => {
     const { model, ledger } = await publisherRunModel("root", { templateId: TEMPLATE_ID });
     const fake = disclosureLedgerFor(model, ledger);
-    const [a, b] = [must(model.snapshots[0]), must(model.snapshots[1])];
-    a.declaration.created_event_blob = b.declaration.created_event_blob;
+    // The log document serves the head's blob; another declaration's in its place.
+    must(model.log).head.createdEventBlob = must(model.snapshots[0]).declaration.created_event_blob;
     expectFailure(
       await validateByDisclosure(model, fake),
       "ledger",
@@ -815,7 +832,7 @@ describe("the ledger check through explicit disclosure", () => {
   it("fails a declaration whose facts on the ledger differ from the archive", async () => {
     const { model, ledger } = await publisherRunModel("root", { templateId: TEMPLATE_ID });
     const fake = disclosureLedgerFor(model, ledger);
-    const contract = must(fake.contracts.get(must(model.snapshots[0]).declaration.contract_id));
+    const contract = must(fake.contracts.get(headSnapshot(model).declaration.contract_id));
     contract.declaration = { ...contract.declaration, merkleRoot: "f".repeat(64) };
     expectFailure(await validateByDisclosure(model, fake), "ledger", /wrong root: ledger has/);
   });
@@ -892,6 +909,8 @@ describe("ledger JSON API fetcher", () => {
       tree_size: "1",
       created_event_blob: null,
       supersedes: null,
+      log_index: "0",
+      history: { size: "1", root: "c".repeat(64), previous: null },
     };
     const ctx = { publisher_party: PARTY, declaration };
     const active = await f.fetchDeclaration("active", ctx);
@@ -1012,13 +1031,7 @@ describe("flows", () => {
     return {
       discovery: await discoveryFor(server.base, m, [keyA]),
       methodologies: new Map([[`/methodology/${m.name}`, canonicalize(m)]]),
-      snapshots: built.map((b) => b.snapshot),
-      ledger: new Map(
-        built.map((b) => [
-          b.snapshot.declaration.contract_id,
-          { status: "active" as const, template_id: TEMPLATE_ID, declaration: b.ledger },
-        ]),
-      ),
+      ...logOver(built),
       pageSize,
     };
   }

@@ -5,10 +5,9 @@
  *
  * A snapshot's position is reserved in the store (`Store.appendLog`, one
  * writer per feed) and saved as its `log` step before anything is submitted,
- * so a resumed anchor sends the same command. A feed whose declarations
- * predate the log enters all of them, in anchoring order, ahead of its next
- * snapshot, which advances the newest of them; the others are archived once
- * that declaration is anchored, because the log now commits to them.
+ * so a resumed anchor sends the same command. A feed's first declaration
+ * starts the log; every later one advances the head, so the feed has one
+ * active declaration.
  *
  * Every declaration after a feed's first keeps the head's observers. The
  * configured observers reach the head through observer changes when the
@@ -17,7 +16,6 @@
 import { consistencyProof, type LogEntry, logLeafHash } from "../core/log.js";
 import { inclusionPath, merkleRoot } from "../core/merkle.js";
 import type { DeclarationHistory, LogProof } from "../core/types.js";
-import { compareUtcTimestamps } from "../internal/time.js";
 import { snapshotAsOf } from "../rules/dates.js";
 import { LogEntryHeldError, PublisherError } from "./errors.js";
 import { declarationArgs, type PublisherContext } from "./run.js";
@@ -29,6 +27,16 @@ function sameKey(a: SnapshotKey, b: SnapshotKey): boolean {
 
 function describe(key: SnapshotKey): string {
   return `${key.date} r${key.revision}`;
+}
+
+/** The template's signatory is not an observer. Checked before anything is saved or submitted. */
+function assertPublisherIsNotObserver(ctx: PublisherContext, observers: readonly string[]): void {
+  const publisher = ctx.config.publisherParty;
+  if (publisher !== undefined && observers.includes(publisher)) {
+    throw new PublisherError(
+      `feed ${ctx.methodology.feed_id}: the publisher ${publisher} cannot also be an observer`,
+    );
+  }
 }
 
 /** The log entry of a snapshot (SPEC.md 5.7). */
@@ -81,29 +89,6 @@ export function newestDeclaration(record: LogRecord): string | null {
   return record.observer_changes.at(-1)?.contract_id ?? record.contract_id;
 }
 
-/**
- * Anchoring order (SPEC.md 6, History): the record time of each declaration's
- * creating transaction, then as_of, then revision. Anyone can rebuild it from
- * the ledger, unlike the publication order.
- */
-function anchoringOrder(a: SnapshotState, b: SnapshotState): number {
-  const at = (s: SnapshotState) => s.anchor?.record_time ?? "";
-  return (
-    compareUtcTimestamps(at(a), at(b)) ||
-    compareUtcTimestamps(snapshotAsOf(a.key.date), snapshotAsOf(b.key.date)) ||
-    a.key.revision - b.key.revision
-  );
-}
-
-/** Snapshots anchored before the feed had a log, in anchoring order. */
-async function earlierSnapshots(ctx: PublisherContext, key: SnapshotKey): Promise<SnapshotKey[]> {
-  const anchored = await ctx.adapters.store.anchoredSnapshots(key.feed_id);
-  return anchored
-    .filter((s) => !sameKey(s.key, key))
-    .sort(anchoringOrder)
-    .map((s) => s.key);
-}
-
 /** Reserves the snapshot's log position, or finds the one an interrupted run reserved. */
 async function reservePosition(
   ctx: PublisherContext,
@@ -119,36 +104,24 @@ async function reservePosition(
       `snapshot ${describe(unanchored.key)} holds log entry ${unanchored.log_index} but is not anchored; finish it before ${describe(key)}`,
     );
   }
-  const earlier = log.length === 0 ? await earlierSnapshots(ctx, key) : [];
-  await store.appendLog(key.feed_id, log.length, [...earlier, key]);
+  await store.appendLog(key.feed_id, log.length, [key]);
   log = await store.loadLog(key.feed_id);
   index = log.findIndex((r) => sameKey(r.key, key));
   if (index < 0) throw new PublisherError(`log entry of ${describe(key)} missing after append`);
   return { log, index };
 }
 
-/**
- * Observers of an entry's newest declaration, and the entry's saved snapshot
- * when it has a log step.
- */
+/** Observers of an entry's newest declaration, and the entry's saved snapshot. */
 async function observersOf(
   ctx: PublisherContext,
   record: LogRecord,
-): Promise<{ observers: string[]; state: SnapshotState | null }> {
-  const saved = await ctx.adapters.store.loadSnapshot(record.key);
-  const state = saved?.log?.history === "log" ? saved : null;
-  const change = record.observer_changes.at(-1);
-  if (change) return { observers: change.observers, state };
-  if (state?.log?.history === "log") return { observers: state.log.observers, state };
-  // A declaration from before the log: the ledger holds its observers.
-  const active = await ctx.adapters.ledger.activeDeclarations(record.key.feed_id);
-  const found = active.find((d) => d.contract_id === record.contract_id);
-  if (!found) {
-    throw new PublisherError(
-      `declaration ${record.contract_id} of ${describe(record.key)} is not active; the log cannot follow it`,
-    );
+): Promise<{ observers: string[]; state: SnapshotState }> {
+  const state = await ctx.adapters.store.loadSnapshot(record.key);
+  if (!state?.log) {
+    throw new PublisherError(`the head ${describe(record.key)} has no log step`);
   }
-  return { observers: found.observers, state: null };
+  const change = record.observer_changes.at(-1);
+  return { observers: change ? change.observers : state.log.observers, state };
 }
 
 /**
@@ -171,6 +144,7 @@ async function changeObservers(
   const { store, ledger } = ctx.adapters;
   let head = newestDeclaration(record) as string;
   const wanted = ctx.config.observers ?? [];
+  assertPublisherIsNotObserver(ctx, wanted);
   const kept = observers.filter((o) => wanted.includes(o));
   const steps: { step: "remove" | "add"; observers: string[] }[] = [];
   if (kept.length < observers.length) steps.push({ step: "remove", observers: kept });
@@ -196,19 +170,17 @@ async function changeObservers(
 
 /**
  * The `log` step: the snapshot's position in the feed's log and how its
- * declaration enters it. A snapshot that follows a declaration with a history
- * first gives it the configured observers, so the new declaration, which
- * must keep its predecessor's observers, has them.
+ * declaration enters it. A snapshot that follows the head first gives it the
+ * configured observers, so the new declaration, which keeps its
+ * predecessor's observers, has them.
  */
 export async function planLog(ctx: PublisherContext, state: SnapshotState): Promise<LogOutput> {
   const { key } = state;
-  const { store } = ctx.adapters;
-  if ((ctx.config.history ?? "log") === "keep-active") {
-    if ((await store.loadLog(key.feed_id)).length > 0) {
-      throw new PublisherError(`feed ${key.feed_id} has a log; it cannot go back to keep-active`);
-    }
-    return { history: "keep-active" };
+  const configured = ctx.config.observers ?? [];
+  if (new Set(configured).size !== configured.length) {
+    throw new PublisherError(`feed ${key.feed_id}: an observer is configured more than once`);
   }
+  assertPublisherIsNotObserver(ctx, configured);
   if (!state.commit) throw new PublisherError("the log step needs the commit step");
   const { log, index } = await reservePosition(ctx, key);
   const root = merkleRoot(leavesOf(log.slice(0, index + 1)));
@@ -226,25 +198,6 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
     throw new LogEntryHeldError(`finish ${describe(previous.key)} before ${describe(key)}`);
   }
   const current = await observersOf(ctx, previous);
-  if (previous.history === null) {
-    // A declaration from before the log cannot change observers, so a dropped
-    // observer would see the first declaration with a history.
-    if (!sameMembers(current.observers, ctx.config.observers ?? [])) {
-      throw new PublisherError(
-        `the first declaration with a history keeps the observers of ${previous.contract_id} (${current.observers.join(", ") || "none"}); configure those for ${describe(key)}, then change them`,
-      );
-    }
-    return {
-      history: "log",
-      log_index: index,
-      declaration_history: { size: String(index + 1), root, previous: previous.contract_id },
-      action: "advance",
-      observers: current.observers,
-    };
-  }
-  if (!current.state) {
-    throw new PublisherError(`the head ${describe(previous.key)} has no log step`);
-  }
   const { head, observers } = await changeObservers(
     ctx,
     previous,
@@ -260,11 +213,7 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
   };
 }
 
-function sameMembers(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((x) => b.includes(x));
-}
-
-/** The archive members of a snapshot in a feed with a log, as of its own declaration. */
+/** The archive members of a snapshot, as of its own declaration. */
 export async function archiveLogMembers(
   ctx: PublisherContext,
   state: SnapshotState,
@@ -273,9 +222,9 @@ export async function archiveLogMembers(
   history: DeclarationHistory;
   log_proof: LogProof;
   consistency_proof: string[] | null;
-} | null> {
+}> {
   const plan = state.log;
-  if (plan?.history !== "log") return null;
+  if (!plan) throw new PublisherError(`snapshot ${describe(state.key)} has no log step`);
   const log = (await ctx.adapters.store.loadLog(state.key.feed_id)).slice(0, plan.log_index + 1);
   const leaves = leavesOf(log);
   const size = leaves.length;
@@ -288,22 +237,20 @@ export async function archiveLogMembers(
       head_root: plan.declaration_history.root,
       inclusion_path: inclusionPath(leaves, plan.log_index),
     },
-    // Only a previous declaration that carries a history has a log to be consistent with.
-    consistency_proof: previous?.history != null ? consistencyProof(leaves, size - 1, size) : null,
+    consistency_proof: previous ? consistencyProof(leaves, size - 1, size) : null,
   };
 }
 
 /**
  * After a snapshot's declaration is anchored: records the declaration it
- * advanced past, and archives every other declaration of the feed still
- * active that the log now commits to (those from before the log, and any
- * created directly while the head was active), so the head is the feed's one
- * active declaration. Resumable: each archive has its own command
+ * advanced past, and archives the earlier declarations of its own log that
+ * are still active, so the head is the feed's one active declaration. A
+ * declaration created outside the log is left alone. Resumable: each archive has its own command
  * id, and a declaration already gone from the ledger is only recorded.
  */
 export async function settleLog(ctx: PublisherContext, state: SnapshotState): Promise<void> {
   const plan = state.log;
-  if (plan?.history !== "log" || !state.anchor) return;
+  if (!plan || !state.anchor) return;
   const { store, ledger } = ctx.adapters;
   const feedId = state.key.feed_id;
   const previous = plan.declaration_history.previous;
@@ -323,7 +270,6 @@ export async function settleLog(ctx: PublisherContext, state: SnapshotState): Pr
 
 /** The log entry that is reserved but not anchored yet (it blocks every later one), or null. */
 export async function pendingLogEntry(ctx: PublisherContext): Promise<SnapshotKey | null> {
-  if ((ctx.config.history ?? "log") === "keep-active") return null;
   const log = await ctx.adapters.store.loadLog(ctx.methodology.feed_id);
   return log.find((r) => r.contract_id === null)?.key ?? null;
 }

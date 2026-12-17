@@ -18,7 +18,7 @@
  * | `/<feed id>/feed.json?since=&limit=` | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
  * | `/<feed id>/feed.atom?since=&limit=` | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
  * | `/<feed id>/archive/<date>` | `archiveResponse(host, feedId, date, ifNoneMatch)` |
- * | `/<feed id>/log?start=&limit=` | `logResponse(host, feedId, query, ifNoneMatch)`: feeds with a log |
+ * | `/<feed id>/log?start=&limit=` | `logResponse(host, feedId, query, ifNoneMatch)` |
  * | `/<feed id>/log/consistency?from=` | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
  *
  * A feed-scoped handler answers 404 `feed_not_found` for a feed id the host
@@ -85,18 +85,6 @@ function sharedPart(ctx: FeedServerContext): string {
 
 function packageIdOf(ctx: FeedServerContext): string {
   return ctx.config.declarationPackageId ?? DECLARATION_PACKAGE_ID;
-}
-
-/**
- * Whether the feed keeps a log: configured so, or it has a log head anyway. A
- * feed never returns to keep active (SPEC.md section 6), so a log on the
- * reader overrides a `keep-active` configuration.
- */
-async function keepsLog(ctx: FeedServerContext): Promise<boolean> {
-  return (
-    (ctx.config.history ?? "log") === "log" ||
-    (await ctx.reader.feedLog(ctx.bundled.feedId)) !== null
-  );
 }
 
 /** Paging settings a feed cannot serve with (a page that never advances, or a settle time that is not a time). */
@@ -317,7 +305,6 @@ async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput
     // The methodology the newest items cite (an operator freeze has its own version), else the file's.
     methodologyUrl: latest?.methodologyUrl ?? urls.methodology(ctx.bundled.name),
     mode: ctx.config.mode,
-    history: (await keepsLog(ctx)) ? "log" : "keep-active",
   };
 }
 
@@ -360,6 +347,9 @@ export async function archiveResponse(
   const [snapshots, log] = await Promise.all([ctx.reader.snapshotsOn(feed, date), readLog(ctx)]);
   if (snapshots.length === 0)
     throw new FeedHttpError(404, "archive_not_found", `no published snapshot for ${date}`);
+  // Every published snapshot is a log entry (SPEC.md 9.4), so a published one means a log.
+  if (!log)
+    throw new FeedHttpError(503, "log_unavailable", `${date} is published but ${feed} has no log`);
   const doc = buildArchive(
     feed,
     date,
@@ -367,12 +357,11 @@ export async function archiveResponse(
     feedUrls(ctx.baseUrl, feed).methodology(ctx.bundled.name),
     {
       disclosureReference: ctx.config.serveDisclosureReference === true,
-      ...(log ? { logMembers: logMembersFinder(log) } : {}),
+      logMembers: logMembersFinder(log),
     },
   );
   // `log_proof` follows the head, so the archive changes with every new head (SPEC.md 9.4).
-  const cache = log ? CACHE_CONTROL.feed : CACHE_CONTROL.document;
-  return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, cache);
+  return documentResponse(ifNoneMatch, toJsonText(doc), CONTENT_TYPE.json, CACHE_CONTROL.feed);
 }
 
 async function readLog(ctx: FeedServerContext): Promise<ServedLog | null> {
@@ -393,20 +382,14 @@ async function headBlob(ctx: FeedServerContext, served: ServedLog): Promise<stri
 async function feedLogOf(ctx: FeedServerContext, feedId: string): Promise<ServedLog> {
   const served = await readLog(ctx);
   if (served) return served;
-  throw new FeedHttpError(
-    404,
-    "log_not_found",
-    (ctx.config.history ?? "log") === "log"
-      ? `feed ${feedId} has no log head yet`
-      : `feed ${feedId} keeps every declaration active and has no log`,
-  );
+  throw new FeedHttpError(404, "log_not_found", `feed ${feedId} has no log head yet`);
 }
 
 /**
  * The feed's log document (SPEC.md 9.5): the head and one page of entries,
  * `query.start` (default 0) and `query.limit` (default and at most
- * `MAX_LOG_PAGE_SIZE`). 404 `log_not_found` for a feed that keeps every
- * declaration active, or whose log has no head yet; 400 `invalid_start` for a
+ * `MAX_LOG_PAGE_SIZE`). 404 `log_not_found` for a feed whose log has no head
+ * yet; 400 `invalid_start` for a
  * start past the log.
  */
 export async function logResponse(

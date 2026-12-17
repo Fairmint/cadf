@@ -27,9 +27,9 @@ const CHECKER = `example-checker::1220${"cd".repeat(32)}`;
 const SYNCHRONIZER = `example-synchronizer::1220${"ef".repeat(32)}`;
 const CID = `00${"11".repeat(32)}`;
 const BLOB = "ZXhhbXBsZSBibG9i";
-/** The template whose choice the check runs: cadf-declaration 0.5.0, by package id. */
+/** The template whose choice the check runs: cadf-declaration 0.6.0, by package id. */
 const CHECK_TEMPLATE =
-  "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090:Cadf.Declaration:CadfDeclaration";
+  "b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f:Cadf.Declaration:CadfDeclaration";
 
 const DECLARATION: LedgerDeclaration = {
   publisher: PARTY,
@@ -43,6 +43,7 @@ const DECLARATION: LedgerDeclaration = {
   merkleRoot: "b".repeat(64),
   items: [],
   signingKeyId: "k",
+  revision: "1",
   supersedes: null,
   history: null,
 };
@@ -58,6 +59,8 @@ const SERVED: ArchiveDeclaration = {
   template_id: TEMPLATE_ID,
   synchronizer_id: SYNCHRONIZER,
   supersedes: null,
+  log_index: "0",
+  history: { size: "1", root: "c".repeat(64), previous: null },
 };
 
 function setup(): { ledger: FakeDisclosureLedger; ctx: DeclarationContext } {
@@ -128,7 +131,7 @@ describe("disclosure declaration fetcher", () => {
 
   it("pins the exercise to a released check package, not the package name or the creation package", () => {
     expect(CADF_CHECK_PACKAGE_ID).toBe(
-      "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090",
+      "b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f",
     );
     expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
     // A check runs the newest check package by default.
@@ -163,7 +166,7 @@ describe("disclosure declaration fetcher", () => {
     const { ledger, ctx } = setup();
     ledger.reportTemplateId = `${"8".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
     await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
-      /ran under template 8{64}:.*not the pinned 2c451fa9/,
+      /ran under template 8{64}:.*not the pinned b5cf3630/,
     );
   });
 
@@ -174,7 +177,7 @@ describe("disclosure declaration fetcher", () => {
     ledger.vetted.add(custom);
     ledger.selectInstead = custom;
     await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(
-      /ran under template 7{64}:.*not the pinned 2c451fa9/,
+      /ran under template 7{64}:.*not the pinned b5cf3630/,
     );
   });
 
@@ -289,7 +292,7 @@ describe("disclosure declaration fetcher", () => {
       expect(lookup.status).toBe("uncheckable");
       if (lookup.status === "uncheckable") {
         expect(lookup.reason).toMatch(/only the publisher can change/);
-        expect(lookup.reason).toContain("cadf-declaration 0.5.0 (2c451fa9");
+        expect(lookup.reason).toContain("cadf-declaration 0.6.0 (b5cf3630");
         expect(lookup.reason).toContain(`(${code})`);
       }
       // Not a stale synchronizer: no retry.
