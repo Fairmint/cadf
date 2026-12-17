@@ -95,12 +95,10 @@ function LedgerStep({ onShowCode }: { onShowCode: () => void }) {
       </Group>
       <Folded>
         <Text size="xs" c="dimmed">
-          In a feed with a history log one declaration stays active, the head, and its log commits
-          to every snapshot. The publisher or an observer reads it with{" "}
-          <Code>cadf validate --ledger</Code>. Any other party on Canton can check it through
-          explicit disclosure with <Code>--ledger --disclosure</Code>, when the log serves the
-          head's blob and template id. A feed that keeps every declaration active is checked one
-          declaration at a time, the same two ways.
+          One declaration of a feed stays active, the head, and its history log commits to every
+          snapshot. The publisher or an observer reads it with <Code>cadf validate --ledger</Code>.
+          Any other party on Canton can check it through explicit disclosure with{" "}
+          <Code>--ledger --disclosure</Code>, when the log serves the head's blob and template id.
         </Text>
       </Folded>
     </>

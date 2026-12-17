@@ -67,7 +67,7 @@ export async function verifyLog(
   context: LogContext,
 ): Promise<LogVerification> {
   const heads = [...(context.heads ?? [])];
-  const url = feed.log_url ?? "";
+  const url = feed.log_url;
   const failed = (problems: string[], log: FeedLog | null = null): LogVerification => ({
     url,
     log,
@@ -76,15 +76,6 @@ export async function verifyLog(
     ledger: null,
     candidateHeads: heads,
   });
-  if (feed.history !== "log" || feed.log_url === undefined) {
-    const recorded = heads.filter((h) => h.feed_id === feed.feed_id);
-    const newest = recorded.reduce((m, h) => Math.max(m, Number(h.size)), 0);
-    return failed([
-      recorded.length > 0
-        ? `feed ${feed.feed_id} keeps no log, but its log was recorded at size ${newest}: a feed moves to a log once and its log never shrinks`
-        : `feed ${feed.feed_id} keeps no log`,
-    ]);
-  }
   const unread: string[] = [];
   const { doc, errors: paging } = await readLogPages(url, async (page) => {
     try {

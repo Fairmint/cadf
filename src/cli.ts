@@ -67,10 +67,9 @@ discovery no longer lists fails, and its heads are kept. Run on a schedule with 
 a head never recorded protects nothing.
 --ledger reads ${LEDGER_ENV.url}, and ${LEDGER_ENV.token} or ${LEDGER_ENV.tokenUrl} with
 ${LEDGER_ENV.clientId}/${LEDGER_ENV.clientSecret} (optionally ${LEDGER_ENV.audience}/${LEDGER_ENV.scope}),
-and optionally ${LEDGER_ENV.readAs}: it reads as the publisher or an observer. In a feed with a log it
+and optionally ${LEDGER_ENV.readAs}: it reads as the publisher or an observer. It
 checks the head once (active, with the log's root and size), lists the feed's active declarations
-for forks, and passes each archived snapshot whose entry is in the head's log; in a feed that keeps
-every declaration active it checks each declaration.
+(the head must be the only one), and passes each archived snapshot whose entry is in the head's log.
 --ledger --disclosure checks as any party instead: ${LEDGER_ENV.actAs} names it (optionally
 ${LEDGER_ENV.userId}), and it submits one CadfDeclaration_Check per head (or per declaration) with the
 served created_event_blob as a disclosed contract. It cannot list contracts, so it runs no fork check.`;

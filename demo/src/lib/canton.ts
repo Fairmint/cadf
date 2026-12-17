@@ -16,7 +16,7 @@ export const LEDGER_CHECK_URL =
   "https://github.com/Fairmint/cadf/blob/main/spec/VERIFY.md#check-a-declaration-on-canton";
 
 export const NO_CANTON_TEXT =
-  "This page checks what the publisher serves over HTTP: signatures, Merkle inclusion, archives, the history log and release rules. It does not check the feed on Canton: a static page has no Canton participant or Ledger JSON API to ask whether the feed's head (or, in a feed that keeps every declaration active, each snapshot's declaration) is on the ledger and still active.";
+  "This page checks what the publisher serves over HTTP: signatures, Merkle inclusion, archives, the history log and release rules. It does not check the feed on Canton: a static page has no Canton participant or Ledger JSON API to ask whether the feed's head is on the ledger and still active.";
 
 /** The line under a snapshot's anchor values. */
 export const ANCHOR_AS_SERVED =
@@ -45,18 +45,11 @@ export function declarationsOf(
 }
 
 /**
- * Who can check a declaration on Canton, from what its archive serves
- * (VERIFY "Check a declaration on Canton"): the publisher and its observers
- * read it (route A); any other party needs the contract blob and the template
- * id to check it through explicit disclosure (route B). In a feed with a log
- * a snapshot is checked through the head, the one declaration that stays
- * active: a disclosure check of an archived declaration is refused.
+ * Who can check a snapshot's declaration on Canton (VERIFY "Check a
+ * declaration on Canton"): a snapshot is checked through the feed's head, the
+ * one declaration that stays active. The publisher and its observers read it
+ * (route A); any other party needs the head's blob and template id to check it
+ * through explicit disclosure (route B).
  */
-export function whoCanCheck(declaration: Declaration): string {
-  if (declaration.log_index !== undefined)
-    return "Through the feed's head, whose log holds this snapshot: publisher and observers, and other parties when the log serves the head's blob";
-  if (declaration.created_event_blob === null) return "Publisher and observers only";
-  if (declaration.template_id === undefined)
-    return "Publisher and observers only (no template id served for others)";
-  return "Publisher, observers, and other parties through explicit disclosure";
-}
+export const WHO_CAN_CHECK =
+  "Through the feed's head, whose log holds this snapshot: publisher and observers, and other parties when the log serves the head's blob";

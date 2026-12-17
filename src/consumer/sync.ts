@@ -85,11 +85,8 @@ export interface SyncOptions extends FetchOptions {
   methodologies?: MethodologyCache;
   /**
    * Also check each new item's date in the archive and bind the item to it
-   * (VERIFY "Check a snapshot"), and in a feed with a log read the log and
-   * check each snapshot through it. Default true. A feed with recorded
-   * `heads` is held to its log whatever discovery says now: even with this
-   * off, a feed with recorded heads whose discovery says `keep-active` fails
-   * the sync (no request is made for it).
+   * (VERIFY "Check a snapshot"), and read the log and
+   * check each snapshot through it. Default true.
    */
   checkArchive?: boolean;
   /**
@@ -167,9 +164,7 @@ export interface SyncResult {
   readonly noLongerEffective: readonly string[];
   readonly archives: readonly ArchiveVerification[];
   /**
-   * The feed's log, in a feed with a log when the archive was checked, or the
-   * failure of a feed with recorded heads whose discovery dropped its log;
-   * null otherwise.
+   * The feed's log when the archive was checked; null otherwise.
    */
   readonly log: LogVerification | null;
   /**
@@ -331,20 +326,14 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const archiveChecked = new Set<number>();
   const archives: ArchiveVerification[] = [];
   const checkArchive = (options.checkArchive ?? true) && verifications.length > 0;
-  // A feed moves to a log once and never back (SPEC 6): discovery that drops
-  // the log must not switch off the check of the heads recorded for it.
-  const recorded = (options.heads ?? []).some((h) => h.feed_id === feed.feed_id);
-  // Checked on every sync, an empty poll included, and without a request.
-  const droppedLog = recorded && feed.history !== "log";
-  const log =
-    (checkArchive && (feed.history === "log" || recorded)) || droppedLog
-      ? await verifyLog(feed, {
-          ...fetchOptions,
-          discovery: options.discovery,
-          ...(options.heads ? { heads: options.heads } : {}),
-          ...(options.ledger ? { ledger: options.ledger } : {}),
-        })
-      : null;
+  const log = checkArchive
+    ? await verifyLog(feed, {
+        ...fetchOptions,
+        discovery: options.discovery,
+        ...(options.heads ? { heads: options.heads } : {}),
+        ...(options.ledger ? { ledger: options.ledger } : {}),
+      })
+    : null;
   if (log) emit({ type: "log", log });
   const logProblems = log && !log.ok ? log.problems.map((p) => `log: ${p}`) : [];
   if (checkArchive) {

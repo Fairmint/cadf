@@ -582,7 +582,7 @@ function examples(b: Built): void {
     supersessions: [{ item_id: b.cServed.replaces, replaced_by: b.cServed.item_id }],
     items: [...b.served, b.cServed],
   });
-  // The declaration runs on cadf-declaration 0.5.0; the synchronizer id is illustrative.
+  // The declaration runs on cadf-declaration 0.6.0; the synchronizer id is illustrative.
   const EXAMPLE_TEMPLATE_ID = `${HISTORY_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
   const EXAMPLE_SYNCHRONIZER_ID = `example-synchronizer::1220${label("snapshot/synchronizer-id")}`;
   // The example feed's log so far: the snapshot (entry 0) and its correction (entry 1), the head.

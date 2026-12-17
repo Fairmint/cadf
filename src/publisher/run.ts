@@ -9,7 +9,7 @@
  * `runCorrection`). The sign step uses the key the anchor step recorded, so a
  * snapshot is never re-keyed on resume. The ledger
  * command id is derived from feed, date and revision, so a retried anchor
- * cannot create a second declaration. In a feed with a log, the `log` step
+ * cannot create a second declaration. The `log` step
  * first gives the head the configured observers (observer changes, each its
  * own ledger command), then fixes the snapshot's log position and the
  * head it advances before the anchor submits anything (see `log.ts`).
@@ -460,7 +460,6 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
   const mode = state.anchor?.mode ?? ctx.config.mode;
   const plan = state.log;
   if (!plan) throw new PublisherError("declaration needs the log step");
-  const logged = plan.history === "log" ? plan : null;
   return {
     feed_id: state.key.feed_id,
     as_of: snapshotAsOf(state.key.date),
@@ -479,8 +478,8 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
     signing_key_id: state.anchor?.signing_key_id ?? ctx.adapters.signer.keyId,
     revision: String(state.key.revision),
     supersedes: state.supersedes,
-    observers: logged ? [...logged.observers] : [...(ctx.config.observers ?? [])],
-    history: logged ? { ...logged.declaration_history } : null,
+    observers: [...plan.observers],
+    history: { ...plan.declaration_history },
   };
 }
 
@@ -490,12 +489,12 @@ async function stepAnchor(ctx: PublisherContext, state: SnapshotState): Promise<
   const plan = state.log;
   const { ledger } = ctx.adapters;
   // A stored plan is JSON: an action this version does not know is refused, never anchored as a create.
-  if (plan?.history === "log" && plan.action !== "create" && plan.action !== "advance")
+  if (plan && plan.action !== "create" && plan.action !== "advance")
     throw new PublisherError(
       `snapshot ${state.key.date} r${state.key.revision} was planned with unknown log action ${JSON.stringify(plan.action)}`,
     );
   const ref =
-    plan?.history === "log" && plan.action === "advance" && args.history?.previous
+    plan?.action === "advance" && args.history.previous
       ? await ledger.advanceDeclaration(args.history.previous, args, commandId)
       : await ledger.createDeclaration(args, commandId);
   if (!TIMESTAMP_RE.test(ref.record_time)) {
@@ -549,14 +548,14 @@ export function archiveMethodologyKey(methodology: Methodology): string {
 }
 
 /**
- * The archive entry of a completed snapshot (SPEC.md 9.4). In a feed with a
- * log it carries the log members as of its own declaration (`log`, from
- * `archiveLogMembers`); the server serves `log_proof` against the current head.
+ * The archive entry of a completed snapshot (SPEC.md 9.4), with the log
+ * members as of its own declaration (`log`, from `archiveLogMembers`); the
+ * server serves `log_proof` against the current head.
  */
 export function archiveSnapshot(
   ctx: PublisherContext,
   state: SnapshotState,
-  log: Awaited<ReturnType<typeof archiveLogMembers>> = null,
+  log: Awaited<ReturnType<typeof archiveLogMembers>>,
 ): ArchiveSnapshot {
   const { compute, commit, anchor, sign } = state;
   if (!compute || !commit || !anchor || !sign) throw new PublisherError("archive needs sign");
@@ -584,9 +583,11 @@ export function archiveSnapshot(
           }
         : {}),
       supersedes: state.supersedes,
-      ...(log ? { log_index: log.log_index, history: log.history } : {}),
+      log_index: log.log_index,
+      history: log.history,
     },
-    ...(log ? { log_proof: log.log_proof, consistency_proof: log.consistency_proof } : {}),
+    log_proof: log.log_proof,
+    consistency_proof: log.consistency_proof,
     padding_leaves: commit.padding.map((p) => p.leaf_hash),
     items: sign.items,
   };
@@ -672,11 +673,10 @@ async function runKey(
   }
   if (decide.items.length === 0) return { key, status: "empty", state };
   if (!state.commit) await save("commit", stepCommit(ctx, decide));
-  // A snapshot anchored before the feed had a log has no log step and needs none.
   if (!state.log && !state.anchor) {
     const plan = await planLog(ctx, state);
     await save("log", plan);
-    if (plan.history === "log") state = { ...state, log_index: plan.log_index };
+    state = { ...state, log_index: plan.log_index };
   }
   if (!state.anchor) await save("anchor", await stepAnchor(ctx, state));
   if (!state.publish) await settleLog(ctx, state);

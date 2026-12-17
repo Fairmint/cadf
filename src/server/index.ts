@@ -61,6 +61,7 @@ export {
   buildLog,
   buildLogConsistency,
   type LogPage,
+  logMembersFinder,
   type ServedLog,
   servedLog,
 } from "./log.js";

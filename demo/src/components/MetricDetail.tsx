@@ -16,7 +16,7 @@ import {
 import { useMediaQuery } from "@mantine/hooks";
 import { type ReactNode, useState } from "react";
 import { type BarShapeProps, Rectangle } from "recharts";
-import { ANCHOR_AS_SERVED, LEDGER_CHECK_URL, whoCanCheck } from "../lib/canton";
+import { ANCHOR_AS_SERVED, LEDGER_CHECK_URL, WHO_CAN_CHECK } from "../lib/canton";
 import {
   compactValue,
   dateOf,
@@ -119,7 +119,7 @@ function PointDetails({
                 ["Leaf", `${anchor.leaf_index} of ${anchor.tree_size}`],
                 ["Contract", <Code key="contract">{shorten(anchor.contract_id)}</Code>],
                 ["Update", <Code key="update">{shorten(anchor.update_id)}</Code>],
-                ["Can check", declaration ? whoCanCheck(declaration) : null],
+                ["Can check", declaration ? WHO_CAN_CHECK : null],
               ]}
             />
             <Group gap="md" mt="xs">

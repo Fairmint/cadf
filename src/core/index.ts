@@ -79,7 +79,6 @@ export {
   FEED_ID_RE,
   type FeedDocument,
   type HashedItem,
-  type HistoryMode,
   type ItemSignature,
   isExtensionKey,
   type LogConsistencyDocument,

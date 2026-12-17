@@ -80,10 +80,6 @@ describe("CantonDeclarationLedger", () => {
     });
   });
 
-  it("refuses a declaration without a history: 0.6.0 has no keep-active declarations", () => {
-    expect(() => createArguments(PUBLISHER, { ...ARGS, history: null })).toThrow(/keep-active/);
-  });
-
   it("refuses the publisher as an observer, which the template's ensure refuses", () => {
     expect(() => createArguments(PUBLISHER, { ...ARGS, observers: [PUBLISHER] })).toThrow(
       /cannot also be an observer/,
@@ -476,18 +472,50 @@ describe("CantonDeclarationLedger history log", () => {
   it("archives once, and treats an archive retried after a lost reply as done", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    const unlogged = await ledger.createDeclaration(ARGS, "cmd-unlogged");
+    const created = await ledger.createDeclaration(ARGS, "cmd-first");
     fake.loseNextReply = true;
-    await ledger.archiveDeclaration(unlogged.contract_id, "cmd-archive");
-    await ledger.archiveDeclaration(unlogged.contract_id, "cmd-archive");
+    await ledger.archiveDeclaration(created.contract_id, "cmd-archive");
+    await ledger.archiveDeclaration(created.contract_id, "cmd-archive");
     expect(await ledger.activeDeclarations("example-equity")).toEqual([]);
     expect(fake.submits).toBe(2);
+  });
+
+  it("archives a declaration under the package that created it, so 0.5.0 contracts can be retired", async () => {
+    // cadf-declaration 0.5.0, which 0.6.0 does not upgrade.
+    const earlier = "2c451fa925ecebb20bae91c53b695fe5445218ddf38a806dfa84b57605ee3090";
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const old = await ledger.createDeclaration(ARGS, "cmd-old");
+    fake.templateId = `${earlier}:Cadf.Declaration:CadfDeclaration`;
+    await ledger.archiveDeclaration(old.contract_id, "cmd-archive-old");
+    expect(fake.commands.at(-1)).toMatchObject({
+      ExerciseCommand: { contractId: old.contract_id, choice: "Archive" },
+    });
+    expect(fake.preferences.at(-1)).toEqual([earlier]);
+    expect(await ledger.activeDeclarations("example-equity")).toEqual([]);
+  });
+
+  it("archives a declaration of the newest release under the newest package", async () => {
+    const fake = new FakeLedger();
+    fake.templateId = `${CADF_DECLARATION_PACKAGE_ID}:Cadf.Declaration:CadfDeclaration`;
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const current = await ledger.createDeclaration(ARGS, "cmd-current");
+    await ledger.archiveDeclaration(current.contract_id, "cmd-archive-current");
+    expect(fake.preferences.at(-1)).toEqual([CADF_DECLARATION_PACKAGE_ID]);
+    // A ledger that reports the template by name names no package: the newest one is preferred.
+    fake.templateId = CADF_DECLARATION_TEMPLATE_ID;
+    const byName = await ledger.createDeclaration(
+      { ...ARGS, as_of: "2026-12-02T00:00:00Z" },
+      "cmd-n",
+    );
+    await ledger.archiveDeclaration(byName.contract_id, "cmd-archive-by-name");
+    expect(fake.preferences.at(-1)).toEqual([CADF_DECLARATION_PACKAGE_ID]);
   });
 
   it("lists the feed's active declarations", async () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-    await ledger.createDeclaration(ARGS, "cmd-unlogged");
+    await ledger.createDeclaration(ARGS, "cmd-first");
     await ledger.createDeclaration({ ...ARGS, feed_id: "other-feed" }, "cmd-other");
     expect(await ledger.activeDeclarations("example-equity")).toEqual([
       {

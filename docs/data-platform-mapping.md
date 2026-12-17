@@ -14,7 +14,7 @@ publisher ──> followFeed (verify) ──> newlyEffective ──> CSV / JSONL
 ```
 
 Load only what the consumer verified. `followFeed` ([consuming](consuming.md)) checks every item's
-signature, anchor, methodology and, with a log, its history, and `newlyEffective` is the items that
+signature, anchor, methodology and history log, and `newlyEffective` is the items that
 became usable in a sync. Hand them to a sink from `@fairmint/cadf/sinks`, then save the follower's
 state:
 

@@ -8,7 +8,6 @@ import {
 } from "../../src/core/index.js";
 import type { ArchiveSnapshot } from "../../src/core/types.js";
 import {
-  archiveCommandId,
   archiveSnapshotKey,
   LogConflictError,
   logEntryOf,
@@ -16,7 +15,6 @@ import {
   newestDeclaration,
   observerChangeCommandId,
   type PublisherContext,
-  PublisherError,
   runCorrection,
   runSnapshot,
   runThrough,
@@ -79,7 +77,9 @@ async function checkChain(env: FeedEnv & { store: MemoryStore }): Promise<void> 
   const head = must(log.at(-1));
   expect(previous?.size).toBe(log.length);
   expect(previous?.id).toBe(newestDeclaration(head));
-  for (const record of log.filter((r) => r.history !== null)) {
+  // Every entry carries a history: a feed's declarations all enter its log.
+  expect(log.every((r) => r.history !== null)).toBe(true);
+  for (const record of log) {
     const text = must(env.archive.text(archiveSnapshotKey(record.key)));
     const snap = JSON.parse(text) as ArchiveSnapshot;
     const proof = must(snap.log_proof);
@@ -95,17 +95,18 @@ async function checkChain(env: FeedEnv & { store: MemoryStore }): Promise<void> 
     ).toBe(true);
     const size = record.log_index + 1;
     const before = log[record.log_index - 1];
-    if (before?.history) {
+    if (before) {
       expect(
         verifyConsistency(
           size - 1,
           size,
-          before.history.root,
+          must(before.history).root,
           must(record.history).root,
           must(snap.consistency_proof),
         ),
       ).toBe(true);
     } else {
+      // Only the feed's first declaration has no earlier log to be consistent with.
       expect(snap.consistency_proof).toBeNull();
     }
   }
@@ -285,128 +286,6 @@ describe("history log: a snapshot planned with an unknown action", () => {
     );
     expect(env.ledger.declarations).toHaveLength(1);
     expect(env.ledger.active()).toHaveLength(1);
-  });
-});
-
-describe("history log: a feed whose declarations predate it", () => {
-  it("logs every earlier snapshot, advances the newest and archives the others", async () => {
-    const env = setup({ history: "keep-active" });
-    await runThrough(env.ctx, day(3));
-    env.clock.advance(3_600_000);
-    await runCorrection(env.ctx, day(1), [ONBOARDED]);
-    const unlogged = env.ledger.declarations.map((d) => d.ref.contract_id);
-    expect(unlogged).toHaveLength(5);
-    env.ctx.config.history = "log";
-    // The second archive fails once: the run stops and a rerun finishes it.
-    const ledger = env.ctx.adapters.ledger;
-    let archives = 0;
-    env.ctx.adapters.ledger = ledgerWith(ledger, {
-      archiveDeclaration: async (cid, id) => {
-        if (++archives === 2) throw new Error("ledger down");
-        return ledger.archiveDeclaration(cid, id);
-      },
-    });
-    await expect(runSnapshot(env.ctx, day(4))).rejects.toThrow(/ledger down/);
-    await runSnapshot(env.ctx, day(4));
-
-    const log = await env.store.loadLog(FEED);
-    // Anchoring order: the correction was anchored after the day it corrects.
-    expect(log.map((r) => keyText(r.key))).toEqual([
-      `${day(0)} r1`,
-      `${day(1)} r1`,
-      `${day(2)} r1`,
-      `${day(3)} r1`,
-      `${day(1)} r2`,
-      `${day(4)} r1`,
-    ]);
-    const head = must(env.ledger.declarations.at(-1));
-    expect(head.args.history).toMatchObject({ size: "6", previous: unlogged[4] });
-    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([head.ref.contract_id]);
-    expect([...env.ledger.archives].sort()).toEqual(
-      unlogged
-        .slice(0, 4)
-        .map((cid) => archiveCommandId(FEED, cid))
-        .sort(),
-    );
-    expect(log.map((r) => r.history === null)).toEqual([true, true, true, true, true, false]);
-    await checkChain(env);
-  });
-
-  it("refuses a first logged declaration whose observers differ from those it advances", async () => {
-    const env = setup({ history: "keep-active", mode: "full", observers: ["obs-a", "obs-b"] });
-    await runThrough(env.ctx, day(1));
-    env.ctx.config.history = "log";
-    env.ctx.config.observers = ["obs-a"];
-    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(
-      /keeps the observers of \S+ \(obs-a, obs-b\)/,
-    );
-    expect(env.ledger.declarations).toHaveLength(2);
-    env.ctx.config.observers = ["obs-a", "obs-b"];
-    await runSnapshot(env.ctx, day(2));
-    env.ctx.config.observers = ["obs-a"];
-    await runSnapshot(env.ctx, day(3));
-    const log = await env.store.loadLog(FEED);
-    expect(must(log[2]).observer_changes.map((c) => c.observers)).toEqual([["obs-a"]]);
-    expect(env.ledger.active().map((d) => d.ref.contract_id)).toEqual([log[3]?.contract_id]);
-    await checkChain(env);
-  });
-});
-
-describe("history log: the order of a feed's earlier snapshots", () => {
-  it("enters them by anchor record time, then date, then revision, whatever their publication order", async () => {
-    const env = setup({ history: "keep-active" });
-    await runThrough(env.ctx, day(2));
-    env.ctx.config.history = "log";
-    const store = env.store;
-    // Published day 2, day 1, day 0; anchored day 1 and day 2 (one record time), then day 0.
-    const times = new Map([
-      [day(0), { record: "2026-01-01T00:00:00.000002Z", published: "2026-02-03T00:00:00Z" }],
-      [day(1), { record: "2026-01-01T00:00:00.000001Z", published: "2026-02-02T00:00:00Z" }],
-      [day(2), { record: "2026-01-01T00:00:00.000001Z", published: "2026-02-01T00:00:00Z" }],
-    ]);
-    env.ctx.adapters.store = storeWith(store, {
-      anchoredSnapshots: async (f) =>
-        (await store.anchoredSnapshots(f)).reverse().map((s) => {
-          const t = must(times.get(s.key.date));
-          return {
-            ...s,
-            anchor: { ...must(s.anchor), record_time: t.record },
-            publish: { ...must(s.publish), published_at: t.published },
-          };
-        }),
-    });
-    await runSnapshot(env.ctx, day(3));
-    const log = await store.loadLog(FEED);
-    expect(log.map((r) => keyText(r.key))).toEqual([
-      `${day(1)} r1`,
-      `${day(2)} r1`,
-      `${day(0)} r1`,
-      `${day(3)} r1`,
-    ]);
-  });
-});
-
-describe("history: keep-active", () => {
-  it("creates every declaration plainly, with no history, and keeps them all active", async () => {
-    const env = setup({ history: "keep-active" });
-    await runThrough(env.ctx, day(2));
-    const r2 = await runCorrection(env.ctx, day(1), [ONBOARDED]);
-    expect(env.ledger.active()).toHaveLength(4);
-    expect(env.ledger.declarations.every((d) => d.args.history === null)).toBe(true);
-    expect(must(env.ledger.declarations.at(-1)).args.supersedes).toBe(
-      env.ledger.declarations[1]?.ref.contract_id,
-    );
-    expect(await env.store.loadLog(FEED)).toEqual([]);
-    const snap = JSON.parse(must(env.archive.text(archiveSnapshotKey(r2.key)))) as ArchiveSnapshot;
-    expect(snap.declaration.log_index).toBeUndefined();
-    expect(snap.log_proof).toBeUndefined();
-  });
-
-  it("is refused once the feed has a log", async () => {
-    const env = setup();
-    await runSnapshot(env.ctx, day(0));
-    env.ctx.config.history = "keep-active";
-    await expect(runSnapshot(env.ctx, day(1))).rejects.toBeInstanceOf(PublisherError);
   });
 });
 

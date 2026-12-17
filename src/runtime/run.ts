@@ -16,7 +16,7 @@
  *    Only a `PublisherError` (a refusal that a retry cannot change) fails the
  *    request; any other error leaves it running for the next sweep.
  *
- * In a feed with a log, a snapshot's log entry is reserved before its
+ * A snapshot's log entry is reserved before its
  * declaration is submitted, and no later snapshot can take an entry until
  * that one is anchored. So a correction left unfinished with its entry
  * reserved is resumed first, by its own key (with or without its request,

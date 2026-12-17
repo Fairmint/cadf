@@ -4,8 +4,8 @@
  * snapshot whose own declaration was archived passes when its entry is in the
  * head's log. A fetcher that reads archived declarations (route A) also
  * checks each archived declaration, and the head's `previous`, against the
- * log and the archive while the participant still holds them. A feed that
- * keeps every declaration active has each one looked up and matched.
+ * log and the archive while the participant still holds them. The head is
+ * the feed's one active declaration: any other found active fails.
  */
 import { archiveUrl } from "../consumer/discovery.js";
 import type { DiscoveryDocument, DiscoveryFeed } from "../core/types.js";
@@ -51,7 +51,11 @@ export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Prom
       await checkLoggedDeclaration(s, fetcher, cid, entry, d, log, head);
       if (s.r.failures > before)
         s.withholdHead(entry.feedId, `the ledger check of ${which(entry)} failed`);
-    } else await checkOwnDeclaration(s, fetcher, cid, entry, d);
+    } else {
+      // The feed's log was not verified (that failure is reported): nothing confirms the head.
+      s.r.skip("ledger", cid, `${which(entry)}: the feed's log was not verified`);
+      s.anchor(entry, "unchecked", "the feed's log was not verified, so its head was not checked");
+    }
   }
 }
 
@@ -75,7 +79,7 @@ async function confirmLatestHead(
   const again = await readLog(s, feed, false);
   if (!again || again.head.contract_id === log.head.contract_id) return { log, head };
   const before = log.recorded(new Date().toISOString());
-  if (!s.r.expect("log", feed.log_url ?? feedId, recordedHeadErrors(again, [before]), reread(feed)))
+  if (!s.r.expect("log", feed.log_url, recordedHeadErrors(again, [before]), reread(feed)))
     return { log, head };
   s.logs.set(feedId, again);
   // VERIFY "Check the log" step 3 again, for the log whose head may be recorded.
@@ -117,7 +121,12 @@ async function checkHead(
       publisher_party: d.publisher.party_id,
       feed_id: feedId,
     });
-    s.r.expect("ledger", feedId, forkErrors(log, listed), "no active declaration forks the log");
+    s.r.expect(
+      "ledger",
+      feedId,
+      forkErrors(log, listed),
+      "the head is the feed's one active declaration",
+    );
   } catch (e) {
     s.r.fail("ledger", feedId, `listing the active declarations failed: ${errorText(e)}`);
   }
@@ -164,7 +173,7 @@ async function lookUp(
 }
 
 /**
- * A snapshot of a feed with a log. The head's own snapshot is matched to the
+ * A snapshot of the feed. The head's own snapshot is matched to the
  * head. Another is looked up when the log lists its declaration as active, or
  * when the fetcher reads archived declarations; otherwise (route B, which
  * refuses an archived declaration) it is covered by the head alone.
@@ -208,22 +217,21 @@ async function checkLoggedDeclaration(
   }
   for (const w of "warnings" in lookup ? (lookup.warnings ?? []) : []) s.r.warn("ledger", cid, w);
   if (lookup.status === "active") {
+    // The head is the feed's one active declaration (SPEC 6); this one is not the head.
     const errors = [
+      `${which(entry)} is active, but it is not the head ${log.head.contract_id}; a feed has one active declaration`,
       ...declarationMatchErrors(lookup, entry.snapshot, d),
       ...prefixErrors(log, cid, lookup.declaration, "it"),
     ];
-    s.r.expect("ledger", cid, errors, "active and matches the feed and the head's log");
-    if (errors.length === 0)
-      s.anchor(entry, "anchored", "its declaration is active on the ledger", "declaration");
-    else s.anchor(entry, "not_anchored", errors.join("; "));
+    s.r.expect("ledger", cid, errors, "only the head is active");
+    s.anchor(entry, "not_anchored", errors.join("; "));
     return;
   }
   // Not active (the head may also have moved on since the log was read): the log commits to it, so
-  // the snapshot is covered. A declaration the log lists as active but the ledger reports archived
-  // (one from before the log, archived since) is allowed, but the log document then misstates the
-  // ledger. `not_found` may be pruning or visibility, so only an archived or rejected lookup is
-  // reported; a rejection also covers a mismatch, so it leaves the state unconfirmable rather than
-  // archived.
+  // the snapshot is covered. One the log lists as active but the ledger reports archived is
+  // allowed, but the log document then misstates the ledger. `not_found` may be pruning or
+  // visibility, so only an archived or rejected lookup is reported; a rejection also covers a
+  // mismatch, so it leaves the state unconfirmable rather than archived.
   if (listedActive && lookup.status === "archived")
     s.r.warn(
       "ledger",
@@ -265,7 +273,7 @@ function which(entry: DeclarationEntry): string {
   return `declaration for ${entry.date} r${entry.snapshot.revision}`;
 }
 
-/** A snapshot of a feed with a log whose own declaration is not active: confirmed through the head. */
+/** A snapshot whose own declaration is not active: confirmed through the head. */
 function reportCovered(s: Session, cid: string, entry: DeclarationEntry, head: HeadCheck): void {
   const w = which(entry);
   if (!entry.inLog) {
@@ -292,49 +300,5 @@ function reportCovered(s: Session, cid: string, entry: DeclarationEntry, head: H
       "not_anchored",
       "its entry is in the head's log, but the head failed its check",
     );
-  }
-}
-
-/** A feed that keeps every declaration active: each one is looked up and matched. */
-async function checkOwnDeclaration(
-  s: Session,
-  fetcher: DeclarationFetcher,
-  cid: string,
-  entry: DeclarationEntry,
-  d: DiscoveryDocument,
-): Promise<void> {
-  const w = which(entry);
-  const lookup = await lookUp(s, fetcher, cid, d, entry);
-  if (!lookup) {
-    s.anchor(entry, "unchecked", "the ledger lookup failed");
-    return;
-  }
-  const notAnchored = (message: string) => {
-    s.r.fail("ledger", cid, message);
-    s.anchor(entry, "not_anchored", message);
-  };
-  switch (lookup.status) {
-    case "not_found":
-      notAnchored("declaration not found on the ledger (or not visible to the reading party)");
-      break;
-    case "archived":
-      notAnchored(`${w} is archived, and no active declaration's log commits to it`);
-      break;
-    case "rejected":
-      notAnchored(`${w}: ${lookup.reason}`);
-      break;
-    case "uncheckable":
-      s.r.skip("ledger", cid, `${w}: ${lookup.reason}`);
-      s.anchor(entry, "unchecked", lookup.reason);
-      break;
-    case "active": {
-      for (const warning of lookup.warnings ?? []) s.r.warn("ledger", cid, warning);
-      const errors = declarationMatchErrors(lookup, entry.snapshot, d);
-      s.r.expect("ledger", cid, errors, "active and matches the feed");
-      if (errors.length === 0)
-        s.anchor(entry, "anchored", "its declaration is active on the ledger", "declaration");
-      else s.anchor(entry, "not_anchored", errors.join("; "));
-      break;
-    }
   }
 }

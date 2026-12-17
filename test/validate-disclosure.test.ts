@@ -59,6 +59,8 @@ const SERVED: ArchiveDeclaration = {
   template_id: TEMPLATE_ID,
   synchronizer_id: SYNCHRONIZER,
   supersedes: null,
+  log_index: "0",
+  history: { size: "1", root: "c".repeat(64), previous: null },
 };
 
 function setup(): { ledger: FakeDisclosureLedger; ctx: DeclarationContext } {

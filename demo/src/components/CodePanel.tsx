@@ -60,7 +60,7 @@ const OPTIONS = {
   },
   ledger: {
     label: "Canton ledger",
-    note: "The check this page cannot run: it has no Canton participant to ask. Run it where you have a Ledger JSON API and a party that can read the declarations, after replacing the placeholders. In a feed with a history log it confirms the feed's head is on the ledger, active, and holds the log the feed serves, which commits to every snapshot; in a feed that keeps every declaration active, it confirms each snapshot's declaration. The Command line option runs the same check with --ledger.",
+    note: "The check this page cannot run: it has no Canton participant to ask. Run it where you have a Ledger JSON API and a party that can read the declarations, after replacing the placeholders. It confirms the feed's head is on the ledger, active, and holds the history log the feed serves, which commits to every snapshot. The Command line option runs the same check with --ledger.",
     code: cantonLedger,
   },
   cli: {

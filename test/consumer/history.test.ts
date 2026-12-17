@@ -378,34 +378,6 @@ describe("a feed with a log", () => {
     expect(result.heads).toEqual(first.heads);
   });
 
-  it("fails a feed with recorded heads whose discovery says keep-active on a sync with no new items", async () => {
-    const { publisher, discovery, feed } = await setup();
-    const first = await syncFeed({
-      discovery,
-      feed,
-      store: new ItemStore(),
-      state: null,
-      fetch: publisher.fetch,
-    });
-    const { log_url: _, ...rest } = feed;
-    const requests = publisher.log.length;
-    const idle = await syncFeed({
-      discovery,
-      feed: { ...rest, history: "keep-active" },
-      store: new ItemStore(),
-      state: first.state,
-      fetch: publisher.fetch,
-      heads: first.heads,
-    });
-    expect(idle.items).toEqual([]);
-    expect(idle.log?.ok).toBe(false);
-    expect(idle.log?.problems).toContainEqual(
-      expect.stringMatching(/keeps no log, but its log was recorded at size 2/),
-    );
-    expect(publisher.log.slice(requests).every((r) => r.includes("/feed.json"))).toBe(true);
-    expect(idle.heads).toEqual(first.heads);
-  });
-
   it("holds items pending and records no head when an active declaration forks the log", async () => {
     const { publisher, discovery, feed } = await setup();
     const log = exampleLog(publisher);
@@ -466,59 +438,6 @@ describe("a feed with a log", () => {
     expect(unlisted.candidateHeads).toEqual([]);
   });
 
-  it("holds items pending when discovery drops the log of a feed with recorded heads", async () => {
-    const { publisher, discovery, feed } = await setup();
-    const first = await syncFeed({
-      discovery,
-      feed,
-      store: new ItemStore(),
-      state: null,
-      fetch: publisher.fetch,
-    });
-    expect(first.heads).toHaveLength(1);
-
-    const { log_url: _, ...rest } = feed;
-    const keepActive = { ...rest, history: "keep-active" as const };
-    const archive = publisher.model.archive as {
-      snapshots: { [k: string]: unknown; declaration: { [k: string]: unknown } }[];
-    };
-    for (const s of archive.snapshots) {
-      delete s.log_proof;
-      delete s.consistency_proof;
-      delete s.declaration.log_index;
-      delete s.declaration.history;
-    }
-    const result = await syncFeed({
-      discovery,
-      feed: keepActive,
-      store: new ItemStore(),
-      state: null,
-      fetch: publisher.fetch,
-      heads: first.heads,
-    });
-    expect(result.log?.problems).toContainEqual(
-      expect.stringMatching(/keeps no log, but its log was recorded at size/),
-    );
-    expect(result.items.every((i) => i.status === "pending")).toBe(true);
-    expect(result.heads).toEqual(first.heads);
-    const unchecked = await syncFeed({
-      discovery,
-      feed: keepActive,
-      store: new ItemStore(),
-      state: null,
-      fetch: publisher.fetch,
-      heads: first.heads,
-      checkArchive: false,
-    });
-    expect(unchecked.log?.ok).toBe(false);
-    expect(unchecked.archives).toEqual([]);
-    expect(unchecked.items.every((i) => i.status === "pending")).toBe(true);
-    expect(unchecked.items[0]?.problems).toContainEqual(
-      expect.stringMatching(/^archive: log: feed example-equity keeps no log, but/),
-    );
-    expect(unchecked.heads).toEqual(first.heads);
-  });
-
   it("confirms the head once on the ledger, and holds items pending when it is archived", async () => {
     const { publisher, discovery, feed } = await setup();
     const log = exampleLog(publisher);
@@ -573,6 +492,7 @@ describe("a feed with a log", () => {
             declaration: {
               ...head.declaration,
               merkleRoot: first.merkle_root,
+              revision: first.revision,
               supersedes: null,
               history,
             },

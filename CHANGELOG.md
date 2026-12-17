@@ -11,17 +11,44 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.13.0
+
 - Pins cadf-declaration 0.6.0 (`b5cf3630…`), which replaces 0.5.0 and is not a smart contract
-  upgrade of it. Advances send only the new snapshot (`CadfDeclaration_Advance` with `snapshot`),
-  not the whole next declaration; observer changes use `CadfDeclaration_RemoveObservers` and
-  `CadfDeclaration_AddObservers`. Declarations carry `revision`, which the validator compares with
-  the snapshot's, and always carry `history`: the ledger client refuses keep-active declarations.
+  upgrade of it; `DECLARATION_RELEASES` lists only 0.6.0. Advances send only the new snapshot
+  (`CadfDeclaration_Advance` with `snapshot`); observer changes use
+  `CadfDeclaration_RemoveObservers`, then `CadfDeclaration_AddObservers`.
   `CadfDeclaration_Extend` and `CadfDeclaration_ChangeObservers` are gone.
+- Keep-active is removed: every feed keeps exactly one active declaration, its head, over a history
+  log. `PublisherConfig.history`, `ServingConfig.history`, `HistoryMode` and
+  `Store.anchoredSnapshots` are removed, and the publisher no longer moves pre-log declarations
+  into a log. Discovery `history` is always `log`, and `log_url` is required.
+- Declarations carry `revision` (`DeclarationArgs.revision`, a decimal string) and always carry
+  `history`; the validator compares `revision` with the snapshot's.
+- The validator and consumer enforce one active declaration per feed: any active declaration other
+  than the head fails, an earlier one of the head's log included. Every archive snapshot must carry
+  `log_index`, `history`, `log_proof` and `consistency_proof` (null only at `log_index` 0), and
+  `ArchiveSnapshot` / `ArchiveDeclaration` type them as required. `buildArchive` takes a required
+  `logMembers` (`logMembersFinder`, now exported), and the archive route answers 503
+  `log_unavailable` for a published snapshot the log does not hold.
+- As the 0.6.0 contract does, the publisher refuses an observer configured twice and the ledger
+  client refuses the publisher as an observer.
+- `CantonDeclarationLedger.archiveDeclaration` archives under the package that created the
+  declaration, so declarations of a retired release that is not an upgrade can be archived while
+  that package is still vetted.
+- SPEC 7 states algorithm agility: every signature and key names its `alg`, and a declaration names
+  its key by id only, so a later algorithm (such as ML-DSA) arrives by key rotation without a new
+  contract. `spec_version` stays `0.3`.
 - The package is now public on npm (`publishConfig.access` is `public`); installing it needs no token.
 - `runJob` finishes a daily snapshot decided but not anchored under the methodology it was decided
   with (`methodologyFor`), instead of failing every sweep once the freezes changed. A changed
   methodology file is recovered only if the host's `methodologyFor` resolves earlier files; no
   methodology found fails the run, naming the hash.
+
+Migrating: a feed on 0.5.0 cannot advance under 0.6.0. Archive its 0.5.0 declarations
+(`archiveDeclaration`), unvet 0.5.0, then start the feed again under 0.6.0 with an empty store from a
+date after the last one 0.5.0 published (command ids and archive keys are per date); the feed id
+can stay. Readers drop the heads they recorded of the old log
+([Operating](docs/operating.md#retiring-a-release-that-is-not-an-upgrade)).
 
 ## 0.12.0
 

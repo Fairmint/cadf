@@ -292,6 +292,7 @@ exports[`package entries > ./server exports its documented names 1`] = `
   "isUtcTimestamp",
   "keyResponse",
   "logConsistencyResponse",
+  "logMembersFinder",
   "logResponse",
   "methodologyResponse",
   "methodologyText",

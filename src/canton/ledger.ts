@@ -6,8 +6,7 @@
  * declaration is created plainly; every later one comes from the head
  * through `CadfDeclaration_Advance`, which takes only the next snapshot; and
  * the head's observers change through `CadfDeclaration_RemoveObservers` or
- * `CadfDeclaration_AddObservers`. Every declaration carries a history
- * (`cadf-declaration` 0.6.0 has no keep-active declarations). Every command prefers
+ * `CadfDeclaration_AddObservers`. Every command prefers
  * the released `cadf-declaration` package (`CADF_DECLARATION_PACKAGE_ID`).
  *
  * Idempotent by command id, which the ledger alone cannot guarantee: command
@@ -171,11 +170,6 @@ export function createArguments(publisher: string, args: DeclarationArgs): Creat
   if (args.observers.includes(publisher)) {
     throw new LedgerAnchorError(
       `feed ${args.feed_id}: the publisher ${publisher} cannot also be an observer`,
-    );
-  }
-  if (args.history === null) {
-    throw new LedgerAnchorError(
-      `feed ${args.feed_id}: cadf-declaration 0.6.0 creates no declaration without a history (keep-active)`,
     );
   }
   return {
@@ -519,10 +513,20 @@ export class CantonDeclarationLedger implements LedgerClient {
     );
   }
 
+  /**
+   * Archives a declaration under the package that created it, so a
+   * declaration of an earlier release that is not an upgrade of the newest
+   * (0.5.0 under 0.6.0) can still be archived while its package is vetted.
+   */
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {
-    const isActive = async () =>
-      activeEventsOf(await this.readActive()).some((e) => e.contractId === contractId);
-    if (!(await isActive())) return;
+    const find = async () =>
+      activeEventsOf(await this.readActive()).find((e) => e.contractId === contractId);
+    const held = await find();
+    if (!held) return;
+    const packageId =
+      typeof held.templateId === "string" && isDeclarationPackageTemplateId(held.templateId)
+        ? (held.templateId.split(":")[0] as string)
+        : CADF_DECLARATION_PACKAGE_ID;
     try {
       await this.submit(
         {
@@ -534,10 +538,11 @@ export class CantonDeclarationLedger implements LedgerClient {
           },
         },
         commandId,
+        packageId,
       );
     } catch (error) {
       // A lost reply or a retry: the archive is done once the declaration is gone.
-      if (await isActive()) throw error;
+      if (await find()) throw error;
     }
   }
 
@@ -576,13 +581,17 @@ export class CantonDeclarationLedger implements LedgerClient {
     });
   }
 
-  private submit(command: DeclarationCommand, commandId: string): Promise<unknown> {
+  private submit(
+    command: DeclarationCommand,
+    commandId: string,
+    packageId: string = CADF_DECLARATION_PACKAGE_ID,
+  ): Promise<unknown> {
     return this.options.api.submitAndWaitForTransaction({
       commands: [command],
       commandId,
       submissionId: `${commandId}-${randomUUID()}`,
       actAs: this.parties,
-      packageIdSelectionPreference: [CADF_DECLARATION_PACKAGE_ID],
+      packageIdSelectionPreference: [packageId],
       transactionFormat: transactionFormatFor(this.parties),
     });
   }
@@ -652,7 +661,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     const earlier = ancestorsOf(expected.supersedes, candidates);
     if (current !== null) earlier.add(current);
     // The supersedes chain breaks at an archived revision, so an older revision still active
-    // (one from before the feed moved to a log, or one created directly) is recognized by its log:
+    // (one created directly, not through the head) is recognized by its log:
     // this command creates exactly the entry at expected.history.size, and a declaration below
     // it is earlier.
     for (const e of candidates)

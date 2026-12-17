@@ -19,11 +19,12 @@ let found: ActiveDeclaration;
 
 beforeAll(async () => {
   model = await buildModel("https://feed.example");
-  // Revision 2 of 2027-01-02: it supersedes revision 1.
+  // Revision 2 of 2027-01-02: it supersedes revision 1. The head advanced past it, so the
+  // ledger holds it archived, with its create arguments (route A).
   snapshot = must(model.snapshots[2]);
   const entry = must(model.ledger.get(snapshot.declaration.contract_id));
-  if (entry.status !== "active") throw new Error("fixture");
-  found = entry;
+  if (entry.status !== "archived" || !entry.declaration) throw new Error("fixture");
+  found = { status: "active", template_id: entry.template_id, declaration: entry.declaration };
 });
 
 const errorsWith = (declaration: Partial<LedgerDeclaration>, templateId?: string | null) =>
@@ -54,6 +55,8 @@ describe("declarationMatchErrors", () => {
     ["signing key", { signingKeyId: "other-key" }, /signingKeyId other-key is not/],
     ["mode", { mode: "Full" }, /mode Full is not root/],
     ["revision", { revision: "3" }, /revision 3 is not 2/],
+    ["missing revision", { revision: null }, /has no revision; every declaration carries one/],
+    ["missing history", { history: null }, /has no history; every declaration carries one/],
     ["supersedes", { supersedes: null }, /supersedes nothing is not/],
     ["root-mode items", { items: ["x"] }, /a root-mode declaration carries items/],
   ])("reports another %s", (_, change, message) => {

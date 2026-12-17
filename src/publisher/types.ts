@@ -19,7 +19,6 @@ import type {
   CadfItem,
   DeclarationHistory,
   HashedItem,
-  HistoryMode,
   MetricKind,
   Network,
   PublicationMode,
@@ -321,25 +320,23 @@ export type LogAction = "create" | "advance";
 
 /**
  * The snapshot's place in the feed's log, fixed before anything is submitted
- * so a resumed anchor sends exactly the same command. `keep-active`: the
- * feed keeps every declaration active and has no log.
+ * so a resumed anchor sends exactly the same command.
  */
-export type LogOutput =
-  | { history: "keep-active" }
-  | {
-      history: "log";
-      /** Position of the snapshot's entry in the log, 0 for the first. */
-      log_index: number;
-      /** The `history` the declaration is created with (its entry is the last). */
-      declaration_history: DeclarationHistory;
-      action: LogAction;
-      /**
-       * The declaration's observers: the head's, which an advance keeps
-       * (observers change only through `changeObservers`), or the configured
-       * ones for a feed's first declaration.
-       */
-      observers: string[];
-    };
+export interface LogOutput {
+  /** Always `log`: kept so a saved step says what it is. */
+  history: "log";
+  /** Position of the snapshot's entry in the log, 0 for the first. */
+  log_index: number;
+  /** The `history` the declaration is created with (its entry is the last). */
+  declaration_history: DeclarationHistory;
+  action: LogAction;
+  /**
+   * The declaration's observers: the head's, which an advance keeps
+   * (observers change only through `changeObservers`), or the configured
+   * ones for a feed's first declaration.
+   */
+  observers: string[];
+}
 
 export interface DeclarationRef {
   contract_id: string;
@@ -398,7 +395,7 @@ export interface StepOutputs {
 /**
  * Everything saved for a snapshot so far; a missing step has not completed.
  * `log_index` is the snapshot's position in the feed's log once it holds one
- * (`Store.appendLog`), also for a snapshot anchored before the feed had a log.
+ * (`Store.appendLog`).
  */
 export type SnapshotState = {
   key: SnapshotKey;
@@ -407,8 +404,9 @@ export type SnapshotState = {
 } & Partial<StepOutputs>;
 
 /**
- * A declaration that replaced the head through `CadfDeclaration_ChangeObservers`:
- * the same snapshot and history, other observers, no log entry.
+ * A declaration that replaced the head through
+ * `CadfDeclaration_RemoveObservers` or `CadfDeclaration_AddObservers`: the
+ * same snapshot and history, other observers, no log entry.
  */
 export interface ObserverChange extends DeclarationRef {
   command_id: string;
@@ -423,7 +421,7 @@ export interface LogRecord {
   merkle_root: string;
   /** The snapshot's declaration, once anchored. */
   contract_id: string | null;
-  /** The declaration's `history` as created; null for one created without (before the log). */
+  /** The declaration's `history` as planned; null while the entry has no log step. */
   history: DeclarationHistory | null;
   /** The declarations that replaced it through observer changes, oldest first. */
   observer_changes: ObserverChange[];
@@ -552,11 +550,6 @@ export interface Store {
     replaced: string,
     change: ObserverChange,
   ): Promise<void>;
-  /**
-   * Every snapshot of the feed whose anchor step is saved, in any order. Read
-   * only when a feed starts its log, to enter its earlier snapshots into it.
-   */
-  anchoredSnapshots(feedId: string): Promise<SnapshotState[]>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -582,8 +575,8 @@ export interface DeclarationArgs {
   supersedes: string | null;
   /** Observer parties, resolved from configuration. */
   observers: string[];
-  /** The feed's log as of this declaration; null on a feed that keeps every declaration active. */
-  history: DeclarationHistory | null;
+  /** The feed's log as of this declaration. */
+  history: DeclarationHistory;
 }
 
 /** An active declaration of a feed, as the ledger holds it. */
@@ -592,6 +585,7 @@ export interface ActiveDeclaration {
   as_of: string;
   merkle_root: string;
   observers: string[];
+  /** Null only on a declaration of an earlier release that had none. */
   history: DeclarationHistory | null;
 }
 
@@ -651,20 +645,12 @@ export interface PublisherConfig {
   methodologyUrl: (name: string) => string;
   /**
    * Observer parties of the feed's declarations, resolved from configuration.
-   * Default none. In a feed with a log, a change reaches the head through
+   * Default none. A change reaches the head through
    * observer changes before the next snapshot is planned (`changeObservers`).
    */
   observers?: string[];
   /** First snapshot date of the feed; `runThrough` starts here. */
   feedStart?: string;
-  /**
-   * `log` (default): one active declaration per feed over a log of every
-   * snapshot (SPEC.md section 6, History); a feed whose declarations predate
-   * the log moves into one on its next snapshot. `keep-active`: every
-   * declaration stays active and none carries a history; only for a feed
-   * that has no log yet.
-   */
-  history?: HistoryMode;
   /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
    * when the ledger client recorded them (SPEC 9.4). Default false: turn it on

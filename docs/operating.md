@@ -50,8 +50,8 @@ the request's `If-None-Match` header (`request.headers.get("if-none-match")`):
 | `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
 | `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
 | `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date, ifNoneMatch)` |
-| `/<feed_id>/log?start=&limit=` | One feed with a log | `logResponse(host, feedId, query, ifNoneMatch)` |
-| `/<feed_id>/log/consistency?from=` | One feed with a log | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
+| `/<feed_id>/log?start=&limit=` | One feed | `logResponse(host, feedId, query, ifNoneMatch)` |
+| `/<feed_id>/log/consistency?from=` | One feed | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
 
 A handler throws `FeedHttpError`; `feedErrorResponse(error)` maps it to the same JSON body. A
 malformed request is a 400: `invalid_date` (an archive date that is not a calendar date),
@@ -250,7 +250,7 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
   names the item it corrects in `replaces`;
 - its declaration names, in `supersedes`, the declaration it supersedes;
 - the original stays published in the archive and keeps verifying against its own declaration
-  and, in a feed with a log, its entry in the log (the correction is a later entry);
+  and its entry in the log (the correction is a later entry);
 - the corrected values pass the same release rule as any other change;
 - a corrected flow keeps the period of the item it replaces and is recomputed over that period.
   Holds published before the correction keep the earlier value; holds after it repeat the corrected
@@ -293,14 +293,16 @@ deduplication or retry window. A declaration that another command already create
 being advanced stops the write: the current declaration has its successor, and another would fork
 the log. Every command prefers the newest `cadf-declaration` release
 (`CADF_DECLARATION_PACKAGE_ID`, the last entry of the release list); the publisher's participant
-and every observer's must vet it.
+and every observer's must vet it. The one exception is `archiveDeclaration`, which prefers the
+package that created the declaration (see
+[Retiring a release that is not an upgrade](#retiring-a-release-that-is-not-an-upgrade)).
 
 ## History log
 
-By default (`PublisherConfig.history` `"log"`) a feed keeps one active declaration that commits to
-every snapshot so far ([SPEC 6, History](../spec/SPEC.md#6-declaration-and-anchor)). Each
-declaration's `history` holds the size and root of a log with one entry per declaration, corrections
-included, in the order they were anchored.
+A feed keeps exactly one active declaration, its head, which commits to every snapshot so far
+([SPEC 6, History](../spec/SPEC.md#6-declaration-and-anchor)). Each declaration's `history` holds
+the size and root of a log with one entry per declaration, corrections included, in the order they
+were anchored.
 
 - A feed's first declaration is a plain create with a log of one entry.
 - Every later declaration exercises `CadfDeclaration_Advance` on the current one with only the new
@@ -308,20 +310,17 @@ included, in the order they were anchored.
   transaction, with its publisher, feed and observers and a log one entry longer.
 - When `PublisherConfig.observers` changes, the next snapshot's `log` step first changes the head's
   observers: one command removes the dropped observers (`CadfDeclaration_RemoveObservers`), a
-  later one adds the new ones (`CadfDeclaration_AddObservers`), so a dropped observer sees nothing after its removal. Each change
-  has a command id fixed by the declaration it replaces
+  later one adds the new ones (`CadfDeclaration_AddObservers`), so a dropped observer sees nothing
+  after its removal. Each change has a command id fixed by the declaration it replaces
   (`cadf-<feed_id>-observers-<remove|add>-<contract id prefix>`) and is saved with
   `Store.saveObserverChange`, so an interrupted run resumes it. The copy adds no log entry; the log
-  document lists it in the entry's `observer_changes`.
-- A feed whose declarations predate the log (they have no `history`; possible only under
-  cadf-declaration 0.5.0) moves into one on its next
-  snapshot: the log takes every earlier snapshot in anchoring order (anchor record time, then
-  `as_of`, then revision), the new declaration advances the newest of them, and the others are
-  then archived, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). A
-  declaration without a history cannot change observers, so the run refuses to plan the move
-  unless the configured observers are those of the newest earlier declaration: move with them,
-  then change them. Any other earlier declaration still active is archived the same way, so the
-  feed keeps exactly one.
+  document lists it in the entry's `observer_changes`. As the contract does, the publisher refuses an
+  observer configured twice and the ledger client refuses the publisher as an observer.
+- Once a snapshot is anchored, the publisher archives any earlier declaration of its own log still
+  active, each with its own command id (`cadf-<feed_id>-archive-<contract id prefix>`). It leaves
+  alone a declaration created outside its log (by hand, or under a retired release), which the
+  validator fails as a second active declaration: archive that one with
+  `CantonDeclarationLedger.archiveDeclaration`, which archives under the package that created it.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
 is submitted, so a resumed run sends the same command; a saved plan with an action other than a
@@ -330,18 +329,34 @@ create or an advance is refused, never anchored. The log has one writer per feed
 an earlier one holds a position it has not anchored. A correction left unfinished with its position
 reserved therefore runs before any later day.
 
-`"keep-active"` kept every declaration active with no `history`. cadf-declaration 0.6.0 requires a
-history, so the ledger client refuses to create such a declaration; the option remains only until
-the specification drops keep-active.
+The server lists `history` `log` and `log_url` for every feed in discovery and serves
+`/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`
+(`MemoryFeedReader.fromStore` reads it from the store). Each archive snapshot gets its `log_index`,
+`history` and `consistency_proof`, and a `log_proof` computed against the current head when it is
+served, so an archive's `ETag` changes with every new head. A log that does not rebuild to its
+head's root is never served: the log and archive routes answer 503 `log_unavailable`. A feed whose
+log has no head yet answers 404 `log_not_found`.
 
-The server's `ServingConfig.history` should match the publisher's (default `"log"`); a feed whose
-reader has a log is served as a feed with a log whatever it says. A feed with a
-log lists `history` and `log_url` in discovery and serves `/<feed_id>/log`: the head and every
-entry, read from `PublicFeedReader.feedLog` (`MemoryFeedReader.fromStore` reads it from the
-store). Each archive snapshot gets its `log_index`, `history` and `consistency_proof`, and a
-`log_proof` computed against the current head when it is served, so an archive's `ETag` changes
-with every new head. A log that does not rebuild to its head's root is never served: the log and
-archive routes answer 503 `log_unavailable`. A feed with no log answers 404 `log_not_found`.
+### Retiring a release that is not an upgrade
+
+cadf-declaration 0.6.0 is not a smart contract upgrade of 0.5.0, so a 0.5.0 declaration cannot be
+advanced under 0.6.0. A feed on 0.5.0 starts again:
+
+1. Stop the publisher.
+2. Archive every 0.5.0 declaration of the feed. `CantonDeclarationLedger.archiveDeclaration`
+   archives a declaration under the package that created it (that package id is its
+   `packageIdSelectionPreference`), so it works for a retired release while that package is still
+   vetted on the publisher's participant and every observer's.
+3. Unvet the 0.5.0 package.
+4. Start the publisher on 0.6.0 with an empty store and archive, with `feedStart` after the last
+   date the old release published. Its first declaration starts a new log, under the same feed id.
+   Not earlier: a declaration's command id is `cadf-<feed_id>-<date>-r<revision>`, so a date
+   already anchored would reuse a command id the ledger may deduplicate, and an archive in
+   write-once storage refuses different bytes at a key it already holds.
+
+The new log does not extend the old one, so a reader that recorded heads of the old log fails the
+feed (VERIFY, "Check the log", step 4) until it drops them. Do this only on a network where nothing
+needs preserving, and tell the feed's readers.
 
 ## Methodology changes
 

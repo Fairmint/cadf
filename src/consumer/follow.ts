@@ -1,8 +1,7 @@
 /**
  * `followFeed`: the whole consumer loop behind one object. Each `sync()`
  * reads discovery again (keys rotate), polls the feed from where the last
- * sync stopped, verifies and stores what arrived (in a feed with a log,
- * through the log, which must extend every head an earlier sync saw); `latest()` and `items()`
+ * sync stopped, verifies and stores what arrived (through the log, which must extend every head an earlier sync saw); `latest()` and `items()`
  * read the verified values, and `toJSON()` is the one state to save.
  *
  *     const feed = followFeed(url, { state: saved });

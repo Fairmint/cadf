@@ -31,7 +31,7 @@ export interface DeclarationEntry {
   feedId: string;
   date: string;
   snapshot: ArchiveSnapshot;
-  /** In a feed with a log: whether the snapshot's entry, history and proofs passed against the log. */
+  /** Whether the snapshot's entry, history and proofs passed against the log. */
   inLog: boolean;
 }
 

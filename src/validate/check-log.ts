@@ -27,7 +27,6 @@ export async function readLog(
   etag: boolean,
 ): Promise<FeedLog | null> {
   const url = feed.log_url;
-  if (feed.history !== "log" || url === undefined) return null;
   let first = true;
   const { doc, errors } = await readLogPages(url, async (page) => {
     const got = await s.getJson("log", page, etag && first ? { etag: "log" } : {});
@@ -43,19 +42,8 @@ export async function readLog(
 
 export async function checkLog(s: Session, feed: DiscoveryFeed): Promise<void> {
   const recorded = s.heads.filter((h) => h.feed_id === feed.feed_id);
-  if (feed.history !== "log" && recorded.length > 0) {
-    // Recorded heads prove the feed had a log; without this, dropping it would skip step 4.
-    const newest = recorded.reduce((m, h) => Math.max(m, Number(h.size)), 0);
-    s.r.fail(
-      "log",
-      feed.feed_url,
-      `discovery says keep-active, but ${recorded.length} head(s) of this feed were recorded (newest of size ${newest}): a feed moves from keep active to a log once and never back`,
-    );
-    // No log is read, so no head of this feed is recorded this run.
-    return;
-  }
   const log = await readLog(s, feed, true);
-  if (!log || feed.log_url === undefined) return;
+  if (!log) return;
   const url = feed.log_url;
   s.logs.set(feed.feed_id, log);
   let consistent = true;

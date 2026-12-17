@@ -30,26 +30,59 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             "methodology_sha256",
             "signing_key_id",
             "declaration",
+            "log_proof",
+            "consistency_proof",
             "padding_leaves",
             "items",
           ],
           additionalProperties: false,
           $comment:
-            "A snapshot of a feed with a log carries log_index, history, log_proof and consistency_proof; a snapshot of a feed that keeps every declaration active carries none of them.",
+            "Every snapshot is a log entry (SPEC.md section 9.4). Only the feed's first entry (log_index 0) has a null consistency_proof and a null history.previous; every later one has both.",
           if: {
             properties: {
               declaration: {
-                required: ["log_index"],
+                properties: {
+                  log_index: {
+                    const: "0",
+                  },
+                },
               },
             },
           },
           then: {
-            required: ["log_proof", "consistency_proof"],
+            properties: {
+              consistency_proof: {
+                type: "null",
+              },
+              declaration: {
+                properties: {
+                  history: {
+                    properties: {
+                      previous: {
+                        type: "null",
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
           else: {
             properties: {
-              log_proof: false,
-              consistency_proof: false,
+              consistency_proof: {
+                $ref: "common.schema.json#/$defs/consistencyProof",
+              },
+              declaration: {
+                properties: {
+                  history: {
+                    properties: {
+                      previous: {
+                        $ref: "common.schema.json#/$defs/nonEmpty",
+                      },
+                    },
+                  },
+                },
+              },
             },
           },
           properties: {
@@ -79,12 +112,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                 "tree_size",
                 "created_event_blob",
                 "supersedes",
+                "log_index",
+                "history",
               ],
               additionalProperties: false,
-              dependentRequired: {
-                log_index: ["history"],
-                history: ["log_index"],
-              },
               properties: {
                 contract_id: {
                   $ref: "common.schema.json#/$defs/nonEmpty",
@@ -134,14 +165,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                   $ref: "common.schema.json#/$defs/uint",
                 },
                 history: {
-                  anyOf: [
-                    {
-                      $ref: "common.schema.json#/$defs/history",
-                    },
-                    {
-                      type: "null",
-                    },
-                  ],
+                  $ref: "common.schema.json#/$defs/history",
                 },
               },
             },
@@ -482,24 +506,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             "mode",
             "anchored",
             "history",
+            "log_url",
           ],
           additionalProperties: false,
-          $comment: "log_url is present exactly when the feed keeps a log (SPEC.md section 9.1).",
-          if: {
-            properties: {
-              history: {
-                const: "log",
-              },
-            },
-          },
-          then: {
-            required: ["log_url"],
-          },
-          else: {
-            properties: {
-              log_url: false,
-            },
-          },
+          $comment: "Every feed keeps a history log (SPEC.md section 6); history is always log.",
           properties: {
             feed_id: {
               $ref: "common.schema.json#/$defs/feedId",
@@ -534,7 +544,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
               type: "boolean",
             },
             history: {
-              enum: ["log", "keep-active"],
+              const: "log",
             },
             log_url: {
               $ref: "common.schema.json#/$defs/url",

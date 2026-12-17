@@ -4,7 +4,7 @@
  * only: a party id, a display name, URLs, public keys. The host reads it from
  * its own configuration; nothing here is hardcoded.
  */
-import type { HistoryMode, Network, PublicationMode, SigningKey } from "../core/types.js";
+import type { Network, PublicationMode, SigningKey } from "../core/types.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
 export const MAX_PAGE_SIZE = 1000;
@@ -31,14 +31,6 @@ export interface ServingConfig {
    * reference publisher pins.
    */
   declarationPackageId?: string;
-  /**
-   * `log` (the default, as the publisher's) when the feed keeps a history log
-   * and serves `/<feed_id>/log`; `keep-active` when it keeps every declaration
-   * active. It must match the publisher's `history`. A feed whose reader
-   * holds a log head is served as `log` whatever this says: a feed never
-   * returns to keep active.
-   */
-  history?: HistoryMode;
   /** Keys listed in configuration (retired keys, or keys not held by the active signer). */
   configuredKeys: SigningKey[];
   /** Largest `since` page served, from 1 to `MAX_PAGE_SIZE`. The newest page always holds the whole newest snapshot. */

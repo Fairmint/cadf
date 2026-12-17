@@ -8,7 +8,7 @@ import {
   LEDGER_CHECK_URL,
   NO_CANTON_TEXT,
   runFinishedLine,
-  whoCanCheck,
+  WHO_CAN_CHECK,
 } from "../src/lib/canton";
 import {
   compactValue,
@@ -784,28 +784,11 @@ describe("canton wording", () => {
     expect(runFinishedLine(1, "pick-feed")).not.toContain("verified");
   });
 
-  it("says who can check a declaration from what its archive serves", () => {
-    const declaration = {
-      contract_id: "00c1",
-      update_id: "1220",
-      record_time: "2026-12-07T00:30:54Z",
-      mode: "root" as const,
-      merkle_root: "3a5d",
-      tree_size: "7",
-      created_event_blob: null as string | null,
-      supersedes: null,
-    };
-    expect(whoCanCheck(declaration)).toBe("Publisher and observers only");
-    const blob = { ...declaration, created_event_blob: "CgMy" };
-    expect(whoCanCheck(blob)).toBe(
-      "Publisher and observers only (no template id served for others)",
-    );
-    expect(whoCanCheck({ ...blob, template_id: "f574:Cadf.Declaration:CadfDeclaration" })).toBe(
-      "Publisher, observers, and other parties through explicit disclosure",
-    );
-    expect(whoCanCheck({ ...blob, log_index: "0" })).toMatch(/^Through the feed's head/);
+  it("says a snapshot is checked through the head, and finds declarations by contract id", () => {
+    expect(WHO_CAN_CHECK).toMatch(/^Through the feed's head/);
+    const declaration = { contract_id: "00c1" };
     const byContract = declarationsOf(
-      [{ archive: { snapshots: [{ declaration: blob }] } }, { archive: null }].map(
+      [{ archive: { snapshots: [{ declaration }] } }, { archive: null }].map(
         (a) => a as unknown as ArchiveVerification,
       ),
     );

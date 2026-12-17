@@ -59,8 +59,8 @@ export interface PublishedLogEntry {
   contractId: string;
   /** The declarations that replaced it through observer changes, oldest first. */
   observerChanges?: string[];
-  /** The declaration's `history` as created; null for one created before the feed had a log. */
-  history: DeclarationHistory | null;
+  /** The declaration's `history` as created. */
+  history: DeclarationHistory;
   /** False once the publisher advanced past the entry's newest declaration or archived it. */
   active: boolean;
 }
@@ -114,6 +114,6 @@ export interface PublicFeedReader {
   keyFirstUse(feedId: string): Promise<Map<string, string>>;
   /** Methodology hashes of published snapshots. */
   methodologyHashes(feedId: string): Promise<Set<string>>;
-  /** The feed's log through its head, or null when no declaration with a `history` is anchored yet. */
+  /** The feed's log through its head, or null when no declaration is anchored and published yet. */
   feedLog(feedId: string): Promise<PublishedLog | null>;
 }

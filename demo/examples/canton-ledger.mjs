@@ -1,14 +1,9 @@
 // npm install @fairmint/cadf, then: node canton-ledger.mjs
-// Checks the feed on Canton. In a feed with a history log, one declaration stays active, the head:
-// its log commits to every snapshot, so the check confirms the head is on the ledger, active, and
-// holds the log the feed serves. In a feed that keeps every declaration active, it checks each
-// snapshot's declaration: on the ledger, active, and naming what the archive serves.
+// Checks the feed on Canton. One declaration stays active, the head: its history log commits to
+// every snapshot, so the check confirms the head is on the ledger, active, and holds the log the
+// feed serves.
 import { followFeed } from "@fairmint/cadf";
-import {
-  clientCredentialsToken,
-  declarationMatchErrors,
-  jsonApiDeclarationFetcher,
-} from "@fairmint/cadf/validate";
+import { clientCredentialsToken, jsonApiDeclarationFetcher } from "@fairmint/cadf/validate";
 
 const BASE_URL = "https://feed.example.com";
 const FEED_ID = "example-equity";
@@ -34,8 +29,7 @@ const token = staticToken
 
 const ledger = jsonApiDeclarationFetcher({ url: LEDGER_API_URL, token, readAs: [READ_AS_PARTY] });
 
-// Verifies every item against what the publisher serves and, in a feed with a log, confirms its head
-// on Canton. One sync reads at most 1,000 pages, so repeat until complete.
+// Verifies every item against what the publisher serves and confirms the feed's head on Canton. One sync reads at most 1,000 pages, so repeat until complete.
 const feed = followFeed(BASE_URL, { feedId: FEED_ID, ledger });
 // A later sync can check a date again: keep its latest result.
 const archiveByDate = new Map();
@@ -53,9 +47,6 @@ for (let done = false; !done; ) {
   done = result.complete;
 }
 const archives = [...archiveByDate.values()];
-const discovery = feed.discovery?.document;
-if (!discovery) throw new Error("discovery was not read");
-const keepsLog = discovery.feeds.find((f) => f.feed_id === feed.feedId)?.history === "log";
 
 // An item or archive that failed the feed's own checks is a failure too: report it, don't skip it.
 let failed = unreadable;
@@ -70,16 +61,14 @@ for (const id of feed.store.conflicts()) {
   failed += 1;
   console.error(`item ${id}: the feed served two different verified copies`);
 }
-if (keepsLog) {
-  const head = logCheck?.log?.head;
-  const onLedger = logCheck?.ledger;
-  if (logCheck?.ok && head && onLedger?.status === "confirmed") {
-    console.log(`head ${head.contract_id}: on Canton, active, log of ${head.history.size} entries`);
-  } else {
-    failed += 1;
-    const why = onLedger?.status === "uncheckable" ? [onLedger.reason] : (logCheck?.problems ?? []);
-    console.error(`history log: ${why.join("; ") || "not read"}`);
-  }
+const head = logCheck?.log?.head;
+const onLedger = logCheck?.ledger;
+if (logCheck?.ok && head && onLedger?.status === "confirmed") {
+  console.log(`head ${head.contract_id}: on Canton, active, log of ${head.history.size} entries`);
+} else {
+  failed += 1;
+  const why = onLedger?.status === "uncheckable" ? [onLedger.reason] : (logCheck?.problems ?? []);
+  console.error(`history log: ${why.join("; ") || "not read"}`);
 }
 for (const { archive, ok, date, problems } of archives) {
   if (!archive || !ok) {
@@ -90,30 +79,10 @@ for (const { archive, ok, date, problems } of archives) {
     continue;
   }
   for (const snapshot of archive.snapshots) {
-    const { contract_id, log_index } = snapshot.declaration;
-    if (keepsLog) {
-      // The archive check proved this snapshot is entry log_index of the head's log.
-      console.log(`${archive.date} r${snapshot.revision}: entry ${log_index} of the head's log`);
-      continue;
-    }
-    const found = await ledger.fetchDeclaration(contract_id, {
-      publisher_party: discovery.publisher.party_id,
-      declaration: snapshot.declaration,
-    });
-    const errors =
-      found.status === "active"
-        ? declarationMatchErrors(found, snapshot, discovery)
-        : [
-            found.status === "not_found"
-              ? "no such declaration on the ledger"
-              : `the declaration is ${found.status}`,
-          ];
-    if (errors.length === 0) {
-      console.log(`${archive.date} r${snapshot.revision}: on Canton and matches`);
-    } else {
-      failed += 1;
-      console.error(`${archive.date} r${snapshot.revision} (${contract_id}): ${errors.join("; ")}`);
-    }
+    // The archive check proved this snapshot is entry log_index of the head's log.
+    console.log(
+      `${archive.date} r${snapshot.revision}: entry ${snapshot.declaration.log_index} of the head's log`,
+    );
   }
 }
 process.exitCode = failed > 0 ? 1 : 0;
