@@ -440,8 +440,9 @@ function inheritedAdvanceMismatches(
   if (!sameStrings(Array.isArray(actual.observers) ? actual.observers : [], expected.observers)) {
     mismatches.push("observers");
   }
-  const size = history ? Number(history.size) : Number.NaN;
-  if (!Number.isSafeInteger(size) || size + 1 !== Number(expected.history.size)) {
+  // Canonical decimal strings only: the choice creates `show (size + 1)`, which the successor is matched against.
+  const size = history && /^[1-9][0-9]*$/.test(history.size) ? Number(history.size) : Number.NaN;
+  if (!Number.isSafeInteger(size) || String(size + 1) !== expected.history.size) {
     mismatches.push("history size");
   }
   return mismatches;

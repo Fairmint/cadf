@@ -11,6 +11,12 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- `CantonDeclarationLedger.advanceDeclaration` accepts only a canonical history size (`"2"`, not
+  `"02"`, `"2.0"` or `"2e0"`). The choice creates the canonical string, so another spelling passed
+  the check, consumed the head and then failed to find the successor it had just created.
+- The head check reports a previous declaration that is still active (a feed has one active
+  declaration), also for a fetcher that cannot list active declarations.
+
 ## 0.13.0
 
 - Pins cadf-declaration 0.6.0 (`b5cf3630…`), which replaces 0.5.0 and is not a smart contract
