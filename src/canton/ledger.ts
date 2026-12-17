@@ -420,6 +420,33 @@ function argumentOf(event: Record<string, unknown>): Record<string, unknown> {
   return event.createArgument as Record<string, unknown>;
 }
 
+function sameStrings(actual: readonly unknown[], expected: readonly string[]): boolean {
+  return actual.length === expected.length && actual.every((value, i) => value === expected[i]);
+}
+
+/**
+ * Fields `CadfDeclaration_Advance` copies from the head. The snapshot does not
+ * carry them, so a `next` that disagrees is not the declaration the choice creates.
+ */
+function inheritedAdvanceMismatches(
+  held: Record<string, unknown>,
+  expected: CreateArguments,
+): string[] {
+  const actual = argumentOf(held);
+  const history = historyOf(actual.history);
+  const mismatches: string[] = [];
+  if (actual.publisher !== expected.publisher) mismatches.push("publisher");
+  if (actual.feedId !== expected.feedId) mismatches.push("feed");
+  if (!sameStrings(Array.isArray(actual.observers) ? actual.observers : [], expected.observers)) {
+    mismatches.push("observers");
+  }
+  const size = history ? Number(history.size) : Number.NaN;
+  if (!Number.isSafeInteger(size) || size + 1 !== Number(expected.history.size)) {
+    mismatches.push("history size");
+  }
+  return mismatches;
+}
+
 export class CantonDeclarationLedger implements LedgerClient {
   constructor(private readonly options: CantonLedgerOptions) {}
 
@@ -445,6 +472,18 @@ export class CantonDeclarationLedger implements LedgerClient {
     const expected = createArguments(this.options.publisherParty, next);
     if (expected.history.previous !== current) {
       throw new LedgerAnchorError(`command ${commandId}: next must name ${current} as previous`);
+    }
+    // The choice copies publisher, feed and observers and sets the log size itself. Check those
+    // against the live head before it is consumed. A head already gone is a retry: write recovers
+    // the successor when this command created it.
+    const held = activeEventsOf(await this.readActive()).find((e) => e.contractId === current);
+    if (held) {
+      const mismatches = inheritedAdvanceMismatches(held, expected);
+      if (mismatches.length > 0) {
+        throw new LedgerAnchorError(
+          `command ${commandId}: advancing ${current} would not create the declaration given (${mismatches.join(", ")})`,
+        );
+      }
     }
     return this.write(
       {
@@ -490,13 +529,16 @@ export class CantonDeclarationLedger implements LedgerClient {
       );
     }
     // The order the choices give: a removal keeps the rest in place, an addition appends.
-    const expected: CreateArguments = {
-      ...before,
-      observers:
-        removed.length > 0
-          ? before.observers.filter((o) => !removed.includes(o))
-          : [...before.observers, ...added],
-    };
+    const produced =
+      removed.length > 0
+        ? before.observers.filter((o) => !removed.includes(o))
+        : [...before.observers, ...added];
+    if (!sameStrings(produced, [...observers])) {
+      throw new LedgerAnchorError(
+        `command ${commandId}: the change gives observers in the order ${produced.join(", ")}`,
+      );
+    }
+    const expected: CreateArguments = { ...before, observers: produced };
     return this.write(
       {
         ExerciseCommand: {

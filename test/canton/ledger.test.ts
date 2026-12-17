@@ -350,13 +350,21 @@ describe("CantonDeclarationLedger history log", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    // The successor ends before the new entry, so it looks earlier by size; it still follows the head.
-    await ledger.createDeclaration(nextOf(head.contract_id, "2", "2026-12-02"), "cmd-other");
-    const next = { ...nextOf(head.contract_id, "3", "2026-12-03"), merkle_root: "d".repeat(64) };
-    await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
-      /already follows 00cid1; command cmd-2 would fork the log/,
+    const day2 = await ledger.advanceDeclaration(
+      head.contract_id,
+      nextOf(head.contract_id, "2", "2026-12-02"),
+      "cmd-2",
     );
-    expect(fake.submits).toBe(2);
+    // The successor ends before the new entry, so it looks earlier by size; it still follows day2.
+    await ledger.createDeclaration(
+      { ...nextOf(day2.contract_id, "2", "2026-12-03"), merkle_root: "e".repeat(64) },
+      "cmd-other",
+    );
+    const next = { ...nextOf(day2.contract_id, "3", "2026-12-04"), merkle_root: "d".repeat(64) };
+    await expect(ledger.advanceDeclaration(day2.contract_id, next, "cmd-3")).rejects.toThrow(
+      /already follows 00cid2; command cmd-3 would fork the log/,
+    );
+    expect(fake.submits).toBe(3);
   });
 
   it("refuses to advance past a successor that the new declaration's supersedes chain names", async () => {
@@ -389,8 +397,8 @@ describe("CantonDeclarationLedger history log", () => {
       "socket hang up",
     );
     fake.dedupExpired = true;
-    // The active-set read misses the successor once, so the submit runs and the
-    // ledger rejects it because the head is no longer active.
+    // The pre-check's active-set read misses the successor once. The next read finds it,
+    // so the retry returns that declaration and does not exercise again.
     const realAcs = fake.getActiveContracts.bind(fake);
     let first = true;
     fake.getActiveContracts = async (params) => {
@@ -457,6 +465,37 @@ describe("CantonDeclarationLedger history log", () => {
     };
     const r3Ref = await ledger.advanceDeclaration(day3.contract_id, r3, "cmd-d-r3");
     expect(r3Ref.contract_id).toBe("00cid5");
+  });
+
+  it("refuses an advance the choice would not create, before consuming the head", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    await expect(
+      ledger.advanceDeclaration(
+        head.contract_id,
+        nextOf(head.contract_id, "3", "2026-12-02"),
+        "cmd-size",
+      ),
+    ).rejects.toThrow(/history size/);
+    await expect(
+      ledger.advanceDeclaration(
+        head.contract_id,
+        { ...nextOf(head.contract_id, "2", "2026-12-02"), observers: ["obs::1220"] },
+        "cmd-obs",
+      ),
+    ).rejects.toThrow(/observers/);
+    await expect(
+      ledger.advanceDeclaration(
+        head.contract_id,
+        { ...nextOf(head.contract_id, "2", "2026-12-02"), feed_id: "other-feed" },
+        "cmd-feed",
+      ),
+    ).rejects.toThrow(/feed/);
+    expect(fake.submits).toBe(1);
+    expect((await ledger.activeDeclarations("example-equity")).map((d) => d.contract_id)).toEqual([
+      head.contract_id,
+    ]);
   });
 
   it("refuses a successor that names another previous", async () => {

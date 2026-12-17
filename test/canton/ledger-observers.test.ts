@@ -43,7 +43,7 @@ describe("CantonDeclarationLedger observer changes", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    const observers = ["obs-c::1220", "obs-a::1220", "obs-b::1220"];
+    const observers = ["obs-a::1220", "obs-b::1220", "obs-c::1220"];
     await ledger.changeObservers(head.contract_id, FIRST, observers, "cmd-add");
     const command = fake.commands.at(-1);
     expect(command && "ExerciseCommand" in command && command.ExerciseCommand).toMatchObject({
@@ -52,6 +52,24 @@ describe("CantonDeclarationLedger observer changes", () => {
     });
     const active = await ledger.activeDeclarations("example-equity");
     expect(active[0]?.observers).toEqual(["obs-a::1220", "obs-b::1220", "obs-c::1220"]);
+  });
+
+  it("refuses an observer list the choice would not produce in that order", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    const head = await ledger.createDeclaration(FIRST, "cmd-1");
+    await expect(
+      ledger.changeObservers(
+        head.contract_id,
+        FIRST,
+        ["obs-c::1220", "obs-a::1220", "obs-b::1220"],
+        "cmd-add",
+      ),
+    ).rejects.toThrow(/gives observers in the order obs-a::1220, obs-b::1220, obs-c::1220/);
+    expect(fake.submits).toBe(1);
+    expect((await ledger.activeDeclarations("example-equity")).map((d) => d.contract_id)).toEqual([
+      head.contract_id,
+    ]);
   });
 
   it("refuses a change that both removes and adds observers, or changes none", async () => {

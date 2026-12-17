@@ -465,9 +465,11 @@ export class MemoryLedger implements LedgerClient {
     const from = this.declarations.find((d) => d.ref.contract_id === current && d.active);
     if (!from) throw new InactiveDeclarationError(current);
     assertAdvances(current, from.args, next);
-    ensure(next, this.options.publisher);
+    // create() checks ensure and only then records the successor. Deactivate the head after that
+    // succeeds, so a rejection leaves the head active.
+    const created = this.create(next, commandId);
     from.active = false;
-    return this.reply(this.create(next, commandId));
+    return this.reply(created);
   }
 
   async changeObservers(
@@ -490,9 +492,9 @@ export class MemoryLedger implements LedgerClient {
     const next =
       removed.length > 0 ? before.filter((o) => !removed.includes(o)) : [...before, ...added];
     if (!same(next, observers)) throw new Error(`the change gives observers in the order ${next}`);
-    ensure({ ...from.args, observers: next }, this.options.publisher);
+    const created = this.create({ ...from.args, observers: next }, commandId);
     from.active = false;
-    return this.reply(this.create({ ...from.args, observers: next }, commandId));
+    return this.reply(created);
   }
 
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {
