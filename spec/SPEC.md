@@ -369,7 +369,7 @@ leaves, so a path cannot be replayed for another position.
 ### 5.6 Modes
 
 - **Root mode**: the declaration carries the root only. Items travel
-  off-ledger. This is the default.
+  off-ledger.
 - **Full mode**: the declaration also carries one entry per leaf, in leaf
   order: the salt in hex, a colon, and the hashed bytes as text
   (`<salt>:<canonical item>`; a padding leaf is `<salt>:`). Every observer
