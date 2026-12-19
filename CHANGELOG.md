@@ -15,7 +15,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   `"02"`, `"2.0"` or `"2e0"`). The choice creates the canonical string, so another spelling passed
   the check, consumed the head and then failed to find the successor it had just created.
 - The head check reports a previous declaration that is still active (a feed has one active
-  declaration), also for a fetcher that cannot list active declarations.
+  declaration) when the fetcher cannot list active declarations; a fetcher that can reports it
+  through the fork check, once.
 - SPEC 5.6 names no default mode: root mode no longer says "This is the default." A publisher
   chooses root or full mode; what is valid is unchanged.
 

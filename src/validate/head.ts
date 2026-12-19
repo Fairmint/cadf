@@ -126,7 +126,8 @@ export async function previousCheck(
       `the head's previous declaration ${previous}`,
     );
     // Advance archives the declaration it follows, so a feed has one active declaration, its head.
-    if (lookup.status === "active")
+    // A fetcher that lists active declarations reports this through the fork check instead.
+    if (lookup.status === "active" && !fetcher.listActiveDeclarations)
       problems.push(
         `the head's previous declaration ${previous} is still active; a feed has one active declaration`,
       );
