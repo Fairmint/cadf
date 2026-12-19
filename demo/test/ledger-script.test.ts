@@ -154,7 +154,10 @@ describe("the Canton ledger snippet", () => {
     const { run } = await scenario((_, archived) => archived.delete(PREVIOUS));
     expect(run.code).toBe(1);
     expect(run.stderr).toContain(
-      `history log: active declaration ${PREVIOUS} (log entry 0) is not the head ${HEAD}; a feed has one active declaration`,
+      `history log: the head's previous declaration ${PREVIOUS} is still active; a feed has one active declaration`,
+    );
+    expect(run.stderr).toContain(
+      `active declaration ${PREVIOUS} (log entry 0) is not the head ${HEAD}; a feed has one active declaration`,
     );
   });
 
