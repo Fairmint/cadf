@@ -127,7 +127,7 @@ carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, `YYYY-MM-DD` (required) |
 | `CADF_NETWORK` | `devnet` (default), `testnet`, `mainnet` or `localnet` |
-| `CADF_MODE` | `root` (default) or `full` ([SPEC 6](../spec/SPEC.md#6-declaration-and-anchor)) |
+| `CADF_MODE` | The publication mode, `root` or `full` ([SPEC 6](../spec/SPEC.md#6-declaration-and-anchor)). Unset, the service publishes in `root` mode; that is this service's setting, and the spec names no default mode |
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
 | `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](../README.md#validate-a-feed); neither for an open local ledger |
