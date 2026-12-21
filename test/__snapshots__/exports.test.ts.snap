@@ -87,6 +87,7 @@ exports[`package entries > ./consumer exports its documented names 1`] = `
 
 exports[`package entries > ./core exports its documented names 1`] = `
 [
+  "ALGORITHM_SIZES",
   "CanonicalJsonError",
   "DATE_RE",
   "DECIMAL_RE",
@@ -98,6 +99,7 @@ exports[`package entries > ./core exports its documented names 1`] = `
   "METRIC_KEY_RE",
   "PERIOD_BOUNDARY_RE",
   "PROFILE_NAME_RE",
+  "SIGNATURE_ALGORITHMS",
   "SPEC_VERSION",
   "SUPPRESSION_RE",
   "TIMESTAMP_RE",
@@ -117,6 +119,7 @@ exports[`package entries > ./core exports its documented names 1`] = `
   "hashedText",
   "inclusionPath",
   "isExtensionKey",
+  "isSignatureAlgorithm",
   "itemLeafHash",
   "leafHash",
   "logEntryBytes",
@@ -126,6 +129,10 @@ exports[`package entries > ./core exports its documented names 1`] = `
   "makeItemId",
   "merkleRoot",
   "metricNamespace",
+  "mlDsa65PublicKeyFromSeed",
+  "mlDsa65RawFromSpki",
+  "mlDsa65SeedSigner",
+  "mlDsa65Verify",
   "paddingLeafHash",
   "parseStrictJson",
   "rootFromPath",
@@ -141,6 +148,7 @@ exports[`package entries > ./core exports its documented names 1`] = `
   "verifyItemAnchor",
   "verifyItemSignature",
   "verifyLogInclusion",
+  "verifySignature",
 ]
 `;
 

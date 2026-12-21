@@ -45,6 +45,7 @@ async function fixture(demo: boolean) {
     feedTitle: null,
     feedStart: addDays(today, -3),
     observers: [],
+    signingAlg: "ed25519",
     signingSeed: demo ? null : Uint8Array.from({ length: 32 }, (_, i) => i + 1),
     sweepMinutes: 60,
     settleSeconds: 0,
@@ -195,6 +196,10 @@ describe("serviceConfigFromEnv", () => {
     });
     expect(config.demo).toBe(false);
     expect(config.signingSeed).toHaveLength(32);
+    expect(config.signingAlg).toBe("ed25519");
+    expect(() => serviceConfigFromEnv({ ...base, CADF_SIGNING_ALG: "ml-dsa-87" })).toThrow(
+      /CADF_SIGNING_ALG must be ed25519 or ml-dsa-65/,
+    );
     expect(() =>
       serviceConfigFromEnv({
         ...withLedger,

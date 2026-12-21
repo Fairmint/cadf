@@ -4,6 +4,13 @@
  * only: a party id, a display name, URLs, public keys. The host reads it from
  * its own configuration; nothing here is hardcoded.
  */
+import {
+  ALGORITHM_SIZES,
+  isSignatureAlgorithm,
+  SIGNATURE_ALGORITHMS,
+  type SignatureAlgorithm,
+} from "../core/algorithms.js";
+import { fromBase64 } from "../core/bytes.js";
 import type { Network, PublicationMode, SigningKey } from "../core/types.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
@@ -52,7 +59,16 @@ export interface ServingConfig {
 }
 
 const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const BASE64_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
+
+/** True for canonical padded base64 of a raw public key of `alg`'s size. */
+function isPublicKey(alg: SignatureAlgorithm, value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    return fromBase64(value).length === ALGORITHM_SIZES[alg].publicKey;
+  } catch {
+    return false;
+  }
+}
 
 function checkKey(value: unknown, at: string, problems: string[]): SigningKey | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -66,9 +82,12 @@ function checkKey(value: unknown, at: string, problems: string[]): SigningKey | 
     if (!allowed.has(name)) problems.push(`${at} has unknown member ${name}`);
   }
   if (typeof k.key_id !== "string" || k.key_id.trim() === "") problems.push(`${at}.key_id`);
-  if (k.alg !== "ed25519") problems.push(`${at}.alg must be ed25519`);
-  if (typeof k.public_key !== "string" || !BASE64_KEY_RE.test(k.public_key)) {
-    problems.push(`${at}.public_key must be padded base64 of 32 bytes`);
+  if (!isSignatureAlgorithm(k.alg)) {
+    problems.push(`${at}.alg must be ${SIGNATURE_ALGORITHMS.join(" or ")}`);
+  } else if (!isPublicKey(k.alg, k.public_key)) {
+    problems.push(
+      `${at}.public_key must be padded base64 of ${ALGORITHM_SIZES[k.alg].publicKey} bytes`,
+    );
   }
   if (k.status !== "active" && k.status !== "retired") {
     problems.push(`${at}.status must be active or retired`);

@@ -7,7 +7,7 @@ snapshot is signed by the publisher and committed on Canton as the Merkle root o
 holds every snapshot so far, so one active declaration per feed commits to its whole history.
 
 A **publisher** serves its feed over plain HTTPS. A **consumer** reads it and verifies every item
-without trusting the server: the Ed25519 signature, the item's inclusion in the snapshot root, and
+without trusting the server: the signature (Ed25519 or post-quantum ML-DSA-65), the item's inclusion in the snapshot root, and
 the methodology and release rules it cites. Consumers see aggregates, not the records behind them.
 
 This repository holds the specification, its JSON Schemas and test vectors, the `CadfDeclaration`
@@ -339,7 +339,7 @@ no Node built-in.
 | `@fairmint/cadf/consumer` | Read and verify a feed: `followFeed`, and the parts it is built from (`discover`, `pollFeed`, `verifyItem`, `verifyArchive`, `ItemStore`, `syncFeed`); series helpers, `flowPeriods` and `sumFlow` for flows. Browser-safe |
 | `@fairmint/cadf/sinks` | `csvFileSink` and `jsonlFileSink`: append verified items to a file, skipping ones already written. Their `ItemSink` interface and the row formats are in the consumer. Node.js |
 | `@fairmint/cadf/testing` | `createTestFeed`: an example feed served in memory, for testing a consumer offline. Browser-safe (its optional local server needs Node.js) |
-| `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, the history log's leaves and consistency proofs, Ed25519 item signing, key ids and the document types. Browser-safe |
+| `@fairmint/cadf/core` | RFC 8785 canonical JSON, the salted RFC 6962 Merkle tree, the history log's leaves and consistency proofs, item signing (Ed25519 and ML-DSA-65), key ids and the document types. Browser-safe |
 | `@fairmint/cadf/publisher` | The methodology, the adapter interfaces, the snapshot run (`runSnapshot`, `runThrough`, `runCorrection`), in-memory adapters, and the metric-source kit |
 | `@fairmint/cadf/rules` | The release-rule engine: schedules, lag, rounding, never decrease, holdout, max share, minimum contributors, freeze |
 | `@fairmint/cadf/server` | The public routes (SPEC 9): `createFeedHandler`, the router and each handler, for one or several feeds under one base URL |
@@ -351,7 +351,7 @@ no Node built-in.
 
 On Node.js 22.3 or later, `core` uses the native `node:crypto` for SHA-256 and Ed25519 once it
 passes a known-answer test, and `@noble` otherwise (browsers, FIPS mode). The results are
-byte-identical.
+byte-identical. ML-DSA-65 always runs in `@noble/post-quantum`.
 
 ## Repository
 

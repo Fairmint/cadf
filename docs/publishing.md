@@ -20,7 +20,8 @@ What you bring:
   Store;
 - a **Canton participant** with a party that signs declarations, the `cadf-declaration` package
   vetted ([`daml/README.md`](../daml/README.md)), and a Ledger JSON API v2 the service can reach;
-- a **signing key**: a 32-byte Ed25519 seed, kept in a secrets manager.
+- a **signing key**: a 32-byte seed, kept in a secrets manager, for ML-DSA-65 (post-quantum, for a
+  new feed) or Ed25519.
 
 [`examples/publisher-service`](../examples/publisher-service) has a methodology and a sources
 module to start from.
@@ -131,7 +132,8 @@ carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
 | `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](../README.md#validate-a-feed); neither for an open local ledger |
-| `CADF_SIGNING_SEED` | Ed25519 seed, 64 hex characters (required with a ledger). Do not change it: the service lists only the key of this seed, so a new seed would leave earlier items without a listed key. Rotating a key means a library host that also lists the retired key ([SPEC 7](../spec/SPEC.md#7-signatures)) |
+| `CADF_SIGNING_ALG` | `ed25519` (default) or `ml-dsa-65` ([SPEC 7](../spec/SPEC.md#7-signatures) recommends it for a new feed). Like the seed, do not change it on a live feed |
+| `CADF_SIGNING_SEED` | Seed of the signing key, 64 hex characters (required with a ledger). Do not change it: the service lists only the key of this seed, so a new seed would leave earlier items without a listed key. Rotating a key means a library host that also lists the retired key ([SPEC 7](../spec/SPEC.md#7-signatures)) |
 | `CADF_OBSERVERS` | Observer parties of each declaration, comma-separated; no party twice, never the publisher |
 | `CADF_DISPLAY_NAME`, `CADF_FEED_TITLE` | Names shown in discovery and the Atom feed |
 | `CADF_STATE_DIR` | Where the store and the archive live (default `./cadf-state`) |

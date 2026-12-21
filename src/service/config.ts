@@ -4,6 +4,11 @@
  * a deployment is fixed in one pass.
  */
 import { type Env, LEDGER_ENV } from "../cli-env.js";
+import {
+  isSignatureAlgorithm,
+  SIGNATURE_ALGORITHMS,
+  type SignatureAlgorithm,
+} from "../core/algorithms.js";
 import { DATE_RE, type Network, type PublicationMode } from "../core/types.js";
 import { DEFAULT_SETTLE_SECONDS } from "../server/config.js";
 
@@ -21,6 +26,7 @@ export const SERVICE_ENV = {
   feedTitle: "CADF_FEED_TITLE",
   feedStart: "CADF_FEED_START",
   observers: "CADF_OBSERVERS",
+  signingAlg: "CADF_SIGNING_ALG",
   signingSeed: "CADF_SIGNING_SEED",
   sweepMinutes: "CADF_SWEEP_MINUTES",
   settleSeconds: "CADF_SETTLE_SECONDS",
@@ -47,7 +53,9 @@ export interface ServiceConfig {
   feedTitle: string | null;
   feedStart: string;
   observers: string[];
-  /** 32-byte Ed25519 seed, or null for a demo run (a fresh key each start). */
+  /** The algorithm of the signing key. */
+  signingAlg: SignatureAlgorithm;
+  /** 32-byte seed of the signing key, or null for a demo run (a fresh key each start). */
   signingSeed: Uint8Array | null;
   sweepMinutes: number;
   /** Feed pages list a snapshot only this long after its publish step (`ServingConfig.settleSeconds`). */
@@ -106,9 +114,12 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
   const publisherParty = text(SERVICE_ENV.publisherParty) ?? null;
   if (!demo && publisherParty === null) problems.push(`${SERVICE_ENV.publisherParty} is required`);
 
+  const signingAlg = text(SERVICE_ENV.signingAlg) ?? "ed25519";
+  if (!isSignatureAlgorithm(signingAlg))
+    problems.push(`${SERVICE_ENV.signingAlg} must be ${SIGNATURE_ALGORITHMS.join(" or ")}`);
   const seedText = text(SERVICE_ENV.signingSeed);
   if (seedText !== undefined && !HEX_SEED.test(seedText))
-    problems.push(`${SERVICE_ENV.signingSeed} must be 64 hex characters (a 32-byte Ed25519 seed)`);
+    problems.push(`${SERVICE_ENV.signingSeed} must be 64 hex characters (a 32-byte seed)`);
   if (seedText === undefined && !demo)
     problems.push(
       `${SERVICE_ENV.signingSeed} is required: a new key at each start would break the feed`,
@@ -139,6 +150,7 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
     feedTitle: text(SERVICE_ENV.feedTitle) ?? null,
     feedStart,
     observers,
+    signingAlg: isSignatureAlgorithm(signingAlg) ? signingAlg : "ed25519",
     signingSeed: seedText === undefined ? null : Uint8Array.from(Buffer.from(seedText, "hex")),
     sweepMinutes,
     settleSeconds,

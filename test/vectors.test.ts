@@ -2,7 +2,7 @@
  * Recomputes every published test vector. The Merkle and leaf checks use an
  * independent implementation written from SPEC.md, not the library.
  */
-import { createHash, createPrivateKey, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { flowPeriods, sumFlow } from "../src/consumer/series.js";
@@ -13,7 +13,11 @@ import {
   hashedForm,
   type LogEntry,
   logEntryBytes,
+  mlDsa65RawFromSpki,
   parseStrictJson,
+  type SigningKey,
+  signingInput,
+  toBase64,
   verifyConsistency,
   verifyItemAnchor,
   verifyItemSignature,
@@ -25,6 +29,7 @@ import {
   correctionPeriodErrors,
   flowSeriesProblems,
   itemPeriodErrors,
+  itemSignatureErrors,
   methodologyDocumentErrors,
   type SeriesFinding,
   type SeriesSnapshot,
@@ -209,6 +214,79 @@ describe("correction vector", () => {
     expect(verifyItemSignature(item, Buffer.from(v.key.public_key, "base64"))).toBe(true);
     expect(validateDocument("servedItem", item)).toEqual([]);
   });
+});
+
+/** Whether this Node.js signs with ML-DSA itself (24.6+); Node 22 reads such a key but cannot sign with it. */
+const nodeHasMlDsa = (() => {
+  try {
+    const key = mlDsaPkcs8("00".repeat(32));
+    sign(null, Buffer.of(0), createPrivateKey({ key, format: "der", type: "pkcs8" }));
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/** RFC 9881's seed-only PKCS #8 private key. */
+function mlDsaPkcs8(seedHex: string): Buffer {
+  return Buffer.from(`3034020100300b060960864801650304031204228020${seedHex}`, "hex");
+}
+
+describe("ML-DSA-65 vector", () => {
+  const v = read("vectors/ml-dsa-65.json");
+  const item: CadfItem = v.served_item.item;
+  const verifies = (over: { signature?: unknown; public_key?: string }) => {
+    const signature = (over.signature ?? item.signature) as NonNullable<CadfItem["signature"]>;
+    const key: SigningKey = {
+      key_id: v.key.key_id,
+      alg: "ml-dsa-65",
+      public_key: over.public_key ?? v.key.public_key,
+      status: "active",
+      valid_from: "2026-11-01T00:00:00Z",
+      valid_until: null,
+    };
+    return itemSignatureErrors({ ...item, signature }, new Map([[key.key_id, key]]));
+  };
+
+  it("differs from the Ed25519 vector only in the signature", () => {
+    const ed: CadfItem = read("vectors/snapshot.json").served_items[0].item;
+    expect({ ...item, signature: null }).toEqual({ ...ed, signature: null });
+    expect(v.served_item.signing_input_sha256).toBe(h(signingInput(ed)));
+    expect(validateDocument("servedItem", item)).toEqual([]);
+    expect(verifyItemAnchor(item, v.root).ok).toBe(true);
+  });
+
+  it("verifies, and names its key as SPEC 7 derives it", () => {
+    expect(verifies({})).toEqual([]);
+    const raw = Buffer.from(v.key.public_key, "base64");
+    expect(raw).toHaveLength(1952);
+    expect(v.key.key_id).toBe(`${item.feed_id}-ml-dsa-65-${h(raw).slice(0, 16)}`);
+  });
+
+  it.skipIf(!nodeHasMlDsa)("agrees with OpenSSL on the key and the signature", () => {
+    const priv = createPrivateKey({
+      key: mlDsaPkcs8(v.key.seed_hex),
+      format: "der",
+      type: "pkcs8",
+    });
+    const pub = createPublicKey(priv);
+    const spki = new Uint8Array(pub.export({ format: "der", type: "spki" }));
+    expect(toBase64(mlDsa65RawFromSpki(spki))).toBe(v.key.public_key);
+    const sig = Buffer.from(item.signature?.sig ?? "", "base64");
+    expect(verify(null, signingInput(item), pub, sig)).toBe(true);
+    const fromOpenSsl = sign(null, signingInput(item), priv).toString("base64");
+    expect(verifies({ signature: { ...item.signature, sig: fromOpenSsl } })).toEqual([]);
+  });
+
+  for (const c of v.reject) {
+    it(`rejects: ${c.name}`, () => {
+      expect(verifies(c)).not.toEqual([]);
+      if (c.signature) {
+        const raw = Buffer.from(v.key.public_key, "base64");
+        expect(verifyItemSignature({ ...item, signature: c.signature }, raw)).toBe(false);
+      }
+    });
+  }
 });
 
 describe("log vectors", () => {

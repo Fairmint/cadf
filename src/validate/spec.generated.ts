@@ -407,12 +407,33 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             $ref: "#/$defs/nonEmpty",
           },
           alg: {
-            const: "ed25519",
+            enum: ["ed25519", "ml-dsa-65"],
           },
           sig: {
             type: "string",
-            pattern: "^[A-Za-z0-9+/]{86}==$",
-            description: "Standard padded base64 of the 64-byte Ed25519 signature.",
+            description:
+              "Standard padded base64 of the raw signature: 64 bytes for ed25519, 3309 bytes for ml-dsa-65 (SPEC.md section 7).",
+          },
+        },
+        if: {
+          properties: {
+            alg: {
+              const: "ed25519",
+            },
+          },
+        },
+        then: {
+          properties: {
+            sig: {
+              pattern: "^[A-Za-z0-9+/]{86}==$",
+            },
+          },
+        },
+        else: {
+          properties: {
+            sig: {
+              pattern: "^[A-Za-z0-9+/]{4412}$",
+            },
           },
         },
       },
@@ -425,12 +446,12 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             $ref: "#/$defs/nonEmpty",
           },
           alg: {
-            const: "ed25519",
+            enum: ["ed25519", "ml-dsa-65"],
           },
           public_key: {
             type: "string",
-            pattern: "^[A-Za-z0-9+/]{43}=$",
-            description: "Standard padded base64 of the 32-byte raw Ed25519 public key.",
+            description:
+              "Standard padded base64 of the raw public key: 32 bytes for ed25519, 1952 bytes for ml-dsa-65 (SPEC.md section 7).",
           },
           status: {
             enum: ["active", "retired"],
@@ -447,6 +468,27 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                 type: "null",
               },
             ],
+          },
+        },
+        if: {
+          properties: {
+            alg: {
+              const: "ed25519",
+            },
+          },
+        },
+        then: {
+          properties: {
+            public_key: {
+              pattern: "^[A-Za-z0-9+/]{43}=$",
+            },
+          },
+        },
+        else: {
+          properties: {
+            public_key: {
+              pattern: "^[A-Za-z0-9+/]{2603}=$",
+            },
           },
         },
       },
