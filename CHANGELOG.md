@@ -11,6 +11,26 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.14.0
+
+- Adds ML-DSA-65 (FIPS 204, post-quantum) as a second signature algorithm beside Ed25519: `alg` is
+  `ed25519` or `ml-dsa-65` on item signatures and published keys (SPEC 7, new vector
+  `vectors/ml-dsa-65.json`). Items signed with Ed25519, the leaf hash and the declaration contract
+  are unchanged, and `spec_version` stays `0.3`.
+- A signature whose `alg` is not its published key's fails.
+- `core` exports `mlDsa65SeedSigner`, `mlDsa65PublicKeyFromSeed`, `mlDsa65Verify`,
+  `mlDsa65RawFromSpki`, `verifySignature`, `SIGNATURE_ALGORITHMS`, `SignatureAlgorithm`,
+  `isSignatureAlgorithm` and `ALGORITHM_SIZES`. `signingKeyIdFor` and `activeKeyFor` take the
+  algorithm as an optional last argument (default `ed25519`) and refuse a key of another size.
+- The publisher service reads `CADF_SIGNING_ALG`, and `createTestFeed` takes `signingAlg`.
+- New dependency `@noble/post-quantum` 0.8.0; `@noble/curves` and `@noble/hashes` move to 2.5.0.
+
+Migrating: a reader on 0.13 or earlier refuses a discovery document that lists an `ml-dsa-65` key.
+Discovery lists the keys of every feed under its base URL, so upgrade the readers of all of them,
+Ed25519 feeds included, before the first one publishes such a key. In code, `Signer.alg`,
+`SigningKey.alg` and `ItemSignature.alg` widen to `SignatureAlgorithm`, and an `ActiveKey` built by
+hand needs `alg`.
+
 ## 0.13.0
 
 - Pins cadf-declaration 0.6.0 (`b5cf3630…`), which replaces 0.5.0 and is not a smart contract

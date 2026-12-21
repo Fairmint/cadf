@@ -2,6 +2,7 @@
  * Wire types of CADF 0.x documents (SPEC.md). Property names are the JSON
  * member names. No member is a JSON number: quantities are decimal strings.
  */
+import type { SignatureAlgorithm } from "./algorithms.js";
 import type { PathStep } from "./merkle.js";
 
 export const SPEC_VERSION = "0.3";
@@ -126,8 +127,8 @@ export interface Source {
 
 export interface ItemSignature {
   key_id: string;
-  alg: "ed25519";
-  /** Standard padded base64 of the 64-byte Ed25519 signature. */
+  alg: SignatureAlgorithm;
+  /** Standard padded base64 of the raw signature: 64 bytes for `ed25519`, 3309 for `ml-dsa-65`. */
   sig: string;
 }
 
@@ -186,8 +187,8 @@ export interface FeedDocument {
 
 export interface SigningKey {
   key_id: string;
-  alg: "ed25519";
-  /** Standard padded base64 of the 32-byte raw Ed25519 public key. */
+  alg: SignatureAlgorithm;
+  /** Standard padded base64 of the raw public key: 32 bytes for `ed25519`, 1952 for `ml-dsa-65`. */
   public_key: string;
   status: "active" | "retired";
   valid_from: string;

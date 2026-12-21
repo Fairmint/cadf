@@ -69,7 +69,7 @@ FEED_URL=$(${pick} discovery.json)
 #    next time, and an idle poll is one 304 Not Modified.
 curl -s "$FEED_URL?since=start" | jq '{ next, has_more, items: [.items[] | { item_id, metric, value, unit, as_of }] }'
 
-# 3. Verify every item before you use it: its Ed25519 signature under a discovery key,
+# 3. Verify every item before you use it: its signature under a discovery key,
 #    its inclusion in the anchored Merkle root, its methodology hash and its archived
 #    snapshot. The steps are in spec/VERIFY.md; the cadf CLI runs every one of them:
 npx @fairmint/cadf validate "$BASE_URL"${feed} --since start`;

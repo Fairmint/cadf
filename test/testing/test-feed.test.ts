@@ -42,6 +42,14 @@ describe("createTestFeed", () => {
     expect(followed.latest().every((i) => i.as_of.startsWith("2027-01-02"))).toBe(true);
   });
 
+  it("signs with ML-DSA-65 on request, and the consumer verifies it the same way", async () => {
+    const feed = await testFeed({ days: 1, signingAlg: "ml-dsa-65" });
+    const { items } = await followFeed(feed.baseUrl, { fetch: feed.fetch }).sync();
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.filter((i) => !i.ok).map((i) => i.problems)).toEqual([]);
+    expect(feed.items().every((i) => i.signature?.alg === "ml-dsa-65")).toBe(true);
+  });
+
   it("publishes the next day on request", async () => {
     const feed = await testFeed({ days: 1 });
     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });

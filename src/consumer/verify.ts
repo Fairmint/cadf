@@ -133,7 +133,7 @@ export interface ItemVerification {
     readonly schema: Check;
     /** Id grammar and, for a correction, `replaces` (step 2, SPEC 8). */
     readonly id: Check;
-    /** Ed25519 under the discovery key named by `key_id`, valid at the anchor's record time (step 6). */
+    /** By the key's `alg`, under the discovery key named by `key_id`, valid at the anchor's record time (step 6). */
     readonly signature: Check;
     /** Leaf recomputed and folded up the RFC 6962 path to `evidence.anchor.merkle_root` (steps 3 to 5). */
     readonly inclusion: Check;

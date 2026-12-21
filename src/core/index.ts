@@ -1,9 +1,15 @@
 /**
  * `@fairmint/cadf/core`: the item format and its cryptography, shared by
  * publishers and verifiers: types, canonical JSON (RFC 8785), item ids,
- * hashing, the Merkle tree, the history log, and Ed25519 signing and verification. Runs in a
- * browser: no Node.js built-in.
+ * hashing, the Merkle tree, the history log, and item signing and
+ * verification (Ed25519 and ML-DSA-65). Runs in a browser: no Node.js built-in.
  */
+export {
+  ALGORITHM_SIZES,
+  isSignatureAlgorithm,
+  SIGNATURE_ALGORITHMS,
+  type SignatureAlgorithm,
+} from "./algorithms.js";
 export { fromBase64, HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "./bytes.js";
 export {
   type CadfJson,
@@ -33,7 +39,7 @@ export {
   verifyItemAnchor,
   verifyItemSignature,
 } from "./item.js";
-export { ed25519RawFromSpki, signingKeyIdFor } from "./keys.js";
+export { ed25519RawFromSpki, mlDsa65RawFromSpki, signingKeyIdFor } from "./keys.js";
 export {
   consistencyProof,
   type LogEntry,
@@ -58,7 +64,11 @@ export {
   ed25519PublicKeyFromSeed,
   ed25519SeedSigner,
   ed25519Verify,
+  mlDsa65PublicKeyFromSeed,
+  mlDsa65SeedSigner,
+  mlDsa65Verify,
   type Signer,
+  verifySignature,
 } from "./signing.js";
 export {
   type Aggregation,

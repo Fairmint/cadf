@@ -76,7 +76,7 @@ An item as served:
 | `evidence` | yes | `methodology` (URL), `methodology_sha256`, optional ledger coordinates (`record_time`, `migration_id` as a decimal string, `update_id`, `package_ids`), and `anchor` (section 6) |
 | `source` | no | `provider` and `license` when the publisher is not the origin of the data |
 | `replaces` | no | On a correction, the `item_id` it corrects (section 8) |
-| `signature` | yes | `key_id`, `alg` (`ed25519`), `sig` (section 7) |
+| `signature` | yes | `key_id`, `alg` (`ed25519` or `ml-dsa-65`), `sig` (section 7) |
 
 Unknown members make an item invalid in 0.x. The JSON Schema is
 [`schema/item.schema.json`](schema/item.schema.json); `$defs/served` is the
@@ -574,46 +574,66 @@ The anchor is:
 
 ## 7. Signatures
 
-Every served item carries a detached Ed25519 (RFC 8032) signature:
+Every served item carries a detached signature by one key:
 
 ```text
 signing_input = ASCII("cadf-item-signature-v0") || 0x00 || canonical_json(item without "signature")
-signature     = { "key_id": <id>, "alg": "ed25519", "sig": base64(Ed25519(key, signing_input)) }
+signature     = { "key_id": <id>, "alg": <alg>, "sig": base64(sign(key, signing_input)) }
 ```
 
 The signature covers the completed item, anchor included, so signing
 happens after the declaration exists. The leaf excludes both. The ASCII
 prefix separates CADF item signatures from any other use of the key.
 
-Public keys are 32-byte raw Ed25519 keys, published in the discovery
-document and at `/keys/<key_id>` for the life of the feed, retired keys
-included. The signer only needs a `sign(bytes) -> bytes` operation, so a key
-service such as a KMS can hold the private key.
+**Algorithms.** This version defines two. Keys and signatures are raw
+bytes, in the encoding of the algorithm's own standard:
+
+| `alg` | Algorithm | Public key | Signature |
+| --- | --- | --- | --- |
+| `ed25519` | Ed25519 (RFC 8032) | 32 bytes | 64 bytes |
+| `ml-dsa-65` | ML-DSA-65 (FIPS 204), post-quantum | 1952 bytes | 3309 bytes |
+
+`ml-dsa-65` is pure ML-DSA (FIPS 204 algorithms 2 and 3) with an empty
+context string, never the pre-hash variant HashML-DSA. A publisher SHOULD
+sign hedged, the FIPS 204 default; a verifier accepts hedged and
+deterministic signatures alike. Signing an item twice therefore gives two
+different signatures, and readers compare copies of an item with their
+signatures, so a publisher MUST sign each item once, store the signed item
+and serve that copy everywhere.
+
+A verifier MUST implement both algorithms. It MUST fail an item whose
+`alg` it does not implement, rather than skip its signature, and one whose
+`signature.alg` is not the `alg` of the key that `key_id` names. A new feed
+SHOULD sign with `ml-dsa-65`: a verifier trusts a retired key for as long as
+the feed serves its items, so the signature has to outlast the day's
+cryptography.
+
+Public keys are published in the discovery document and at
+`/keys/<key_id>` for the life of the feed, retired keys included. The signer
+only needs a `sign(bytes) -> bytes` operation, so a key service such as a
+KMS can hold the private key.
 
 Key ids are opaque to verifiers, which look a key up by its exact id. A
 publisher SHOULD derive the id from the key itself:
 
 ```text
-key_id = feed_id || "-ed25519-" || lowercase_hex(SHA-256(public_key))[0:16]
+key_id = feed_id || "-" || alg || "-" || lowercase_hex(SHA-256(public_key))[0:16]
 ```
 
-where `public_key` is the raw 32-byte key. For example, feed id
-`example-equity` and the all-zero 32-byte key (32 bytes of `0x00`) give
+where `public_key` is the raw key. For example, feed id `example-equity` and
+the all-zero 32-byte Ed25519 key (32 bytes of `0x00`) give
 `example-equity-ed25519-66687aadf862bd77`. Such an id is public, changes
 whenever the key rotates, and says nothing about where the private key is
 held. The reference library implements it as `signingKeyIdFor`.
 
-**Algorithms.** `ed25519` is the only algorithm this version defines. Every
-signature and every published key names its algorithm (`alg`), and a
-declaration names its key by id only (`signingKeyId`), so a later version
-can add another algorithm, such as the post-quantum ML-DSA (FIPS 204),
-without changing the declaration contract or the leaf hash. Adding one
-defines its `alg` value, its key and signature encodings and its key id
-form (`<feed_id>-<alg>-<hash prefix>`). A publisher moves to it by key
+**Changing algorithm.** A publisher moves to another algorithm by key
 rotation: it publishes a key of the new algorithm, signs new items with it
-and retires the old key, whose earlier signatures keep verifying. A verifier
-fails an item whose `alg` it does not implement rather than skipping its
-signature.
+and retires the old key, whose earlier signatures keep verifying. A
+declaration names its key by id only (`signingKeyId`), so neither the
+declaration contract nor the leaf hash changes, and a later version can add
+an algorithm the same way. What protects the items an old key signed, once
+its algorithm is broken, is the anchor and not the signature: each is
+committed by a declaration, and through the log by the head (section 5.7).
 
 ## 8. Corrections
 
@@ -1016,7 +1036,8 @@ access to the publisher's records recomputes a value.
 [`../vectors/`](../vectors/) holds canonical JSON cases, Merkle trees of 0
 to 9 leaves with every inclusion path, a padded root-mode snapshot with
 signed items under a published test key, points and a held flow among them
-(and non-canonical base64 encodings of its signature and key, to reject), a
+(and non-canonical base64 encodings of its signature and key, to reject), one
+of those items signed with ML-DSA-65 (with signatures and a key to reject), a
 correction, history logs (entry bytes and leaves, the root and every
 inclusion path at each size, every consistency proof between sizes, and logs
 and proofs to reject), and flow checks: methodology entries, items and series

@@ -89,25 +89,37 @@ describe("configured keys", () => {
       "EXAMPLE_KEYS must be a JSON array",
     ]);
     const { keys, problems } = parseSigningKeys(
-      JSON.stringify([{}, { ...key, extra: 1 }, { ...key, valid_until: "soon" }, key]),
+      JSON.stringify([
+        {},
+        { ...key, extra: 1 },
+        { ...key, valid_until: "soon" },
+        key,
+        { ...key, alg: "ml-dsa-65" },
+        { ...key, public_key: "AAAA" },
+      ]),
       "EXAMPLE_KEYS",
     );
     expect(keys).toEqual([key]);
     expect(problems).toEqual([
       "EXAMPLE_KEYS[0].key_id",
-      "EXAMPLE_KEYS[0].alg must be ed25519",
-      "EXAMPLE_KEYS[0].public_key must be padded base64 of 32 bytes",
+      "EXAMPLE_KEYS[0].alg must be ed25519 or ml-dsa-65",
       "EXAMPLE_KEYS[0].status must be active or retired",
       "EXAMPLE_KEYS[0].valid_from must be an RFC 3339 UTC time",
       "EXAMPLE_KEYS[0].valid_until must be an RFC 3339 UTC time or null",
       "EXAMPLE_KEYS[1] has unknown member extra",
       "EXAMPLE_KEYS[2].valid_until must be an RFC 3339 UTC time or null",
+      "EXAMPLE_KEYS[4].public_key must be padded base64 of 1952 bytes",
+      "EXAMPLE_KEYS[5].public_key must be padded base64 of 32 bytes",
     ]);
     expect(parseSigningKeys("[1]", "K").problems).toEqual(["K[0] is not an object"]);
   });
 
   it("list the active key after the configured ones unless configuration names it", () => {
-    const active = { keyId: "example-equity-ed25519-ffffffffffffffff", publicKey: key.public_key };
+    const active = {
+      keyId: "example-equity-ed25519-ffffffffffffffff",
+      alg: "ed25519" as const,
+      publicKey: key.public_key,
+    };
     const listed = signingKeys({
       config: { configuredKeys: [{ ...key, status: "retired" as const, alg: "ed25519" as const }] },
       active,
