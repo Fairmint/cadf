@@ -25,8 +25,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - The publisher service reads `CADF_SIGNING_ALG`, and `createTestFeed` takes `signingAlg`.
 - New dependency `@noble/post-quantum` 0.8.0; `@noble/curves` and `@noble/hashes` move to 2.5.0.
 
-Migrating: a reader on 0.13 or earlier refuses the discovery document of a feed that publishes an
-`ml-dsa-65` key, so upgrade readers before a feed they follow rotates to one. In code, `Signer.alg`,
+Migrating: a reader on 0.13 or earlier refuses a discovery document that lists an `ml-dsa-65` key.
+Discovery lists the keys of every feed under its base URL, so upgrade the readers of all of them,
+Ed25519 feeds included, before the first one publishes such a key. In code, `Signer.alg`,
 `SigningKey.alg` and `ItemSignature.alg` widen to `SignatureAlgorithm`, and an `ActiveKey` built by
 hand needs `alg`.
 

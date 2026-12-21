@@ -81,15 +81,17 @@ describe("rotation from Ed25519 to ML-DSA-65", () => {
   });
 
   it("fails the new items when their key is published under the wrong algorithm", async () => {
-    const { context, active } = await rotatedFeed();
+    const { context, retired, active } = await rotatedFeed();
+    // A well-formed Ed25519 key under the new key's id, so discovery itself is valid.
+    const wrong = { keyId: active.keyId, alg: "ed25519" as const, publicKey: retired.public_key };
     const report = await validateFeed({
       baseUrl: BASE_URL,
-      http: httpClient(() => ({
-        ...context,
-        activeKey: async () => ({ ...active, alg: "ed25519" as const }),
-      })),
+      http: httpClient(() => ({ ...context, activeKey: async () => wrong })),
       since: "start",
     });
     expect(report.ok).toBe(false);
+    expect(formatReport(report)).toContain(
+      `signature alg ml-dsa-65 is not key ${active.keyId}'s alg ed25519`,
+    );
   });
 });

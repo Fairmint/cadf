@@ -14,6 +14,7 @@ import {
   type LogEntry,
   logEntryBytes,
   mlDsa65RawFromSpki,
+  mlDsa65SeedSigner,
   parseStrictJson,
   type SigningKey,
   signingInput,
@@ -261,6 +262,13 @@ describe("ML-DSA-65 vector", () => {
     const raw = Buffer.from(v.key.public_key, "base64");
     expect(raw).toHaveLength(1952);
     expect(v.key.key_id).toBe(`${item.feed_id}-ml-dsa-65-${h(raw).slice(0, 16)}`);
+  });
+
+  it("is reproduced from its seed, signing deterministically", async () => {
+    const seed = Buffer.from(v.key.seed_hex, "hex");
+    const signer = mlDsa65SeedSigner(v.key.key_id, seed, { deterministic: true });
+    expect(toBase64(await signer.publicKey())).toBe(v.key.public_key);
+    expect(toBase64(await signer.sign(signingInput(item)))).toBe(item.signature?.sig);
   });
 
   it.skipIf(!nodeHasMlDsa)("agrees with OpenSSL on the key and the signature", () => {
