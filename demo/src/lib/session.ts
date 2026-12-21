@@ -639,7 +639,7 @@ function verifyStep(log: SyncLog): StepResult {
             `Re-checked ${plural(rechecked, "held copy", "held copies")} that did not pass before (ItemStore.pending()): one that failed only because a fetch failed passes now.`,
           ]
         : []),
-      "Signature: Ed25519 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
+      "Signature: Ed25519 or ML-DSA-65 under the discovery key named by key_id, valid at the anchor's record time. Inclusion: the leaf folded up its RFC 6962 path to the anchor's Merkle root. Methodology: fetched once from the URL the item cites, hashed (RFC 8785), and it lists the metric.",
       ...failures,
     ],
   };

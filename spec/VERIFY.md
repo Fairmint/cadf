@@ -204,12 +204,15 @@ const root = node.toString("hex");
 const rootOk = root === anchor.merkle_root && (!expectedRoot || root === expectedRoot);
 
 // Signature over the item without "signature".
-const spkiPrefix = {
-  ed25519: "302a300506032b6570032100",
-  "ml-dsa-65": "308207b2300b0609608648016503040312038207a100",
+const algorithm = {
+  ed25519: { keyBytes: 32, spkiPrefix: "302a300506032b6570032100" },
+  "ml-dsa-65": { keyBytes: 1952, spkiPrefix: "308207b2300b0609608648016503040312038207a100" },
 }[signature.alg];
-if (!spkiPrefix) throw new Error(`unknown algorithm: ${signature.alg}`);
-const spki = Buffer.concat([Buffer.from(spkiPrefix, "hex"), base64(publicKeyB64)]);
+if (!algorithm) throw new Error(`unknown algorithm: ${signature.alg}`);
+const publicKey = base64(publicKeyB64);
+// The two key sizes differ, so this also refuses an item whose alg is not its key's.
+if (publicKey.length !== algorithm.keyBytes) throw new Error(`not an ${signature.alg} key`);
+const spki = Buffer.concat([Buffer.from(algorithm.spkiPrefix, "hex"), publicKey]);
 const signed = Buffer.concat([
   Buffer.from("cadf-item-signature-v0", "ascii"),
   Buffer.from([0]),

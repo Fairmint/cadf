@@ -595,10 +595,11 @@ bytes, in the encoding of the algorithm's own standard:
 
 `ml-dsa-65` is pure ML-DSA (FIPS 204 algorithms 2 and 3) with an empty
 context string, never the pre-hash variant HashML-DSA. A publisher SHOULD
-sign hedged, the FIPS 204 default, so signing an item twice gives two
-different signatures and both verify: nothing identifies an item by its
-signature bytes. A verifier accepts hedged and deterministic signatures
-alike.
+sign hedged, the FIPS 204 default; a verifier accepts hedged and
+deterministic signatures alike. Signing an item twice therefore gives two
+different signatures, and readers compare copies of an item with their
+signatures, so a publisher MUST sign each item once, store the signed item
+and serve that copy everywhere.
 
 A verifier MUST implement both algorithms. It MUST fail an item whose
 `alg` it does not implement, rather than skip its signature, and one whose

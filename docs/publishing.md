@@ -50,6 +50,7 @@ export CADF_LEDGER_JSON_API_URL=https://participant.example.com/api/json-api
 export CADF_PUBLISHER_PARTY='example-publisher::1220...'
 export CADF_LEDGER_OAUTH_TOKEN_URL=... CADF_LEDGER_OAUTH_CLIENT_ID=... CADF_LEDGER_OAUTH_CLIENT_SECRET=...
 export CADF_SIGNING_SEED=$(openssl rand -hex 32)   # generate once, then keep it secret
+export CADF_SIGNING_ALG=ml-dsa-65                  # post-quantum; fixed once the feed is live
 export CADF_STATE_DIR=/var/lib/cadf               # the store and the archive; back it up
 cadf serve
 ```

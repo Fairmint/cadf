@@ -89,6 +89,16 @@ describe("startService", () => {
     expect((await fetch(`${config.baseUrl}/healthz`)).status).toBe(200);
   });
 
+  it("signs with ML-DSA-65 when CADF_SIGNING_ALG selects it", async () => {
+    const config = { ...(await fixture(true)), signingAlg: "ml-dsa-65" as const };
+    const service = await startService(config, { env: {}, log: quiet, autoSweep: false });
+    running.push(service);
+    await service.sweep();
+    const { verified, total, feed } = await syncedValues(config.baseUrl);
+    expect([verified, total]).toEqual([6, 6]);
+    expect(new Set(feed.items().map((i) => i.signature?.alg))).toEqual(new Set(["ml-dsa-65"]));
+  });
+
   it("keeps its state across a restart and publishes nothing twice", async () => {
     const config = await fixture(false);
     // The ledger is injected: a real one is Canton, which the process keeps on its own.
@@ -197,6 +207,9 @@ describe("serviceConfigFromEnv", () => {
     expect(config.demo).toBe(false);
     expect(config.signingSeed).toHaveLength(32);
     expect(config.signingAlg).toBe("ed25519");
+    expect(serviceConfigFromEnv({ ...base, CADF_SIGNING_ALG: "ml-dsa-65" }).signingAlg).toBe(
+      "ml-dsa-65",
+    );
     expect(() => serviceConfigFromEnv({ ...base, CADF_SIGNING_ALG: "ml-dsa-87" })).toThrow(
       /CADF_SIGNING_ALG must be ed25519 or ml-dsa-65/,
     );
