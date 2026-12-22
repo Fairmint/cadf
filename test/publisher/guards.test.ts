@@ -244,6 +244,34 @@ describe("a store restored from an old copy", () => {
     expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
   });
 
+  it.each([
+    ["kept", ["obs-a"]],
+    ["set back", []],
+  ])("finds its head after a lost observer change beside such a declaration, observers %s", async (_how, observers) => {
+    const env = setup();
+    await runSnapshot(env.ctx, day(0));
+    const args = must(env.ledger.declarations[0]).args;
+    const history = { size: "9", root: args.history.root, previous: "00another" };
+    await env.ledger.createDeclaration({ ...args, history }, "by-hand");
+    env.ctx.config.observers = ["obs-a"];
+    env.ledger.loseNextReply = true;
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
+    env.ctx.config.observers = observers;
+    expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
+    // The next day too, whose compute step checks the store again.
+    expect((await runSnapshot(env.ctx, day(2))).status).toBe("published");
+  });
+
+  it("names the declaration that is ahead", async () => {
+    const env = setup();
+    await runSnapshot(env.ctx, day(0));
+    const backup = env.store.export();
+    await runSnapshot(env.ctx, day(1));
+    env.store.restore(backup);
+    const error = await failure(runSnapshot(env.ctx, day(1)));
+    expect(error.message).toContain(must(env.ledger.active()[0]).ref.contract_id);
+  });
+
   it("computes and decides a day while the ledger is down, and reserves no entry", async () => {
     const env = setup();
     const inner = env.ledger;

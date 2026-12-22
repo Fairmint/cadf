@@ -700,8 +700,10 @@ export interface LedgerClient {
   /** Archives a declaration. A declaration that is no longer active is left as it is. */
   archiveDeclaration(contractId: string, commandId: string): Promise<void>;
   /**
-   * Every active declaration of the feed. Before a new day is computed it also
-   * tells the publisher whether the store is behind the ledger.
+   * Every active declaration of the feed, now: not from a copy that lags
+   * behind the ledger. Before a new day is computed it also tells the
+   * publisher whether the store is behind the ledger, and before a snapshot is
+   * planned whether an observer change whose reply was lost replaced the head.
    */
   activeDeclarations(feedId: string): Promise<ActiveDeclaration[]>;
   /**

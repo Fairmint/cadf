@@ -17,10 +17,16 @@ import {
   SnapshotWarning,
   StoreBehindLedgerError,
 } from "./errors.js";
-import { newestDeclaration } from "./log.js";
+import { holdsEntry, newestDeclaration } from "./log.js";
 import { archiveMethodologyKey } from "./methodology.js";
 import type { PublisherContext } from "./run.js";
-import type { ArchiveWriter, Methodology, SnapshotKey, SnapshotState } from "./types.js";
+import type {
+  ActiveDeclaration,
+  ArchiveWriter,
+  Methodology,
+  SnapshotKey,
+  SnapshotState,
+} from "./types.js";
 
 /** Throws `RunStoppedError` once the run's signal is aborted. */
 export function assertRunning(ctx: Pick<PublisherContext, "signal">, before: string): void {
@@ -96,22 +102,32 @@ export async function archiveMethodology(ctx: PublisherContext): Promise<void> {
  * An entry reserved whose anchor reply was lost is in the store already, so
  * that legitimate case is not "ahead". Nor is a declaration outside this log
  * (made by hand, or under a retired release) while the store's own head is
- * still active: the log has not moved past what the store knows.
+ * still active: the log has not moved past what the store knows. The head
+ * counts as active under other observers too: an observer change whose reply
+ * was lost left a copy the store does not know yet, and the next plan records
+ * it (`changeObservers` in log.ts).
  */
 export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string): Promise<void> {
   const { ledger, store } = ctx.adapters;
   // A host's partial client: nothing to compare with.
   if (typeof ledger.activeDeclarations !== "function") return;
   const active = await ledger.activeDeclarations(feedId);
-  const onLedger = Math.max(0, ...active.map((d) => Number(d.history?.size ?? 0)));
-  if (!(onLedger > 0)) return;
+  const sizeOf = (d: ActiveDeclaration) => Number(d.history?.size ?? 0);
+  const longest = active.reduce<ActiveDeclaration | null>(
+    (a, b) => (sizeOf(b) > (a ? sizeOf(a) : 0) ? b : a),
+    null,
+  );
+  if (longest === null) return;
+  const onLedger = sizeOf(longest);
   const log = await store.loadLog(feedId);
   if (onLedger <= log.length) return;
   const anchored = log.filter((r) => r.contract_id !== null).at(-1);
-  const head = anchored ? newestDeclaration(anchored) : null;
-  if (head !== null && active.some((d) => d.contract_id === head)) return;
+  if (anchored) {
+    const head = newestDeclaration(anchored);
+    if (active.some((d) => d.contract_id === head || holdsEntry(d, anchored))) return;
+  }
   throw new StoreBehindLedgerError(
-    `the ledger is ahead of the store: ${feedId}'s active declaration commits to ${onLedger} log entries and the store holds ${log.length}, so the store is ${log.length === 0 ? "empty" : "an old copy"}. Restore the newest copy; if there is none, start a new log (docs/operating.md, "Restoring the store")`,
+    `the ledger is ahead of the store: ${feedId}'s active declaration ${longest.contract_id} commits to ${onLedger} log entries and the store holds ${log.length}, so the store is ${log.length === 0 ? "empty" : "an old copy"}. Restore the newest copy; if there is none, start a new log (docs/operating.md, "Restoring the store")`,
   );
 }
 

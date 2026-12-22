@@ -11,15 +11,23 @@
  *
  * Every declaration after a feed's first keeps the head's observers. The
  * configured observers reach the head through observer changes when the
- * next snapshot is planned.
+ * next snapshot is planned, after any change an interrupted run left
+ * unrecorded.
  */
 import { consistencyProof, type LogEntry, logLeafHash } from "../core/log.js";
 import { inclusionPath, merkleRoot } from "../core/merkle.js";
 import type { DeclarationHistory, LogProof } from "../core/types.js";
+import { sameInstant } from "../internal/time.js";
 import { snapshotAsOf } from "../rules/dates.js";
 import { LogEntryHeldError, PublisherError } from "./errors.js";
 import { declarationArgs, type PublisherContext } from "./run.js";
-import type { LogOutput, LogRecord, SnapshotKey, SnapshotState } from "./types.js";
+import type {
+  ActiveDeclaration,
+  LogOutput,
+  LogRecord,
+  SnapshotKey,
+  SnapshotState,
+} from "./types.js";
 
 function sameKey(a: SnapshotKey, b: SnapshotKey): boolean {
   return a.feed_id === b.feed_id && a.date === b.date && a.revision === b.revision;
@@ -90,6 +98,24 @@ export function newestDeclaration(record: LogRecord): string | null {
   return record.observer_changes.at(-1)?.contract_id ?? record.contract_id;
 }
 
+/**
+ * Whether `declaration` holds the log entry `record`: the declaration that
+ * anchored it, or a copy with other observers. An observer change copies
+ * everything else, the history included.
+ */
+export function holdsEntry(declaration: ActiveDeclaration, record: LogRecord): boolean {
+  const { history } = declaration;
+  return (
+    history !== null &&
+    record.history !== null &&
+    history.size === record.history.size &&
+    history.root === record.history.root &&
+    history.previous === record.history.previous &&
+    declaration.merkle_root === record.merkle_root &&
+    sameInstant(declaration.as_of, snapshotAsOf(record.key.date))
+  );
+}
+
 /** Reserves the snapshot's log position, or finds the one an interrupted run reserved. */
 async function reservePosition(
   ctx: PublisherContext,
@@ -130,6 +156,48 @@ async function observersOf(
   return { observers: change ? change.observers : state.log.observers, state };
 }
 
+/** One observer change: what it does, and the observers it leaves. */
+interface ObserverStep {
+  step: "remove" | "add";
+  observers: string[];
+}
+
+/**
+ * The one change that leads from the observers `before` to `after`, or null
+ * when it takes none or two. The order is the one the choices give.
+ */
+function singleStep(before: readonly string[], after: readonly string[]): ObserverStep | null {
+  const kept = before.filter((o) => after.includes(o));
+  const added = after.filter((o) => !before.includes(o));
+  if ((kept.length === before.length) === (added.length === 0)) return null;
+  return added.length === 0
+    ? { step: "remove", observers: kept }
+    : { step: "add", observers: [...kept, ...added] };
+}
+
+/**
+ * The active declarations that may have replaced the head without the store
+ * knowing: they hold the head's entry, while the head itself is not active.
+ *
+ * Empty in every other state. While the head is active nothing replaced it,
+ * whatever else is (a declaration made by hand). A client that lists neither
+ * the head nor a copy of it says nothing (the head's package may be retired),
+ * nor does one that still lists a declaration a recorded change replaced.
+ */
+async function unrecordedCopies(
+  ctx: PublisherContext,
+  record: LogRecord,
+): Promise<ActiveDeclaration[]> {
+  const { ledger } = ctx.adapters;
+  // A host's partial client: a change is resumed only by asking for it again.
+  if (typeof ledger.activeDeclarations !== "function") return [];
+  const active = await ledger.activeDeclarations(record.key.feed_id);
+  const head = newestDeclaration(record);
+  if (active.some((d) => d.contract_id === head)) return [];
+  const recorded = [record.contract_id, ...record.observer_changes.map((c) => c.contract_id)];
+  return active.filter((d) => holdsEntry(d, record) && !recorded.includes(d.contract_id));
+}
+
 /**
  * Gives the head, the anchored `record` whose snapshot is `state`, the
  * configured observers (SPEC.md section 6, Observer changes): first an
@@ -138,6 +206,11 @@ async function observersOf(
  * sees the removal and nothing after it: not who joins, and no later
  * declaration. Each change has a command id fixed by the declaration it
  * replaces and is saved to the store, so an interrupted run resumes it.
+ *
+ * The configured observers may have changed again since that run, so a change
+ * it submitted and did not save is recorded first, as it was made, and the
+ * rest goes on from it. Without that the next declaration would be planned
+ * from a head that is gone, and a saved plan never changes.
  * Returns the head's newest declaration and its observers.
  */
 async function changeObservers(
@@ -151,17 +224,12 @@ async function changeObservers(
   let head = newestDeclaration(record) as string;
   const wanted = ctx.config.observers ?? [];
   assertPublisherIsNotObserver(ctx, wanted);
-  const kept = observers.filter((o) => wanted.includes(o));
-  const steps: { step: "remove" | "add"; observers: string[] }[] = [];
-  if (kept.length < observers.length) steps.push({ step: "remove", observers: kept });
-  const added = wanted.filter((o) => !kept.includes(o));
-  if (added.length > 0) steps.push({ step: "add", observers: [...kept, ...added] });
-  if (steps.length > 0 && !state.anchor) {
-    throw new PublisherError(`the head ${describe(record.key)} has no anchor step`, {
-      code: "store_invalid",
-    });
-  }
-  for (const { step, observers: next } of steps) {
+  const change = async ({ step, observers: next }: ObserverStep): Promise<void> => {
+    if (!state.anchor) {
+      throw new PublisherError(`the head ${describe(record.key)} has no anchor step`, {
+        code: "store_invalid",
+      });
+    }
     const commandId = observerChangeCommandId(feedId, head, step);
     const args = { ...declarationArgs(ctx, state), observers };
     const ref = await ledger.changeObservers(head, args, next, commandId);
@@ -172,8 +240,44 @@ async function changeObservers(
     });
     head = ref.contract_id;
     observers = next;
-  }
+  };
+  await recordInterruptedChange(await unrecordedCopies(ctx, record), head, observers, change);
+  const kept = observers.filter((o) => wanted.includes(o));
+  const added = wanted.filter((o) => !kept.includes(o));
+  if (kept.length < observers.length) await change({ step: "remove", observers: kept });
+  if (added.length > 0) await change({ step: "add", observers: [...kept, ...added] });
   return { head, observers };
+}
+
+/**
+ * Repeats the change that made one of `copies` from the head: with the
+ * interrupted run's command id and arguments, so the ledger answers with the
+ * declaration it holds and writes nothing. A copy made by another command is
+ * refused by the ledger client, and the next one is tried: one may have been
+ * made by hand beside the publisher's.
+ */
+async function recordInterruptedChange(
+  copies: readonly ActiveDeclaration[],
+  head: string,
+  observers: readonly string[],
+  change: (step: ObserverStep) => Promise<void>,
+): Promise<void> {
+  if (copies.length === 0) return;
+  const failures: unknown[] = [];
+  for (const copy of copies) {
+    const step = singleStep(observers, copy.observers);
+    if (step === null) continue;
+    try {
+      return await change(step);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
+  throw new PublisherError(
+    `declaration ${head}, the head in the store, is no longer active, and ${copies.map((c) => c.contract_id).join(", ")} holds its log entry; no observer change of this publisher made that one, or the store is an old copy`,
+    { code: "ledger_conflict" },
+  );
 }
 
 /**

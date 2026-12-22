@@ -287,7 +287,9 @@ anything is submitted, so a lost reply is recovered as before.
    [Retiring a release that is not an upgrade](#retiring-a-release-that-is-not-an-upgrade).
 
 An empty store is refused while the feed has an active declaration with a log. A declaration made
-outside the log does not stop a store whose own newest declaration is still active. The check needs
+outside the log does not stop a store whose own newest declaration is still active, also when that
+is a copy with other observers from a change whose reply was lost. The error names the declaration
+that is ahead. The check needs
 `LedgerClient.activeDeclarations`; a client without it is not checked.
 
 ### Error codes
@@ -311,7 +313,7 @@ source codes below.
 | `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
 | `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
 | `log_entry_held` | An earlier snapshot must be finished first | Fix what stops that one |
-| `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, or a declaration made by hand |
+| `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, a declaration or an observer change made by hand, or an old copy of the store |
 | `ledger_command_invalid`, `ledger_answer_invalid` | A declaration cannot be written, or the answer cannot be read | Check the configuration and the API client |
 | `archive_conflict` | The archive holds other bytes at a key; with `cadf serve` the message names the file | Look for a second writer; nothing is overwritten |
 | `step_conflict`, `log_conflict`, `runs_overlapped` | Two runs wrote at once, or another process changed the files of a `FileStore` (`StoreChangedError`) | Run one at a time, and one process per state directory |
@@ -458,7 +460,13 @@ were anchored.
   later one adds the new ones (`CadfDeclaration_AddObservers`), so a dropped observer sees nothing
   after its removal. Each change has a command id fixed by the declaration it replaces
   (`cadf-<feed_id>-observers-<remove|add>-<contract id prefix>`) and is saved with
-  `Store.saveObserverChange`, so an interrupted run resumes it. The copy adds no log entry; the log
+  `Store.saveObserverChange`, so an interrupted run resumes it. That holds when the observers were
+  set back or changed again in between: before it plans the snapshot, the publisher looks for an
+  active declaration that holds the head's log entry while the head it knows is gone
+  (`LedgerClient.activeDeclarations`), records the change that made it, and goes on from there to
+  the observers configured now. A client without that method resumes a change only while the
+  observers stay as the interrupted run had them. A copy that no change of the publisher made stops
+  the run (`ledger_conflict`) before the snapshot is planned. The copy adds no log entry; the log
   document lists it in the entry's `observer_changes`. As the contract does, the publisher refuses an
   observer configured twice and the ledger client refuses the publisher as an observer.
 - Once a snapshot is anchored, the publisher archives any earlier declaration of its own log still

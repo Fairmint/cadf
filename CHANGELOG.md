@@ -37,7 +37,7 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
 
 - Nothing to change for a feed that runs today. Every new interface member is optional, and saved
   steps from earlier versions load and resume.
-- A new day costs one more `ArchiveWriter.put` (the methodology, idempotent), one more
+- A new day costs one more `ArchiveWriter.put` (the methodology, idempotent), two more
   `LedgerClient.activeDeclarations`, and a few more store reads. A `put` that refuses different
   bytes should throw `ArchiveConflictError`, an error of that name, or be readable through the
   optional `ArchiveWriter.get`.
@@ -155,6 +155,9 @@ Fixed:
 - A correction that was published when the job stopped before `CorrectionQueue.complete` is reported
   done by the next run, also when a freeze or a new methodology file came in between. It was
   recorded as failed.
+- An observer change whose reply was lost is recorded by the next run also when the observers were
+  set back or changed again in between. Setting them back stopped the feed for good
+  (`ledger_head_inactive`).
 
 Added:
 
