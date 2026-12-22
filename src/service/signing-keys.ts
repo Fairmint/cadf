@@ -8,6 +8,7 @@ import { fromBase64 } from "../core/bytes.js";
 import { verifyItemSignature } from "../core/item.js";
 import type { CadfItem, SigningKey } from "../core/types.js";
 import { compareUtcTimestamps } from "../internal/time.js";
+import { RECENT_ENTRIES } from "../publisher/guards.js";
 import type { SnapshotState, Store } from "../publisher/types.js";
 import { parseSigningKeys } from "../server/config.js";
 import type { PublicFeedReader } from "../server/reader.js";
@@ -49,12 +50,9 @@ export interface KeyCheck {
   saved: { ops: FileOps; stateDir: string } | null;
 }
 
-/** How many of the newest log entries can still be unfinished: a day and a few corrections. */
-const UNFINISHED_ENTRIES = 10;
-
 async function unfinished({ store, feedId }: KeyCheck): Promise<SnapshotState[]> {
   const states: SnapshotState[] = [];
-  for (const { key } of (await store.loadLog(feedId)).slice(-UNFINISHED_ENTRIES)) {
+  for (const { key } of (await store.loadLog(feedId)).slice(-RECENT_ENTRIES)) {
     const state = await store.loadSnapshot(key);
     if (state && !state.publish) states.push(state);
   }
