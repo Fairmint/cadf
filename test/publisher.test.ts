@@ -974,7 +974,7 @@ describe("runThrough over a store without incompleteDates", () => {
     // published_at), and before each the day's own state and the last release's unit, with
     // whether its date was corrected; and once whether the newest day in the log is published.
     expect(reads).toBe(23);
-    // With incompleteDates, only the two new days and their heads are read.
+    // With incompleteDates, only the two new days, their heads and the newest day in the log are read.
     const fastStore = fast.store;
     let fastReads = 0;
     const load = fastStore.loadSnapshot.bind(fastStore);
@@ -983,6 +983,6 @@ describe("runThrough over a store without incompleteDates", () => {
       return load(k);
     };
     expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
-    expect(fastReads).toBe(12);
+    expect(fastReads).toBe(13);
   });
 });

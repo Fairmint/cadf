@@ -377,12 +377,11 @@ export async function assertEarlierDaysLogged(
 }
 
 /**
- * `dates`, the days a run through `through` looks at, with the days near the
- * end of the log that are not published first, in the log's order. No other
- * day can enter the log while one of them is not anchored, and none may be
- * published before it, unless one was already: such a day keeps its turn. A day
- * after `through` is among them when the clock was set back over midnight after
- * it was decided.
+ * `dates`, the days a run through `through` looks at, with the logged days that
+ * are not published first, in the log's order. No other day can enter the log
+ * while one of them is not anchored, and none may be published before it,
+ * unless one was already: such a day keeps its turn. A day after `through` is
+ * among them when the clock was set back over midnight after it was decided.
  */
 export async function loggedDaysFirst(
   store: Store,
@@ -390,14 +389,21 @@ export async function loggedDaysFirst(
   dates: readonly string[],
   through: string,
 ): Promise<string[]> {
-  const asked = new Set(dates);
+  const log = await store.loadLog(feedId);
+  const newest = log.length === 0 ? null : await store.latestDecidedDate(feedId);
+  const later =
+    newest === null || newest <= through
+      ? []
+      : await datesToFinish(store, feedId, addDays(through, 1), newest);
+  const asked = new Set([...dates, ...later]);
   const begun: string[] = [];
   let passed = false;
-  for (const { key } of (await store.loadLog(feedId)).slice(-RECENT_ENTRIES).reverse()) {
+  for (const { key } of log.slice().reverse()) {
     const { date, revision } = key;
-    if (revision !== 1 || (date <= through && (passed || !asked.has(date)))) continue;
+    // Of the days after `through` every one counts: no other run would finish it.
+    if (revision !== 1 || (passed && (date <= through || !asked.has(date)))) continue;
     if ((await store.loadSnapshot(key))?.publish) passed = true;
-    else begun.unshift(date);
+    else if (asked.has(date)) begun.unshift(date);
   }
   return [...new Set([...begun, ...dates])];
 }
