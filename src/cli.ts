@@ -34,6 +34,7 @@
  */
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import type { CliOutput } from "./cli/command.js";
 import {
   declarationFetcherFromEnv,
   disclosureFetcherFromEnv,
@@ -94,12 +95,6 @@ function parseCliArgs(argv: readonly string[]) {
       help: { type: "boolean", short: "h" },
     },
   });
-}
-
-/** Where `main` writes: the process's streams by default. */
-export interface CliOutput {
-  stdout(text: string): void;
-  stderr(text: string): void;
 }
 
 const processOutput: CliOutput = {

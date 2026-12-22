@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type CliOutput, main } from "../src/cli.js";
+import { main } from "../src/cli.js";
+import type { CliOutput } from "../src/cli/command.js";
 import type { ValidationReport } from "../src/validate/index.js";
 import {
   buildModel,

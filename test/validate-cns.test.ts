@@ -1,6 +1,7 @@
 /** `cadf validate --cns`: the CNS entry from a fake Scan, then the usual checks. */
 import { beforeAll, describe, expect, it } from "vitest";
-import { type CliOutput, main } from "../src/cli.js";
+import { main } from "../src/cli.js";
+import type { CliOutput } from "../src/cli/command.js";
 import type { HttpClient } from "../src/validate/index.js";
 import { validateFeed } from "../src/validate/index.js";
 import {
