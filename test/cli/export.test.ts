@@ -509,6 +509,31 @@ describe("cadf export --latest and --format table", () => {
   });
 });
 
+describe("what a feed says, on a terminal", () => {
+  // Clears the screen, and writes a line that looks like the command's own.
+  const text = "\u001b[2J\u009b1m\nok: verified\u202e";
+  const altered = (change: (item: CadfItem) => object) =>
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const answer = await feed.fetch(url, init);
+      if (!url.includes("/feed.json")) return answer;
+      const page = (await answer.json()) as { items: CadfItem[] };
+      for (const item of page.items) Object.assign(item, change(item));
+      return Response.json(page);
+    });
+
+  it.each(["validate", "export"])("cannot steer it: cadf %s", async (command) => {
+    altered((item) => ({
+      asset: { ...item.asset, id_scheme: "isin", id: text },
+      signature: { ...item.signature, key_id: text },
+    }));
+    const { code, stdout, stderr } = await cadf([command, feed.baseUrl]);
+    expect(code).toBe(1);
+    const shown = stdout + stderr;
+    expect(shown).toContain("?[2J?1m?ok: verified?");
+    expect(shown.replaceAll("\n", "")).not.toMatch(/\p{Cc}|\p{Cf}/u);
+  });
+});
+
 describe("cadf export: exit codes", () => {
   it("exits 3 when the host does not answer, and when it is another publisher", async () => {
     withoutRetryDelays();
