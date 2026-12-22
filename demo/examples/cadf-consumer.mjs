@@ -13,8 +13,8 @@
  *   items.jsonl  one verified item per line, append-only; a correction carries `replaces`
  *
  * Exit code 0 when everything is verified; 1 when an item failed a check, a copy is
- * still not verified (each run checks it again) or an item_id was served with two
- * different signed contents; 2 when the feed could not be read: nothing is saved, so
+ * still not verified (each run checks it again), its log or head did not check, or an
+ * item_id was served with two different signed contents; 2 when the feed could not be read: nothing is saved, so
  * the next run retries from the same place.
  */
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -45,6 +45,11 @@ async function main() {
       console.error(
         `NOT VERIFIED ${item.verification.itemId ?? "(no item_id)"}: ${item.problems.join("; ")}`,
       );
+  for (const reason of result.blocked) console.error(`HELD BACK ${reason}`);
+  if (result.unserved.length > 0)
+    console.error(
+      `LEFT OUT of the feed's pages, taken from its archive: ${result.unserved.join(", ")}`,
+    );
   for (const id of result.newlyConflicted)
     console.error(`CONFLICT ${id}: served with two different signed contents; neither is used`);
   // Page supersessions are not signed: only a verified correction retires an item.
@@ -60,7 +65,7 @@ async function main() {
   await writeFile(`${STATE_FILE}.tmp`, JSON.stringify(feed.toJSON()));
   await rename(`${STATE_FILE}.tmp`, STATE_FILE);
 
-  const pending = feed.store.pending().length;
+  const { pending } = result;
   console.log(
     `${feed.feedId}: ${result.notModified ? "not modified" : `${result.items.length} received`}, ` +
       `${result.newlyEffective.length} newly verified, ${feed.items().length} in use`,
@@ -68,7 +73,7 @@ async function main() {
   if (pending > 0)
     console.error(`${pending} copies not verified yet: checked again on the next run`);
   const failed = result.items.some((item) => !item.ok);
-  return failed || pending > 0 || feed.store.conflicts().size > 0 ? 1 : 0;
+  return failed || !result.ok || feed.store.conflicts().size > 0 ? 1 : 0;
 }
 
 main().then(

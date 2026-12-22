@@ -32,6 +32,7 @@ do {
   await jsonl.write(sync.newlyEffective);
 } while (!sync.complete);
 save(feed.toJSON()); // after the sinks: a crash in between only repeats items, which a sink skips
+if (!sync.ok) console.error(sync.blocked); // items held back, and why: they load on a later run
 ```
 
 | Sink | One row is | Use it for |

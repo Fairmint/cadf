@@ -22,7 +22,8 @@ const FEED_ID = "example-equity";
 // Reads discovery, then every item since the feed's start, and verifies each one.
 // One sync reads at most 1,000 pages, so a long feed takes a few: repeat until complete.
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
-while (!(await feed.sync()).complete);
+let result = await feed.sync();
+while (!result.complete) result = await feed.sync();
 // The newest verified value of each metric; an item that failed a check is never here.
 // A flow's value is the amount over its period, which a held flow repeats: print the period.
 console.table(
@@ -34,6 +35,11 @@ console.table(
     as_of: i.as_of,
   })),
 );
+// An item held back is not shown above: say why, and that the table is not the whole feed.
+if (!result.ok) {
+  console.error(result.blocked);
+  process.exitCode = 1;
+}
 ```
 
 `feedId` may be left out when the publisher serves one feed. To poll again later from where the
@@ -44,7 +50,9 @@ daily cron job, and [`demo/examples/browser.mjs`](../demo/examples/browser.mjs) 
 `localStorage`; the [demo site](https://fairmint.github.io/cadf/)'s Code tab shows them filled in for any feed.
 
 A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so retrying
-is safe. A publisher on another spec version is refused at discovery with a message that names
+is safe. Anything else that goes wrong is in its result: `complete` says only that the feed's pages
+were read to the end, and `ok` says that nothing is held back
+([Nothing came back](#nothing-came-back)). A publisher on another spec version is refused at discovery with a message that names
 both versions (`serves spec_version 0.2; this consumer reads 0.3`). Overlapping `sync()` calls run one after another.
 
 Discovery is read again on every sync, which costs one request: a publisher adds a key when it
@@ -73,6 +81,74 @@ never a document read by a separate `discover` call.
 `cadf validate --cns <name> --scan-url <url>` does the same before its usual checks. The signing keys
 still come from the host: the binding says the host speaks for the party, not that the party
 signed what it serves (the ledger check does).
+
+## Nothing came back
+
+A sync that finds nothing to show does not throw. Its result says which of these it was:
+
+| `SyncResult` | Meaning | What to do |
+| --- | --- | --- |
+| `ok` true, `items` empty | The feed published nothing new, or nothing yet | Nothing. A publisher serves a new snapshot in its pages about two minutes after it published it |
+| `ok` false, `pending` above 0 | Items arrived and are held back; `blocked` says why, each reason once | Usually sync again: a held item is checked again on every sync |
+| `rejected` above 0 | A copy's own bytes failed a check (`store.rejected()`). It is never used, and `ok` does not count it | Look at `items[].problems`: the publisher, or something between you and it, altered it |
+| `conflicted` above 0 | The publisher signed two items under one id, and neither is used | Tell the publisher |
+| `stale` not null | The host is behind Canton ([Detecting a stale feed](#detecting-a-stale-feed)) | Alert when it stays for more than a few minutes |
+| `complete` false | `maxPages` stopped the poll | Sync again |
+
+`feed.problems()` is `blocked` and `stale` of the last sync that finished. One bad snapshot holds
+back more than its own items: a head is recorded only when every archive read through it passed
+([what verification proves](#what-verification-proves)), so the reason is the snapshot that failed,
+not the item you miss. A long first read is checked 24 dates at a time, oldest first: the dates
+before the batch that fails are in use, and the rest wait.
+
+`blocked` names an archive date or a snapshot. The details are in `archives`, one entry per date
+read:
+
+- `problems`: the document itself. It could not be read (`... answered HTTP 503`), it is of another
+  feed or date, or it lacks a snapshot the log lists. Nothing of the date is used.
+- `snapshots[].snapshotProblems`: one revision. Its root does not rebuild, an item in it was
+  altered, or its proofs do not match the log.
+- `snapshots[].problems`: the same, with the problems of its items (`<item_id>: ...`).
+
+An archive date the publisher lost for good holds back every reader that has not passed it. Only
+the publisher can put it back.
+
+## Detecting a stale feed
+
+A host that stops, or that shows you an old copy, serves nothing wrong: every item still verifies.
+Three checks catch it, from the weakest:
+
+**The age of the newest item.** It needs nothing but your own expectation of the feed, for example
+that a daily feed is never more than two days old:
+
+<!-- prelude
+import type { FollowedFeed } from "@fairmint/cadf";
+declare const feed: FollowedFeed;
+declare function alertSomeone(message: string): void;
+-->
+```ts
+const HOUR = 3_600_000;
+const newest = Math.max(...feed.latest().map((i) => Date.parse(i.as_of)));
+// With no item at all, `newest` is -Infinity: that alerts too.
+if (Date.now() - newest > 48 * HOUR) alertSomeone("the feed has no new snapshot");
+```
+
+Use `as_of`, not `release.value_as_of`: a held value keeps its old date while the feed is alive.
+
+**What the pages leave out.** The log lists every snapshot, so a sync compares the snapshots it
+received with the log. It takes a missing one from the archive, applies it, and lists it in
+`recovered`; `unserved` holds the ids among them that the pages should have served, because they did
+serve a newer snapshot. An honest host leaves none out, so alert on a non-empty `unserved`. (The first
+sync after an upgrade may list items an earlier version of this library dropped from its store on a
+long first read.)
+
+**The head on Canton.** Only the ledger can say that the host serves the newest snapshot. With a
+`ledger` fetcher that reads archived declarations (`jsonApiDeclarationFetcher`,
+`pqsDeclarationFetcher`), a sync that receives nothing looks up the newest head it recorded. While
+that head is active, nothing newer exists, and the lookup is the only extra request. Once it is
+archived, the sync reads the log, and sets `stale` when the host still serves the old head, or
+lists snapshots its pages do not serve. A few minutes of `stale` after a publication are normal. A disclosure check
+costs a transaction each time, so it is not made on idle syncs unless you pass `checkIdleHead: true`.
 
 ## Testing your integration
 
@@ -145,7 +221,8 @@ const BASE_URL = "https://feed.example.com";
 const FEED_ID = "example-equity";
 
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
-while (!(await feed.sync()).complete);
+let result = await feed.sync();
+while (!result.complete) result = await feed.sync();
 // A flow is an amount over its period. A hold repeats a period under a new item_id, so never
 // add a flow by as_of: read each distinct period once, at its latest revision (SPEC 9.6).
 for (const items of seriesOf(feed.items()).values()) {
@@ -164,6 +241,11 @@ for (const items of seriesOf(feed.items()).values()) {
     total = `unavailable: ${e instanceof Error ? e.message : e}`;
   }
   console.log(items[0].metric, `${from}/${to}`, "total", total);
+}
+// A period whose items are held back is a gap here: say why.
+if (!result.ok) {
+  console.error(result.blocked);
+  process.exitCode = 1;
 }
 ```
 
@@ -198,7 +280,41 @@ A correction is appended as a new row (`revision` 2 and up, `replaces` set): the
 what was verified, and the replaced row stays. How the columns map to warehouse tables, types and
 the effective value of a series is in [`data-platform-mapping.md`](data-platform-mapping.md).
 
-## Deadlines, cancelling and progress
+## The size of the state
+
+`toJSON()` holds every item received, because corrections, series and replays need them. It grows
+by about 1,700 characters per item signed with Ed25519, and 6,000 with ML-DSA-65:
+
+| A feed of 6 items a day | Ed25519 | ML-DSA-65 |
+| --- | --- | --- |
+| 30 days | 0.3 million characters | 1.1 million |
+| 150 days | 1.5 million | 5.4 million |
+| 365 days | 3.7 million | 13 million |
+
+A browser's `localStorage` holds about 5 million characters per site and throws when it is full: save
+after you showed the values, catch the error, and use IndexedDB for a longer feed. A server that
+loads every item into its own database still needs the state to go on verifying.
+
+## Limits, retries, cancelling and progress
+
+A request that gets no answer, or 429, 502, 503 or 504, is tried again (`retries`, 2 by default)
+after about 0.5 and then 1 second, or after as long as `Retry-After` says. A host that asks for more
+than `maxRetryDelayMs` (30 seconds by default) is not waited for: the error's `retryAfterMs` says how long it
+asked for. Any other status is an answer and is not asked again.
+
+| Option | Default | Limits |
+| --- | --- | --- |
+| `timeoutMs` | 30,000 | One try, body included |
+| `retries`, `maxRetryDelayMs` | 2, 30,000 | Tries after the first, and the wait before each |
+| `maxBodyBytes` | 64 MiB | One response body, after decompression |
+| `maxPages` | 1,000 | Feed pages per sync |
+| `maxLogPages` | 1,000 | Log pages per read, 10 million entries |
+| `concurrency` | 6 | Archive dates read at once |
+
+A first read of a long feed asks for one archive per date. On a host with a strict rate limit, or in
+a job with a time limit, pass a small `maxPages` (and `concurrency: 1`): each sync then reads that
+many pages and the archives of their dates, and keeps what it verified. Save the state after each,
+and go on until `complete`.
 
 Every request has a deadline, 30 seconds by default (`timeoutMs`; `Infinity` for none), body
 included, even with a `fetch` that ignores the abort signal. Pass `signal` to cancel, for example when a component
@@ -216,14 +332,15 @@ feed.sync({ signal: controller.signal }).catch(() => {}); // ConsumerError once 
 // later: controller.abort();
 ```
 
-Every function also takes `fetch` (default `globalThis.fetch`), for a proxy, a retry policy, a host
+Every function also takes `fetch` (default `globalThis.fetch`), for a proxy, a host
 allowlist or a test. A server-side consumer fetches only URLs from discovery, from the feed's own
 pages and archive, and the methodology URL of an item whose signature verified; a `fetch` that
 refuses private address ranges closes off the rest.
 
 `onEvent` reports each step as it happens, for a progress display: every HTTP `request` and its
-`response`, `discovered`, `polled`, each item `verified`, each `archive` checked, and each item
-`stored`. A throw from it fails the sync and changes nothing: the `stored` events come once every
+`response` (one pair per try), `discovered`, `polled`, each item `verified`, the `log` read, each `archive` checked, each item
+`stored`, and each item `recovered` from an archive. When a snapshot is published during a sync, the
+log and the archives it changed are read again, and reported again. A throw from it fails the sync and changes nothing: the `stored` events come once every
 item is stored, and a throw from one undoes the sync.
 
 ## The parts
@@ -247,8 +364,9 @@ let heads: readonly RecordedHead[] = []; // the log heads earlier syncs recorded
 const discovery = await discover("https://feed.example.com"); // every sync: keys rotate
 const feed = selectFeed(discovery, "example-equity"); // omit the id when there is one feed
 const result = await syncFeed({ discovery, feed, store, state, heads });
-state = result.state; // { cursor, etag }
+state = result.state; // the cursor, and how much of the log was compared with the items received
 heads = result.heads; // save state, heads and store.toJSON(): the next sync checks the log extends every head
+if (!result.ok) console.warn(result.blocked); // what holds items back
 for (const item of result.items) if (!item.ok) console.warn(item.verification.itemId, item.problems);
 const current = store.items(); // verified, unconflicted, corrections applied
 ```
@@ -258,10 +376,10 @@ const current = store.items(); // verified, unconflicted, corrections applied
 | Find the feed | `discover`, `selectFeed` | Fetches and checks the discovery document (schema, feed ids and key ids listed once) |
 | Poll | `pollFeed(feed, state, { discovery })` | `?since=start` the first time, then the stored cursor; follows `next` while `has_more`; sends `If-None-Match` when the stored cursor last returned an empty page, so an idle poll is one `304`. Checks each page's envelope as `cadf validate` does (the feed schema without its items, and its feed, network, publisher, signing key and spec version against discovery) and throws on one that fails. Every entry of `items` is returned, one that is not an object included: it is that item's own failure in `verifyItem`, and the rest of the page syncs |
 | Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, signature (Ed25519 or ML-DSA-65) under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the kind and period against that entry, the release block and the profile |
-| Check the log | `verifyLog(feed, { discovery, heads, ledger })` | VERIFY "Check the log": reads `log_url`, rebuilds the log to its head's `history.root`, checks that it extends every head recorded before (`heads`, kept from `SyncResult.heads`) and, with a `ledger` fetcher, confirms the head on Canton; a route A fetcher that reads archived declarations (`readsArchived`) also checks that the head's `previous`, while the participant still holds it, is a prefix of the log (route A step 3), one that lists active declarations also runs the fork check, and a listing that fails fails the log. Its `candidateHeads` add the head before any snapshot is checked: persist `SyncResult.heads` instead |
+| Check the log | `verifyLog(feed, { discovery, heads, ledger })` | VERIFY "Check the log": reads `log_url`, rebuilds the log to its head's `history.root`, checks that it extends every head recorded before (`heads`, kept from `SyncResult.heads`) and, with a `ledger` fetcher, confirms the head on Canton; a route A fetcher that reads archived declarations (`readsArchived`) also checks that the head's `previous`, while the participant still holds it, is a prefix of the log (route A step 3), one that lists active declarations also runs the fork check, and a listing that fails fails the log. Its `candidateHeads` add the head before any snapshot is checked: persist `SyncResult.heads` instead. When the ledger shows the head archived, or another active declaration, the log is read once more: a snapshot may have been published since |
 | Check a date | `verifyArchive(feed, date, { discovery, bind, log })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot (an archived item of another feed fails its snapshot, a snapshot problem, not only that item), and each item in `bind` matched to the archived item under the declaration its anchor names. With the checked `log`, each snapshot's `log_index` entry, `log_proof` and `consistency_proof`, and every log entry of the date served (a document problem). A document problem fails every binding |
 | Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
-| All of it | `syncFeed` | Poll, check, read the log, bind, store. A feed page that cannot be read or fails its envelope throws `ConsumerError`, so no head is recorded and nothing is stored. `SyncResult.heads` is the `heads` passed in, plus this sync's head when (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded head, the ledger check (if any) confirmed the head, the head's `previous` (a `readsArchived` fetcher, while the participant holds it) is a prefix of its log, the fork check (a listing fetcher) found no active declaration but the head, every archive read served every log entry of its date and has the feed's id and the date asked for (an archive that cannot be read serves none: it holds the head back when the log has an entry of its date, and not when it was read only for an item with a made-up date), every snapshot checked (for polled items and rechecked held copies alike) passed its log proof, consistency proof and root rebuild and holds only items of the feed, and every item whose own checks passed bound to its snapshot. An item that fails only its own checks does not hold the head back. When the head is not recorded, every item of the feed this sync checked stays pending with a `log: head not recorded: ...` problem |
+| All of it | `syncFeed` | Poll, check, read the log, bind, store. A feed page that cannot be read or fails its envelope throws `ConsumerError`, so no head is recorded and nothing is stored. Archives are read a few at a time and checked in date order, 24 dates to a batch; an archive or a log that names a snapshot the other does not have yet has both read again, a few times. `SyncResult.heads` is the `heads` passed in, with this sync's head in place of the feed's earlier ones (its log extends them) when (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded head, the ledger check (if any) confirmed the head, the head's `previous` (a `readsArchived` fetcher, while the participant holds it) is a prefix of its log, the fork check (a listing fetcher) found no active declaration but the head, every archive read served every log entry of its date and has the feed's id and the date asked for (an archive that cannot be read serves none: it holds the head back when the log has an entry of its date, and not when it was read only for an item with a made-up date), every snapshot checked (for polled items and rechecked held copies alike) passed its log proof, consistency proof and root rebuild and holds only items of the feed, and every item whose own checks passed bound to its snapshot. An item that fails only its own checks does not hold the head back. When a batch fails, the head of the batches before it is recorded and their items are verified; every other item this sync checked stays pending with a `log: head not recorded: ...` problem |
 
 ## Item ids and copy status
 
@@ -277,8 +395,10 @@ Consumers dedupe on `item_id`, and a publisher never serves two different items 
 Anyone on the network path can serve an item under a key id nobody published, so such a copy stays
 pending for a week after it was first held (`UNKNOWN_KEY_GRACE_MS`) and is rejected after that. A
 pending copy that still fails its own checks causes no archive request. The store keeps at most 8
-unverified copies per id and 1000 in all, and drops rejected copies first, then pending copies whose
-signature did not verify (`UnverifiedCopy.signed`), oldest first.
+unverified copies per id, and in all at most 1,000 copies that are rejected or whose signature did
+not verify (`UnverifiedCopy.signed` false): anyone can make those. It drops rejected copies first,
+then pending ones, oldest first. A signed pending copy does not count towards the 1,000 and is never dropped
+for them, since the cursor has moved past it.
 
 | Received | Outcome |
 | --- | --- |
@@ -302,7 +422,7 @@ they do not know.
 A verified item was signed by a key the publisher lists, is committed in the snapshot root its
 declaration names, and follows the methodology it cites. The snapshot is also an entry of the
 history log the feed's head commits to, and that log
-extends every log the consumer saw before: `followFeed` keeps each head it verified in its state
+extends every log the consumer saw before: `followFeed` keeps the newest head it verified in its state
 (`FollowState.heads`), so a publisher that rebuilt its history fails the next sync. An item whose
 log fails, or whose head this sync did not keep, stays pending. A head is kept only when its log,
 ledger and fork checks, every snapshot checked and every item binding passed; an item that fails
@@ -327,7 +447,14 @@ no longer active, and that is not a failure. A non-observer checks once per new 
 reports a new date: running the check on every poll would cost a transaction each time and tell
 the publisher's participant how often the reader looks.
 
-From code, give `followFeed` a ledger fetcher: each sync then confirms the head of the log it read.
+From code, give `followFeed` a ledger fetcher: each sync that reads the log then confirms its head.
+Tell it with `expect` whose feed it is. Discovery names the publisher, the network and the keys, and
+the host serves discovery, so a host that was taken over can name another party and pass every
+check against it. `followFeed` keeps the party and network of its first sync in the state and
+refuses others from then on; `expect` makes that hold for the first sync too. Both prove the publisher
+only together with `ledger`: without a ledger check a host can keep the names and serve its own
+keys.
+
 `jsonApiDeclarationFetcher` from `@fairmint/cadf/validate` reads through the Ledger JSON API v2
 (route A); `disclosureDeclarationFetcher` is route B:
 
@@ -340,7 +467,10 @@ const ledger = jsonApiDeclarationFetcher({
   token: async () => process.env.LEDGER_TOKEN ?? null,
   readAs: ["observer-party::1220..."],
 });
-const feed = followFeed("https://feed.example.com", { ledger });
+const feed = followFeed("https://feed.example.com", {
+  ledger,
+  expect: { partyId: "example-publisher::1220...", network: "mainnet" }, // from the publisher, not from its host
+});
 const { log } = await feed.sync();
 const head = log?.ledger;
 if (head?.status === "confirmed") console.log("head active on Canton", log?.log?.head.contract_id);
@@ -374,7 +504,12 @@ compare a declaration's create against the served `update_id` and `record_time`;
 so in its warnings. Everything else is checked as with the JSON API: template and package,
 publisher, feed, root and `history`, and the fork check.
 
-`SyncResult.log` is null when the sync checked no archive (no new or held item).
+`SyncResult.log` is null when the sync read no log: it had no new or held item, and the head it
+recorded before is still active (or was not looked up).
+
+`cadf validate` and `validateFeed` take the same `expect`. A plain run reads the newest page and its
+snapshots only, and its result line says so (`PASS (1 of 60 snapshots checked; use --since start for
+all)`); a run with `--since start` also fails when the pages leave out a snapshot the log lists.
 
 Route B depends on the publisher. If its participant has not vetted cadf-declaration 0.6.0,
 Canton's routing refuses the check before submission, with `INVALID_PRESCRIBED_SYNCHRONIZER_ID`

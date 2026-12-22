@@ -479,22 +479,14 @@ export class ConsumerSession {
         this.rejected.set(JSON.stringify(raw), verification);
         continue;
       }
-      // The store took it, so it is an object with an item_id.
-      if (!isJsonObject(raw)) continue;
+      if (!this.addRecord(item, result.outcome, run)) continue;
       if (result.outcome === "added") added++;
       else conflicts++;
-      const id = result.itemId ?? "(no item_id)";
-      const copies = this.records.filter((r) => r.raw.item_id === id).length;
-      this.records.push({
-        key: copies === 0 ? id : `${id}#${copies + 1}`,
-        raw,
-        verification,
-        archiveProblems,
-        archiveChecked,
-        outcome: result.outcome,
-        run,
-      });
     }
+    // Items the pages left out, taken from the archive: shown, and not counted as received.
+    for (const item of result.recovered)
+      if (item.added.outcome === "added" || item.added.outcome === "conflict")
+        this.addRecord(item, item.added.outcome, run);
     return {
       received: log.poll?.items.length ?? 0,
       added,
@@ -505,6 +497,24 @@ export class ConsumerSession {
       rechecked,
       upgraded: result.upgraded.length,
     };
+  }
+
+  /** Adds the record the page renders for a copy the store took; false when it is no object. */
+  private addRecord(item: SyncedItem, outcome: "added" | "conflict", run: number): boolean {
+    const { raw, verification, archiveProblems, archiveChecked, added } = item;
+    if (!isJsonObject(raw)) return false;
+    const id = added.itemId ?? "(no item_id)";
+    const copies = this.records.filter((r) => r.raw.item_id === id).length;
+    this.records.push({
+      key: copies === 0 ? id : `${id}#${copies + 1}`,
+      raw,
+      verification,
+      archiveProblems,
+      archiveChecked,
+      outcome,
+      run,
+    });
+    return true;
   }
 
   /**
@@ -721,6 +731,11 @@ function storeStep(
     ...(rechecked > 0
       ? [
           `re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified${stillUnverified > 0 ? `, ${stillUnverified} still unverified (checked again on the next run)` : ""}`,
+        ]
+      : []),
+    ...(result.recovered.length > 0
+      ? [
+          `${plural(result.recovered.length, "item")} the feed's pages did not serve, taken from the archive (verified)`,
         ]
       : []),
     `${plural(store.size, "id")} held, ${store.effective().length} effective (verified, not conflicted, not replaced by a correction)`,

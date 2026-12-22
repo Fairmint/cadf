@@ -29,7 +29,8 @@ const FEED_ID = "example-equity";
 // Reads discovery, then every item since the feed's start, and verifies each one.
 // One sync reads at most 1,000 pages, so a long feed takes a few: repeat until complete.
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
-while (!(await feed.sync()).complete);
+let result = await feed.sync();
+while (!result.complete) result = await feed.sync();
 // The newest verified value of each metric; an item that failed a check is never here.
 // A flow's value is the amount over its period, which a held flow repeats: print the period.
 console.table(
@@ -41,6 +42,11 @@ console.table(
     as_of: i.as_of,
   })),
 );
+// An item held back is not shown above: say why, and that the table is not the whole feed.
+if (!result.ok) {
+  console.error(result.blocked);
+  process.exitCode = 1;
+}
 ```
 
 Set `BASE_URL` to a publisher's feed; to try the consumer without one, use the
@@ -275,7 +281,7 @@ printed first).
 
 | Option | Effect |
 | --- | --- |
-| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing. A feed's head is added once its log, ledger and fork checks, the ledger and prefix check of each declaration looked up (with `--ledger`), every feed page walked (read, and its envelope discovery's), every archive and snapshot checked and the binding of every copy of an item the feed served whose own checks passed all passed (VERIFY "Check the log" step 4). An archive that cannot be read holds it back when it was asked for with `--date` or the log has an entry of its date; an item failing only its own checks, or a failure in another feed, does not. When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), or with `--cns` its publisher is not the CNS entry's owner, no feed of that document records a head; a feed listed twice is checked as first listed. A feed with recorded heads that discovery no longer lists fails, and its heads are kept. The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the saved heads. Use the same file on every scheduled run |
+| `--state <file>` | The log heads (size and root) seen on earlier runs. Each feed's log must extend every one, or the publisher rebuilt its history; the file is created if missing. A feed's head takes the place of its earlier ones, which its log extends, once its log, ledger and fork checks, the ledger and prefix check of each declaration looked up (with `--ledger`), every feed page walked (read, and its envelope discovery's), every archive and snapshot checked and the binding of every copy of an item the feed served whose own checks passed all passed (VERIFY "Check the log" step 4). An archive that cannot be read holds it back when it was asked for with `--date` or the log has an entry of its date; an item failing only its own checks, or a failure in another feed, does not. When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), or with `--cns` its publisher is not the CNS entry's owner, no feed of that document records a head; a feed listed twice is checked as first listed. A feed with recorded heads that discovery no longer lists fails, and its heads are kept. The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the saved heads. Use the same file on every scheduled run |
 | `--since <cursor>` | Also walk the feed from this cursor to the end; `--since start` walks the whole history (SPEC 9.2) |
 | `--date <YYYY-MM-DD>` | Also check this archive date (repeatable) |
 | `--feed <feed_id>` | Only this feed of the discovery document |
