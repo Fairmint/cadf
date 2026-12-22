@@ -271,6 +271,8 @@ export interface SnapshotVerification {
    * head back: an item failing its own checks (a bad signature) does not.
    */
   readonly snapshotProblems: readonly string[];
+  /** Each archived item's own checks, in the archive's order. */
+  readonly items: readonly ItemVerification[];
 }
 
 /** A feed item bound to the archived snapshot its anchor names. */
@@ -298,6 +300,39 @@ export interface ArchiveVerification {
   readonly bindings: readonly ItemBinding[];
 }
 
+/** One archive date as read, before any check that needs the log. */
+export interface ArchiveRead {
+  readonly url: string;
+  readonly date: string;
+  /** The schema-valid document, or null when it could not be read (`problem`). */
+  readonly archive: ArchiveDocument | null;
+  readonly problem: string | null;
+}
+
+/** Reads the archive of `date`. Never throws: an unreadable one says why. */
+export async function readArchive(
+  feed: DiscoveryFeed,
+  date: string,
+  options: FetchOptions,
+): Promise<ArchiveRead> {
+  const url = archiveUrl(feed, date);
+  const unread = (problem: string): ArchiveRead => ({ url, date, archive: null, problem });
+  try {
+    const got = await getJson(url, options);
+    if (!got) return unread(`${url} answered 304 to an unconditional request`);
+    const parsed = parseDocument("archive", got.value);
+    return parsed.ok
+      ? { url, date, archive: parsed.value, problem: null }
+      : unread(`${url}: ${parsed.problems.map((p) => `schema: ${p}`).join("; ")}`);
+  } catch (e) {
+    return unread(errorText(e));
+  }
+}
+
+type ArchiveContext = Pick<VerifyContext, "discovery"> &
+  Partial<Pick<VerifyContext, "methodologies" | "profiles">> &
+  FetchOptions & { bind?: readonly unknown[]; log?: FeedLog | null };
+
 /**
  * VERIFY.md "Check a snapshot" for one date of `feed` (its
  * `archive_url_template` from discovery): the document's feed id and date,
@@ -316,11 +351,18 @@ export interface ArchiveVerification {
 export async function verifyArchive(
   feed: DiscoveryFeed,
   date: string,
-  context: Pick<VerifyContext, "discovery"> &
-    Partial<Pick<VerifyContext, "methodologies" | "profiles">> &
-    FetchOptions & { bind?: readonly unknown[]; log?: FeedLog | null },
+  context: ArchiveContext,
 ): Promise<ArchiveVerification> {
-  const url = archiveUrl(feed, date);
+  return checkArchive(feed, await readArchive(feed, date, context), context);
+}
+
+/** The checks of `verifyArchive` on an archive already read. */
+export async function checkArchive(
+  feed: DiscoveryFeed,
+  read: ArchiveRead,
+  context: ArchiveContext,
+): Promise<ArchiveVerification> {
+  const { url, date, archive } = read;
   const bind = context.bind ?? [];
   const unbound = (problem: string): ArchiveVerification => ({
     url,
@@ -339,18 +381,7 @@ export async function verifyArchive(
       problems: [`archive ${url} could not be checked`],
     })),
   });
-  let value: unknown;
-  try {
-    const got = await getJson(url, context);
-    if (!got) return unbound(`${url} answered 304 to an unconditional request`);
-    value = got.value;
-  } catch (e) {
-    return unbound(errorText(e));
-  }
-  const parsed = parseDocument("archive", value);
-  if (!parsed.ok)
-    return unbound(`${url}: ${parsed.problems.map((p) => `schema: ${p}`).join("; ")}`);
-  const archive = parsed.value;
+  if (!archive) return unbound(read.problem ?? `${url} could not be read`);
   const problems: string[] = [];
   if (archive.feed_id !== feed.feed_id)
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
@@ -394,6 +425,7 @@ export async function verifyArchive(
       ok: errors.length === 0 && itemErrors.length === 0,
       problems: [...errors, ...itemErrors],
       snapshotProblems: errors,
+      items: checked,
     });
   }
 

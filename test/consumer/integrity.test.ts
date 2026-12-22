@@ -173,11 +173,14 @@ describe("conflicts across polls", () => {
     const one = await sync([head], store);
     expect(one.items.map((i) => i.added.outcome)).toEqual(["added"]);
     expect(one.items[0]?.ok).toBe(true);
+    // The rest of the archive it read, which the page left out, is verified and kept too.
+    expect(one.recovered).toHaveLength(rest.length);
+    expect(one.recovered.every((i) => i.ok && i.archiveChecked)).toBe(true);
 
     const replay = await sync([copy(head), ...rest], store);
     expect(replay.items.map((i) => i.added.outcome)).toEqual([
       "replay",
-      ...rest.map(() => "added"),
+      ...rest.map(() => "replay"),
     ]);
     expect(replay.newlyConflicted).toEqual([]);
 

@@ -30,6 +30,12 @@ export interface PollState {
   readonly cursor: string;
   /** `ETag` of the empty page this cursor returned last time, or null. */
   readonly etag: string | null;
+  /**
+   * How much of the feed's log `syncFeed` has compared with the items it
+   * received (`SyncResult.unserved`), as the log index to compare from next.
+   * Absent until a sync compared it; polling alone never sets it.
+   */
+  readonly compared?: string;
 }
 
 export interface PollOptions extends FetchOptions {
@@ -118,6 +124,8 @@ export async function pollFeed(
   const items: JsonValue[] = [];
   const supersessions: Supersession[] = [];
   let cursor = from.cursor;
+  // A cursor only moves forward: one seen again would walk the same pages for ever.
+  const visited = new Set([cursor]);
   let pages = 0;
   for (;;) {
     const url = pageUrl(feed.feed_url, cursor);
@@ -149,7 +157,10 @@ export async function pollFeed(
     }
     if (page.next === cursor)
       throw new ConsumerError(`${url}: a page with items returned its own cursor`, url, 200);
+    if (visited.has(page.next))
+      throw new ConsumerError(`${url} goes back to an earlier page: its cursors repeat`, url, 200);
     cursor = page.next;
+    visited.add(cursor);
     if (!page.hasMore)
       return {
         items,

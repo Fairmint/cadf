@@ -1,19 +1,23 @@
 /**
  * `followFeed`: the whole consumer loop behind one object. Each `sync()`
  * reads discovery again (keys rotate), polls the feed from where the last
- * sync stopped, verifies and stores what arrived (through the log, which must extend every head an earlier sync saw); `latest()` and `items()`
- * read the verified values, and `toJSON()` is the one state to save.
+ * sync stopped, verifies and stores what arrived (through the log, which must
+ * extend the head an earlier sync recorded); `latest()` and `items()` read the
+ * verified values, and `toJSON()` is the one state to save.
  *
  *     const feed = followFeed(url, { state: saved });
- *     await feed.sync();
+ *     const { ok, blocked } = await feed.sync();
+ *     if (!ok) console.warn(blocked);
  *     console.table(feed.latest());
  *     save(feed.toJSON());
  */
 import type { CadfItem, DiscoveryFeed } from "../core/types.js";
 import { type CnsEntry, cnsBindingProblems } from "../internal/cns.js";
+import { withMissingScheme } from "../internal/request.js";
+import { type ExpectedPublisher, expectedPublisherErrors } from "../validate/expect.js";
 import type { RecordedHead } from "../validate/log.js";
 import { type Discovery, discover, discoveryUrl, selectFeed } from "./discovery.js";
-import { ConsumerError, type FetchOptions, fetchOf, isJsonObject } from "./http.js";
+import { ConsumerError, type FetchOptions, fetchOf, fetchOptionsOf, isJsonObject } from "./http.js";
 import type { PollState } from "./poll.js";
 import { latestBySeries } from "./series.js";
 import { ItemStore, type ItemStoreState } from "./store.js";
@@ -29,8 +33,14 @@ export interface FollowState {
   /** Where the next poll starts; null before the first sync. */
   readonly poll: PollState | null;
   readonly store: ItemStoreState;
-  /** Every head of the feed's log seen so far; each later log must extend them (SPEC.md 6, History). */
+  /** The newest verified head of the feed's log; each later log must extend it (SPEC.md 6, History). */
   readonly heads: readonly RecordedHead[];
+  /**
+   * The publisher and network the first successful sync read; each later sync
+   * refuses a discovery document that names others. Absent before it, and in
+   * a state saved by an earlier version (the next sync adds it).
+   */
+  readonly publisher?: { readonly party_id: string; readonly network: string };
 }
 
 export type FollowEvent =
@@ -39,7 +49,16 @@ export type FollowEvent =
 
 export interface FollowOptions
   extends FetchOptions,
-    Pick<SyncOptions, "checkArchive" | "profiles" | "maxPages" | "ledger"> {
+    Pick<
+      SyncOptions,
+      | "checkArchive"
+      | "profiles"
+      | "maxPages"
+      | "maxLogPages"
+      | "concurrency"
+      | "ledger"
+      | "checkIdleHead"
+    > {
   /** The feed to follow. Default: the publisher's only feed (it throws when there are several). */
   feedId?: string;
   /** What `toJSON()` returned last time; omit or null to start from the feed's first item. */
@@ -53,6 +72,14 @@ export interface FollowOptions
    * swap in another publisher's keys after the first check.
    */
   cns?: Pick<CnsEntry, "name" | "party">;
+  /**
+   * The publisher's party and network, when you know them. Each sync refuses,
+   * before reading any page, a discovery document that names others. Without
+   * it the first sync's are kept in the state and hold from then on. Both
+   * stop a swapped publisher only together with `ledger`: without a ledger
+   * check a host can keep the names and serve its own keys.
+   */
+  expect?: ExpectedPublisher;
 }
 
 export interface FollowedFeed {
@@ -69,6 +96,11 @@ export interface FollowedFeed {
    */
   sync(options?: { signal?: AbortSignal }): Promise<SyncResult>;
   /**
+   * Why the last sync that finished held items back, or found the host stale
+   * (`SyncResult.blocked` and `stale`); empty when all is well or none ran.
+   */
+  problems(): readonly string[];
+  /**
    * The newest verified value of each series (`latestBySeries(items())`): for a
    * flow, its newest period at its latest revision.
    */
@@ -84,10 +116,27 @@ function pollStateOf(value: unknown): PollState | null {
   if (
     isJsonObject(value) &&
     typeof value.cursor === "string" &&
-    (value.etag === null || typeof value.etag === "string")
+    (value.etag === null || typeof value.etag === "string") &&
+    (value.compared === undefined ||
+      (typeof value.compared === "string" && /^[0-9]{1,15}$/.test(value.compared)))
   )
-    return { cursor: value.cursor, etag: value.etag };
+    return {
+      cursor: value.cursor,
+      etag: value.etag,
+      ...(value.compared !== undefined ? { compared: value.compared } : {}),
+    };
   throw new Error("not a follow state: poll is not { cursor, etag }");
+}
+
+function publisherOf(value: unknown): FollowState["publisher"] {
+  if (value === undefined) return undefined;
+  if (
+    isJsonObject(value) &&
+    typeof value.party_id === "string" &&
+    typeof value.network === "string"
+  )
+    return { party_id: value.party_id, network: value.network };
+  throw new Error("not a follow state: publisher is not { party_id, network }");
 }
 
 const HEAD_KEYS = ["feed_id", "size", "root", "contract_id", "seen_at"] as const;
@@ -107,6 +156,10 @@ class Follower implements FollowedFeed {
   readonly store: ItemStore;
   private poll: PollState | null;
   private heads: readonly RecordedHead[] = [];
+  private publisher: FollowState["publisher"];
+  private last: SyncResult | null = null;
+  /** Where the syncs `maxPages` cut short ended, since the last complete one. */
+  private readonly ends = new Set<string>();
   private readonly url: string;
   private running: Promise<unknown> = Promise.resolve();
 
@@ -135,6 +188,7 @@ class Follower implements FollowedFeed {
     this.poll = pollStateOf(state.poll);
     this.store = ItemStore.fromJSON(state.store);
     this.heads = headsOf(state.heads);
+    this.publisher = publisherOf(state.publisher);
   }
 
   sync(call: { signal?: AbortSignal } = {}): Promise<SyncResult> {
@@ -150,9 +204,9 @@ class Follower implements FollowedFeed {
     const options = this.options;
     const signal = call.signal ?? options.signal;
     const fetchOptions: FetchOptions = {
+      ...fetchOptionsOf(options),
       fetch: fetchOf(options),
       ...(signal ? { signal } : {}),
-      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     };
     const onEvent = options.onEvent;
     const discovery = await discover(this.url, {
@@ -164,6 +218,7 @@ class Follower implements FollowedFeed {
       if (problems.length > 0)
         throw new ConsumerError(`CNS ${options.cns.name}: ${problems.join("; ")}`, discovery.url);
     }
+    this.checkPublisher(discovery);
     const feed = selectFeed(discovery, this.feedId ?? undefined);
     onEvent?.({ type: "discovered", discovery, feed });
     const result = await syncFeed({
@@ -171,11 +226,16 @@ class Follower implements FollowedFeed {
       discovery,
       feed,
       store: this.store,
-      state: this.poll,
+      // A follower starts at the feed's first item, so a state saved before
+      // the comparison was kept has all of the log to compare.
+      state: this.poll && { compared: "0", ...this.poll },
       ...(options.checkArchive !== undefined ? { checkArchive: options.checkArchive } : {}),
       ...(options.profiles ? { profiles: options.profiles } : {}),
       ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
+      ...(options.maxLogPages !== undefined ? { maxLogPages: options.maxLogPages } : {}),
+      ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
       ...(options.ledger ? { ledger: options.ledger } : {}),
+      ...(options.checkIdleHead !== undefined ? { checkIdleHead: options.checkIdleHead } : {}),
       ...(onEvent ? { onEvent } : {}),
       heads: this.heads,
     });
@@ -183,7 +243,51 @@ class Follower implements FollowedFeed {
     this.poll = result.state;
     this.heads = result.heads;
     this.discovery = discovery;
+    this.publisher ??= {
+      party_id: discovery.document.publisher.party_id,
+      network: discovery.document.network,
+    };
+    this.last = result;
+    this.checkProgress(result, feed);
     return result;
+  }
+
+  /** Refuses a discovery document of another publisher or network than expected, or than before. */
+  private checkPublisher({ document, url }: Discovery): void {
+    const { expect } = this.options;
+    if (expect) {
+      const errors = expectedPublisherErrors(expect, document);
+      if (errors.length > 0) throw new ConsumerError(errors.join("; "), url);
+    }
+    if (!this.publisher) return;
+    const { party_id: partyId, network } = this.publisher;
+    const errors = expectedPublisherErrors({ partyId, network }, document);
+    if (errors.length > 0)
+      throw new ConsumerError(
+        `${errors.join("; ")} (the saved state follows that publisher; start a new state to follow another)`,
+        url,
+      );
+  }
+
+  /** Throws when a caller that syncs until `complete` would be sent round in circles. */
+  private checkProgress(result: SyncResult, feed: DiscoveryFeed): void {
+    const { cursor } = result.state;
+    if (result.complete) {
+      this.ends.clear();
+      return;
+    }
+    if (this.ends.has(cursor))
+      throw new ConsumerError(
+        `${feed.feed_url} goes back to an earlier page: its cursors repeat`,
+        feed.feed_url,
+        200,
+      );
+    this.ends.add(cursor);
+  }
+
+  problems(): readonly string[] {
+    const { blocked = [], stale = null } = this.last ?? {};
+    return stale === null ? blocked : [...blocked, `stale: ${stale}`];
   }
 
   latest(): CadfItem[] {
@@ -202,6 +306,7 @@ class Follower implements FollowedFeed {
       poll: this.poll,
       store: this.store.toJSON(),
       heads: [...this.heads],
+      ...(this.publisher ? { publisher: this.publisher } : {}),
     };
   }
 }
@@ -213,6 +318,10 @@ class Follower implements FollowedFeed {
 export function followFeed(baseUrl: string, options: FollowOptions = {}): FollowedFeed {
   if (typeof baseUrl !== "string" || baseUrl.trim() === "")
     throw new ConsumerError("followFeed needs the publisher's base URL", String(baseUrl));
+  // A custom fetch may resolve anything; the platform's reads "example.com" as a path.
+  const url = options.fetch ? null : withMissingScheme(baseUrl);
+  if (url !== null)
+    throw new ConsumerError(`the base URL ${baseUrl} has no scheme: did you mean ${url}?`, baseUrl);
   const cns = options.cns;
   if (cns !== undefined && (typeof cns?.name !== "string" || typeof cns?.party !== "string"))
     throw new ConsumerError("followFeed's cns needs the entry's name and party", String(baseUrl));

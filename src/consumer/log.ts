@@ -54,30 +54,17 @@ export interface LogContext extends FetchOptions {
    * the log, and one that lists active declarations runs the fork check.
    */
   readonly ledger?: DeclarationFetcher;
+  /** The log pages read before giving up: a host chooses the size it claims. Default 1000. */
+  readonly maxLogPages?: number;
 }
 
-/**
- * Reads and checks the log of `feed` (its discovery `log_url`), every page of
- * it (`next_start`). Never throws
- * for a bad log; an unreadable one fails. An uncheckable head (the ledger's
- * check package is not vetted) does not fail it.
- */
-export async function verifyLog(
+/** The log document of `feed`, rebuilt, or why it could not be. */
+async function readLog(
   feed: DiscoveryFeed,
   context: LogContext,
-): Promise<LogVerification> {
-  const heads = [...(context.heads ?? [])];
-  const url = feed.log_url;
-  const failed = (problems: string[], log: FeedLog | null = null): LogVerification => ({
-    url,
-    log,
-    ok: false,
-    problems,
-    ledger: null,
-    candidateHeads: heads,
-  });
+): Promise<{ log: FeedLog | null; problems: readonly string[] }> {
   const unread: string[] = [];
-  const { doc, errors: paging } = await readLogPages(url, async (page) => {
+  const read = async (page: string) => {
     try {
       const got = await getJson(page, context);
       if (!got) {
@@ -91,39 +78,153 @@ export async function verifyLog(
       unread.push(errorText(e));
     }
     return null;
+  };
+  const { doc, errors: paging } = await readLogPages(feed.log_url, read, {
+    ...(context.maxLogPages !== undefined ? { maxPages: context.maxLogPages } : {}),
   });
-  if (!doc) return failed([...unread, ...paging]);
+  if (!doc) return { log: null, problems: [...unread, ...paging] };
   const { log, errors } = verifyLogDocument(doc, feed.feed_id, context.discovery.document);
-  if (!log) return failed([...errors]);
-  const rebuilt = recordedHeadErrors(log, heads);
-  if (rebuilt.length > 0) return failed(rebuilt, log);
-  const ledger = context.ledger
-    ? await confirmHead(context.ledger, log, context.discovery.document)
-    : null;
-  const problems = ledger?.status === "failed" ? [...ledger.problems] : [];
-  if (context.ledger && ledger?.status === "confirmed")
-    problems.push(
-      ...(await previousCheck(context.ledger, log, context.discovery.document)).problems,
-    );
-  if (context.ledger?.listActiveDeclarations) {
+  return { log, problems: errors };
+}
+
+interface LedgerCheck {
+  readonly head: HeadCheck;
+  readonly problems: readonly string[];
+  /** The ledger shows a newer head than the log's: it may have arrived after the log was read. */
+  readonly moved: boolean;
+}
+
+/** The head on Canton, its `previous`, and the fork check when the fetcher lists. */
+async function checkOnLedger(
+  log: FeedLog,
+  ledger: DeclarationFetcher,
+  context: LogContext,
+): Promise<LedgerCheck> {
+  const { document } = context.discovery;
+  const { signal } = context;
+  const head = await confirmHead(ledger, log, document, signal);
+  const problems = head.status === "failed" ? [...head.problems] : [];
+  if (head.status === "confirmed")
+    problems.push(...(await previousCheck(ledger, log, document, signal)).problems);
+  let forks: string[] = [];
+  if (ledger.listActiveDeclarations) {
     try {
-      const listed = await context.ledger.listActiveDeclarations({
-        publisher_party: context.discovery.document.publisher.party_id,
-        feed_id: feed.feed_id,
+      const listed = await ledger.listActiveDeclarations({
+        publisher_party: document.publisher.party_id,
+        feed_id: log.feedId,
+        ...(signal ? { signal } : {}),
       });
-      problems.push(...forkErrors(log, listed));
+      forks = forkErrors(log, listed);
     } catch (e) {
       problems.push(`listing the active declarations failed: ${errorText(e)}`);
     }
   }
-  const ok = problems.length === 0;
-  return {
-    url,
+  const moved = (head.status === "failed" && head.maybeMoved === true) || forks.length > 0;
+  return { head, problems: [...problems, ...forks], moved };
+}
+
+/**
+ * Reads and checks the log of `feed` (its discovery `log_url`), every page of
+ * it (`next_start`). Never throws
+ * for a bad log; an unreadable one fails. An uncheckable head (the ledger's
+ * check package is not vetted) does not fail it. When the ledger shows the
+ * head archived, or another active declaration, a snapshot may have been
+ * published since the log was read: it is read once more, and a new head
+ * whose log extends the first one is checked instead.
+ */
+export async function verifyLog(
+  feed: DiscoveryFeed,
+  context: LogContext,
+): Promise<LogVerification> {
+  const heads = [...(context.heads ?? [])];
+  const verification = (
+    log: FeedLog | null,
+    problems: readonly string[],
+    ledger: HeadCheck | null = null,
+  ): LogVerification => ({
+    url: feed.log_url,
     log,
-    ok,
+    ok: problems.length === 0,
     problems,
     ledger,
     // A head the ledger refused or that forks is not recorded: it must not bind later reads.
-    candidateHeads: ok ? withRecordedHead(heads, log.recorded(new Date().toISOString())) : heads,
+    candidateHeads:
+      log && problems.length === 0
+        ? withRecordedHead(heads, log.recorded(new Date().toISOString()))
+        : heads,
+  });
+  const { log, problems } = await readLog(feed, context);
+  if (!log) return verification(null, problems);
+  const rebuilt = recordedHeadErrors(log, heads);
+  if (rebuilt.length > 0) return verification(log, rebuilt);
+  if (!context.ledger) return verification(log, []);
+  const first = await checkOnLedger(log, context.ledger, context);
+  if (first.moved && !context.signal?.aborted) {
+    const { log: again } = await readLog(feed, context);
+    if (again && again.head.contract_id !== log.head.contract_id) {
+      const extended = recordedHeadErrors(again, [...heads, log.recorded("just now")]);
+      if (extended.length > 0) return verification(again, extended);
+      const second = await checkOnLedger(again, context.ledger, context);
+      return verification(again, second.problems, second.head);
+    }
+  }
+  return verification(log, first.problems, first.head);
+}
+
+/** What `checkIdleHead` found. */
+export interface IdleHead {
+  /** The log, when the head on Canton gave a reason to read it. */
+  readonly log: LogVerification | null;
+  readonly stale: string | null;
+  /** Problems that are not staleness: a failed lookup, a log that does not verify. */
+  readonly problems: readonly string[];
+}
+
+/**
+ * For a sync that received nothing: whether the feed moved on without the
+ * host showing it. The newest head this reader recorded is looked up on
+ * Canton. While it is active there is nothing newer, and no log is read. Once
+ * it is archived (or pruned) the log is read: the host still showing that
+ * head, or listing snapshots its pages do not serve, is stale. A fetcher that
+ * cannot read archived declarations reads the log and checks its head.
+ */
+export async function checkIdleHead(
+  feed: DiscoveryFeed,
+  recorded: RecordedHead,
+  ledger: DeclarationFetcher,
+  context: LogContext,
+): Promise<IdleHead> {
+  if (ledger.readsArchived) {
+    try {
+      const { status } = await ledger.fetchDeclaration(recorded.contract_id, {
+        publisher_party: context.discovery.document.publisher.party_id,
+        ...(context.signal ? { signal: context.signal } : {}),
+      });
+      if (status === "active" || status === "uncheckable")
+        return { log: null, stale: null, problems: [] };
+    } catch (e) {
+      const problem = `the lookup of the head ${recorded.contract_id} failed: ${errorText(e)}`;
+      return { log: null, stale: null, problems: [`ledger: ${problem}`] };
+    }
+  }
+  const log = await verifyLog(feed, { ...context, ledger });
+  // The ledger no longer holds, or refuses, the very head the host serves: the host is behind.
+  const { ledger: head } = log;
+  if (log.log && head?.status === "failed" && (head.maybeMoved || head.notFound))
+    return {
+      log,
+      stale: `the host serves ${log.log.head.contract_id} as the head of its log (${log.log.size} entries), and Canton does not show it as active`,
+      problems: [],
+    };
+  if (!log.log || !log.ok)
+    return { log, stale: null, problems: log.problems.map((p) => `log: ${p}`) };
+  const unserved = log.log.size - Number(recorded.size);
+  return {
+    log,
+    stale:
+      unserved > 0
+        ? `the log lists ${unserved} snapshot(s) after the newest head this reader recorded, and the feed's pages serve none of them`
+        : null,
+    problems: [],
   };
 }

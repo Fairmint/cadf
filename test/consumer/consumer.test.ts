@@ -768,14 +768,35 @@ describe("ItemStore limits on unverified copies", () => {
     ]);
   });
 
-  it("holds at most 1000 unverified copies across ids, rejected ones dropped first", () => {
+  it("holds at most 1000 rejected or unsigned copies across ids, rejected ones dropped first", () => {
     const store = new ItemStore();
     store.add(variant("signed", 0), { status: "pending", signed: true });
     for (let n = 0; n < 1100; n++)
       store.add(variant(`forged-${n}`, n), { status: n % 2 === 0 ? "rejected" : "pending" });
-    expect(store.pending().length + store.rejected().length).toBe(1000);
+    expect(store.pending().length + store.rejected().length).toBe(1001);
+    expect(store.rejected()).toHaveLength(450);
     expect(store.copiesOf("signed")).toHaveLength(1);
-    expect(store.size).toBe(1000);
+    expect(store.size).toBe(1001);
+  });
+
+  it("never drops a signed pending copy for the total, however many there are", () => {
+    const store = new ItemStore();
+    for (let n = 0; n < 2500; n++)
+      store.add(variant(`signed-${n}`, n), { status: "pending", signed: true });
+    for (let n = 0; n < 1200; n++) store.add(variant(`forged-${n}`, n), { status: "rejected" });
+    expect(store.pending()).toHaveLength(2500);
+    expect(store.rejected()).toHaveLength(1000);
+    // A restored store counts the same copies.
+    const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
+    for (let n = 0; n < 10; n++) restored.add(variant(`more-${n}`, n), { status: "rejected" });
+    restored.add(item(exampleItems(), 0), { status: "pending" });
+    expect(restored.pending()).toHaveLength(2501);
+    expect(restored.rejected()).toHaveLength(999);
+    // A copy that verifies stops counting, so one more fits.
+    restored.add(item(exampleItems(), 0), { status: "verified" });
+    expect(restored.rejected()).toHaveLength(999);
+    restored.add(variant("last", 1), { status: "rejected" });
+    expect(restored.rejected()).toHaveLength(1000);
   });
 });
 
