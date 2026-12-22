@@ -3,32 +3,65 @@
  * not signed as a whole, so a host can leave an item or a correction out of
  * it; the log commits to every snapshot, and the archive holds all of its
  * items. A sync compares the log with what it received and takes what is
- * missing from the archive.
+ * missing from the archive. What it cannot take yet it remembers
+ * (`PollState.unresolved`): a host that fails one request at the right moment
+ * must not make the reader forget a correction.
  */
 import type { JsonValue } from "../core/canonical-json.js";
-import type { FeedLog } from "../validate/log.js";
+import { itemDeclarationErrors } from "../validate/checks.js";
+import type { FeedLog, RecordedHead } from "../validate/log.js";
 import type { PollState } from "./poll.js";
 import type { ItemStore, StoredItem } from "./store.js";
-import type { ArchiveVerification, ItemVerification } from "./verify.js";
+import { type ArchiveVerification, type ItemVerification, problemsOf } from "./verify.js";
+
+/**
+ * Unresolved entries remembered. Past it the comparison stops at the next one
+ * instead of going on: nothing is lost, and neither the state nor the archives
+ * read on an idle sync grow with what a host leaves out.
+ */
+const MAX_UNRESOLVED = 24;
 
 /** The log entries a sync compared with the items it received. */
 export interface LogComparison {
+  /** The log compared, one that verified. */
+  readonly log: FeedLog;
   /** The first entry compared. */
   readonly from: number;
-  /** The last one: the newest snapshot received. -1 when nothing was compared. */
+  /** The last one: the newest snapshot the pages served. -1 when nothing was compared. */
   readonly upTo: number;
+  /** Earlier entries still unresolved (`PollState.unresolved`), compared again. */
+  readonly unresolved: ReadonlySet<number>;
   /** The oldest entry this reader follows: nothing older is taken from an archive. */
   readonly floor: number;
-  /** The dates of entries in the range none of whose items was ever received. */
+  /** The dates of the entries whose archive is to be read: left out so far, or unresolved. */
   readonly missingDates: readonly string[];
 }
 
-/** The declaration an item says anchors its snapshot. */
-function contractOf(copy: StoredItem): string | null {
-  if (copy.status === "verified") return copy.item.evidence.anchor?.contract_id ?? null;
-  const { evidence } = copy.raw as { evidence?: { anchor?: { contract_id?: unknown } } };
-  const id = evidence?.anchor?.contract_id;
-  return typeof id === "string" ? id : null;
+/** The snapshot an item says it is of. */
+interface Named {
+  readonly contract_id?: unknown;
+  readonly merkle_root?: unknown;
+}
+
+/** The declaration a held copy says anchors its snapshot. */
+function anchorOf(copy: StoredItem): Named | undefined {
+  if (copy.status === "verified") return copy.item.evidence.anchor;
+  return (copy.raw as { evidence?: { anchor?: Named } }).evidence?.anchor;
+}
+
+/**
+ * The log's entries these anchors name, by declaration and root. A declaration
+ * alone says nothing: anyone can put another one's id on a signed item. An
+ * item included in the root the log lists is one its publisher committed to.
+ */
+function entriesNamed(log: FeedLog, anchors: Iterable<Named | undefined>): Set<number> {
+  const index = new Map(log.entries.map((e, i) => [e.contract_id, i]));
+  const out = new Set<number>();
+  for (const a of anchors) {
+    const i = typeof a?.contract_id === "string" ? index.get(a.contract_id) : undefined;
+    if (i !== undefined && log.entries[i]?.merkle_root === a?.merkle_root) out.add(i);
+  }
+  return out;
 }
 
 /**
@@ -39,8 +72,9 @@ function contractOf(copy: StoredItem): string | null {
  * history. It ends at the newest snapshot received: a newer one may not be in
  * the pages yet. Pages are in publication order, which is not the log's order
  * for two snapshots published in the same second, so an unfinished walk
- * (`complete` false) compares nothing. Only items whose own checks pass count
- * as received: anyone can serve one that names a declaration.
+ * (`complete` false) compares nothing. An item counts as received when its
+ * snapshot's root includes it, even when another check of it fails: the pages
+ * did serve the snapshot.
  */
 export function compareWithLog(
   log: FeedLog,
@@ -49,35 +83,37 @@ export function compareWithLog(
   state: PollState | null,
   complete: boolean,
 ): LogComparison {
-  const index = new Map(log.entries.map((e, i) => [e.contract_id, i]));
-  const entriesOf = (contracts: Iterable<string | null>): Set<number> => {
-    const out = new Set<number>();
-    for (const id of contracts) {
-      const i = id === null ? undefined : index.get(id);
-      if (i !== undefined) out.add(i);
-    }
-    return out;
-  };
-  const received = entriesOf(
-    verifications.map((v) => (v.ok ? (v.item?.evidence.anchor?.contract_id ?? null) : null)),
+  const received = entriesNamed(
+    log,
+    verifications
+      .filter((v) => v.checks.inclusion.status === "pass")
+      .map((v) => v.item?.evidence.anchor),
   );
-  const held = entriesOf(
-    [...store.verified(), ...store.pending().filter((c) => c.signed)].map(contractOf),
+  const held = entriesNamed(
+    log,
+    [...store.verified(), ...store.pending().filter((c) => c.signed)].map(anchorOf),
   );
   let oldest = Number.POSITIVE_INFINITY;
   let newest = -1;
-  for (const i of [...received]) {
+  for (const i of received) {
     oldest = Math.min(oldest, i);
     newest = Math.max(newest, i);
   }
   for (const i of held) oldest = Math.min(oldest, i);
-  const from = comparedOf(state) ?? oldest;
-  const upTo = complete ? newest : -1;
-  const missing = new Set<string>();
-  for (let i = from; i <= upTo; i++)
-    if (!received.has(i) && !held.has(i)) missing.add((log.entries[i]?.as_of ?? "").slice(0, 10));
-  missing.delete("");
-  return { from, upTo, floor: Math.min(from, oldest), missingDates: [...missing] };
+  const before = comparedOf(state);
+  const from = before ?? oldest;
+  const unresolved = new Set(
+    (state?.unresolved ?? []).map(Number).filter((i) => i < log.entries.length),
+  );
+  // The pages had moved past these when an earlier sync compared them.
+  const upTo = complete ? Math.max(newest, (before ?? 0) - 1, ...unresolved) : -1;
+  const missing = new Set([...unresolved].filter((i) => i <= upTo));
+  if (unresolved.size < MAX_UNRESOLVED)
+    for (let i = from; i <= upTo; i++) if (!received.has(i) && !held.has(i)) missing.add(i);
+  const dates = new Set([...missing].map((i) => (log.entries[i]?.as_of ?? "").slice(0, 10)));
+  dates.delete("");
+  const floor = Math.min(from, oldest, ...unresolved);
+  return { log, from, upTo, unresolved, floor, missingDates: [...dates] };
 }
 
 /** Where a comparison starts: 0 for a reader at the feed's start, null for a cursor never compared. */
@@ -87,7 +123,7 @@ export function comparedOf(state: PollState | null): number | null {
   return state.cursor === "start" ? 0 : null;
 }
 
-/** A verified archived item that was not received. */
+/** An archived item to store that was not received. */
 export interface ArchivedItem {
   readonly raw: JsonValue;
   readonly verification: ItemVerification;
@@ -95,9 +131,26 @@ export interface ArchivedItem {
   readonly unserved: boolean;
 }
 
+/** What the archives of a sync hold beyond the items it received. */
+export interface ArchivedItems {
+  /** The items to store: verified, or held until a check that can still pass does. */
+  readonly items: readonly ArchivedItem[];
+  /** Why an item the pages left out could not be taken from its archive either. */
+  readonly refused: readonly string[];
+  /** Per log entry read: whether every item of its snapshot was received, is held or is in `items`. */
+  readonly inFull: ReadonlyMap<number, boolean>;
+}
+
 /**
- * The verified items of archives that passed, without those the store holds
- * verified and those received in this sync (`received`, by canonical JSON).
+ * The items of archives that passed, without those the store holds and those
+ * received in this sync (`received`, by canonical JSON).
+ *
+ * An archived copy can fail although its snapshot's root holds: the root
+ * covers neither the signature nor the anchor. One that failed only because
+ * its methodology could not be read is stored pending. One that fails
+ * otherwise says nothing about the publisher's item: it is refused, and the
+ * archive read again. A snapshot newer than the pages is taken whole or not at
+ * all: they will serve it, or the next comparison finds it.
  */
 export function itemsNotReceived(
   archives: readonly ArchiveVerification[],
@@ -105,27 +158,96 @@ export function itemsNotReceived(
   store: ItemStore,
   received: ReadonlySet<string>,
   receivedIds: ReadonlySet<string>,
-): ArchivedItem[] {
-  const out: ArchivedItem[] = [];
+): ArchivedItems {
+  const { from, upTo, floor, unresolved } = comparison;
+  const items: ArchivedItem[] = [];
+  const refused: string[] = [];
+  const inFull = new Map<number, boolean>();
   for (const a of archives)
     for (const [i, s] of (a.archive?.snapshots ?? []).entries()) {
       const at = Number(s.declaration.log_index);
-      if (at < comparison.floor || a.problems.length > 0) continue;
+      if (at < floor || a.problems.length > 0) continue;
       const checked = a.snapshots[i];
       if (!checked || checked.snapshotProblems.length > 0) continue;
+      const compared = at <= upTo && (at >= from || unresolved.has(at));
+      const found: ArchivedItem[] = [];
+      const failed: string[] = [];
       for (const [k, verification] of checked.items.entries()) {
-        const { itemId, canonical, ok } = verification;
-        if (!ok || itemId === null || canonical === null || received.has(canonical)) continue;
-        const holds = store
-          .copiesOf(itemId)
-          .some((c) => c.status === "verified" && c.canonical === canonical);
-        if (holds) continue;
-        out.push({
-          raw: s.items[k] as unknown as JsonValue,
-          verification,
-          unserved: at >= comparison.from && at <= comparison.upTo && !receivedIds.has(itemId),
-        });
+        const { itemId, item, canonical, ok, retryable, checks } = verification;
+        if (canonical !== null && received.has(canonical)) continue;
+        const copies = itemId === null ? [] : store.copiesOf(itemId);
+        const held = copies.find((c) => c.canonical === canonical);
+        if (held && (held.status === "verified" || !ok)) continue;
+        const canPass =
+          retryable &&
+          checks.signature.status === "pass" &&
+          item !== null &&
+          canonical !== null &&
+          itemDeclarationErrors(item, canonical, s, a.date).length === 0;
+        if (ok || canPass)
+          found.push({
+            raw: s.items[k] as unknown as JsonValue,
+            verification,
+            // A copy held under its id came from the pages, or was reported when it was stored.
+            unserved:
+              compared && itemId !== null && !receivedIds.has(itemId) && copies.length === 0,
+          });
+        else failed.push(`${itemId ?? `item ${k}`}: ${problemsOf(verification).join("; ")}`);
       }
+      const whole = failed.length === 0 && found.every((x) => x.verification.ok);
+      if (at <= upTo || whole) items.push(...found);
+      inFull.set(at, at <= upTo ? failed.length === 0 : whole);
+      if (compared)
+        for (const f of failed)
+          refused.push(`archive ${a.date}: the pages leave out an item, and its copy fails: ${f}`);
     }
-  return out;
+  return { items, refused, inFull };
+}
+
+/**
+ * Where the next comparison starts, and what it looks at again, once the
+ * items of a sync are stored: every entry compared whose snapshot is not in
+ * the store in full stays unresolved. An entry whose archive this sync did not
+ * read is in full when a verified copy of it is held: that copy was accepted
+ * together with its archive.
+ */
+export function nextComparison(
+  comparison: LogComparison,
+  store: ItemStore,
+  inFull: ReadonlyMap<number, boolean>,
+): Required<Pick<PollState, "compared" | "unresolved">> {
+  const { log, from, upTo, unresolved } = comparison;
+  const verified = entriesNamed(log, store.verified().map(anchorOf));
+  const settled = (i: number) => inFull.get(i) ?? (verified.has(i) && !unresolved.has(i));
+  const open = new Set([...unresolved].filter((i) => !settled(i)));
+  let next = from;
+  for (; next <= upTo; next++) {
+    if (settled(next)) continue;
+    if (!open.has(next) && open.size >= MAX_UNRESOLVED) break;
+    open.add(next);
+  }
+  // Stopped early: the newest entry served stays in the list too, so the next sync goes on up to it.
+  if (next <= upTo) open.add(upTo);
+  // With some of its items verified, the next comparison would take one of these for settled.
+  // They are not limited: each stands for verified items, which the store holds anyway.
+  for (const [i, full] of inFull) if (!full && i >= next && verified.has(i)) open.add(i);
+  // Newer than the pages, and taken from the archive already.
+  if (next > upTo) while (next < log.entries.length && settled(next)) next++;
+  return {
+    compared: String(next),
+    unresolved: [...open].sort((a, b) => a - b).map(String),
+  };
+}
+
+/**
+ * For a sync that received nothing: the recorded log lists a snapshot newer
+ * than the pages have served. It needs no request: the head was recorded with
+ * the log that lists it. A comparison at 0 says nothing: it also stands for a
+ * state saved before comparisons were kept.
+ */
+export function withheldNewest(state: PollState, recorded: RecordedHead | null): string | null {
+  const compared = Number(state.compared ?? 0);
+  return recorded && compared > 0 && compared < Number(recorded.size)
+    ? `the log this reader recorded has ${recorded.size} entries, and the feed's pages have not served a valid item of entry ${compared}`
+    : null;
 }

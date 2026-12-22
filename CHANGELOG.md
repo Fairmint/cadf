@@ -91,10 +91,12 @@ Added:
 - `SyncResult.ok`, `blocked`, `pending`, `rejected`, `conflicted`, `stale`, `recovered` and
   `unserved`; `FollowedFeed.problems()`; `ItemStore.verified()`.
 - Items the feed's pages leave out are found through the log, taken from the archive and listed in
-  `recovered` and `unserved`. `validateFeed` with `since: "start"` fails such a feed.
-- A sync that receives nothing looks up the recorded head when `ledger` reads archived declarations,
-  and sets `stale` when the feed moved on (`checkIdleHead`; off by default for the disclosure
-  check).
+  `recovered` and `unserved`. What the archive cannot give yet is held pending or named in `blocked`,
+  and tried again on every sync (`PollState.unresolved`). `validateFeed` with `since: "start"` fails
+  such a feed.
+- A sync that receives nothing sets `stale` when the recorded log lists a snapshot the pages have not
+  served. It also looks up the recorded head when `ledger` reads archived declarations, and sets
+  `stale` when the feed moved on (`checkIdleHead`; off by default for the disclosure check).
 - `expect: { partyId, network }` on `followFeed` and `validateFeed`. `followFeed` keeps the
   publisher of its first sync in the state (`FollowState.publisher`) and refuses another.
 - Retries: `retries`, `maxRetryDelayMs`, `ConsumerError.retryAfterMs` and `cause`; `maxBodyBytes`,

@@ -59,6 +59,32 @@ export function hideItems(hidden: (itemId: string) => boolean): Host["edit"] {
   };
 }
 
+/**
+ * From now on the feed publishes under a new version of its methodology, as
+ * any change of it makes: `serve` answers for both, and `down` lists the
+ * versions a request for which gets 503.
+ */
+export function newMethodology(feed: TestFeed): {
+  readonly down: Set<"old" | "new">;
+  readonly serve: (path: string) => Response | undefined;
+} {
+  const { name } = feed.methodology;
+  const old = JSON.stringify(feed.methodology);
+  Object.assign(feed.methodology, { name: name.replace(/\d+$/, (n) => String(Number(n) + 1)) });
+  const documents = { old, new: JSON.stringify(feed.methodology) };
+  const down = new Set<"old" | "new">();
+  return {
+    down,
+    serve: (path) => {
+      if (!path.includes("/methodology/")) return undefined;
+      const version = path.endsWith(`/${name}`) ? "old" : "new";
+      return down.has(version)
+        ? new Response("", { status: 503 })
+        : new Response(documents[version], { headers: { "content-type": "application/json" } });
+    },
+  };
+}
+
 export async function logOf(feed: TestFeed): Promise<LogDocument> {
   const res = await feed.fetch(`${feed.baseUrl}/${feed.feedId}/log`);
   return (await res.json()) as LogDocument;

@@ -89,10 +89,10 @@ A sync that finds nothing to show does not throw. Its result says which of these
 | `SyncResult` | Meaning | What to do |
 | --- | --- | --- |
 | `ok` true, `items` empty | The feed published nothing new, or nothing yet | Nothing. A publisher serves a new snapshot in its pages about two minutes after it published it |
-| `ok` false, `pending` above 0 | Items arrived and are held back; `blocked` says why, each reason once | Usually sync again: a held item is checked again on every sync |
+| `ok` false | Items arrived and are held back (`pending`), or the pages left some out that the archive does not give either; `blocked` says why, each reason once | Usually sync again: what is held or missing is checked again on every sync |
 | `rejected` above 0 | A copy's own bytes failed a check (`store.rejected()`). It is never used, and `ok` does not count it | Look at `items[].problems`: the publisher, or something between you and it, altered it |
 | `conflicted` above 0 | The publisher signed two items under one id, and neither is used | Tell the publisher |
-| `stale` not null | The host is behind Canton ([Detecting a stale feed](#detecting-a-stale-feed)) | Alert when it stays for more than a few minutes |
+| `stale` not null | The pages are behind the feed's log, or the host is behind Canton ([Detecting a stale feed](#detecting-a-stale-feed)) | Alert when it stays for more than a few minutes |
 | `complete` false | `maxPages` stopped the poll | Sync again |
 
 `feed.problems()` is `blocked` and `stale` of the last sync that finished. One bad snapshot holds
@@ -140,14 +140,18 @@ received with the log. It takes a missing one from the archive, applies it, and 
 `recovered`; `unserved` holds the ids among them that the pages should have served, because they did
 serve a newer snapshot. An honest host leaves none out, so alert on a non-empty `unserved`. (The first
 sync after an upgrade may list items an earlier version of this library dropped from its store on a
-long first read.)
+long first read.) What the archive cannot give yet is not forgotten: an item whose methodology cannot
+be read is held pending and listed in `unserved`, and one whose archive cannot be read, or holds an
+altered copy, is named in `blocked`. Every sync tries again, also when the pages have nothing new.
+While the snapshot left out is the newest one, a sync that receives nothing sets `stale`: the log whose
+head it recorded lists more than the pages have served. That takes no request and no ledger.
 
 **The head on Canton.** Only the ledger can say that the host serves the newest snapshot. With a
 `ledger` fetcher that reads archived declarations (`jsonApiDeclarationFetcher`,
 `pqsDeclarationFetcher`), a sync that receives nothing looks up the newest head it recorded. While
 that head is active, nothing newer exists, and the lookup is the only extra request. Once it is
 archived, the sync reads the log, and sets `stale` when the host still serves the old head, or
-lists snapshots its pages do not serve. A few minutes of `stale` after a publication are normal. A disclosure check
+lists snapshots its pages do not serve. Either way, a few minutes of `stale` after a publication are normal. A disclosure check
 costs a transaction each time, so it is not made on idle syncs unless you pass `checkIdleHead: true`.
 
 ## Testing your integration
@@ -365,7 +369,7 @@ let heads: readonly RecordedHead[] = []; // the log heads earlier syncs recorded
 const discovery = await discover("https://feed.example.com"); // every sync: keys rotate
 const feed = selectFeed(discovery, "example-equity"); // omit the id when there is one feed
 const result = await syncFeed({ discovery, feed, store, state, heads });
-state = result.state; // the cursor, and how much of the log was compared with the items received
+state = result.state; // the cursor, how much of the log was compared, and what is still missing
 heads = result.heads; // save state, heads and store.toJSON(): the next sync checks the log extends every head
 if (!result.ok) console.warn(result.blocked); // what holds items back
 for (const item of result.items) if (!item.ok) console.warn(item.verification.itemId, item.problems);
@@ -395,7 +399,7 @@ Consumers dedupe on `item_id`, and a publisher never serves two different items 
 
 Anyone on the network path can serve an item under a key id nobody published, so such a copy stays
 pending for a week after it was first held (`UNKNOWN_KEY_GRACE_MS`) and is rejected after that. A
-pending copy that still fails its own checks causes no archive request. The store keeps at most 8
+pending copy that still fails its own checks causes no archive request of its own. The store keeps at most 8
 unverified copies per id, and in all at most 1,000 copies that are rejected or whose signature did
 not verify (`UnverifiedCopy.signed` false): anyone can make those. It drops rejected copies first,
 then pending ones, oldest first. A signed pending copy does not count towards the 1,000 and is never dropped

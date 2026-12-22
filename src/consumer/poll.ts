@@ -36,6 +36,13 @@ export interface PollState {
    * Absent until a sync compared it; polling alone never sets it.
    */
   readonly compared?: string;
+  /**
+   * The entries before `compared` (log indexes) whose snapshot `syncFeed` has
+   * not got in full: the pages left it out, or items of it, and its archive
+   * could not be read, or did not pass, yet. Each sync reads their archives
+   * again, one that received nothing too. Absent when there are none.
+   */
+  readonly unresolved?: readonly string[];
 }
 
 export interface PollOptions extends FetchOptions {

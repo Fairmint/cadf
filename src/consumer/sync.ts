@@ -35,7 +35,15 @@ import {
   type StoredItem,
   UNKNOWN_KEY_GRACE_MS,
 } from "./store.js";
-import { comparedOf, compareWithLog, itemsNotReceived, type LogComparison } from "./unserved.js";
+import {
+  type ArchivedItems,
+  comparedOf,
+  compareWithLog,
+  itemsNotReceived,
+  type LogComparison,
+  nextComparison,
+  withheldNewest,
+} from "./unserved.js";
 import {
   type ArchiveVerification,
   type ItemVerification,
@@ -87,7 +95,11 @@ export type SyncEvent =
       readonly item: SyncedItem;
       readonly recheck: boolean;
     }
-  /** An archived item stored that the feed's pages did not serve (`SyncResult.recovered`). */
+  /**
+   * An archived item stored that the feed's pages did not serve: verified
+   * (`SyncResult.recovered`), or `item.status` "pending" while its methodology
+   * cannot be read.
+   */
   | { readonly type: "recovered"; readonly item: SyncedItem };
 
 export interface SyncOptions extends FetchOptions {
@@ -207,24 +219,31 @@ export interface SyncResult {
   /** Ids in the store with two different verified copies: neither is effective. */
   readonly conflicted: number;
   /**
-   * Set when this sync received nothing although the ledger shows the feed
-   * moved on (`SyncOptions.checkIdleHead`). For a few minutes that is normal: a
-   * publisher holds new items back briefly before its pages serve them. One
-   * that stays means the host is frozen, or withholds snapshots.
+   * Set when this sync received nothing although the feed moved on: the log
+   * whose head this reader recorded lists a snapshot newer than any the pages
+   * served, or the ledger shows a newer head (`SyncOptions.checkIdleHead`).
+   * For a few minutes that is normal: a publisher holds new items back briefly
+   * before its pages serve them. One that stays means the host is frozen, or
+   * withholds snapshots.
    */
   readonly stale: string | null;
   /** Every item received, in order, with what happened to it. */
   readonly items: readonly SyncedItem[];
   /**
    * Verified items stored from the archives this sync read, that no feed page
-   * had served. An item published moments ago is normal here.
+   * had served. An item published moments ago is normal here. One whose
+   * methodology cannot be read is held pending instead, and is in
+   * `newlyEffective` once it passes.
    */
   readonly recovered: readonly SyncedItem[];
   /**
-   * The ids in `recovered` the pages should have served: the log has their
-   * snapshot before one the pages did serve. An honest host leaves none out,
-   * so this is worth a warning, unless an earlier version of this library
-   * dropped them from the store (it could, on a long first read).
+   * The ids of the archived items stored, `recovered` or held pending, that
+   * the pages should have served: the log has their snapshot before one the
+   * pages did serve. Each is listed once. An honest host leaves none out, so
+   * this is worth a warning, unless an earlier version of this library
+   * dropped them from the store (it could, on a long first read). An item left
+   * out whose archive cannot be read, or holds an altered copy, is in
+   * `blocked` until it can be stored.
    */
   readonly unserved: readonly string[];
   /**
@@ -376,10 +395,8 @@ interface CheckedItems {
   readonly log: LogVerification | null;
   readonly heads: readonly RecordedHead[];
   readonly blocked: readonly string[];
-  /** The log compared with what was received; null when no log rebuilt. */
+  /** The log compared with what was received; null when no log verified. */
   readonly comparison: LogComparison | null;
-  /** True when no batch failed, so the whole range compared is settled. */
-  readonly passed: boolean;
   /** The archives accepted: their verified items may be stored. */
   readonly accepted: readonly ArchiveVerification[];
 }
@@ -411,7 +428,8 @@ function indexesByDate({ verifications, polled }: ItemsToCheck): Map<string, num
  * Reads the log and the archives of the items, 24 dates at a time, and binds
  * each item. Each batch is one read in VERIFY's sense: when it passes, its
  * items are accepted and the head is recorded; the first that fails ends the
- * reading, and it and every date after it wait for a later sync.
+ * reading, and it and every date after it wait for a later sync. The dates of
+ * snapshots the pages left out are read with the others.
  */
 async function checkThroughLog(
   options: SyncOptions,
@@ -442,11 +460,7 @@ async function checkThroughLog(
     ...(options.profiles ? { profiles: options.profiles } : {}),
     ...(options.maxLogPages !== undefined ? { maxLogPages: options.maxLogPages } : {}),
   });
-  const comparison = reader.log.log
-    ? compareWithLog(reader.log.log, store, verifications, options.state, poll.complete)
-    : null;
-  // The dates of snapshots the pages left out are read with the others.
-  const dates = [...new Set([...byDate.keys(), ...(comparison?.missingDates ?? [])])].sort();
+  let comparison: LogComparison | null = null;
   let heads = options.heads ?? [];
   const record = () => {
     const { ok, log } = reader.log;
@@ -455,9 +469,18 @@ async function checkThroughLog(
   let withheld: string[] = [];
   let blocked: string[] = [];
   const waiting = new Set(raws.keys());
-  for (let at = 0; at < dates.length; at += BATCH_DATES) {
+  for (;;) {
+    // Compared again with a log read again. One that fails says nothing about what is missing.
+    const compared: FeedLog | null = reader.log.ok ? reader.log.log : null;
+    if (compared && comparison?.log !== compared)
+      comparison = compareWithLog(compared, store, verifications, options.state, poll.complete);
+    const dates = [...new Set([...byDate.keys(), ...(comparison?.missingDates ?? [])])]
+      .filter((date) => !archives.has(date))
+      .sort()
+      .slice(0, BATCH_DATES);
+    if (dates.length === 0) break;
     throwIfAborted(fetchOptions, feed.feed_url);
-    const read = await reader.check(dates.slice(at, at + BATCH_DATES));
+    const read = await reader.check(dates);
     const batch: number[] = [];
     for (const archive of read) {
       archives.set(archive.date, archive);
@@ -495,7 +518,7 @@ async function checkThroughLog(
     : reader.log.problems.map((p) => `log: ${p}`);
   for (const i of waiting) problems[i]?.push(...reasons);
   // With no archive to read, the log alone decides.
-  if (dates.length === 0) record();
+  if (archives.size === 0) record();
   return {
     problems,
     archiveChecked,
@@ -504,19 +527,30 @@ async function checkThroughLog(
     heads,
     blocked: reader.log.ok ? blocked : reasons,
     comparison,
-    passed: reader.log.ok && withheld.length === 0,
     accepted: [...accepted.values()],
   };
 }
 
-/** The comparison to go on from: past the range compared once all of it was read, else where it began. */
-function nextCompared(options: SyncOptions, checked: CheckedItems | null): string | undefined {
-  const { comparison = null, passed = false } = checked ?? {};
-  if (comparison && Number.isFinite(comparison.from))
-    return String(passed ? Math.max(comparison.from, comparison.upTo + 1) : comparison.from);
-  const before = comparedOf(options.state);
+/** The state to go on from: the poll's cursor, and how far the log is compared once the items are stored. */
+function nextState(
+  options: SyncOptions,
+  { cursor, etag }: PollState,
+  checked: CheckedItems | null,
+  archived: ArchivedItems | null,
+): PollState {
+  const { state, store } = options;
+  let compared = state?.compared;
+  let unresolved = state?.unresolved ?? [];
+  if (checked?.comparison && archived && Number.isFinite(checked.comparison.from))
+    ({ compared, unresolved } = nextComparison(checked.comparison, store, archived.inFull));
   // A reader that began at the feed's start and could not read the log yet still did begin there.
-  return checked === null ? options.state?.compared : before === null ? undefined : String(before);
+  else if (checked) compared = comparedOf(state)?.toString();
+  return {
+    cursor,
+    etag,
+    ...(compared !== undefined ? { compared } : {}),
+    ...(unresolved.length > 0 ? { unresolved } : {}),
+  };
 }
 
 /**
@@ -573,8 +607,9 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     });
 
   const checkArchive = options.checkArchive ?? true;
+  // Entries left unresolved are looked at again on a sync that received nothing too.
   const checked =
-    checkArchive && verifications.length > 0
+    checkArchive && (verifications.length > 0 || (options.state?.unresolved?.length ?? 0) > 0)
       ? await checkThroughLog(
           options,
           fetchOptions,
@@ -588,7 +623,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const { ledger } = options;
   const idle =
     checkArchive &&
-    verifications.length === 0 &&
+    !checked &&
     recorded &&
     ledger &&
     (options.checkIdleHead ?? ledger.readsArchived === true)
@@ -642,15 +677,17 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     ),
   );
   const receivedIds = new Set(polled.flatMap((v) => (v.itemId === null ? [] : [v.itemId])));
-  const notReceived = checked?.comparison
+  const archived = checked?.comparison
     ? itemsNotReceived(checked.accepted, checked.comparison, store, received, receivedIds)
-    : [];
-  const recovered = notReceived.map(({ raw, verification }) => keep(raw, verification, [], true));
+    : null;
+  const fromArchive = (archived?.items ?? []).map(({ raw, verification }) =>
+    keep(raw, verification, [], true),
+  );
   if (undo) {
     try {
       for (const [i, item] of synced.entries())
         emit({ type: "stored", item, recheck: i >= poll.items.length });
-      for (const item of recovered) emit({ type: "recovered", item });
+      for (const item of fromArchive) emit({ type: "recovered", item });
     } catch (e) {
       store[restoreStore](undo);
       throw e;
@@ -660,17 +697,28 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const after = store.effective();
   const afterIds = new Set(after.map((c) => c.itemId));
   const unconfirmed = store.unconfirmedSupersessions();
-  const compared = nextCompared(options, checked);
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
-  const ownReasons = synced
+  const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
     .flatMap((x) => problemsOf(x.verification));
   const blocked = [
-    ...new Set([...(checked?.blocked ?? []), ...(idle?.problems ?? []), ...ownReasons]),
+    ...new Set([
+      ...(checked?.blocked ?? []),
+      ...(archived?.refused ?? []),
+      ...(idle?.problems ?? []),
+      ...ownReasons,
+    ]),
   ];
   const pending = store.pending().length;
+  const state = nextState(options, poll.state, checked, archived);
+  const heads = checked?.heads ?? idleHeads(options.heads ?? [], idle?.log ?? null, recorded);
+  // With an item pending, `blocked` says why: it may be of the very entry missing.
+  const withheld =
+    checkArchive && poll.items.length === 0 && pending === 0
+      ? withheldNewest(state, largestRecordedHead(heads, feed.feed_id))
+      : null;
   return {
-    state: { ...poll.state, ...(compared !== undefined ? { compared } : {}) },
+    state,
     notModified: poll.notModified,
     complete: poll.complete,
     ok: blocked.length === 0 && pending === 0,
@@ -678,17 +726,17 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     pending,
     rejected: store.rejected().length,
     conflicted: store.conflicts().size,
-    stale: idle?.stale ?? null,
+    stale: idle?.stale ?? withheld,
     items: synced.slice(0, poll.items.length),
-    recovered,
-    unserved: notReceived.flatMap(({ unserved, verification }) =>
+    recovered: fromArchive.filter((item) => item.ok),
+    unserved: (archived?.items ?? []).flatMap(({ unserved, verification }) =>
       unserved && verification.itemId !== null ? [verification.itemId] : [],
     ),
     newlyEffective: after.filter((c) => !before.has(c.itemId)).map((c) => c.item),
     noLongerEffective: [...before].filter((id) => !afterIds.has(id)),
     archives: checked?.archives ?? [],
     log: checked?.log ?? idle?.log ?? null,
-    heads: checked?.heads ?? idleHeads(options.heads ?? [], idle?.log ?? null, recorded),
+    heads,
     newlyConflicted,
     upgraded,
     unconfirmedSupersessions: poll.supersessions.filter((s) =>

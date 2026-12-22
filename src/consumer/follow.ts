@@ -111,6 +111,8 @@ export interface FollowedFeed {
   toJSON(): FollowState;
 }
 
+const LOG_INDEX_RE = /^[0-9]{1,15}$/;
+
 function pollStateOf(value: unknown): PollState | null {
   if (value === null) return null;
   if (
@@ -118,12 +120,16 @@ function pollStateOf(value: unknown): PollState | null {
     typeof value.cursor === "string" &&
     (value.etag === null || typeof value.etag === "string") &&
     (value.compared === undefined ||
-      (typeof value.compared === "string" && /^[0-9]{1,15}$/.test(value.compared)))
+      (typeof value.compared === "string" && LOG_INDEX_RE.test(value.compared))) &&
+    (value.unresolved === undefined ||
+      (Array.isArray(value.unresolved) &&
+        value.unresolved.every((i) => typeof i === "string" && LOG_INDEX_RE.test(i))))
   )
     return {
       cursor: value.cursor,
       etag: value.etag,
       ...(value.compared !== undefined ? { compared: value.compared } : {}),
+      ...(value.unresolved !== undefined ? { unresolved: value.unresolved as string[] } : {}),
     };
   throw new Error("not a follow state: poll is not { cursor, etag }");
 }
