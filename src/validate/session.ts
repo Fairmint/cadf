@@ -6,6 +6,13 @@
  */
 import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
 import type { ArchiveSnapshot, CadfItem, DiscoveryDocument, SigningKey } from "../core/types.js";
+import {
+  BodyTooLargeError,
+  htmlHint,
+  isInvalidUrlError,
+  isRetryStatus,
+  requestErrorText,
+} from "../internal/request.js";
 import { errorText, itemIdOf } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
@@ -67,7 +74,7 @@ export class Session {
   readonly methodologies = new Map<string, MethodologyEntry>();
   /** Each feed's log, by feed id, once its document verified. */
   readonly logs = new Map<string, FeedLog>();
-  /** The recorded heads, plus each verified head this run saw. */
+  /** The recorded heads, each feed's replaced by the head this run verified. */
   heads: RecordedHead[];
   /** Per feed id, why this run must not record its head (VERIFY "Check the log" step 4). */
   readonly headWithheld = new Map<string, string[]>();
@@ -81,11 +88,19 @@ export class Session {
   keysBase = "";
   /** `opts.baseUrl`, or the URL `opts.cns` resolved to. */
   baseUrl = "";
+  /** False once a request got no answer, or one that says "later" (429, 502, 503, 504). */
+  reachable = true;
+  /** Times each feed's log was read again, by feed id (`refreshLog`). */
+  readonly logRefreshes = new Map<string, number>();
+  /** The log's size when each archive was last asked for, by feed id, then date. */
+  readonly archiveReads = new Map<string, Map<string, number>>();
+  /** The copies `checkItem` already reported on. */
+  readonly checkedItems = new Set<SeenItem>();
 
   constructor(readonly opts: ValidateOptions) {
     this.baseUrl = opts.baseUrl ?? "";
     this.r = new Reporter(opts.verbose ?? false);
-    this.http = opts.http ?? fetchHttpClient();
+    this.http = opts.http ?? fetchHttpClient(opts.fetch ? { fetch: opts.fetch } : {});
     this.heads = [...(opts.recordedHeads ?? [])];
     this.profiles = bundledProfiles();
     for (const p of opts.profiles ?? []) this.profiles.set(profileRef(p), p);
@@ -147,17 +162,48 @@ export class Session {
     else this.headWithheld.set(feedId, [reason]);
   }
 
-  /** GET and strict-parse a JSON document. Reports and returns null on any failure. */
+  /**
+   * Throws when the caller aborted the run. Every catch of a failed request or
+   * lookup calls it first: a check cut short is no finding about the feed.
+   */
+  throwIfAborted(): void {
+    this.opts.signal?.throwIfAborted();
+  }
+
+  /** One GET through the client. Throws when it got no answer, or the run was aborted. */
+  async get(url: string, headers?: Readonly<Record<string, string>>): Promise<HttpResponse> {
+    const { signal } = this.opts;
+    this.throwIfAborted();
+    try {
+      const res = await this.http.get(url, headers, signal ? { signal } : {});
+      if (isRetryStatus(res.status)) this.reachable = false;
+      return res;
+    } catch (e) {
+      this.throwIfAborted();
+      if (!(e instanceof BodyTooLargeError || isInvalidUrlError(e))) this.reachable = false;
+      throw e;
+    }
+  }
+
+  /**
+   * GET and strict-parse a JSON document. Reports and returns null on any
+   * failure; a 404 is left to `onNotFound` to report, when given.
+   */
   async getJson(
     check: CheckId,
     url: string,
-    opts: { etag?: CheckId; numbers?: "allow" } = {},
+    opts: { etag?: CheckId; numbers?: "allow"; onNotFound?: () => void } = {},
   ): Promise<{ value: JsonValue; text: string; res: HttpResponse } | null> {
     let res: HttpResponse;
     try {
-      res = await this.http.get(url);
+      res = await this.get(url);
     } catch (e) {
-      this.r.fail(check, url, `request failed: ${errorText(e)}`);
+      this.throwIfAborted();
+      this.r.fail(check, url, `request failed: ${requestErrorText(e)}`);
+      return null;
+    }
+    if (res.status === 404 && opts.onNotFound) {
+      opts.onNotFound();
       return null;
     }
     if (res.status !== 200) {
@@ -176,8 +222,8 @@ export class Session {
         check,
         url,
         opts.numbers
-          ? `not a JSON document: ${errorText(e)}`
-          : `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}`,
+          ? `not a JSON document: ${errorText(e)}${htmlHint(res.body)}`
+          : `not a CADF JSON document (strict parse: no duplicate members, no numbers): ${errorText(e)}${htmlHint(res.body)}`,
       );
       return null;
     }
@@ -185,8 +231,13 @@ export class Session {
     return { value, text: res.body, res };
   }
 
-  /** Strong `ETag`, and a conditional request with it returns `304` and no body. */
-  async checkEtag(check: CheckId, url: string, res: HttpResponse): Promise<void> {
+  /**
+   * Strong `ETag`, and a conditional request with it returns `304` and no
+   * body. A `200` with another `ETag` is a document that changed in between
+   * (a snapshot was published): it is asked again with that one, a few times,
+   * so a server whose tag never settles still fails.
+   */
+  async checkEtag(check: CheckId, url: string, res: HttpResponse, tries = 3): Promise<void> {
     const etag = res.header("etag");
     if (!etag) {
       this.r.fail(check, url, "response has no ETag");
@@ -200,9 +251,15 @@ export class Session {
       this.r.warn(check, url, `ETag ${etag} is not a quoted entity tag`);
     let again: HttpResponse;
     try {
-      again = await this.http.get(url, { "if-none-match": etag });
+      again = await this.get(url, { "if-none-match": etag });
     } catch (e) {
-      this.r.fail(check, url, `conditional request failed: ${errorText(e)}`);
+      this.throwIfAborted();
+      this.r.fail(check, url, `conditional request failed: ${requestErrorText(e)}`);
+      return;
+    }
+    const changed = again.status === 200 ? again.header("etag") : null;
+    if (changed !== null && changed !== etag && tries > 1) {
+      await this.checkEtag(check, url, again, tries - 1);
       return;
     }
     if (again.status !== 304) {

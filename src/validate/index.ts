@@ -26,12 +26,14 @@ export {
   type DisclosureDeclarationFetcherOptions,
   disclosureDeclarationFetcher,
 } from "./disclosure-fetcher.js";
+export type { ExpectedPublisher } from "./expect.js";
 export { confirmHead, forkErrors, type HeadCheck } from "./head.js";
 export {
   type FetchHttpClientOptions,
   fetchHttpClient,
   type HttpClient,
   type HttpResponse,
+  type ValidateFetch,
 } from "./http.js";
 export {
   type JsonApiDeclarationFetcherOptions,
@@ -54,6 +56,7 @@ export {
   parseDeclarationArgument,
 } from "./ledger.js";
 export {
+  advanceRecordedHead,
   FeedLog,
   itemLogErrors,
   type LogDocumentCheck,
@@ -95,6 +98,7 @@ export {
   CHECKS,
   type CheckCounts,
   type CheckId,
+  type FeedCoverage,
   type Finding,
   type FindingStatus,
   formatReport,

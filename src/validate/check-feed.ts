@@ -1,6 +1,8 @@
 /** The feed pages (schema, paging, order, supersessions) and the Atom feed. */
 import type { CadfItem, DiscoveryFeed, FeedDocument } from "../core/types.js";
-import { errorText, itemIdOf } from "../internal/util.js";
+import { START_CURSOR } from "../internal/protocol.js";
+import { requestErrorText } from "../internal/request.js";
+import { itemIdOf } from "../internal/util.js";
 import type { HttpResponse } from "./http.js";
 import { checkPageEnvelope } from "./page-envelope.js";
 import { parseDocument } from "./schemas.js";
@@ -61,6 +63,7 @@ function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed)
  */
 function checkOrder(s: Session, items: readonly CadfItem[], subject: string): string[] {
   const order: string[] = [];
+  const seen = new Set<string>();
   let current: string | null = null;
   let lastLeaf = -1;
   let ok = true;
@@ -68,7 +71,7 @@ function checkOrder(s: Session, items: readonly CadfItem[], subject: string): st
     const anchor = item.evidence.anchor;
     if (!anchor) continue;
     if (anchor.contract_id !== current) {
-      if (order.includes(anchor.contract_id)) {
+      if (seen.has(anchor.contract_id)) {
         ok = false;
         s.r.fail(
           "feed.paging",
@@ -78,6 +81,7 @@ function checkOrder(s: Session, items: readonly CadfItem[], subject: string): st
       }
       current = anchor.contract_id;
       order.push(current);
+      seen.add(current);
       lastLeaf = -1;
     }
     const leaf = Number(anchor.leaf_index);
@@ -128,21 +132,43 @@ function checkSupersessions(s: Session, p: FeedDocument, url: string): void {
 }
 
 /**
+ * Whether the page at `url`, which said `has_more` false with `served` items,
+ * now says otherwise: a snapshot was published during the walk, and the page
+ * was right when it was read.
+ */
+async function hasGrown(
+  s: Session,
+  feed: DiscoveryFeed,
+  url: string,
+  served: number,
+): Promise<boolean> {
+  const again = await s.getJson("feed.schema", url);
+  const d = s.discovery;
+  if (!again || !d) return false;
+  const e = checkPageEnvelope(again.value, feed.feed_id, d);
+  return e.page?.has_more === true || (e.served?.length ?? 0) > served;
+}
+
+/**
  * Follows `next` from `start` until a page is empty, checking each page and
- * the walk's paging rules. Returns the items served, in order, and their ids.
+ * the walk's paging rules. Returns the items served, in order, their ids, and
+ * whether it reached the end with every item schema-valid (`complete`).
  */
 async function walkFrom(
   s: Session,
   feed: DiscoveryFeed,
   start: string,
-): Promise<{ items: CadfItem[]; ids: Set<string> }> {
+): Promise<{ items: CadfItem[]; ids: Set<string>; complete: boolean }> {
   const url = feed.feed_url;
   const maxPages = s.opts.maxPages ?? 1000;
   const items: CadfItem[] = [];
   const ids = new Set<string>();
+  const visited = new Set([start]);
+  let complete = false;
+  let valid = true;
   let cursor = start;
   // The page that said has_more false, if any: polling its next must return nothing new.
-  let promisedEnd: string | null = null;
+  let promisedEnd: { url: string; served: number } | null = null;
   for (let pages = 0; ; pages++) {
     if (pages >= maxPages) {
       s.r.warn("feed.paging", url, `stopped after ${maxPages} pages`);
@@ -156,11 +182,15 @@ async function walkFrom(
       break;
     }
     const p = page.doc;
-    if (promisedEnd !== null && page.served.length > 0) {
+    if (
+      promisedEnd !== null &&
+      page.served.length > 0 &&
+      !(await hasGrown(s, feed, promisedEnd.url, promisedEnd.served))
+    ) {
       s.r.fail(
         "feed.paging",
         pageUrl,
-        `${promisedEnd} said has_more false, but polling its next returned ${page.served.length} item(s)`,
+        `${promisedEnd.url} said has_more false, but polling its next returned ${page.served.length} item(s)`,
       );
     }
     checkSupersessions(s, p, pageUrl);
@@ -176,13 +206,14 @@ async function walkFrom(
       if (id !== null) ids.add(id);
       s.addItem(raw, feed.feed_id, pageUrl, i);
     }
-    items.push(...p.items);
+    for (const item of p.items) items.push(item);
+    if (p.items.length < page.served.length) valid = false;
     if (page.served.length === 0) {
       const errors: string[] = [];
       if (p.next !== cursor)
         errors.push(`an empty page must repeat the request's cursor, got next=${p.next}`);
       if (p.has_more) errors.push("an empty page says has_more");
-      s.r.expect("feed.paging", pageUrl, errors, "end of feed");
+      complete = s.r.expect("feed.paging", pageUrl, errors, "end of feed") && valid;
       break;
     }
     if (p.next === cursor) {
@@ -193,23 +224,35 @@ async function walkFrom(
       );
       break;
     }
-    promisedEnd = p.has_more ? null : pageUrl;
+    if (visited.has(p.next)) {
+      s.r.fail("feed.paging", pageUrl, "next goes back to an earlier page of this walk");
+      break;
+    }
+    visited.add(p.next);
+    promisedEnd = p.has_more ? null : { url: pageUrl, served: page.served.length };
     cursor = p.next;
   }
-  return { items, ids };
+  return { items, ids, complete };
+}
+
+/** What the feed's pages served. */
+export interface Walked {
+  /** The newest page, with its schema-valid items; null when it could not be read. */
+  newest: FeedDocument | null;
+  /** The ids of every item the newest page served. */
+  newestIds: Set<string>;
+  /** The declarations in the order the `since` walk served them; empty without `since`. */
+  walkOrder: string[];
+  /** The ids the `since` walk served, when it began at the feed's start and reached the end. */
+  allIds: Set<string> | null;
 }
 
 /**
  * Reads the newest page (`feed_url` with no cursor), then walks the feed
- * from `opts.since` (when given) and from the newest page's `next`. Returns
- * the newest page (its schema-valid items), the ids of every item it served,
- * and the declarations in the order the `since` walk served them (empty
- * without `since`). A page that cannot be read withholds the feed's head.
+ * from `opts.since` (when given) and from the newest page's `next`. A page
+ * that cannot be read withholds the feed's head.
  */
-export async function walkFeed(
-  s: Session,
-  feed: DiscoveryFeed,
-): Promise<{ newest: FeedDocument | null; newestIds: Set<string>; walkOrder: string[] }> {
+export async function walkFeed(s: Session, feed: DiscoveryFeed): Promise<Walked> {
   const url = feed.feed_url;
   const got = await s.getJson("feed.schema", url, { etag: "feed.etag" });
   const page = got && checkPage(s, got.value, url, feed);
@@ -227,9 +270,11 @@ export async function walkFeed(
     if (page.served.length === 0) s.r.warn("feed.paging", url, "the newest page has no items");
   }
   let walkOrder: string[] = [];
+  let allIds: Set<string> | null = null;
   if (s.opts.since !== undefined) {
     const walked = await walkFrom(s, feed, s.opts.since);
     walkOrder = checkOrder(s, walked.items, `${url}?since=${s.opts.since}`);
+    if (s.opts.since === START_CURSOR && walked.complete) allIds = walked.ids;
   }
   if (newest) {
     // Items served after the newest page's `next` must not repeat the newest page.
@@ -239,7 +284,7 @@ export async function walkFeed(
         s.r.fail("feed.paging", url, `${id} is served again after the newest page's cursor`);
     }
   }
-  return { newest, newestIds, walkOrder };
+  return { newest, newestIds, walkOrder, allIds };
 }
 
 /**
@@ -254,9 +299,10 @@ export async function checkAtom(
 ): Promise<void> {
   let res: HttpResponse;
   try {
-    res = await s.http.get(feed.atom_url, { accept: "application/atom+xml" });
+    res = await s.get(feed.atom_url, { accept: "application/atom+xml" });
   } catch (e) {
-    s.r.fail("feed.atom", feed.atom_url, `request failed: ${errorText(e)}`);
+    s.throwIfAborted();
+    s.r.fail("feed.atom", feed.atom_url, `request failed: ${requestErrorText(e)}`);
     return;
   }
   if (res.status !== 200) {
