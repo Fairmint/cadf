@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fromBase64 } from "../core/bytes.js";
 import { verifyItemSignature } from "../core/item.js";
 import type { CadfItem, SigningKey } from "../core/types.js";
-import { compareUtcTimestamps } from "../internal/time.js";
+import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
 import { RECENT_ENTRIES } from "../publisher/guards.js";
 import type { SnapshotState, Store } from "../publisher/types.js";
 import { parseSigningKeys } from "../server/config.js";
@@ -24,9 +24,11 @@ function keyFile(stateDir: string, keyId: string): string {
 /** Keeps the public key, so that a later refusal can print the entry to configure. */
 export async function saveKey(ops: FileOps, stateDir: string, key: ActiveKey): Promise<void> {
   const file = keyFile(stateDir, key.keyId);
-  if (ops.read(file) !== null) return ops.syncDir(dirname(file));
-  ops.makeDir(join(stateDir, "keys"));
   const { keyId: key_id, alg, publicKey: public_key } = key;
+  const kept = readJsonFile(ops, file);
+  // A signer with an id of the host's choice can get another key before it has signed.
+  if (kept?.alg === alg && kept.public_key === public_key) return ops.syncDir(dirname(file));
+  ops.makeDir(join(stateDir, "keys"));
   await writeJsonFile(ops, file, { key_id, alg, public_key });
 }
 
@@ -48,6 +50,8 @@ export interface KeyCheck {
   reader: PublicFeedReader;
   /** Where `saveKey` kept keys, or null for a service that keeps nothing. */
   saved: { ops: FileOps; stateDir: string } | null;
+  /** The time of the start, RFC 3339 UTC. */
+  now: string;
 }
 
 async function unfinished({ store, feedId }: KeyCheck): Promise<SnapshotState[]> {
@@ -72,15 +76,16 @@ function assertNothingUnsigned({ active }: KeyCheck, states: readonly SnapshotSt
 
 /**
  * When each key first signed, by record time: the published items, and the
- * signed ones among `states`, which the next run publishes as they are.
+ * anchored snapshots among `states`, which the next run publishes under the
+ * declaration they have.
  */
 async function firstUses(
   { reader, feedId }: KeyCheck,
   states: readonly SnapshotState[],
 ): Promise<Map<string, string>> {
   const first = new Map(await reader.keyFirstUse(feedId));
-  for (const { anchor, sign } of states) {
-    if (!anchor || !sign) continue;
+  for (const { anchor } of states) {
+    if (!anchor) continue;
     const { signing_key_id: id, record_time: at } = anchor;
     const seen = first.get(id);
     if (seen === undefined || compareUtcTimestamps(at, seen) < 0) first.set(id, at);
@@ -113,11 +118,17 @@ async function lastUses(
   return last;
 }
 
-function publicPart({ saved }: KeyCheck, keyId: string): { alg: unknown; public_key: unknown } {
+const UNKNOWN_KEY = "<padded base64 of the raw public key>";
+
+function publicPart(
+  { saved }: KeyCheck,
+  keyId: string,
+  use: LastUse | undefined,
+): { alg: unknown; public_key: unknown } {
   const kept = saved && readJsonFile(saved.ops, keyFile(saved.stateDir, keyId));
   return {
-    alg: kept?.alg ?? "<ed25519 or ml-dsa-65>",
-    public_key: kept?.public_key ?? "<padded base64 of the raw public key>",
+    alg: kept?.alg ?? use?.item?.signature?.alg ?? "<ed25519 or ml-dsa-65>",
+    public_key: kept?.public_key ?? UNKNOWN_KEY,
   };
 }
 
@@ -141,13 +152,16 @@ function keyProblem(key: SigningKey, first: string, use: LastUse | undefined): s
   return null;
 }
 
-/** What is wrong with the list itself: a key id twice, or another key under the active key's id. */
+/** What is wrong with the list itself: a key id twice, no real time, or another key under the active key's id. */
 function listProblems({ active, configured }: KeyCheck): string[] {
   const ids = configured.map((k) => k.key_id);
   const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
   const problems = [...new Set(twice)].map((id) => `${id} is listed twice`);
   for (const key of configured) {
-    if (key.key_id !== active.keyId) continue;
+    const { key_id, valid_from, valid_until } = key;
+    if (!isUtcTimestamp(valid_from) || (valid_until !== null && !isUtcTimestamp(valid_until)))
+      problems.push(`${key_id}: valid_from or valid_until is not an RFC 3339 UTC time`);
+    if (key_id !== active.keyId) continue;
     if (key.status === "retired")
       problems.push(
         `${key.key_id} is listed as retired and is still the key the service signs with; set the new key, or take the entry out`,
@@ -170,18 +184,25 @@ function listProblems({ active, configured }: KeyCheck): string[] {
  * is never taken for a rotation by itself: a mistyped one looks the same.
  */
 export async function assertKeysKnown(check: KeyCheck): Promise<void> {
-  const { active, configured } = check;
+  const { active, configured, saved, now } = check;
   const wrong = listProblems(check);
   if (wrong.length > 0) throw new Error(`signing keys: ${wrong.join("; ")}`);
   const states = await unfinished(check);
-  assertNothingUnsigned(check, states);
   const firstUse = await firstUses(check, states);
   const lastUse = await lastUses(check, new Set(firstUse.keys()));
   if (!verifies({ alg: active.alg, public_key: active.publicKey }, lastUse.get(active.keyId)))
     throw new Error(
       `${active.keyId} is the id of another key: items signed under it do not verify with the key the service now signs with. Set the old key again, or give the new one an id of its own`,
     );
+  // Before anything below refuses this start: the refusal of the next key prints what is kept here.
+  if (saved && lastUse.get(active.keyId)?.item) await saveKey(saved.ops, saved.stateDir, active);
+  assertNothingUnsigned(check, states);
   const listed = new Map(configured.map((k) => [k.key_id, k]));
+  const own = listed.get(active.keyId);
+  if (own && !firstUse.has(own.key_id) && compareUtcTimestamps(own.valid_from, now) > 0)
+    throw new Error(
+      `signing keys: ${own.key_id} is listed with valid_from ${own.valid_from} and is the key the service signs with from now on; set it to ${now} or earlier, or take the entry out`,
+    );
   const problems = [...firstUse].flatMap(([id, first]) => {
     const key = listed.get(id);
     return (key && keyProblem(key, first, lastUse.get(id))) ?? [];
@@ -193,12 +214,17 @@ export async function assertKeysKnown(check: KeyCheck): Promise<void> {
   if (missing.length === 0) return;
   const entries = missing.map(([key_id, valid_from]) => ({
     key_id,
-    ...publicPart(check, key_id),
+    ...publicPart(check, key_id, lastUse.get(key_id)),
     status: "retired",
     valid_from,
     valid_until: lastUse.get(key_id)?.at ?? null,
   }));
+  const unknown = entries.filter((e) => e.public_key === UNKNOWN_KEY).map((e) => e.key_id);
+  const incomplete =
+    unknown.length === 0
+      ? ""
+      : ` The state directory does not hold the one of ${unknown.join(", ")} yet: start once with that key, which saves it even if that start is refused, then with ${active.keyId} again, which prints the complete entry.`;
   throw new Error(
-    `items of this feed are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key: save this as a file, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,
+    `items of this feed are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key.${incomplete} Save this as a file, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,
   );
 }
