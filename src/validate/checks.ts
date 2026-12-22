@@ -456,7 +456,8 @@ export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
       errors.push(`${item.item_id}: ${errorText(e)}`);
     }
   }
-  leaves.push(...s.padding_leaves);
+  // Not spread into one call: a tree can have more padding than a call takes arguments.
+  for (const leaf of s.padding_leaves) leaves.push(leaf);
   if (String(leaves.length) !== s.declaration.tree_size) {
     errors.push(
       `items and padding make ${leaves.length} leaves; the declaration says tree_size ${s.declaration.tree_size}`,

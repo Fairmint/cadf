@@ -557,7 +557,7 @@ host left out (`SyncResult.unserved`). So `runJob` finishes a correction that ha
 anchored or not, before any later day, also when the queue lost its request. While it cannot be
 finished, the days wait. They go on when a later snapshot is published already (by 0.14, or by a host
 that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
-five newest log entries. The publisher does not check that itself: a host that calls
+ten newest log entries. The publisher does not check that itself: a host that calls
 `runCorrection` and `runSnapshot` directly finishes the correction first. It does check three cases, and
 throws `LogEntryHeldError` with nothing decided: a correction is not started while a later day is
 decided and not published, a day is not started while the day decided before it is not in the log

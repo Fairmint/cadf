@@ -2,7 +2,17 @@
  * The CSV and JSONL formats and the file sinks, on the items a real sync of
  * the example feed verified.
  */
-import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +55,8 @@ const lines = async (path: string): Promise<string[]> =>
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "cadf-sinks-"));
+  // The real path: the temporary directory itself is a link on macOS.
+  dir = await realpath(await mkdtemp(join(tmpdir(), "cadf-sinks-")));
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
@@ -133,6 +144,24 @@ describe("jsonlFileSink", () => {
     const resumed = await jsonlFileSink(path);
     expect(await resumed.write(items)).toBe(1);
     expect(await readFile(path, "utf8")).toBe(items.map(itemJsonlLine).join(""));
+  });
+
+  it("cuts a torn first line only when it is one of an item: another file stays as it is", async () => {
+    const item = await firstItem();
+    const path = join(dir, "items.jsonl");
+    for (const torn of [itemJsonlLine(item).slice(0, 4), itemJsonlLine(item).slice(0, 40)]) {
+      await writeFile(path, torn);
+      expect(await (await jsonlFileSink(path)).write([item])).toBe(1);
+      expect(await readFile(path, "utf8")).toBe(itemJsonlLine(item));
+    }
+    for (const [other, line] of [
+      ['{"name":"the only copy"}', 1],
+      ['\n{"name":"the only copy"}', 2],
+    ] as const) {
+      await writeFile(path, other);
+      await expect(jsonlFileSink(path)).rejects.toThrow(`line ${line} is not a CADF item`);
+      expect(await readFile(path, "utf8")).toBe(other);
+    }
   });
 
   it("refuses to write after a failed append, and a new sink resumes", async () => {
@@ -244,6 +273,14 @@ it.each([
   expect(vi.mocked(syncDirectory).mock.calls).toEqual([[dir]]);
   await sink.write([second]);
   expect(syncDirectory).toHaveBeenCalledTimes(1);
+});
+
+it("puts the name of a new file on the disk where a link to it leads", async () => {
+  await mkdir(join(dir, "volume"));
+  await symlink(join("volume", "items"), join(dir, "link"));
+  vi.mocked(syncDirectory).mockClear();
+  await (await jsonlFileSink(join(dir, "link"))).write(await verifiedItems());
+  expect(vi.mocked(syncDirectory).mock.calls).toEqual([[join(dir, "volume")]]);
 });
 
 it("syncs rows that are in the file already before it says they are written", async () => {

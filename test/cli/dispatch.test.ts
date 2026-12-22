@@ -1,17 +1,31 @@
 /** `cadf` itself: choosing the command, help, the version, and how it is started and piped. */
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EXPORT_OPTIONS } from "../../src/cli/export.js";
 import { exitWith, isStarted, streamOutput } from "../../src/cli/process.js";
 import { VALIDATE_OPTIONS } from "../../src/cli/validate.js";
 import { LEDGER_ENV } from "../../src/cli-env.js";
 import { SERVICE_ENV } from "../../src/service/config.js";
 import { cadf } from "./run.js";
+
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  return { ...real, fsyncSync: vi.fn(real.fsyncSync) };
+});
 
 const COMMANDS = [
   "validate",
@@ -192,6 +206,56 @@ describe("streamOutput", () => {
     const out = streamOutput(full, stream(null));
     out.stdout("a");
     await expect(out.flush?.()).rejects.toThrow(/^standard output could not be written: ENOSPC/);
+  });
+});
+
+describe("streamOutput to a file", () => {
+  /** What `process.stdout` is when it is redirected: a stream with the file's descriptor. */
+  function redirected() {
+    const file = join(mkdtempSync(join(tmpdir(), "cadf-stdout-")), "rows.jsonl");
+    const fd = openSync(file, "a");
+    const stdout = new Writable({
+      write(chunk, _encoding, done) {
+        writeSync(fd, chunk);
+        done();
+      },
+    });
+    const stderr = new Writable({ write: (_chunk, _encoding, done) => done() });
+    return { file, fd, out: streamOutput(Object.assign(stdout, { fd }), stderr) };
+  }
+
+  it("has the rows on the disk after flush, so that a state saved next never claims lost ones", async () => {
+    const { file, fd, out } = redirected();
+    vi.mocked(fsyncSync).mockClear();
+    let onDisk = "";
+    vi.mocked(fsyncSync).mockImplementationOnce(() => {
+      onDisk = readFileSync(file, "utf8");
+    });
+    out.stdout("a\n");
+    await out.flush?.();
+    expect(vi.mocked(fsyncSync).mock.calls).toEqual([[fd]]);
+    expect(onDisk).toBe("a\n");
+    closeSync(fd);
+  });
+
+  it("fails flush, also a later one, when the file cannot be synced", async () => {
+    const { fd, out } = redirected();
+    vi.mocked(fsyncSync).mockImplementationOnce(() => {
+      throw new Error("EIO: i/o error, fsync");
+    });
+    out.stdout("a\n");
+    for (let i = 0; i < 2; i++)
+      await expect(out.flush?.()).rejects.toThrow(/^standard output could not be written: EIO/);
+    closeSync(fd);
+  });
+
+  it("does not sync a log", async () => {
+    const { fd, out } = redirected();
+    vi.mocked(fsyncSync).mockClear();
+    out.log?.("a\n");
+    await out.flush?.();
+    expect(fsyncSync).not.toHaveBeenCalled();
+    closeSync(fd);
   });
 });
 

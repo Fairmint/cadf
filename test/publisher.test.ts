@@ -391,6 +391,24 @@ describe("crash recovery", () => {
     expect(must(r.state.anchor).contract_id).toBe(must(env.ledger.declarations[0]).ref.contract_id);
   });
 
+  it("archives the same bytes again when the methodology's URL changed after a lost reply", async () => {
+    const env = makeEnv();
+    env.ctx.adapters.archive = {
+      put: async (key, body, type) => {
+        const stored = await env.archive.put(key, body, type);
+        if (key.endsWith("/r1.json")) throw new Error("the reply was lost");
+        return stored;
+      },
+    };
+    await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/reply was lost/);
+
+    env.ctx.adapters.archive = env.archive;
+    env.ctx.config.methodologyUrl = (name) => `https://moved.example.test/methodology/${name}`;
+    const { state } = await runSnapshot(env.ctx, "2026-12-31");
+    const archived = JSON.parse(must(env.archive.text(archiveSnapshotKey(state.key))));
+    expect(archived.methodology_url).toBe(must(state.sign?.items[0]).evidence.methodology);
+  });
+
   it("never lets a resumed run change a saved step", async () => {
     const env = makeEnv();
     const r = await runSnapshot(env.ctx, "2026-12-31");

@@ -81,11 +81,12 @@ items were accepted under. Each feed's log must
 extend every head, or the publisher rebuilt its history. Use the same file on every scheduled run: a
 head that was never recorded protects nothing.
 
-- The file is created when missing. A feed's new head takes the place of its earlier ones, which
-  its log extends, once these all passed (VERIFY "Check the log" step 4): its log, ledger and fork
-  checks; the ledger and prefix check of each declaration looked up (with `--ledger`); every feed page
-  walked (read, and its envelope discovery's); every archive and snapshot checked; and the binding of
-  every copy of an item the feed served whose own checks passed.
+- The file is created when missing. When it is a link, the file it names is written.
+- A feed's new head takes the place of its earlier ones, which its log extends, once these all passed
+  (VERIFY "Check the log" step 4): its log, ledger and fork checks; the ledger and prefix check of each
+  declaration looked up (with `--ledger`); every feed page walked (read, and its envelope discovery's);
+  every archive and snapshot checked; and the binding of every copy of an item the feed served whose own
+  checks passed.
 - An archive that cannot be read holds the head back when it was asked for with `--date` or the log has
   an entry of its date. An item failing only its own checks, or a failure in another feed, does not.
 - When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), or names another
@@ -96,7 +97,7 @@ head that was never recorded protects nothing.
   lists another key under a recorded id, the run fails (`keys`) and no feed of that document records a
   head: a rotation uses a new key id. A key that discovery no longer lists is not a failure by itself. A file
   saved before 0.16 has no keys, and gets them on the next run that passes.
-- The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the
+- The file is replaced through a temporary file beside it and a rename, so a failed write (exit 2) keeps the
   saved heads.
 
 ### On Canton
@@ -243,9 +244,10 @@ read. An item that is not verified never appears, whatever the exit code.
 - **On stdout** without `--state`, a run prints the whole feed. With `--state` it prints the rows since the last
   run. The rows are handed over first and the state is saved after them, so a run stopped in
   between prints the same rows again: **rows can repeat, and none is skipped**. Drop repeats on `item_id`.
-- `cadf` knows that the other program took the bytes, not that it finished its work. If it can fail
-  after reading, copy the state file before the run and put the copy back when it failed, or use `--out`,
-  which needs no such care.
+  Rows redirected to a file (`>> rows.jsonl`) are on the disk before the state is saved.
+- Behind a pipe, `cadf` knows that the other program took the bytes, not that it finished its work or that
+  its output is on the disk. If it can fail after reading, copy the state file before the run and put the
+  copy back when it failed, or use `--out`, which needs no such care.
 - With `--latest` or `--format table` the output is the whole answer each time, printed once the
   feed was read to its end.
 
@@ -255,6 +257,9 @@ read. A state saved by the library (`JSON.stringify(feed.toJSON())`) is accepted
 one of `cadf export`. The state of `cadf validate` is another file.
 
 Do not run two exports on the same files at once; in cron, wrap the command in `flock`.
+
+`--out`, `--state` and `--retired` follow links: the file a link names is written, and the link stays. Each
+needs a regular file of its own, and none can be a `--profile` file.
 
 ### Corrections and withdrawn items
 

@@ -55,11 +55,6 @@ function anchorOf(copy: StoredItem): Named | undefined {
   return copy.status === "verified" ? copy.item.evidence.anchor : anchorIn(copy.raw);
 }
 
-/** True for a copy that names a log entry, so that a read of the log says more about it. */
-export function namesEntry(raw: JsonValue): boolean {
-  return typeof anchorIn(raw)?.contract_id === "string";
-}
-
 /**
  * The log's entries these anchors name, by declaration and root. A declaration
  * alone says nothing: anyone can put another one's id on a signed item. An
@@ -75,6 +70,12 @@ function entriesNamed(log: FeedLog, anchors: Iterable<Named | undefined>): Set<n
   return out;
 }
 
+/** The held copy with these canonical bytes, if any. */
+export function heldCopy(store: ItemStore, verification: ItemVerification): StoredItem | undefined {
+  if (verification.itemId === null || verification.canonical === null) return undefined;
+  return store.copiesOf(verification.itemId).find((c) => c.canonical === verification.canonical);
+}
+
 /**
  * True for a copy held pending whose signature fails now. Its bytes did not
  * change, so the keys that discovery lists did, and nothing signs those: the
@@ -87,6 +88,32 @@ function isDoubted(verification: ItemVerification, store: ItemStore): boolean {
   return (
     store.copiesOf(itemId).some((c) => c.status === "pending" && c.canonical === canonical) &&
     !store.hasVerified(itemId)
+  );
+}
+
+/**
+ * True for a failing copy to hold pending until a log says more about the
+ * entry it names: no entry is kept unresolved for it yet. Without a `log` that
+ * verified this is any copy. With one it is a copy in doubt (`isDoubted`) that
+ * the log does not list: a host can serve an older copy of its log. It waits
+ * as long as one whose key is unknown, and then counts as made up.
+ */
+export function waitsForLog(
+  raw: JsonValue,
+  verification: ItemVerification,
+  store: ItemStore,
+  log: FeedLog | null,
+  now: number,
+): boolean {
+  const anchor = anchorIn(raw);
+  if (verification.ok || typeof anchor?.contract_id !== "string") return false;
+  if (log === null) return true;
+  const held = heldCopy(store, verification);
+  return (
+    held?.status === "pending" &&
+    now - Date.parse(held.since) <= UNKNOWN_KEY_GRACE_MS &&
+    isDoubted(verification, store) &&
+    entriesNamed(log, [anchor]).size === 0
   );
 }
 
@@ -241,9 +268,13 @@ export function itemsNotReceived(
         const signed = verifies && (ok || retryable || !isNewKey);
         if (itemId !== null && canonical !== null && store.hasVerified(itemId, canonical)) continue;
         const served = canonical !== null && received.copies.has(canonical);
-        if (signed && (served || (held && !ok))) continue;
+        // Rejected under other keys, and its methodology cannot be read now. The store does not
+        // check a rejected copy again, so only its log entry can bring it back.
+        const stuck = signed && retryable && held?.status === "rejected";
+        if (signed && !stuck && (served || (held && !ok))) continue;
         const takes =
           signed &&
+          !stuck &&
           item !== null &&
           canonical !== null &&
           (!retryable || itemDeclarationErrors(item, canonical, s, a.date).length === 0);

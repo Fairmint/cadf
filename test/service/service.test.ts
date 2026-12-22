@@ -3,11 +3,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { followFeed } from "../../src/index.js";
 import { MemoryLedger } from "../../src/publisher/index.js";
 import { addDays } from "../../src/rules/index.js";
+import { type CorrectionQueue, MemoryFreezeStore } from "../../src/runtime/index.js";
 import { type ServiceConfig, serviceConfigFromEnv } from "../../src/service/config.js";
+import { nodeFiles } from "../../src/service/files.js";
 import { type RunningService, startService } from "../../src/service/service.js";
 
 async function freePort(): Promise<number> {
@@ -114,6 +116,20 @@ describe("startService", () => {
     expect(again?.snapshots).toEqual([]);
     expect(ledger.declarations.length).toBe(3);
     expect((await syncedValues(config.baseUrl)).verified).toBe(9);
+  });
+
+  it("makes the state directory itself, also when only directories in it are used", async () => {
+    const config = await fixture(false);
+    const made = vi.spyOn(nodeFiles, "makeDir");
+    const now = () => new Date();
+    const options = { env: {}, log: quiet, autoSweep: false, ledger: new MemoryLedger({ now }) };
+    const corrections = {} as CorrectionQueue;
+    running.push(
+      await startService(config, { ...options, corrections, freezes: new MemoryFreezeStore(now) }),
+    );
+    // `makeDirectory` syncs the name of the directory it is asked for.
+    expect(made).toHaveBeenCalledWith(config.stateDir);
+    made.mockRestore();
   });
 
   it("gives a sweep asked for during a run that run's result, and runs nothing twice", async () => {

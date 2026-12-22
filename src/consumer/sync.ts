@@ -40,10 +40,11 @@ import {
   type ArchivedItems,
   comparedOf,
   compareWithLog,
+  heldCopy,
   itemsNotReceived,
   type LogComparison,
-  namesEntry,
   nextComparison,
+  waitsForLog,
   withheldNewest,
 } from "./unserved.js";
 import {
@@ -294,8 +295,8 @@ export interface SyncResult {
   /**
    * This poll's page supersessions that no verified correction in the store
    * confirms with a signed `replaces` (`ItemStore.unconfirmedSupersessions`).
-   * They retire nothing; one that stays here is worth a warning. Only this
-   * poll's pages: `store.unconfirmedSupersessions()` lists every one held.
+   * They retire nothing; one that stays here is worth a warning. All of this
+   * poll's pages: `store.unconfirmedSupersessions()` lists the newest 1,000 held.
    */
   readonly unconfirmedSupersessions: readonly Supersession[];
 }
@@ -399,12 +400,6 @@ function checkListedKeys(store: ItemStore, { keys, url }: Discovery): ListedKeys
     else toRecord.delete(id);
   }
   return { isAccepted: (id) => isFirst || accepted.has(id), toRecord };
-}
-
-/** The held copy with these canonical bytes, if any. */
-function heldCopy(store: ItemStore, verification: ItemVerification): StoredItem | undefined {
-  if (verification.itemId === null || verification.canonical === null) return undefined;
-  return store.copiesOf(verification.itemId).find((c) => c.canonical === verification.canonical);
 }
 
 /**
@@ -696,7 +691,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const before = store.effectiveIds();
   const undo = options.onEvent ? store.toJSON() : null;
-  store.addSupersessions(poll.supersessions);
   const newlyConflicted: string[] = [];
   const upgraded: string[] = [];
   const now = Date.now();
@@ -706,9 +700,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     problems: readonly string[],
     archiveWasChecked: boolean,
   ): SyncedItem => {
-    // With no log to keep its entry unresolved, a copy that names one waits for a log.
     const status =
-      checked && !checked.comparison && !verification.ok && namesEntry(raw)
+      checked && waitsForLog(raw, verification, store, checked.comparison?.log ?? null, now)
         ? "pending"
         : statusOf(verification, problems, heldCopy(store, verification), now);
     const added = store.add(raw, {
@@ -748,6 +741,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     keep(raw, verification, [], true),
   );
   store.recordKeys(toRecord);
+  // After the items: the store limits only those no correction it holds confirms.
+  store.addSupersessions(poll.supersessions);
   if (undo) {
     try {
       for (const [i, item] of synced.entries())
@@ -761,7 +756,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const after = store.effective();
   const afterIds = store.effectiveIds();
-  const unconfirmed = store.unconfirmedSupersessions();
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
   const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
@@ -808,8 +802,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     heads,
     newlyConflicted,
     upgraded,
-    unconfirmedSupersessions: poll.supersessions.filter((s) =>
-      unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by),
+    unconfirmedSupersessions: poll.supersessions.filter(
+      (s) => !store.replacementsOf(s.item_id).includes(s.replaced_by),
     ),
   };
 }

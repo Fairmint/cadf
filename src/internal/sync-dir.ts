@@ -23,10 +23,23 @@ export function syncDirectory(dir: string): void {
   }
 }
 
-/** Creates `dir` and its missing parents, and waits until each new name is on the disk. */
+/**
+ * Creates `dir` and its missing parents, and waits until each new name is on
+ * the disk. The name of a `dir` that is there already is synced too: the
+ * process that created it may have been stopped before it did that.
+ */
 export function makeDirectory(dir: string, sync: (dir: string) => void = syncDirectory): void {
   const first = mkdirSync(dir, { recursive: true });
-  if (first === undefined) return;
+  if (first === undefined) {
+    try {
+      sync(dirname(resolve(dir)));
+    } catch (e) {
+      // Whoever gave this process a directory need not let it read or write the one above.
+      const ignored = ["EACCES", "EPERM", "EROFS"];
+      if (!(e instanceof Error && "code" in e && ignored.includes(String(e.code)))) throw e;
+    }
+    return;
+  }
   const top = dirname(resolve(first));
   for (let parent = dirname(resolve(dir)); ; parent = dirname(parent)) {
     sync(parent);
