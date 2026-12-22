@@ -140,15 +140,16 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "build": "node -e \"for (const p of ['dist', 'tsconfig.tsbuildinfo']) fs.rmSync(p, { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.browser.json",
     "test": "vitest run",
+    "test:ledger": "bun scripts/test-ledger.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "spec": "bun scripts/embed-spec.ts && biome format --write src/validate/spec.generated.ts src/testing/methodology.generated.ts",
     "vectors": "bun scripts/generate-vectors.ts && biome format --write vectors spec/examples",
-    "prepack": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "prepack": "npm run --silent build",
     "daml-js": "bun scripts/codegen-daml-js.ts"
   },
   "devDependencies": {

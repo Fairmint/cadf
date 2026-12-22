@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { makeDirectory, syncDirectory } from "../internal/sync-dir.js";
 
 /** The file operations the adapters use; tests replace them to crash between two. */
@@ -38,6 +39,28 @@ export function errnoOf(e: unknown): string | null {
   return "code" in e ? String(e.code) : e.name;
 }
 
+/**
+ * Renames `from` over `to`. Windows refuses while another program, such as a
+ * virus scanner or a backup, has the file open: it is tried again there for
+ * about a second.
+ */
+export async function renameOver(
+  from: string,
+  to: string,
+  move: typeof rename = rename,
+  platform: string = process.platform,
+): Promise<void> {
+  for (let wait = 10; ; wait *= 2) {
+    try {
+      return await move(from, to);
+    } catch (e) {
+      const taken = platform === "win32" && hasCode(e, "EPERM", "EACCES", "EBUSY");
+      if (!taken || wait > 640) throw e;
+    }
+    await delay(wait);
+  }
+}
+
 export const nodeFiles: FileOps = {
   makeDir: (dir) => makeDirectory(dir),
   list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
@@ -58,7 +81,7 @@ export const nodeFiles: FileOps = {
       await handle.close();
     }
   },
-  rename,
+  rename: (from, to) => renameOver(from, to),
   remove: unlink,
   syncDir: async (dir) => syncDirectory(dir),
 };

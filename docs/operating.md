@@ -488,7 +488,8 @@ failed. An unfinished correction resumes only with the same series.
 ### Anchoring on Canton
 
 `jsonApiLedger({ url, token })` (`@fairmint/cadf/canton`) is a `DeclarationLedgerApi` over a
-participant's Ledger JSON API v2; a client of your own works as well.
+participant's Ledger JSON API v2; a client of your own works as well. An open local ledger has no token
+and needs `userId` instead, any name.
 
 `CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication period:
 before every write it lists the publisher's active declarations

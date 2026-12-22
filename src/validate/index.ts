@@ -4,6 +4,8 @@
  * functions, the JSON Schemas and the profiles serve a verifier that keeps
  * its own loop; the ledger fetchers confirm declarations on Canton, and
  * the log functions check a feed's history log.
+ *
+ * @module @fairmint/cadf/validate
  */
 export {
   correctionErrors,

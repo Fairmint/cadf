@@ -5,5 +5,7 @@
  *     const sink = await jsonlFileSink("items.jsonl");
  *     const { newlyEffective } = await feed.sync();
  *     await sink.write(newlyEffective); // items first, then save feed.toJSON()
+ *
+ * @module @fairmint/cadf/sinks
  */
 export { csvFileSink, jsonlFileSink } from "./files.js";

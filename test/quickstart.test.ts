@@ -30,18 +30,26 @@ function installedProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "cadf-quickstart-"));
   const pkg = join(dir, "node_modules", "@fairmint", "cadf");
   mkdirSync(pkg, { recursive: true });
-  const tsc = join(ROOT, "node_modules", ".bin", "tsc");
-  execFileSync(tsc, ["-p", ROOT, "--outDir", join(pkg, "dist")], { cwd: ROOT });
+  const tsc = join(ROOT, "node_modules", "typescript", "bin", "tsc");
+  execFileSync(process.execPath, [tsc, "-p", ROOT, "--outDir", join(pkg, "dist")], { cwd: ROOT });
   cpSync(join(ROOT, "package.json"), join(pkg, "package.json"));
   const { files } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   for (const file of files as string[])
     if (file.startsWith("examples/")) cpSync(join(ROOT, file), join(pkg, file));
-  symlinkSync(join(ROOT, "node_modules", "@noble"), join(dir, "node_modules", "@noble"));
+  // A junction needs no privilege on Windows; elsewhere the type says nothing.
+  const noble = join("node_modules", "@noble");
+  symlinkSync(join(ROOT, noble), join(dir, noble), "junction");
+  return dir;
+}
+
+/** The same project with `cadf` on npx's path, and an `npm install` that has nothing to do. */
+function projectWithCommands(): string {
+  const dir = installedProject();
+  const cli = join(dir, "node_modules", "@fairmint", "cadf", "dist", "cli.js");
   const bin = join(dir, "node_modules", ".bin");
   mkdirSync(bin);
-  chmodSync(join(pkg, "dist", "cli.js"), 0o755);
-  symlinkSync(join(pkg, "dist", "cli.js"), join(bin, "cadf"));
-  // It is installed: `npm install` has nothing to do.
+  chmodSync(cli, 0o755);
+  symlinkSync(cli, join(bin, "cadf"));
   mkdirSync(join(dir, "shims"));
   writeFileSync(join(dir, "shims", "npm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   return dir;
@@ -71,6 +79,9 @@ it("the first example of the README runs as written", async () => {
   expect(stdout).toContain("equity/holders_count");
 }, 40_000);
 
+// These commands are for a POSIX shell, as the page says.
+const onPosix = it.skipIf(process.platform === "win32");
+
 /**
  * Runs the two commands under `heading` until every feed of the service is
  * `ok`, and returns what the service logged and what the validator printed.
@@ -78,7 +89,7 @@ it("the first example of the README runs as written", async () => {
 async function publishAndValidate(heading: string, feeds: number) {
   const [first = "", second = "", ...more] = blocks(heading);
   expect(more).toEqual([]);
-  const dir = installedProject();
+  const dir = projectWithCommands();
   const port = await freePort();
   const at = (script: string) => script.replaceAll("localhost:8080", `localhost:${port}`);
   const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("CADF_"));
@@ -119,17 +130,25 @@ async function publishAndValidate(heading: string, feeds: number) {
   }
 }
 
-it("the publisher quickstart works as written", async () => {
-  const { output } = await publishAndValidate("Quickstart", 1);
-  expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
-}, 40_000);
+onPosix(
+  "the publisher quickstart works as written",
+  async () => {
+    const { output } = await publishAndValidate("Quickstart", 1);
+    expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
+  },
+  40_000,
+);
 
-it("the example of several feeds in one service works as written", async () => {
-  const { output, stdout } = await publishAndValidate("Several feeds in one service", 2);
-  // From `cadf check`, before the service starts.
-  expect(output).toMatch(/feed coffee, sha256[\s\S]*feed tea, sha256[\s\S]*RESULT: PASS/);
-  expect(output.match(/"cadf snapshot","feedId":"coffee"/g)).toHaveLength(3);
-  expect(output.match(/"cadf snapshot","feedId":"tea"/g)).toHaveLength(1);
-  expect(output).toContain('"feeds":["coffee","tea"]');
-  for (const feed of ["coffee", "tea"]) expect(stdout).toContain(feed);
-}, 40_000);
+onPosix(
+  "the example of several feeds in one service works as written",
+  async () => {
+    const { output, stdout } = await publishAndValidate("Several feeds in one service", 2);
+    // From `cadf check`, before the service starts.
+    expect(output).toMatch(/feed coffee, sha256[\s\S]*feed tea, sha256[\s\S]*RESULT: PASS/);
+    expect(output.match(/"cadf snapshot","feedId":"coffee"/g)).toHaveLength(3);
+    expect(output.match(/"cadf snapshot","feedId":"tea"/g)).toHaveLength(1);
+    expect(output).toContain('"feeds":["coffee","tea"]');
+    for (const feed of ["coffee", "tea"]) expect(stdout).toContain(feed);
+  },
+  40_000,
+);

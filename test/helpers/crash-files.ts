@@ -1,9 +1,10 @@
 /**
  * A disk in memory for `FileOps`, which can stop at any operation and be read
  * again as a machine would after it: with what was in its caches (`killed`,
- * the process died), or only with what was synced (`power_cut`).
+ * the process died), or only with what was synced (`power_cut`). Names are kept
+ * as the system writes them, so a test may give "/state/x" on Windows too.
  */
-import { dirname } from "node:path";
+import { dirname, normalize } from "node:path";
 import type { FileOps } from "../../src/service/files.js";
 
 export class CrashError extends Error {
@@ -49,9 +50,10 @@ export class CrashFiles implements FileOps {
   }
 
   set(file: string, text: string): void {
+    const name = normalize(file);
     const body = new TextEncoder().encode(text);
-    this.names.set(file, body);
-    this.durable.set(file, body);
+    this.names.set(name, body);
+    this.durable.set(name, body);
   }
 
   private step(): void {
@@ -68,15 +70,16 @@ export class CrashFiles implements FileOps {
 
   list(dir: string): string[] {
     return [...this.names.keys()]
-      .filter((f) => dirname(f) === dir)
+      .filter((f) => dirname(f) === normalize(dir))
       .map((f) => f.slice(dir.length + 1));
   }
 
   read(file: string): Uint8Array | null {
-    return this.names.get(file) ?? null;
+    return this.names.get(normalize(file)) ?? null;
   }
 
-  async create(file: string, body: string | Uint8Array): Promise<void> {
+  async create(path: string, body: string | Uint8Array): Promise<void> {
+    const file = normalize(path);
     const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
     if (this.names.has(file)) throw new Error(`${file} exists`);
     try {
@@ -92,22 +95,22 @@ export class CrashFiles implements FileOps {
 
   async rename(from: string, to: string): Promise<void> {
     this.step();
-    const body = this.names.get(from);
+    const body = this.names.get(normalize(from));
     if (!body) throw new Error(`${from} does not exist`);
-    this.names.delete(from);
-    this.names.set(to, body);
+    this.names.delete(normalize(from));
+    this.names.set(normalize(to), body);
   }
 
   async remove(file: string): Promise<void> {
     this.step();
-    this.names.delete(file);
+    this.names.delete(normalize(file));
   }
 
   async syncDir(dir: string): Promise<void> {
     this.step();
     for (const map of [this.durable, this.names])
       for (const file of [...map.keys()])
-        if (dirname(file) === dir) {
+        if (dirname(file) === normalize(dir)) {
           const body = this.names.get(file);
           if (body) this.durable.set(file, body);
           else this.durable.delete(file);

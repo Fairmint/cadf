@@ -8,7 +8,7 @@
  * Node built-in at all, nor does the test feed.
  */
 import { readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { sourceFiles, specifiers } from "./helpers/imports.js";
@@ -19,7 +19,7 @@ describe("imports", () => {
   const files = sourceFiles(SRC);
 
   it("finds the package's modules", () => {
-    const dirs = new Set(files.map((f) => relative(SRC, f).split("/")[0]));
+    const dirs = new Set(files.map((f) => relative(SRC, f).split(sep)[0]));
     for (const d of [
       "canton",
       "consumer",
@@ -43,7 +43,7 @@ describe("imports", () => {
         .filter(
           (s) =>
             !(
-              relative(SRC, f).startsWith("core/") &&
+              relative(SRC, f).startsWith(`core${sep}`) &&
               /^@noble\/(hashes|curves|post-quantum)\/[a-z0-9-]+\.js$/.test(s)
             ),
         )
@@ -99,7 +99,7 @@ describe("imports", () => {
 
   it("keep the canton anchor and the runtime apart from the validator", () => {
     const crossing = files
-      .filter((f) => /^(canton|runtime)\//.test(relative(SRC, f)))
+      .filter((f) => /^(canton|runtime)\W/.test(relative(SRC, f)))
       .flatMap((f) =>
         specifiers(f)
           .filter((s) => /(^|\/)(validate|cli)(\/|\.js$)/.test(s))

@@ -68,3 +68,17 @@ it("the README lists every entry point of the package", () => {
   for (const name of Object.keys(exports).filter((name) => name !== "./package.json"))
     expect(readme, name).toContain(`\`@fairmint/cadf${name.slice(1)}\``);
 });
+
+it("the API reference has a page for every module of the package", () => {
+  const { exports } = JSON.parse(read("package.json")) as { exports: Record<string, unknown> };
+  // The root is the consumer; the Daml bindings are generated, and described in daml/README.md.
+  const modules = Object.keys(exports).filter((e) => /^\.\/[a-z]+$/.test(e));
+  const { entryPoints } = JSON.parse(read("api-docs/typedoc.json")) as { entryPoints: string[] };
+  expect([...entryPoints].sort()).toEqual(
+    modules.map((m) => `../src${m.slice(1)}/index.ts`).sort(),
+  );
+  for (const m of modules)
+    expect(read(`src${m.slice(1)}/index.ts`)).toContain(
+      `\n * @module @fairmint/cadf${m.slice(1)}\n`,
+    );
+});

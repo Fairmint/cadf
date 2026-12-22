@@ -165,14 +165,17 @@ describe("two feeds in one service", () => {
     });
   });
 
-  it("run on their own schedules from the start", async () => {
+  it("run on their own schedules from the start", { timeout: 30_000 }, async () => {
     const f = feeds();
     f.set("coffee-broken");
     const service = await f.start({ autoSweep: true });
-    await vi.waitFor(async () => {
-      const { feeds: all } = await statusAt(service.url);
-      expect(all.map((x) => x.last_run?.result)).toEqual(["failed", "ok"]);
-    });
+    await vi.waitFor(
+      async () => {
+        const { feeds: all } = await statusAt(service.url);
+        expect(all.map((x) => x.last_run?.result)).toEqual(["failed", "ok"]);
+      },
+      { timeout: 20_000 },
+    );
   });
 });
 

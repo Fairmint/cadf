@@ -1,0 +1,6 @@
+{
+  "//": "TypeDoc needs the JavaScript API of TypeScript 6; the package itself is built with 7.",
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "composite": false, "noEmit": true, "rootDir": "../src" },
+  "include": ["../src"]
+}

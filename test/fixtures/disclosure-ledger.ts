@@ -80,6 +80,8 @@ export class FakeDisclosureLedger {
   readonly hosted = new Set<string>();
   /** Package ids every participant of a check vets (default: the released check package). */
   readonly vetted = new Set<string>([CADF_CHECK_PACKAGE_ID]);
+  /** When set, a synchronizer the participant is not connected to. */
+  unconnected: string | null = null;
   /** When set, a package-name exercise runs this package, ignoring the preference. */
   selectInstead: string | null = null;
   /** When set, the exercised event reports this template id instead of the exercised one. */
@@ -113,6 +115,17 @@ export class FakeDisclosureLedger {
     ) {
       return reply(400, { code: "INVALID_ARGUMENT" });
     }
+    // As the endpoint does when it decodes the request; an empty id is none.
+    if (commands.disclosedContracts?.some((d) => typeof d.synchronizerId !== "string"))
+      return new Response(
+        "Invalid value for: body (Missing required field at 'synchronizerId' at 'commands.disclosedContracts')",
+        { status: 400 },
+      );
+    if (commands.disclosedContracts?.some((d) => d.synchronizerId === this.unconnected))
+      return reply(400, {
+        code: "INVALID_PRESCRIBED_SYNCHRONIZER_ID",
+        cause: `Cannot submit transaction to prescribed synchronizer \`${this.unconnected}\` because: cannot resolve ${this.unconnected} to a physical synchronizer id`,
+      });
     if (!this.vetted.has(exercisedPackage)) {
       // Canton 3.x routing checks vetting before submission and answers with a routing code.
       const prescribed = (commands.disclosedContracts ?? []).find(
@@ -121,7 +134,7 @@ export class FakeDisclosureLedger {
       const reason = (sync: string) =>
         `Some packages are not known to all informees on synchronizer ${sync}: ${exercisedPackage}`;
       const sync = this.contracts.get(exercise.contractId)?.synchronizerId ?? "unknown::1220";
-      return prescribed !== undefined
+      return prescribed
         ? reply(400, {
             code: "INVALID_PRESCRIBED_SYNCHRONIZER_ID",
             cause: `Cannot submit transaction to prescribed synchronizer \`${prescribed}\` because: ${reason(prescribed)}`,
@@ -145,10 +158,7 @@ export class FakeDisclosureLedger {
     if (disclosed.templateId !== undefined && disclosed.templateId !== contract.templateId) {
       return reply(400, { code: "INVALID_DISCLOSED_CONTRACT" });
     }
-    if (
-      disclosed.synchronizerId !== undefined &&
-      disclosed.synchronizerId !== contract.synchronizerId
-    ) {
+    if (disclosed.synchronizerId && disclosed.synchronizerId !== contract.synchronizerId) {
       return reply(400, { code: "DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH" });
     }
     if (!contract.active) return reply(409, { code: "LOCAL_VERDICT_INACTIVE_CONTRACTS" });

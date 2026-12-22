@@ -14,6 +14,8 @@
  * `listen` needs Node.js.
  * The values are synthetic; the signing key is fixed and public, so never
  * trust it outside tests.
+ *
+ * @module @fairmint/cadf/testing
  */
 import type { SignatureAlgorithm } from "../core/algorithms.js";
 import { sha256Hex, utf8 } from "../core/bytes.js";

@@ -2,6 +2,8 @@
  * `@fairmint/cadf/canton`: the publisher's `LedgerClient` on Canton, over a
  * structural Ledger JSON API v2 client: `jsonApiLedger`, or one the caller
  * supplies.
+ *
+ * @module @fairmint/cadf/canton
  */
 export {
   JsonApiLedgerError,

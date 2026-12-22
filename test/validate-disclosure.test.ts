@@ -187,7 +187,9 @@ describe("disclosure declaration fetcher", () => {
     const lookup = await fetcher(ledger).fetchDeclaration(CID, { ...ctx, declaration: older });
     expect(lookup).toEqual({ status: "active", template_id: null, declaration: DECLARATION });
     const body = must(ledger.seen[0]).body;
-    expect(body.commands.disclosedContracts).toEqual([{ contractId: CID, createdEventBlob: BLOB }]);
+    expect(body.commands.disclosedContracts).toEqual([
+      { contractId: CID, createdEventBlob: BLOB, synchronizerId: "" },
+    ]);
     expect(body.commands.synchronizerId).toBeUndefined();
   });
 
@@ -251,6 +253,42 @@ describe("disclosure declaration fetcher", () => {
     }
   });
 
+  it("reports a blob the ledger refuses as rejected, in the words of a Canton 3.4 participant", async () => {
+    const invalid = "The submitted request has invalid arguments:";
+    const refusals = [
+      [
+        "INVALID_ARGUMENT",
+        `${invalid} Mismatch between DisclosedContract.contract_id (00aa) and contract_id from decoded DisclosedContract.created_event_blob (00bb)`,
+      ],
+      [
+        "INVALID_ARGUMENT",
+        `${invalid} Unable to decode disclosed contract event payload: DecodeError(Unsupported serialization version '2/1')`,
+      ],
+      [
+        "INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED",
+        "INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED(8,2cfb429b): Interpretation error: failed to authenticate contract",
+      ],
+      [
+        "INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED",
+        "INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED(8,9f0c11aa): Interpretation error: Error: Translation of contract failed",
+      ],
+      [
+        "INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED",
+        "INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED(8,f88798ef): Interpretation error: Validation fails when trying to upgrade the contract",
+      ],
+      ["DAML_FAILURE", "Interpretation error: Error: User failure: Template precondition violated"],
+    ] as const;
+    for (const [code, cause] of refusals) {
+      const { ledger, ctx } = setup();
+      ledger.failWith = { status: 400, body: { code, cause } };
+      const lookup = await fetcher(ledger).fetchDeclaration(CID, ctx);
+      expect(lookup).toMatchObject({
+        status: "rejected",
+        reason: expect.stringContaining(`(${code})`),
+      });
+    }
+  });
+
   it("retries once without a stale served synchronizer, and warns when that passes", async () => {
     const { ledger, ctx } = setup();
     // The declaration was reassigned after its create: the served synchronizer is stale.
@@ -267,8 +305,21 @@ describe("disclosure declaration fetcher", () => {
       ]);
     }
     expect(ledger.seen.map((s) => s.body.commands.disclosedContracts?.[0]?.synchronizerId)).toEqual(
-      [SYNCHRONIZER, undefined],
+      [SYNCHRONIZER, ""],
     );
+  });
+
+  it("retries the same way when its participant is not on the served synchronizer", async () => {
+    const { ledger, ctx } = setup();
+    const moved = `example-synchronizer-2::1220${"ab".repeat(32)}`;
+    must(ledger.contracts.get(CID)).synchronizerId = moved;
+    ledger.unconnected = SYNCHRONIZER;
+    const lookup = await fetcher(ledger).fetchDeclaration(CID, ctx);
+    expect(lookup).toMatchObject({
+      status: "active",
+      warnings: [expect.stringMatching(/INVALID_PRESCRIBED_SYNCHRONIZER_ID.*passed without it/)],
+    });
+    expect(ledger.seen).toHaveLength(2);
   });
 
   it("still reports an archived declaration as rejected after the retry without the synchronizer", async () => {
@@ -359,6 +410,10 @@ describe("disclosure declaration fetcher", () => {
         code: "INVALID_ARGUMENT",
         cause: "LOCAL_VERDICT_INACTIVE_CONTRACTS and CONTRACT_NOT_FOUND",
         context: { commandId: "CONTRACT_NOT_FOUND(11,ab)" },
+      },
+      {
+        code: "INVALID_ARGUMENT",
+        cause: "No party Mismatch between DisclosedContract.contract_id::1220ab",
       },
       // No structured code: a code in the middle of the cause is not an error id.
       { cause: "upstream said PACKAGE_NOT_VETTED_BY_RECIPIENTS(9,ab): retry" },

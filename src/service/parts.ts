@@ -27,8 +27,13 @@ export function ledgerFromEnv(
 ): LedgerClient {
   if (demo) return new MemoryLedger(clock);
   const token = tokenFromEnv(env);
+  const userId = env[LEDGER_ENV.userId]?.trim();
   return new CantonDeclarationLedger({
-    api: jsonApiLedger({ url: env[LEDGER_ENV.url] ?? "", ...(token ? { token } : {}) }),
+    api: jsonApiLedger({
+      url: env[LEDGER_ENV.url] ?? "",
+      ...(token ? { token } : {}),
+      ...(userId ? { userId } : {}),
+    }),
     publisherParty,
   });
 }
