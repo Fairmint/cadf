@@ -783,7 +783,9 @@ the item's own. The first of these that applies says what the item is:
 - on a snapshot its rule releases on, an item whose `value_as_of` is the
   snapshot date minus `lag_days` is a release;
 - any other item with the `released_at` or the `value_as_of` of its last
-  release is a hold, which must repeat all of it (P5);
+  release is a hold, which must repeat all of it (P5). So is one that repeats
+  a release of an earlier date recorded only after the item: that is not its
+  last release, so the hold breaks P5;
 - the rest are releases.
 
 Each is checked under the methodology it cites. `<series>` is the metric,
@@ -940,7 +942,8 @@ Steps:
    the record: the stored true value and contributions for the value date
    (`snapshot date − lag_days`; for a flow, over the period the decision
    used), the true value of the holdout's `threshold_by` series in the same
-   snapshot, the series' previous release (its published value,
+   snapshot, the series' previous release in its latest revision when the
+   decision was made, not one corrected since (its published value,
    `value_as_of`, `released_at`, counted contributions and, for a flow, its
    period), and whether the metric was frozen. Run the rule: SPEC section
    4.5 states it step by step for a point and section 4.4 for a flow, and
