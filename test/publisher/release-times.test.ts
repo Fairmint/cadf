@@ -16,10 +16,12 @@ import {
   ReleaseTooEarlyError,
   runCorrection,
   runSnapshot,
+  runThrough,
 } from "../../src/publisher/index.js";
+import { addDays } from "../../src/rules/index.js";
 import { releaseProblems } from "../../src/validate/checks.js";
 import { flowSeriesProblems, type SeriesSnapshot } from "../../src/validate/index.js";
-import { ledgerWith } from "../helpers/delegate.js";
+import { ledgerWith, storeWith } from "../helpers/delegate.js";
 import { smallFeed, smallMethodology } from "../helpers/small-feed.js";
 
 const POINT = "example.com/parts";
@@ -352,7 +354,7 @@ describe("a snapshot decided while the clock ran ahead, and not anchored", () =>
   it("is never anchored early without a log entry; removed from the store, it is decided again", async () => {
     const env = await decided("2036-12-02T00:31:00Z", "activeDeclarations");
     await expect(runSnapshot(env.ctx, "2026-12-01")).rejects.toThrow(
-      "remove snapshot 2026-12-01 r1 from the store",
+      "remove snapshot 2026-12-01 r1, and any later day without a log entry, from the store",
     );
     remove(env.store, "2026-12-01", 1);
     await runSnapshot(env.ctx, "2026-12-01");
@@ -363,6 +365,158 @@ describe("a snapshot decided while the clock ran ahead, and not anchored", () =>
     const env = await decided("2036-12-02T00:31:00Z", "createDeclaration");
     const { warnings } = await runSnapshot(env.ctx, "2026-12-01");
     expect(warnings?.map((w) => w.code)).toEqual(["released_after_record"]);
+  });
+});
+
+describe("a day an earlier version decided with the clock behind its last release", () => {
+  const LAST = "2026-12-02T00:31:00Z";
+  const EARLIER = "2026-12-02T00:30:59Z";
+
+  /** Decides `date` released at `time`, whatever was released before; not in the log unless `entered`. */
+  async function decideAt(env: Env, date: string, time: string, entered = false) {
+    const ends = `${addDays(date, 1)}T00:31:00Z`;
+    env.at(ends, time);
+    const { ledger, store } = env.ctx.adapters;
+    const down = () => Promise.reject(new Error("ledger down"));
+    const faulty = entered ? { advanceDeclaration: down } : { activeDeclarations: down };
+    env.ctx.adapters.ledger = ledgerWith(ledger, faulty);
+    // As a version that did not compare the two times.
+    env.ctx.adapters.store = storeWith(store, {
+      loadPreviousRelease: async (...a) => {
+        const previous = await store.loadPreviousRelease(...a);
+        return previous && { ...previous, released_at: "2026-12-01T00:00:00Z" };
+      },
+    });
+    await expect(runSnapshot(env.ctx, date)).rejects.toThrow("ledger down");
+    Object.assign(env.ctx.adapters, { ledger, store });
+    env.at(ends);
+  }
+
+  /** 2026-12-02 released at `time`, after a release at `last`; not in the log unless `entered`. */
+  async function decidedAt(time: string, { last = LAST, entered = false } = {}) {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z", last);
+    await runSnapshot(env.ctx, "2026-12-01");
+    await decideAt(env, "2026-12-02", time, entered);
+    return env;
+  }
+
+  it("is refused before it takes a log entry; removed from the store, it is decided again", async () => {
+    const env = await decidedAt(EARLIER);
+    const error = await failure(runSnapshot(env.ctx, "2026-12-02"));
+    expect(error).toMatchObject({ name: "PublisherError", code: "release_too_early" });
+    expect(error.message).toContain(
+      `${FLOW} at ${EARLIER}, before the release before it (${LAST})`,
+    );
+    expect(error.message).toContain(
+      "remove snapshot 2026-12-02 r1, and any later day without a log entry, from the store",
+    );
+    expect(await env.store.loadLog("small")).toHaveLength(1);
+    remove(env.store, "2026-12-02", 1);
+    await runSnapshot(env.ctx, "2026-12-02");
+    expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("goes on when it was released in the same second", async () => {
+    const env = await decidedAt(LAST);
+    await runSnapshot(env.ctx, "2026-12-02");
+    expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("is finished when it has its log entry, since every later snapshot waits for it", async () => {
+    const env = await decidedAt(EARLIER, { entered: true });
+    expect((await runSnapshot(env.ctx, "2026-12-02")).status).toBe("published");
+  });
+
+  it.each([
+    ["before its last release", EARLIER],
+    ["far in the future", "2027-01-10T00:00:00Z"],
+  ])("is finished after a later day went past it in the log, released %s", async (_when, time) => {
+    const env = await decidedAt(time);
+    env.at("2026-12-04T00:31:00Z");
+    const { store } = env.ctx.adapters;
+    // Version 0.15 did not look at the days before, nor compare the release times.
+    env.ctx.adapters.store = storeWith(store, {
+      loadSnapshot: async (k) => (k.date === "2026-12-02" ? null : store.loadSnapshot(k)),
+      loadPreviousRelease: async (...a) => {
+        const previous = await store.loadPreviousRelease(...a);
+        return previous && { ...previous, released_at: LAST };
+      },
+    });
+    await runSnapshot(env.ctx, "2026-12-03");
+    env.ctx.adapters.store = store;
+    env.at("2026-12-05T00:31:00Z");
+    const done = await runThrough(env.ctx, "2026-12-04");
+    expect(done.map((s) => [s.key.date, s.status])).toEqual([
+      ["2026-12-02", "published"],
+      ["2026-12-04", "published"],
+    ]);
+  });
+
+  it("waits for the day before when that one is submitted and not known to be anchored", async () => {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z", "2027-01-10T00:00:00Z");
+    const { ledger, store } = env.ctx.adapters;
+    const lost = async () => {
+      throw new Error("no reply");
+    };
+    env.ctx.adapters.ledger = ledgerWith(ledger, { createDeclaration: lost });
+    await expect(runSnapshot(env.ctx, "2026-12-01")).rejects.toThrow("no reply");
+    env.at("2026-12-03T00:31:00Z");
+    env.ctx.adapters.ledger = ledgerWith(ledger, {
+      activeDeclarations: () => Promise.reject(new Error("ledger down")),
+    });
+    // As a version that decided a day while the one before it held an entry.
+    env.ctx.adapters.store = storeWith(store, {
+      loadLog: async () => [],
+      loadSnapshot: async (k) => (k.date === "2026-12-01" ? null : store.loadSnapshot(k)),
+      loadPreviousRelease: async (...a) => {
+        const previous = await store.loadPreviousRelease(...a);
+        return previous && { ...previous, released_at: "2026-12-02T00:31:00Z" };
+      },
+    });
+    await expect(runSnapshot(env.ctx, "2026-12-02")).rejects.toThrow("ledger down");
+    Object.assign(env.ctx.adapters, { ledger, store });
+    const error = await failure(runSnapshot(env.ctx, "2026-12-02"));
+    expect(error).toMatchObject({ code: "log_entry_held" });
+    await runSnapshot(env.ctx, "2026-12-01");
+    expect((await runSnapshot(env.ctx, "2026-12-02")).status).toBe("published");
+  });
+
+  it("is refused when a day between them did not list the flow", async () => {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z", LAST);
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-03T00:31:00Z");
+    const { methodology } = env.ctx;
+    const metrics = methodology.metrics.filter((m) => m.kind !== "flow");
+    await runSnapshot(
+      { ...env.ctx, methodology: { ...methodology, name: "small-0.2", metrics } },
+      "2026-12-02",
+    );
+    await decideAt(env, "2026-12-03", EARLIER);
+    const error = await failure(runSnapshot(env.ctx, "2026-12-03"));
+    expect(error).toMatchObject({ name: "PublisherError", code: "release_too_early" });
+    remove(env.store, "2026-12-03", 1);
+    await runSnapshot(env.ctx, "2026-12-03");
+    expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("goes on after a release whose own time is wrong and far off, as when it is decided", async () => {
+    const env = await decidedAt(EARLIER, { last: "2027-01-10T00:00:00Z" });
+    expect((await runSnapshot(env.ctx, "2026-12-02")).status).toBe("published");
+  });
+
+  it("is compared with the item before it, not with a correction recorded since", async () => {
+    const env = await decidedAt("2026-12-03T00:31:00Z");
+    env.at("2026-12-03T06:00:00Z");
+    // Version 0.15 did not wait for the later day.
+    const { store } = env.ctx.adapters;
+    env.ctx.adapters.store = storeWith(store, { latestDecidedDate: async () => null });
+    await runCorrection(env.ctx, "2026-12-01", [FLOW]);
+    env.ctx.adapters.store = store;
+    await runSnapshot(env.ctx, "2026-12-02");
+    expect(problemsOf(env)).toEqual([]);
   });
 });
 

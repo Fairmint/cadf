@@ -179,6 +179,85 @@ describe.each([
   });
 
   it.each([
+    0, 1,
+  ])("is found though no series it holds is listed any more, day %i", async (first) => {
+    const env = await setup(listsDates);
+    if (first > 0) await runSnapshot(env.ctx, day(0));
+    await env.runAsBefore(first, "decided");
+    await env.runAsBefore(first + 1, "published", notReleasedYet());
+    const ctx = { ...env.ctx, methodology: notReleasedYet() };
+    env.clock.set(`${day(first + 3)}T00:31:00Z`);
+    await expect(runSnapshot(ctx, day(first + 2))).rejects.toThrow(LogEntryHeldError);
+    await runSnapshot(env.ctx, day(first));
+    await runSnapshot(ctx, day(first + 2));
+  });
+
+  it("is found when it was decided after a check that had passed", async () => {
+    const env = await setup(listsDates);
+    await runSnapshot(env.ctx, day(0));
+    // Day 2 starts while day 1 was never run, and is not decided.
+    env.clock.set(`${day(3)}T00:31:00Z`);
+    const { sources } = env.ctx.adapters;
+    env.ctx.adapters.sources = {};
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow();
+    env.ctx.adapters.sources = sources;
+    await expect(runSnapshot(env.failing("decided"), day(1))).rejects.toThrow("stopped");
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(LogEntryHeldError);
+  });
+
+  it.each([
+    0, 1,
+  ])("is found when day %i was removed from the store and decided again", async (n) => {
+    const env = await setup(listsDates);
+    if (n > 0) await runSnapshot(env.ctx, day(0));
+    await env.runAsBefore(n, "published", notReleasedYet());
+    env.clock.set(`${day(n + 2)}T00:31:00Z`);
+    const { sources } = env.ctx.adapters;
+    env.ctx.adapters.sources = {};
+    await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow("source");
+    env.ctx.adapters.sources = sources;
+    const state = env.memory.export();
+    env.memory.restore({
+      ...state,
+      snapshots: state.snapshots.filter((s) => s.key.date !== day(n)),
+    });
+    await expect(runSnapshot(env.failing("decided"), day(n))).rejects.toThrow("stopped");
+    await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow(LogEntryHeldError);
+  });
+
+  it("is found from an earlier feed start than the check before it had", async () => {
+    const env = await setup(listsDates);
+    await env.runAsBefore(0, "decided");
+    await env.runAsBefore(1, "published", notReleasedYet());
+    env.clock.set(`${day(3)}T00:31:00Z`);
+    const ctx = { ...env.ctx, methodology: notReleasedYet() };
+    const later = {
+      ...ctx,
+      config: { ...ctx.config, feedStart: day(1) },
+      adapters: { ...ctx.adapters, sources: {} },
+    };
+    await expect(runSnapshot(later, day(2))).rejects.toThrow("source");
+    await expect(runSnapshot(ctx, day(2))).rejects.toThrow(LogEntryHeldError);
+  });
+
+  it("does not hide what is wrong with a methodology built in code", async () => {
+    const env = await setup(listsDates);
+    await env.runAsBefore(0, "published", notReleasedYet());
+    const { metrics: _none, ...broken } = env.ctx.methodology;
+    env.clock.set(`${day(2)}T00:31:00Z`);
+    const run = runSnapshot({ ...env.ctx, methodology: broken as Methodology }, day(1));
+    await expect(run).rejects.toMatchObject({ code: "methodology_invalid" });
+  });
+
+  it("runThrough finishes the first day though the clock is back before its end", async () => {
+    const env = await setup(listsDates);
+    await env.runAsBefore(0, "anchored");
+    const done = await runThrough(env.ctx, day(-1));
+    expect(done.map((s) => [s.key.date, s.status])).toEqual([[day(0), "published"]]);
+    expect(await runThrough(env.ctx, day(-1))).toEqual([]);
+  });
+
+  it.each([
     ["the first day of the feed", 0],
     ["a day in the log", 1],
   ])("are looked for with as few reads after many days with no items since %s", async (_which, first) => {

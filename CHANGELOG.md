@@ -90,6 +90,8 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules. Your
     profiles are added to the bundled ones, which always apply.
   - A flow's correction that version 0.14 or earlier decided too early and did not submit.
+  - A day that 0.15 or earlier decided, and did not submit, with a flow released before its last release (the
+    clock was behind). It is finished instead when a later day is in the log, since it could not be decided again.
   - A flow's correction that would have to wait more than a day for a release time that is itself wrong
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
   - A correction while any later day is decided and not published, and any snapshot while another one
