@@ -326,7 +326,7 @@ class Notes {
       );
     this.rejectedBefore = result.rejected;
     // An item a correction replaced has a successor in effect; these have none.
-    const stated = new Set([...this.feed.store.effectiveIds()].map(statementOf));
+    const stated = new Set(this.feed.items().map((i) => statementOf(i.item_id)));
     const lost = [...result.noLongerEffective, ...result.newlyConflicted];
     for (const id of new Set(lost)) if (!stated.has(statementOf(id))) this.withdrawn.push(id);
   }

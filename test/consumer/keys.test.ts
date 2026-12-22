@@ -14,6 +14,7 @@ import {
   type SigningKey,
   selectFeed,
   syncFeed,
+  UNKNOWN_KEY_GRACE_MS,
 } from "../../src/consumer/index.js";
 import {
   type CadfItem,
@@ -46,14 +47,14 @@ interface Snapshot {
 
 /**
  * A host that serves the correction signed with its own key under
- * `keyId`, with a record time before its release, and lists that key: in
+ * `keyId`, broken by a record time before its release, and lists that key: in
  * place of the publisher's when the id is the publisher's, else beside it.
  */
-async function lyingHost(test: TestFeed, keyId?: string) {
+async function lyingHost(test: TestFeed, keyId?: string, isBroken = true) {
   const item = test.items().find((i) => i.item_id.endsWith(":r2"));
   if (!item?.signature || !item.evidence.anchor) throw new Error("expected a served item");
   const id = keyId ?? item.signature.key_id;
-  const record_time = "2027-01-01T12:00:00Z";
+  const record_time = isBroken ? "2027-01-01T12:00:00Z" : item.evidence.anchor.record_time;
   const { signature: _, ...rest } = structuredClone(item);
   Object.assign(rest.evidence.anchor ?? {}, { record_time });
   const copy = await signItem(rest, ed25519SeedSigner(id, HOST_SEED));
@@ -143,6 +144,33 @@ describe("a host that lists its own key", () => {
       // The publisher's key is recorded, and never the host's.
       expect(saved(feed).store.keys).toEqual(saved(first).store.keys);
     });
+
+  it("signing valid items for two syncs is not remembered by a state without keys", async () => {
+    const { test, host, feed: first } = await readerAndCorrection();
+    const { keys, ...store } = saved(first).store;
+    const state = { ...saved(first), store };
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch, state });
+    host.edit = await lyingHost(test, undefined, false);
+    for (let i = 0; i < 2; i++) {
+      await feed.sync();
+      expect(feed.store.keys()).toEqual([]);
+    }
+    host.edit = () => {};
+    expect((await feed.sync()).ok).toBe(true);
+    expect(feed.store.keys()).toEqual(keys);
+  });
+
+  it("settles a broken copy a week after it was held, for a key that signed nothing else", async () => {
+    const { test, host, feed: first } = await readerAndCorrection();
+    host.edit = await lyingHost(test, "new-key");
+    for (let i = 0; i < 2; i++) expect(await first.sync()).toMatchObject({ ok: false });
+    const { store, ...rest } = saved(first);
+    const since = new Date(Date.now() - UNKNOWN_KEY_GRACE_MS - 1000).toISOString();
+    const items = store.items.map((i) => (i.status === "rejected" ? { ...i, since } : i));
+    const state = { ...rest, store: { ...store, items } };
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch, state });
+    expect(await feed.sync()).toMatchObject({ ok: true, blocked: [], rejected: 1 });
+  });
 
   it("settles a broken copy of a key items were accepted under, as the publisher's own", async () => {
     const { test, host, feed: first } = await readerAndCorrection();

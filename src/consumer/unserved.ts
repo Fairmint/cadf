@@ -11,7 +11,7 @@ import type { JsonValue } from "../core/canonical-json.js";
 import { itemDeclarationErrors } from "../validate/checks.js";
 import type { FeedLog, RecordedHead } from "../validate/log.js";
 import type { PollState } from "./poll.js";
-import type { ItemStore, StoredItem } from "./store.js";
+import { type ItemStore, type StoredItem, UNKNOWN_KEY_GRACE_MS } from "./store.js";
 import { type ArchiveVerification, type ItemVerification, problemsOf } from "./verify.js";
 
 /**
@@ -165,6 +165,10 @@ export interface ArchivedItems {
   readonly inFull: ReadonlyMap<number, boolean>;
 }
 
+function isLongRejected(held: StoredItem | undefined): boolean {
+  return held?.status === "rejected" && Date.now() - Date.parse(held.since) > UNKNOWN_KEY_GRACE_MS;
+}
+
 /** What a sync received, for `itemsNotReceived`. */
 export interface ReceivedItems {
   /** By canonical JSON. */
@@ -186,7 +190,9 @@ export interface ReceivedItems {
  * methodology could not be read, and rejected when its own bytes fail for
  * good, since no later read can change those. But a host can publish a key of its
  * own under a new id: until an item was accepted under a key, a copy
- * it signed that fails for good settles nothing. A snapshot newer than the pages
+ * it signed that fails for good settles nothing, unless it was held rejected for
+ * as long as an unknown key gets (`UNKNOWN_KEY_GRACE_MS`): a publisher may have
+ * signed nothing else with that key. A snapshot newer than the pages
  * is taken whole or not at all: they will serve it, or the next comparison
  * finds it.
  */
@@ -217,10 +223,11 @@ export function itemsNotReceived(
       for (const [k, verification] of checked.items.entries()) {
         const { itemId, item, canonical, ok, retryable, checks } = verification;
         const verifies = checks.signature.status === "pass";
-        const isNewKey = verifies && !received.isAccepted(item?.signature?.key_id ?? "");
-        const signed = verifies && (ok || retryable || !isNewKey);
         const copies = itemId === null ? [] : store.copiesOf(itemId);
         const held = copies.find((c) => c.canonical === canonical);
+        const isNewKey =
+          verifies && !received.isAccepted(item?.signature?.key_id ?? "") && !isLongRejected(held);
+        const signed = verifies && (ok || retryable || !isNewKey);
         if (itemId !== null && canonical !== null && store.hasVerified(itemId, canonical)) continue;
         const served = canonical !== null && received.copies.has(canonical);
         if (signed && (served || (held && !ok))) continue;

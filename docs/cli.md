@@ -276,8 +276,8 @@ a reader that kept its items can tell that an item changed, so it needs `--state
 
 The state holds every item read, and is read and written whole on each run. For a feed of 20 items a day that
 is 14 MB after one year and 71 MB after five (46 and 229 MB when it is signed with ML-DSA-65).
-`--keep-days 90` keeps the values of the newest 90 days and the newest value of each series, and an id and a
-hash of every other item: about 9 MB after five years (17 MB with ML-DSA-65).
+`--keep-days 90` keeps the values of the newest 90 days, the newest value of each series and the first item, and an
+id and a hash of every other item: about 9 MB after five years (17 MB with ML-DSA-65).
 
 What the run prints and its exit code stay the same, `--retired` included:
 [what a smaller state still detects](consuming.md#making-the-state-smaller). But the old values are gone from

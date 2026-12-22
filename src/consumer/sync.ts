@@ -361,14 +361,11 @@ function archiveReasons(archives: readonly ArchiveVerification[]): string[] {
   ]);
 }
 
-/** Held items of one key tried when its key was not recorded: one that verifies is enough. */
-const MAX_KEY_SAMPLES = 5;
-
 /** What a sync may conclude from the keys that discovery lists. */
 interface ListedKeys {
   /** Whether items were accepted under this key id before; true for all when the store holds none. */
   readonly isAccepted: (keyId: string) => boolean;
-  /** The listed keys, without those that verify none of the items held under their id. */
+  /** The listed keys, without those that fail the first item held under their id. */
   readonly toRecord: ReadonlyMap<string, SigningKey>;
 }
 
@@ -376,8 +373,9 @@ interface ListedKeys {
  * Refuses a discovery document that lists another key under an id that items
  * were accepted under: a host could sign a broken copy of a correction with it,
  * and the reader would settle the correction as the publisher's own mistake.
- * A state saved before keys were recorded has only the items: a key that
- * verifies none of them is not taken for the one they were accepted under.
+ * A state saved before keys were recorded has only the items: a key that fails
+ * the first one held is not taken for the one they were accepted under. Later
+ * ones prove less: this host may have signed them on the sync before.
  */
 function checkListedKeys(store: ItemStore, { keys, url }: Discovery): ListedKeys {
   const recorded = store.keys();
@@ -388,17 +386,16 @@ function checkListedKeys(store: ItemStore, { keys, url }: Discovery): ListedKeys
       url,
     );
   const accepted = new Set(recorded.map((k) => k.key_id));
-  const samples = new Map<string, CadfItem[]>();
+  const firsts = new Map<string, CadfItem>();
   for (const { item } of store.verified()) {
     const id = item.signature?.key_id;
-    if (id === undefined || accepted.has(id)) continue;
-    samples.set(id, [...(samples.get(id) ?? []).slice(1 - MAX_KEY_SAMPLES), item]);
+    if (id !== undefined && !accepted.has(id) && !firsts.has(id)) firsts.set(id, item);
   }
-  const isFirst = accepted.size === 0 && samples.size === 0;
+  const isFirst = accepted.size === 0 && firsts.size === 0;
   const toRecord = new Map(keys);
-  for (const [id, items] of samples) {
+  for (const [id, item] of firsts) {
     const key = keys.get(id);
-    if (!key || items.some((item) => verifiesUnder(item, key))) accepted.add(id);
+    if (!key || verifiesUnder(item, key)) accepted.add(id);
     else toRecord.delete(id);
   }
   return { isAccepted: (id) => isFirst || accepted.has(id), toRecord };

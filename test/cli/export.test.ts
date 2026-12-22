@@ -13,7 +13,9 @@ import {
   itemCsvRow,
   itemJsonlLine,
 } from "../../src/consumer/index.js";
+import type { SigningKey } from "../../src/core/index.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
+import { hostOf } from "../helpers/host.js";
 import { cadf, serve, withoutRetryDelays } from "./run.js";
 
 const METRIC = "example.com/companies_onboarded_count";
@@ -228,6 +230,27 @@ describe("cadf export: items that are not in effect", () => {
     expect(second.code).toBe(0);
     const all = ids([...rowsOf(first.stdout), ...rowsOf(second.stdout)]);
     expect(all.sort()).toEqual(ids(feed.items()).sort());
+  });
+});
+
+describe("cadf export: a changed key", () => {
+  it("exits 3 when discovery lists another key under a known id, and keeps the state", async () => {
+    const state = ["--state", file("state.json")];
+    expect((await run(...state)).code).toBe(0);
+    const before = read("state.json");
+    await feed.publishDay();
+    const host = hostOf(feed);
+    host.edit = (_path, doc) => {
+      for (const key of (doc.signing_keys ?? []) as SigningKey[])
+        key.public_key = `${"A".repeat(43)}=`;
+    };
+    vi.stubGlobal("fetch", host.fetch);
+    const { code, stdout, stderr } = await run(...state);
+    expect({ code, stdout }).toEqual({ code: 3, stdout: "" });
+    expect(stderr).toMatch(/lists another key under/);
+    expect(read("state.json")).toBe(before);
+    host.edit = () => {};
+    expect(rowsOf((await run(...state)).stdout)).toHaveLength(6);
   });
 });
 

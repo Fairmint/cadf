@@ -606,7 +606,8 @@ export class ItemStore {
    *
    * Kept in full: every pending and rejected copy, both copies of a conflict,
    * the newest value of each series, also when it is older (`latestBySeries`),
-   * and the recorded keys. So a store that was compacted takes the same
+   * the first item received, which says where in the log this reader began, and
+   * the recorded keys. So a store that was compacted takes the same
    * decisions as one that was not: which copy is a replay, which ids conflict,
    * and what a correction retires. `effective()` and everything read from it
    * lack the dropped values.
@@ -621,6 +622,7 @@ export class ItemStore {
     const cutoff = addDays(newest, -keepDays);
     const older = effective.filter((i) => dateOf(i) <= cutoff);
     const keep = new Set(latestBySeries(older).map((i) => i.item_id));
+    for (const { itemId } of this.verified().slice(0, 1)) keep.add(itemId);
     let dropped = 0;
     for (const [id, copies] of [...this.copies]) {
       const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");

@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type CadfItem,
+  discover,
   type FollowedFeed,
   type FollowState,
   followFeed,
@@ -15,13 +16,16 @@ import {
   type ItemStoreState,
   itemSeriesKey,
   latestBySeries,
+  type PollState,
   type StoredItem,
   type SyncResult,
+  selectFeed,
+  syncFeed,
 } from "../../src/consumer/index.js";
 import { sha256Hex, utf8 } from "../../src/core/index.js";
 import { addDays } from "../../src/rules/index.js";
 import { createTestFeed } from "../../src/testing/index.js";
-import { hostOf, newMethodology } from "../helpers/host.js";
+import { hideItems, hostOf, newMethodology } from "../helpers/host.js";
 
 const METRIC = "example.com/companies_onboarded_count";
 
@@ -286,10 +290,10 @@ describe("compact", () => {
     const size = JSON.stringify(store.toJSON()).length;
     expect(store.toJSON().compacted).toBeUndefined();
     expect(store.compact({ keepDays: 3 })).toBeGreaterThan(30);
-    // The newest three of the ten days from 2026-12-31, and older values nothing newer replaced.
+    // The newest three of the ten days from 2026-12-31, the newest older value of each series, and the first item.
     const recent = before.filter((i) => i.as_of >= "2027-01-07");
     expect(store.items()).toEqual(expect.arrayContaining(recent));
-    expect(store.items()).toHaveLength(recent.length + 6);
+    expect(store.items()).toHaveLength(recent.length + 7);
     expect([...store.effectiveIds()].sort()).toEqual(idsOf(before).sort());
     expect(JSON.stringify(store.toJSON()).length).toBeLessThan(size * 0.6);
     expect(store.toJSON().compacted?.[0]).toMatchObject({
@@ -317,17 +321,58 @@ describe("compact", () => {
     expect(await read(true)).toEqual(await read(false));
   });
 
+  it("still gets back what was left out before the reader compared its first log", async () => {
+    const test = await createTestFeed({ days: 3 });
+    const host = hostOf(test);
+    const [hidden] = await test.correct("2027-01-01", METRIC, "99");
+    for (let i = 0; i < 4; i++) await test.publishDay();
+    host.edit = hideItems((id) => id === hidden?.item_id);
+    const store = new ItemStore();
+    const read = async (state: PollState | null, checkArchive: boolean) => {
+      const discovery = await discover(host.baseUrl, { fetch: host.fetch });
+      const feed = selectFeed(discovery);
+      return syncFeed({ discovery, feed, store, state, checkArchive, fetch: host.fetch });
+    };
+    // From a stored cursor, the oldest item held says which part of the log to compare.
+    const { compared: _, ...state } = (await read(null, false)).state;
+    store.compact({ keepDays: 1 });
+    await test.publishDay();
+    const result = await read(state, true);
+    expect(result.unserved).toEqual([hidden?.item_id]);
+    expect(result.noLongerEffective).toEqual([hidden?.replaces]);
+  });
+
   it("does not take a dropped item for one the pages left out", async () => {
     const { test, feed } = await storeOf(6);
-    // Two copies of the oldest item, which are kept, so that its archive date is still followed.
-    const [oldest] = feed.items();
-    feed.store.add({ ...oldest, value: "7" }, { status: "verified" });
     feed.store.compact({ keepDays: 1 });
     const [corrected] = await test.correct("2027-01-02", METRIC, "99");
     const result = await feed.sync();
     expect(result).toMatchObject({ ok: true, recovered: [], unserved: [] });
     expect(idsOf(result.newlyEffective)).toEqual([corrected?.item_id]);
     expect(result.noLongerEffective).toEqual([corrected?.replaces]);
+  });
+
+  it("finds a second signed copy of a dropped item in the archive", async () => {
+    const { test, feed } = await storeOf(6);
+    feed.store.compact({ keepDays: 1 });
+    const { poll, ...state } = json<{
+      poll: PollState;
+      store: { compacted: { item_id: string; sha256: string }[] };
+    }>(feed);
+    const other = state.store.compacted.find((c) =>
+      c.item_id.endsWith("holders_count:all:2027-01-02"),
+    );
+    if (!other) throw new Error("the item was dropped");
+    // The copy received before had other bytes.
+    other.sha256 = "0".repeat(64);
+    // A state of 0.14 did not compare the log yet, so this reads every archive.
+    const { compared: _, ...older } = poll;
+    const saved = { ...state, poll: older } as unknown as FollowState;
+    const next = followFeed(test.baseUrl, { fetch: test.fetch, state: saved });
+    await test.correct("2027-01-02", METRIC, "99");
+    const result = await next.sync();
+    expect(result).toMatchObject({ newlyConflicted: [other.item_id], unserved: [] });
+    expect(result.noLongerEffective).toContain(other.item_id);
   });
 
   it("keeps an earlier revision that verifies late out of effect", async () => {

@@ -343,7 +343,8 @@ It still grows with the feed, by about 150 bytes per dropped item: its `item_id`
 its canonical JSON and, for a correction, the id it replaces.
 
 **Kept in full:** the items of the newest `keepDays` days, counted from the newest effective item; the
-newest older value of each series, so that a series that stopped still has one; every pending and rejected
+newest older value of each series, so that a series that stopped still has one; the first item received, which
+says where in the log the reader began; every pending and rejected
 copy; both copies of an id in conflict; the recorded head and keys; and the log entries still missing
 (`PollState.unresolved`).
 
@@ -364,6 +365,9 @@ copy; both copies of an id in conflict; the recorded head and keys; and the log 
   is kept of a series, `latest()` has no value for it, where a whole state goes back to an older one.
 - An earlier version of this library ignores what is left of the dropped items. If you go back to one, start a
   new state.
+
+A state saved by 0.14 or earlier was not compared with the log yet. Compact it after its first sync that received
+something, or that sync reads the archives of all dropped items again.
 
 ## Limits, retries, cancelling and progress
 
@@ -498,18 +502,25 @@ mistake. So the store keeps the public key and algorithm of each key id it holds
 - A rotation uses a new key id and just works, also when the publisher drops the old key from discovery. A
   copy that fails for good under a key no item was accepted under yet settles nothing: its log entry stays
   unresolved, `ok` is false, and its archive is read again on each sync. The sync after one that verified an
-  item under that key settles it.
-- A state saved before 0.16 has no keys. The next sync checks the listed keys against the items it holds, and
-  records those that verify them.
+  item under that key settles it. So does a week after the copy was first held (`UNKNOWN_KEY_GRACE_MS`), for a
+  publisher that signed nothing else with that key.
+- A state saved before 0.16 has no keys. The next sync checks each listed key against the first item held under its
+  id, and records it when that item verifies.
 
-**What stays out of reach.** A reader trusts the keys of its first sync, and a new key id once items verified
-under it. A host that lies from the very first sync, or that signs items again with a key of its own under a
-new id for more than one sync, can make the reader forget a correction in this way. If it lied about the
-publisher's own key id, the sync throws once discovery is honest again: start again with a new state. Passing `expect` and `ledger` narrows this. The
-head on Canton then proves that the log, and so the content of every item in it, is that party's, so the
-host cannot invent a value or a history, from the first sync on. The ledger names a key by its id only, so it
-does not prove the key itself: a host can still hold a correction back, and only a reader that knew the
-key before notices.
+**What stays out of reach.** A reader trusts the keys of its first sync, and a new key id once an item verified
+under it. So a host can still do harm when it lies
+
+- from the very first sync, or in the first sync after a rotation: it lists its own key under the publisher's id and
+  signs items with it. The sync throws once discovery is honest again: start again with a new state;
+- in more than one sync, with a key of its own under a new id: once an item verified under it, a broken
+  correction signed with it is forgotten;
+- in one sync, by signing items again under a new id: once the reader has the publisher's own copy
+  too, the two are in conflict and neither is used. `SyncResult.conflicted` counts them.
+
+Passing `expect` and `ledger` narrows this. The head on Canton then proves that the log, and so the content of
+every item in it, is that party's, so the host cannot invent a value or a history, from the first sync on. The
+ledger names a key by its id only, so it does not prove the key itself: a host can still hold a correction back, and
+only a reader that knew the key before notices.
 
 The saved state is versioned (version 2). `ItemStore.fromJSON` and `followFeed` refuse a version
 they do not know.

@@ -55,7 +55,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
   (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
   could make a reader forget a correction for good.
-- A copy that fails for good under a key no item was accepted under yet no longer settles its log entry.
+- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
 - `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
   keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
   reader still applies corrections and finds conflicts of dropped items
