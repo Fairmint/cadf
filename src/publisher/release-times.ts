@@ -53,12 +53,13 @@ function aheadOfRecord(ctx: PublisherContext, there: number | null, time: string
 }
 
 /**
- * Whether a release's time is more than `LONGEST_WAIT_MS` after `now` and is
- * itself wrong: later than its own declaration was recorded.
+ * Whether a release of `series` states a time more than `LONGEST_WAIT_MS`
+ * after `now` that is itself wrong: later than its own declaration was recorded.
  */
 async function wrongAndFarOff(
   store: Store,
   feedId: string,
+  series: string,
   { date, released_at }: Pick<PreviousRelease, "date" | "released_at">,
   now: string,
 ): Promise<boolean> {
@@ -66,7 +67,9 @@ async function wrongAndFarOff(
   for (let revision = 1; ; revision++) {
     const state = await store.loadSnapshot({ feed_id: feedId, date, revision });
     if (!state) return false;
-    const stated = state.decide?.items.some((i) => i.release.released_at === released_at);
+    const stated = state.decide?.items.some(
+      (i) => itemSeries(i) === series && i.release.released_at === released_at,
+    );
     if (stated && state.anchor)
       return compareUtcTimestamps(released_at, state.anchor.record_time) > 0;
   }
@@ -95,11 +98,12 @@ export async function assertReleasedLater(
   const early = notLater(replaced, releasedAt);
   const [first] = early;
   if (first === undefined) return;
-  for (const { item_id, feed_id, as_of, release } of early) {
-    const { released_at } = release;
-    if (await wrongAndFarOff(store, feed_id, { date: as_of.slice(0, 10), released_at }, releasedAt))
+  for (const item of early) {
+    const { released_at } = item.release;
+    const release = { date: item.as_of.slice(0, 10), released_at };
+    if (await wrongAndFarOff(store, item.feed_id, itemSeries(item), release, releasedAt))
       throw new PublisherError(
-        `${item_id} says it was released at ${released_at}, after its own declaration was recorded; a flow is corrected only after that time. Correct the date's other series without it, and this one then`,
+        `${item.item_id} says it was released at ${released_at}, after its own declaration was recorded; a flow is corrected only after that time. Correct the date's other series without it, and this one then`,
         { code: "correction_refused" },
       );
   }
@@ -138,7 +142,7 @@ async function releasedTooEarly(
 ) {
   const last = previous.released_at;
   if (compareUtcTimestamps(releasedAt, last) >= 0) return null;
-  if (await wrongAndFarOff(ctx.adapters.store, feedId, previous, releasedAt)) return null;
+  if (await wrongAndFarOff(ctx.adapters.store, feedId, series, previous, releasedAt)) return null;
   return `${series} was last released at ${last}, and a flow is not released before its last release`;
 }
 
@@ -212,7 +216,12 @@ async function staleHold(
   for (const item of itemsOf(decide, "hold")) {
     const last = await store.loadPreviousRelease(feed_id, itemSeries(item), date);
     if (!last) continue;
-    if (last.released_at !== item.release.released_at || last.published_value !== item.value)
+    const { released_at, value_as_of } = item.release;
+    if (
+      last.published_value !== item.value ||
+      last.released_at !== released_at ||
+      last.value_as_of !== value_as_of
+    )
       return item;
   }
   return null;
@@ -253,7 +262,7 @@ async function releasedBeforeLast(
       const last = previous.release.released_at;
       if (compareUtcTimestamps(released_at, last) >= 0) continue;
       const known = { date: flow.released, released_at: last };
-      if (!(await wrongAndFarOff(store, feed_id, known, released_at)))
+      if (!(await wrongAndFarOff(store, feed_id, itemSeries(previous), known, released_at)))
         return { item: flow.item, last };
     }
   }

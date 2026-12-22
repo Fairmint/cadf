@@ -350,10 +350,10 @@ async function stepDecide(
   ctx: PublisherContext,
   key: SnapshotKey,
   compute: ComputeOutput,
+  releasedAt: string,
   only?: ReadonlySet<string>,
 ): Promise<DecideOutput> {
   const { methodology: m, config, adapters } = ctx;
-  const releasedAt = isoSeconds(adapters.clock.now());
   const hash = compute.methodology_sha256;
   const byKey = new Map(compute.values.map((v) => [v.metric_key, v]));
   const replaces = key.revision > 1 ? await earlierItems(ctx, key) : new Map<string, EarlierItem>();
@@ -756,15 +756,16 @@ async function runKey(
   }
   if (!state.decide) {
     await run("decide", async () => {
+      let now: Date;
       try {
-        await assertClockNotAhead(ctx);
+        now = await assertClockNotAhead(ctx);
       } catch (error) {
         // The ledger could not tell the time at the compute step: those values may be of a part of the day.
         await store.discardCompute(key);
         throw error;
       }
       await assertNoEntryHeld(ctx, key);
-      const output = await stepDecide(ctx, key, compute, only);
+      const output = await stepDecide(ctx, key, compute, isoSeconds(now), only);
       // Before the decision is saved: a refused name leaves the day free to be computed again.
       await archiveMethodology(ctx);
       return output;

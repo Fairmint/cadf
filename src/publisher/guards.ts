@@ -452,12 +452,14 @@ export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string
  * time is read before the ledger is asked, so a slow answer never makes the
  * local clock look ahead. A ledger that cannot tell the time, or a failed
  * call, skips the check: it is an aid, and `releasedAfterRecord` still reports
- * the damage.
+ * the damage. Returns the time to release at: the earlier of the two, so that
+ * a difference within the tolerance puts no release after its record time.
  */
-export async function assertClockNotAhead(ctx: PublisherContext): Promise<void> {
+export async function assertClockNotAhead(ctx: PublisherContext): Promise<Date> {
   const local = ctx.adapters.clock.now().getTime();
-  const ahead = local - ((await ledgerTime(ctx)) ?? local);
-  if (ahead <= CLOCK_TOLERANCE_MS) return;
+  const ledger = (await ledgerTime(ctx)) ?? local;
+  const ahead = local - ledger;
+  if (ahead <= CLOCK_TOLERANCE_MS) return new Date(Math.min(local, ledger));
   throw new ClockSkewError(
     `the local clock is ${(ahead / 1000).toFixed(1)} s ahead of the ledger's; an item released now would state a release after its declaration's record time. Correct the clock (NTP); nothing was decided`,
   );

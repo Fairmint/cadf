@@ -185,6 +185,41 @@ describe("a flow's release after one stated far in the future", () => {
       expect.stringMatching(/:2026-12-02: flow .* before the previous release at 2036-12-02/),
     ]);
   });
+
+  it("waits when only another series of that date was dated wrong at the same second", async () => {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-02T09:00:00Z", "2026-12-12T00:00:00Z");
+    await runCorrection(env.ctx, "2026-12-01", [POINT]);
+    // The flow's own correction is right: that time has come.
+    env.at("2026-12-12T00:00:00Z");
+    await runCorrection(env.ctx, "2026-12-01", [FLOW]);
+    env.at("2026-12-12T00:31:00Z", "2026-12-03T00:31:00Z");
+    await refused(env, "2026-12-02");
+  });
+});
+
+describe("a release while the clock is a little ahead of the ledger's", () => {
+  it("states the ledger's time, so it is not after its record time", async () => {
+    const env = await setup(smallMethodology(), true);
+    env.at("2026-12-02T00:31:00Z", "2026-12-02T00:31:02Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-02T09:00:00Z", "2026-12-02T09:00:01Z");
+    await runCorrection(env.ctx, "2026-12-01", [FLOW, POINT]);
+    // Behind the ledger's, its own time is right.
+    env.at("2026-12-03T00:31:05Z", "2026-12-03T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-02");
+    const times = env.store
+      .export()
+      .snapshots.map((s) => s.decide?.items.map((i) => i.release.released_at));
+    expect(times.map((x) => new Set(x))).toEqual([
+      new Set(["2026-12-02T00:31:00Z"]),
+      new Set(["2026-12-02T09:00:00Z"]),
+      new Set(["2026-12-03T00:31:00Z"]),
+    ]);
+    expect(problemsOf(env)).toEqual([]);
+  });
 });
 
 describe("a correction of a flow whose release time is far ahead", () => {
@@ -272,9 +307,12 @@ describe("a held item whose release time has not come", () => {
 
   it("is refused a second before that time by the ledger's clock", async () => {
     const env = await setup(scheduled("small-0.1", { [POINT]: "quarter_start" }), true);
-    // Within the tolerance of the local clock, so the first day goes on.
+    // The first day is released while the ledger cannot tell the time.
+    const telling = env.ctx.adapters.ledger;
+    env.ctx.adapters.ledger = env.ledger;
     env.at("2027-01-01T00:31:00Z", "2027-01-01T00:31:01Z");
     await runSnapshot(env.ctx, "2026-12-31");
+    env.ctx.adapters.ledger = telling;
     expect(await refused(env, "2027-01-01")).toContain("released at 2027-01-01T00:31:01Z");
     env.at("2027-01-01T00:31:01Z");
     await runSnapshot(env.ctx, "2027-01-01");
@@ -556,6 +594,25 @@ describe("a decided day that holds a release corrected since", () => {
     remove(env.store, "2026-12-02", 1);
     await runSnapshot(env.ctx, "2026-12-02");
     expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("is refused when only the value date was corrected", async () => {
+    const { env, correct, decide } = await heldAndCorrected();
+    await decide();
+    await correct();
+    // A correction in the second of the release it replaced, to the same value.
+    const state = env.store.export();
+    const at = (date: string, revision: number) =>
+      state.snapshots.find((s) => s.key.date === date && s.key.revision === revision)?.decide
+        ?.items ?? [];
+    for (const i of at("2026-12-01", 2)) {
+      const held = at("2026-12-02", 1).find((h) => h.metric === i.metric);
+      if (!held) throw new Error("expected a held item");
+      i.value = held.value;
+      i.release = { ...held.release, value_as_of: "2026-11-30T00:00:00Z" };
+    }
+    env.store.restore(state);
+    expect(await failure(runSnapshot(env.ctx, "2026-12-02"))).toMatchObject({ code: "refused" });
   });
 
   it("goes on when it holds the correction, whose time is before the item it replaced", async () => {
