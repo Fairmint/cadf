@@ -118,3 +118,25 @@ export function isStarted(moduleUrl: string, script = process.argv[1]): boolean 
   // `node dist/cli` leaves the extension out.
   return module !== null && (realFile(script) === module || realFile(`${script}.js`) === module);
 }
+
+/**
+ * Ends the process with the exit code of `command`; 2 when it fails. Node.js
+ * ends with 0 when nothing is left to run, although `command` still waits: a
+ * sources module whose promise never settles must not pass for a success.
+ */
+export function exitWith(
+  command: Promise<number>,
+  proc: Pick<NodeJS.Process, "exit" | "once" | "stderr"> = process,
+): void {
+  const fail = (text: string) => {
+    proc.stderr.write(`cadf: ${text}\n`);
+    proc.exit(2);
+  };
+  proc.once("beforeExit", () =>
+    fail("the command did not finish: it waits for a promise that never settles"),
+  );
+  command.then(
+    (code) => proc.exit(code),
+    (e: unknown) => fail(e instanceof Error ? (e.stack ?? e.message) : String(e)),
+  );
+}

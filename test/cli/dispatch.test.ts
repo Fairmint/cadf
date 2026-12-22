@@ -7,7 +7,7 @@ import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EXPORT_OPTIONS } from "../../src/cli/export.js";
-import { isStarted, streamOutput } from "../../src/cli/process.js";
+import { exitWith, isStarted, streamOutput } from "../../src/cli/process.js";
 import { VALIDATE_OPTIONS } from "../../src/cli/validate.js";
 import { LEDGER_ENV } from "../../src/cli-env.js";
 import { SERVICE_ENV } from "../../src/service/config.js";
@@ -119,6 +119,37 @@ describe("isStarted", () => {
     expect(isStarted(url, join(dir, "other.js"))).toBe(false);
     expect(isStarted(url, join(dir, "gone", "cli.js"))).toBe(false);
     expect(isStarted(url, undefined)).toBe(false);
+  });
+});
+
+describe("exitWith", () => {
+  function started(command: Promise<number>) {
+    const codes: number[] = [];
+    let errors = "";
+    const proc = Object.assign(new EventEmitter(), {
+      exit: (code: number) => void codes.push(code),
+      stderr: { write: (text: string) => (errors += text) },
+    });
+    exitWith(command, proc as unknown as Parameters<typeof exitWith>[1]);
+    return { proc, codes, errors: () => errors };
+  }
+
+  it("ends with the command's code, or 2 when it fails", async () => {
+    const done = started(Promise.resolve(1));
+    const failed = started(Promise.reject(new Error("lost")));
+    await new Promise(setImmediate);
+    expect([done.codes, done.errors()]).toEqual([[1], ""]);
+    expect(failed.codes).toEqual([2]);
+    expect(failed.errors()).toMatch(/^cadf: Error: lost\n/);
+  });
+
+  it("ends with 2 when nothing is left to run and the command still waits", () => {
+    // What a sources module does whose factory or `close` never settles.
+    const { proc, codes, errors } = started(new Promise(() => {}));
+    expect(codes).toEqual([]);
+    proc.emit("beforeExit", 0);
+    expect(codes).toEqual([2]);
+    expect(errors()).toMatch(/^cadf: the command did not finish/);
   });
 });
 

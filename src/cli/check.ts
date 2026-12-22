@@ -174,7 +174,7 @@ kind, dimensions, asset class, disclosure rules). No value is computed.
 Exit codes:
   0  no errors (there can be warnings)
   1  errors
-  2  not called as above, or a file it needs could not be read
+  2  not called as above, a file it needs could not be read, or the sources module never finishes
 
 Example:
   cadf check methodology.json --sources sources.mjs --profile profile.json --previous live.json`,

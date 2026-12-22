@@ -4,7 +4,13 @@ import { type CliOutput, type Command, OutputError, UsageError } from "./cli/com
 import { exportCommand } from "./cli/export.js";
 import { operatorCommands } from "./cli/operator.js";
 import { DOCS_URL } from "./cli/options.js";
-import { BROKEN_PIPE_EXIT, isBrokenPipe, isStarted, streamOutput } from "./cli/process.js";
+import {
+  BROKEN_PIPE_EXIT,
+  exitWith,
+  isBrokenPipe,
+  isStarted,
+  streamOutput,
+} from "./cli/process.js";
 import { serveCommand } from "./cli/serve.js";
 import { validateCommand } from "./cli/validate.js";
 import { installedVersion } from "./cli/version.js";
@@ -104,12 +110,4 @@ export async function main(
   }
 }
 
-if (isStarted(import.meta.url)) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    (e: unknown) => {
-      process.stderr.write(`cadf: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
-      process.exit(2);
-    },
-  );
-}
+if (isStarted(import.meta.url)) exitWith(main(process.argv.slice(2)));

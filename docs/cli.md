@@ -287,7 +287,7 @@ before you deploy a new version. It computes no value.
 | --- | --- |
 | 0 | No errors; there can be warnings |
 | 1 | Errors |
-| 2 | A usage error, or a file it needs could not be read |
+| 2 | A usage error, or a file it needs could not be read, or the sources module never finishes loading or closing |
 
 ## cadf serve
 
