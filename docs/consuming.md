@@ -4,7 +4,7 @@ This page is informative. It shows how a reader follows a CADF feed and checks w
 with `@fairmint/cadf` (the consumer; also at `@fairmint/cadf/consumer`), which runs in a browser, a
 worker or Node.js 22+. The rules are in [`spec/SPEC.md`](../spec/SPEC.md) and
 [`spec/VERIFY.md`](../spec/VERIFY.md); where this page and the specification differ, the
-specification wins.
+specification wins. New to CADF? Read [CADF in one page](concepts.md) first.
 
 ## Quickstart
 
@@ -260,7 +260,8 @@ holds, and `sumFlow` refuses a range across it.
 
 ## Writing to a file or a warehouse
 
-A sink takes the items a sync made usable. `@fairmint/cadf/sinks` (Node.js) appends them to a CSV
+To get rows without writing code, use [`cadf export`](cli.md#cadf-export). In your own program,
+a sink takes the items a sync made usable. `@fairmint/cadf/sinks` (Node.js) appends them to a CSV
 file (`csvFileSink`, columns `ITEM_CSV_COLUMNS`) or a JSONL file (`jsonlFileSink`, one canonical
 item per line); both skip an `item_id` already in the file, so a sync repeated after a crash adds
 nothing. `ItemSink`, `itemCsvRow` and `itemJsonlLine` are browser-safe, for another destination.

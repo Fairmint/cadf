@@ -1,0 +1,49 @@
+# Compatibility
+
+CADF has four version numbers. They move separately, and all are 0.x: a minor version may break
+compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
+
+| Version | Names | Where you see it |
+| --- | --- | --- |
+| Specification (`spec_version`) | The format of every document, and the rules for checking it | In each document a feed serves |
+| Package (`@fairmint/cadf`) | The SDK and the `cadf` command | `cadf --version`, git tag `ts-v<version>` |
+| Contract (`cadf-declaration`) | The Daml package of the declaration on Canton | Its package id ([`daml/README.md`](../daml/README.md)), git tag `daml-v<version>` |
+| Profile (such as `equity/0.1`) | A vocabulary of metrics | In each item |
+
+## Which work together
+
+| `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
+| --- | --- | --- | --- |
+| 0.15 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
+| 0.14 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
+| 0.13 | 0.3 | 0.6.0 | Ed25519 |
+| 0.12 | 0.3 | 0.5.0 | Ed25519 |
+
+- **A reader and a feed** must have the same specification version. A reader refuses another one with a
+  message that names both.
+- **Signatures.** 0.13 and earlier refuse a discovery document that lists an ML-DSA-65 key.
+- **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
+  reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
+  [a feed starts a new log](operating.md#retiring-a-release-that-is-not-an-upgrade).
+- **Saved data.** 0.15 reads what 0.14 saved: a consumer's state, the heads of `cadf validate --state`, and
+  the store of `cadf serve`. The way back is not always open; the changelog says where.
+
+## Upgrading
+
+Upgrade readers before publishers, so that nobody meets a document it cannot read. For a feed on the
+ledger, the publisher's participant and every observer's vet a new contract package first.
+
+## Platforms
+
+| | Supported | Tested on every change |
+| --- | --- | --- |
+| Node.js | 22 and later | 22 and 24, on Linux |
+| Browsers and workers | Current ones, for the modules marked browser-safe in the [README](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
+| macOS, Windows | Expected to work; report it when something does not | No |
+| Other languages | Write a reader from [SPEC](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md), and check it with the [test vectors](../vectors/); or read the output of [`cadf export`](cli.md#cadf-export) | |
+
+## What counts as the public interface
+
+What an entry point in `package.json` `exports` exports, the commands with their options, exit codes and
+`--json` members, the `CADF_*` variables, the files under `spec/` and `vectors/`, and the error `code`s. Not
+the text of messages, the text report of `cadf validate`, or anything under `src/internal/`.

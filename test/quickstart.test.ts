@@ -1,7 +1,8 @@
 /**
- * Runs the two commands of the quickstart in docs/publishing.md as written,
- * in a directory where this repository's build is the installed package.
- * Only the port differs, so that it does not meet a service of yours.
+ * Runs the first example of the README, and the two commands of the
+ * quickstart in docs/publishing.md, as written, in a directory where this
+ * repository's build is the installed package. Only the port differs, so
+ * that it does not meet a service of yours.
  */
 import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
 import {
@@ -59,6 +60,16 @@ function blocks(): string[] {
   const section = page.split("## Quickstart\n")[1]?.split("\n## ")[0] ?? "";
   return [...section.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
 }
+
+it("the first example of the README runs as written", async () => {
+  const section = readFileSync(join(ROOT, "README.md"), "utf8").split("## Try it\n")[1] ?? "";
+  const [, code = ""] = section.match(/```js\n([\s\S]*?)```/) ?? [];
+  const dir = installedProject();
+  writeFileSync(join(dir, "try.mjs"), code);
+  const { stdout } = await promisify(execFile)(process.execPath, ["try.mjs"], { cwd: dir });
+  expect(stdout).toMatch(/^[1-9]\d* items verified, nothing held back: true\n/);
+  expect(stdout).toContain("equity/holders_count");
+}, 40_000);
 
 it("the publisher quickstart works as written", async () => {
   const [first = "", second = "", ...more] = blocks();

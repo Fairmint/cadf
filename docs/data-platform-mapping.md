@@ -1,8 +1,8 @@
 # Loading a CADF feed into an analytics warehouse
 
 This page is informative. It maps what a CADF feed publishes onto the tables, keys and types of a
-typical analytics warehouse, for a data platform that republishes or charts the feed's metrics (a
-provider such as Blockworks). It describes the mapping generically: where the platform's own naming,
+typical analytics warehouse, for a data platform that republishes or charts the feed's metrics (an
+analytics provider, for example). It describes the mapping generically: where the platform's own naming,
 entity ids or SLAs decide, [the last section](#choices-that-belong-to-your-platform) says so. The
 rules are in [`spec/SPEC.md`](../spec/SPEC.md); where this page and the specification differ, the
 specification wins.

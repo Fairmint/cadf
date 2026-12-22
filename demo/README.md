@@ -67,7 +67,7 @@ The tests use the specification's example documents (`spec/examples/`, served by
 tests' fake publisher in `test/consumer/publisher.ts`) and the sample feed, never live feed data.
 They run every JavaScript example in `examples/` as the Code tab fills it in: the Node.js ones with `node`, in a
 project whose `@fairmint/cadf` is this repository's source bundled with esbuild (the Canton ledger
-one against a fake Ledger JSON API), and the browser one in-process. The quickstart in the README and the consuming guide, and the flows example in the
+one against a fake Ledger JSON API), and the browser one in-process. The quickstart in the consuming guide, and the flows example in the
 consuming guide, must be the same files.
 
 ## Deploy

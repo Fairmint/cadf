@@ -12,7 +12,7 @@ The examples use the illustrative methodology
 extension keys under `example.com/`.
 
 To run a feed, see [Run a publisher](publishing.md): `cadf serve` wires the pieces below from the
-environment.
+environment. For an introduction, see [CADF in one page](concepts.md).
 
 ## Routes
 
@@ -160,7 +160,7 @@ edge rule, so adjacent periods still add up.
 ### The job
 
 In the reference library the job is `runJob(deps, now)` from `@fairmint/cadf/runtime` (README,
-["Run the feed job"](../README.md#run-the-feed-job)). `deps.context(methodology)` supplies the
+["Run the feed job"](library.md#run-the-feed-job)). `deps.context(methodology)` supplies the
 adapters and the configuration, including the store and `config.feedStart`. A publisher schedules
 it once a day after the cutoff and as an hourly sweep; both calls do the same thing:
 
