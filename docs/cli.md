@@ -305,7 +305,7 @@ before you deploy a new version. It computes no value.
 | `--sources <module>` | Also load the sources module and check that it computes every series. This runs the module's code |
 | `--profile <file>` | A profile the package does not ship (repeatable). Without its file, a series of such a profile is only warned about |
 | `--previous <file>` | The methodology version this one replaces: new content needs a new name, a series keeps its kind and unit, and a flow its `series_start` |
-| `--feeds <file>` | Check every feed of a [feeds file](publishing.md#several-feeds-in-one-service), each with the sources and profiles it names there, and that they can be under one base URL. A sources module that several feeds name is opened and closed once |
+| `--feeds <file>` | Check every feed of a [feeds file](publishing.md#several-feeds-in-one-service), each with the sources and profiles it names there, and that they can be under one base URL. A sources module that several feeds name is opened and closed once. The check reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds, so a start can still refuse a key, a `state_dir`, or a methodology name that items of another feed cite |
 | `--feed <feed_id>` | With `--feeds`: only this feed. `--previous` needs it |
 | `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings`. With `--feeds`: `ok`, `feeds` (that document for each feed id) and `errors` |
 

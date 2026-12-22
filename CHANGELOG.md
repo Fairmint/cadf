@@ -21,7 +21,9 @@ One `cadf serve` can publish several feeds.
   before, and one that gets a second feed keeps the first one's state where it is
   ([guide](docs/publishing.md#several-feeds-in-one-service)).
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
-  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
+  take `--feed`. The check reads no key list (`retired_keys`) and no state directory, and does not
+  compare the keys of the feeds, so a start can still refuse what it passed. New exports `startFeeds` and
+  `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 - With several feeds, a sources module's `close` is also called after each call of its factory that failed,
   and the next call waits until it has ended. So the factory must open anew, in each call, what `close` ends:
   `pool = new Pool()`, not `pool ??= new Pool()` and not when the module is imported. After a `close` that
@@ -29,8 +31,14 @@ One `cadf serve` can publish several feeds.
 - A start with several feeds is refused when items of two feeds cite one methodology name, or would: when a
   feed's methodology has a name that another feed decided a day under, or `<name>.freeze-` and 12 hex digits,
   which an operator freeze can give another feed's (it cuts a longer name to 108 characters).
-  `/methodology/<name>` serves one document. To tell, the start reads the newest snapshots of each feed, and
-  older ones only for a freeze or a methodology file that the state did not keep (version 0.14 or earlier).
+  `/methodology/<name>` serves one document. To tell, the start reads of each feed the corrections and
+  the days that are not published, those before its start date too (every day, from a store without
+  `Store.incompleteDates`), and the others only for a freeze or a methodology file that the state did not
+  keep (version 0.14 or earlier).
+- A start with several feeds is refused when a feed signs under a key id that another feed has too, unless
+  each of the two lists the same entry for it. An entry that is not listed follows the feed's first
+  publication, and discovery serves one for a key id. A key that both feeds only list is fine, with
+  the same entry in both.
 - `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
   takes longer than two seconds (null when it knew none), and logs a warning.
 

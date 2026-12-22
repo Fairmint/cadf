@@ -5,19 +5,26 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "../internal/util.js";
-import { RECENT_ENTRIES } from "../publisher/guards.js";
+import { datesToFinish } from "../publisher/guards.js";
 import {
   type Methodology,
   type MetricSourceRegistry,
   methodologyHash,
   type SnapshotKey,
 } from "../publisher/index.js";
+import { seriesKey } from "../rules/engine.js";
 import { isFrozenName } from "../runtime/freeze.js";
 import { type AlertLog, errorLogFields, type JobResult } from "../runtime/index.js";
 import { discoveryResponse, type FeedHost } from "../server/index.js";
 import { DEFAULT_SOURCE_TIMEOUT_SECONDS } from "./config.js";
 import { type Feed, prepareFeed, readFeedMethodology, saveStart, serverContextOf } from "./feed.js";
-import { type FeedProblem, type FeedsConfig, feedsProblems, problemText } from "./feeds-config.js";
+import {
+  type FeedProblem,
+  type FeedsConfig,
+  feedsProblems,
+  freezeProblem,
+  problemText,
+} from "./feeds-config.js";
 import { nodeFiles } from "./files.js";
 import type { FeedsOptions, StartOptions } from "./options.js";
 import {
@@ -107,16 +114,42 @@ class FeedSources {
 }
 
 /** How many snapshots are read at once, at most. */
-const SNAPSHOT_READS = RECENT_ENTRIES;
+const SNAPSHOT_READS = 10;
+
+/**
+ * The first day of the feed that was decided: the earliest of `known`, days
+ * that were, or one before them. A day that is not in the log may be before all
+ * that are, and before a feed start that was moved past it. So this goes back
+ * release by release, also in the series that only an earlier file has.
+ */
+async function firstDecidedDate(
+  { methodology, state }: Feed,
+  known: readonly string[],
+): Promise<string> {
+  const files = [methodology, ...state.earlier];
+  const series = new Set(files.flatMap((file) => file.metrics.map(seriesKey)));
+  let first = known.reduce((a, b) => (b < a ? b : a));
+  for (;;) {
+    const from = first;
+    for (const key of series) {
+      const last = await state.storage.store.loadPreviousRelease(methodology.feed_id, key, from);
+      if (last && last.date < first) first = last.date;
+    }
+    if (first === from) return first;
+  }
+}
 
 /**
  * The methodology names that items of the feed cite, those of a day or a
  * correction that is decided and not published included. What is published
  * cites a methodology with a published hash, and most of those are files the
  * state keeps. Only for another hash (a freeze, or a file of version 0.14 or
- * earlier) are the snapshots read, newest first, until each has a name.
+ * earlier) are the snapshots read, newest first, until each has a name. What is
+ * not published has no published hash, so those snapshots are read in any case.
+ * One is not found: a correction that is not in the log, and whose request failed.
  */
-async function citedNames({ methodology, state }: Feed): Promise<Set<string>> {
+async function citedNames(feed: Feed): Promise<Set<string>> {
+  const { methodology, state } = feed;
   const { feed_id } = methodology;
   const { store, reader } = state.storage;
   const names = new Set<string>();
@@ -130,24 +163,37 @@ async function citedNames({ methodology, state }: Feed): Promise<Set<string>> {
     names.add(url.slice(url.lastIndexOf("/") + 1));
     unnamed.delete(snapshot?.compute?.methodology_sha256 ?? "");
   };
-  // Decided while the ledger was down, so perhaps not in the log yet.
-  const latest = await store.latestDecidedDate(feed_id);
-  if (latest !== null) await readName({ feed_id, date: latest, revision: 1 });
-  for (const { date, revision } of await state.corrections.running())
-    if (revision !== undefined) await readName({ feed_id, date, revision });
-  // The newest in any case: one that is not published has no published hash.
+  const readNames = async (keys: readonly SnapshotKey[], more = () => true): Promise<void> => {
+    for (let at = 0; at < keys.length && more(); at += SNAPSHOT_READS)
+      await Promise.all(keys.slice(at, at + SNAPSHOT_READS).map(readName));
+  };
   const log = (await store.loadLog(feed_id)).map((r) => r.key).reverse();
-  for (let at = 0; at < log.length && (at === 0 || unnamed.size > 0); at += SNAPSHOT_READS)
-    await Promise.all(log.slice(at, at + SNAPSHOT_READS).map(readName));
+  // Every such day, not only the latest or those since the feed start: versions before 0.16 went past one.
+  const latest = await store.latestDecidedDate(feed_id);
+  if (latest !== null) {
+    const from = await firstDecidedDate(feed, [latest, ...log.map(({ date }) => date)]);
+    const days = await datesToFinish(store, feed_id, from, latest);
+    await readNames(days.map((date) => ({ feed_id, date, revision: 1 })));
+  }
+  const corrections = await state.corrections.running();
+  await readNames(
+    corrections.flatMap(({ date, revision }) =>
+      revision === undefined ? [] : [{ feed_id, date, revision }],
+    ),
+  );
+  // One in the log is still to be published when no request runs it any more.
+  await readNames(log.filter(({ revision }) => revision > 1));
+  await readNames(log, () => unnamed.size > 0);
   return names;
 }
 
 /**
  * The names that `/methodology/<name>` would have to answer with the
- * methodologies of two feeds: now, once a day that is not finished is
- * published, or after an operator freeze. Items cite them for good, so this is
- * told before any day is decided. A name that a feed only had, and that none of
- * its items cite, is free.
+ * methodologies of two feeds because items of one cite them: now, once a day
+ * that is not finished is published, or after an operator freeze of the other.
+ * Items cite them for good, so this is told before any day is decided. A name
+ * that a feed only had, and that none of its items cite, is free. `feedsProblems`
+ * compared the names that the feeds have now.
  */
 async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
   if (feeds.length < 2) return [];
@@ -159,23 +205,24 @@ async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
     for (const [j, other] of feeds.entries()) {
       if (i === j) continue;
       const { feed_id: feedId, name } = feed.methodology;
-      const { feed_id: otherId, name: otherName } = other.methodology;
+      const { feed_id: otherId } = other.methodology;
       const [own, others] = [cited[i] as Set<string>, cited[j] as Set<string>];
       const add = (text: string) => problems.push({ feedId, text });
       if (others.has(name) && !own.has(name))
         add(
           `its methodology has the name ${name}, which feed ${otherId} had before; /methodology/<name> serves one, so give it another`,
         );
-      // Two long names can be cut to one start, but then the hash is of the whole name: what a freeze
-      // gave a file of the other feed, it never gives this one.
+      // Freezes never give two files with different names one name: either the names still differ
+      // before the suffix, or the hash covers the whole of the one that was cut. So a name that a
+      // freeze gave the other feed is safe, unless it could be of a file with this feed's name.
       const files = [other.methodology, ...other.state.earlier].map((m) => m.name);
       const isTheirs = (taken: string) =>
-        files.some((file) => file !== name && file !== taken && isFrozenName(file, taken));
-      for (const taken of new Set([otherName, ...others]))
+        !files.includes(taken) &&
+        !files.includes(name) &&
+        files.some((file) => isFrozenName(file, taken));
+      for (const taken of others)
         if (isFrozenName(name, taken) && !isTheirs(taken))
-          add(
-            `an operator freeze can give its methodology the name ${taken}, which feed ${otherId} has; give one of them another`,
-          );
+          problems.push(freezeProblem(feedId, taken, otherId));
       for (const both of i < j ? own : [])
         if (others.has(both))
           add(
@@ -185,19 +232,32 @@ async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
   return problems;
 }
 
-/** Throws when the routes would answer 503 for these feeds together, for what only their state shows. */
+/**
+ * The key ids of which two feeds would come to serve different entries.
+ * Discovery has one entry for a key id. An entry that is configured stays as it
+ * is, so any feeds may list the same one, and `discoveryResponse` compares
+ * them. The entry of a key that its feed signs with and does not list is made
+ * from the feed's state (`signingKeys`): its `valid_from` changes at the first
+ * publication. So that key id must be in no other feed, also when the entries
+ * are the same now.
+ */
+function keyProblems(feeds: readonly Feed[]): FeedProblem[] {
+  const idsOf = ({ configuredKeys }: Feed) => configuredKeys.map((k) => k.key_id);
+  return feeds.flatMap((feed) => {
+    const { keyId } = feed.active;
+    if (idsOf(feed).includes(keyId)) return [];
+    return feeds
+      .filter((f) => f !== feed && [f.active.keyId, ...idsOf(f)].includes(keyId))
+      .map(({ methodology }) => ({
+        feedId: feed.methodology.feed_id,
+        text: `it signs under the key id ${keyId}, which feed ${methodology.feed_id} has too. Discovery has one entry for a key id, and this feed's changes with its first publication. Give each feed a key id of its own (signingKeyIdFor), take this one out of the keys listed for feed ${methodology.feed_id}, or list the same entry for it in both feeds`,
+      }));
+  });
+}
+
+/** Throws when the routes would answer 503 for these feeds together, now or later. */
 async function assertServedTogether(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
-  const signers = new Map<string, string>();
-  for (const { active, methodology } of feeds) {
-    const other = signers.get(active.keyId);
-    // Discovery lists a key once, with one first use, and each feed's differs.
-    if (other !== undefined)
-      throw new Error(
-        `feeds ${other} and ${methodology.feed_id} sign under one key id, ${active.keyId}; one key may sign for both, under an id of each feed's own (signingKeyIdFor)`,
-      );
-    signers.set(active.keyId, methodology.feed_id);
-  }
-  throwFeedProblems(await nameProblems(feeds));
+  throwFeedProblems([...keyProblems(feeds), ...(await nameProblems(feeds))]);
   await discoveryResponse(host);
 }
 

@@ -263,10 +263,14 @@ Each member of `feeds` is a feed id, as its methodology has it. A member of a fe
 What a feed leaves out comes from the variable, so one `CADF_SIGNING_SEED` can sign for every feed,
 each under a key id of its own. `CADF_METHODOLOGY`, `CADF_SOURCES` and `CADF_FEED_TITLE` are refused.
 The base URL, the ledger, the publisher party, the network and the observers are the publisher's, so
-they are the same for every feed. The other paths in the file are relative to the file. Two feeds
-need methodology names of their own, because `/methodology/<name>` serves one document. So the start is
-also refused for a name that another feed has decided a day under, or that an operator freeze can give it
-(`<name>.freeze-` and 12 hex digits, with a longer `<name>` cut to 108 characters).
+they are the same for every feed. The other paths in the file are relative to the file.
+
+Two feeds need methodology names of their own, because `/methodology/<name>` serves one document. So the
+start is also refused for a name that another feed has decided a day or a correction under, published or
+not, or that an operator freeze can give it (`<name>.freeze-` and 12 hex digits, with a longer `<name>` cut
+to 108 characters). Discovery serves one entry for each key. So several feeds can list one key in
+`retired_keys` with the same entry, but a key that a feed signs with and does not list itself can be in no
+other feed: its `valid_from` changes when the feed first publishes.
 
 **One feed does not stop another.** Each has its own state directory, job and schedule. A source that
 fails, waits or hangs, or a day that is stuck, leaves the others going. So does a sources factory that
@@ -279,7 +283,9 @@ stops them all. And the start is refused, with an error that names each feed, wh
 state of any feed does not hold: a feed that was left out would be gone from discovery for its readers.
 
 **Add a feed to a service that runs.** Write the file, with the feed you have as one entry, remove
-the three variables above, and leave `CADF_STATE_DIR` as it is. `cadf check --feeds` checks the file.
+the three variables above, and leave `CADF_STATE_DIR` as it is. `cadf check --feeds` checks the file, but
+it reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds;
+the start does, before it publishes anything.
 At the next start the first feed's state stays in `CADF_STATE_DIR` itself, and the new feed's goes to
 `feeds/<feed_id>` in it. If the service was last run by version 0.14 or earlier, set `state_dir` of
 its feed to `"."`. To bring in a feed that another service published, stop that service and give the
@@ -602,7 +608,8 @@ process.once("SIGTERM", () => void service.close());
   (`serviceConfigFromEnv(env, { signer })`), so that it does not ask for their variables.
 - For several feeds, `startFeeds(feedsConfigFromEnv(env, parts), { env, log, parts })`, where
   `parts(feedId)` returns the same parts for one feed. A signer signs under a key id of its feed's
-  own, also when both use one key (`signingKeyIdFor`).
+  own, also when both use one key (`signingKeyIdFor`). Feeds that share a key id already must each list
+  the same entry for it in `configuredKeys`.
 - Several instances, or a feed in your own database: implement `Store` for the job and
   `PublicFeedReader` for the server, as the in-memory ones model, test them with `storeContract`
   and `archiveContract` ([Operating, "The job"](operating.md#the-job)), and pass both as `storage`.

@@ -11,6 +11,7 @@ import { parseStrictJson } from "../core/canonical-json.js";
 import { FEED_ID_RE } from "../core/types.js";
 import { errorText, isRecord } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
+import { isFrozenName } from "../runtime/freeze.js";
 import { RESERVED_FEED_IDS } from "../server/config.js";
 import {
   HEX_SEED,
@@ -185,7 +186,19 @@ export function problemText({ feedId, text }: FeedProblem): string {
   return feedId === null ? text : `feed ${feedId}: ${text}`;
 }
 
-/** What stops these methodologies from being under one base URL, by the feed id the file has for each. */
+/** That an operator freeze of the methodology of `feedId` can take `name` from the feed `other`. */
+export function freezeProblem(feedId: string, name: string, other: string): FeedProblem {
+  return {
+    feedId,
+    text: `an operator freeze can give its methodology the name ${name}, which feed ${other} has; give one of them another`,
+  };
+}
+
+/**
+ * What stops these methodologies from being under one base URL, by the feed id
+ * the file has for each. It needs no state, so `cadf check --feeds` and the
+ * start of the service both ask it; `startFeeds` adds what the state shows.
+ */
 export function feedsProblems(methodologies: ReadonlyMap<string, Methodology>): FeedProblem[] {
   const names = new Map<string, string>();
   const problems: FeedProblem[] = [];
@@ -200,6 +213,10 @@ export function feedsProblems(methodologies: ReadonlyMap<string, Methodology>): 
       });
     else names.set(name, feedId);
   }
+  for (const [name, feedId] of names)
+    for (const [taken, other] of names)
+      if (feedId !== other && isFrozenName(name, taken))
+        problems.push(freezeProblem(feedId, taken, other));
   return problems;
 }
 

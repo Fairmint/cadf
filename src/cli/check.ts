@@ -320,7 +320,10 @@ kind, dimensions, asset class, disclosure rules). No value is computed.
   --previous <file>     the methodology version this one replaces: a new name for new content,
                         the same kind and unit for each series, the same series_start for a flow
   --feeds <file>        check every feed of the file that ${SERVICE_ENV.feeds} will name, each with its own
-                        sources and profiles, and that they can be under one base URL
+                        sources and profiles, and that they can be under one base URL. It reads no key
+                        list (retired_keys) and no state directory, and does not compare the keys
+                        of the feeds: a start can still refuse a key, a state_dir, or a methodology
+                        name that items of another feed cite
   --feed <feed_id>      with --feeds: only this feed; required for --previous with --feeds
   --json                one JSON document: ok, methodology, errors, warnings. With --feeds: ok,
                         feeds (that document for each feed id) and errors
