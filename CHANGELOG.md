@@ -32,7 +32,6 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   lists an item id twice, and a full-mode created-event blob served for a snapshot with a restricted item.
 - VERIFY "Check the release rules" says how to tell a point's release from a hold, after a new
   methodology raised `lag_days` too, and what is checked when the last release was not read.
-- SPEC 5.6 names no default mode. A publisher chooses root or full; what is valid is unchanged.
 - VERIFY route A says that a `previous` declaration still active is a failure also for a reader that cannot
   list the active declarations.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
@@ -186,8 +185,6 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
 
 Fixed:
 
-- The head check reports a previous declaration that is still active when the ledger client cannot
-  list active declarations. A client that can reports it through the fork check, as before.
 - `ItemStore`: signed pending items no longer count towards the store-wide limit of 1,000 unverified
   copies, so a long first read that was held back does not lose items. Only rejected and unsigned
   copies are limited in all.
@@ -283,9 +280,6 @@ Changed:
 
 Fixed:
 
-- `CantonDeclarationLedger.advanceDeclaration` accepts only a canonical history size (`"2"`, not
-  `"02"`, `"2.0"` or `"2e0"`). Another spelling passed the check, consumed the head and then failed
-  to find the successor it had just created.
 - A correction that was published when the job stopped before `CorrectionQueue.complete` is reported
   done by the next run, also when a freeze or a new methodology file came in between. It was
   recorded as failed.
@@ -436,6 +430,18 @@ Added:
   `docs/compatibility.md` (which versions work together) and `docs/cli.md`.
 - `docs/concepts.md`: what CADF is for, how one number travels, what verification proves and does
   not prove, and a glossary.
+
+## 0.14.1
+
+- `CantonDeclarationLedger.advanceDeclaration` accepts only a canonical history size (`"2"`, not
+  `"02"`, `"2.0"` or `"2e0"`). The choice creates the canonical string, so another spelling passed
+  the check, consumed the head and then failed to find the successor it had just created.
+- The head check reports a previous declaration that is still active (a feed has one active
+  declaration) when the fetcher cannot list active declarations; a fetcher that can reports it
+  through the fork check, once.
+- SPEC 5.6 names no default mode: root mode no longer says "This is the default." A publisher
+  chooses root or full mode; what is valid is unchanged. `docs/publishing.md` says the same of
+  `CADF_MODE`: unset, the reference service publishes in root mode, as its own setting.
 
 ## 0.14.0
 
