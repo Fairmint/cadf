@@ -52,22 +52,42 @@ export interface KeyCheck {
 /** How many of the newest log entries can still be unfinished: a day and a few corrections. */
 const UNFINISHED_ENTRIES = 10;
 
-/** The key an unfinished snapshot is bound to: its declaration, or the command for it, names it. */
-function boundKey(state: SnapshotState | null): string | null {
-  if (!state || state.sign) return null;
-  return state.anchor?.signing_key_id ?? state.log?.signing_key_id ?? null;
-}
-
-async function assertNothingUnfinished(check: KeyCheck): Promise<void> {
-  const { store, feedId, active } = check;
+async function unfinished({ store, feedId }: KeyCheck): Promise<SnapshotState[]> {
+  const states: SnapshotState[] = [];
   for (const { key } of (await store.loadLog(feedId)).slice(-UNFINISHED_ENTRIES)) {
     const state = await store.loadSnapshot(key);
-    const bound = boundKey(state);
-    if (bound === null || bound === active.keyId) continue;
+    if (state && !state.publish) states.push(state);
+  }
+  return states;
+}
+
+/** Throws when a snapshot has still to be signed with a key other than the active one: its declaration names that key. */
+function assertNothingUnsigned({ active }: KeyCheck, states: readonly SnapshotState[]): void {
+  for (const { key, log, anchor, sign } of states) {
+    const bound = anchor?.signing_key_id ?? log?.signing_key_id;
+    if (sign || bound === undefined || bound === active.keyId) continue;
     throw new Error(
-      `snapshot ${key.date} r${key.revision} is ${state?.anchor ? "anchored but not signed" : "about to be anchored"} under signing key ${bound}, and only that key can finish it. Start with the old key once more, wait until the snapshot is published, then change the key`,
+      `snapshot ${key.date} r${key.revision} is ${anchor ? "anchored but not signed" : "about to be anchored"} under signing key ${bound}, and only that key can finish it. Start with the old key once more, wait until the snapshot is published, then change the key`,
     );
   }
+}
+
+/**
+ * When each key first signed, by record time: the published items, and the
+ * signed ones among `states`, which the next run publishes as they are.
+ */
+async function firstUses(
+  { reader, feedId }: KeyCheck,
+  states: readonly SnapshotState[],
+): Promise<Map<string, string>> {
+  const first = new Map(await reader.keyFirstUse(feedId));
+  for (const { anchor, sign } of states) {
+    if (!anchor || !sign) continue;
+    const { signing_key_id: id, record_time: at } = anchor;
+    const seen = first.get(id);
+    if (seen === undefined || compareUtcTimestamps(at, seen) < 0) first.set(id, at);
+  }
+  return first;
 }
 
 /** The last snapshot each key signed: its record time and one of its items. */
@@ -111,7 +131,7 @@ function verifies(key: PublicPart, use: LastUse | undefined): boolean {
 /** What is wrong with a listed key, given when it signed, and what. */
 function keyProblem(key: SigningKey, first: string, use: LastUse | undefined): string | null {
   if (!verifies(key, use))
-    return `${key.key_id}: its public_key or alg is not the one published items were signed with`;
+    return `${key.key_id}: its public_key or alg is not the one its items were signed with`;
   if (compareUtcTimestamps(key.valid_from, first) > 0)
     return `${key.key_id}: valid_from ${key.valid_from} is after ${first}, when it first signed`;
   if (key.valid_until !== null && use && compareUtcTimestamps(key.valid_until, use.at) < 0)
@@ -143,20 +163,21 @@ function listProblems({ active, configured }: KeyCheck): string[] {
 }
 
 /**
- * Throws unless every published item stays verifiable under `active` and
+ * Throws unless every signed item stays verifiable under `active` and
  * `configured`, and unless `active` can finish what was begun. A changed seed
  * is never taken for a rotation by itself: a mistyped one looks the same.
  */
 export async function assertKeysKnown(check: KeyCheck): Promise<void> {
-  const { feedId, active, configured, reader } = check;
+  const { active, configured } = check;
   const wrong = listProblems(check);
   if (wrong.length > 0) throw new Error(`signing keys: ${wrong.join("; ")}`);
-  await assertNothingUnfinished(check);
-  const firstUse = await reader.keyFirstUse(feedId);
+  const states = await unfinished(check);
+  assertNothingUnsigned(check, states);
+  const firstUse = await firstUses(check, states);
   const lastUse = await lastUses(check, new Set(firstUse.keys()));
   if (!verifies({ alg: active.alg, public_key: active.publicKey }, lastUse.get(active.keyId)))
     throw new Error(
-      `${active.keyId} is the id of another key: published items under it do not verify with the key the service now signs with. Set the old key again, or give the new one an id of its own`,
+      `${active.keyId} is the id of another key: items signed under it do not verify with the key the service now signs with. Set the old key again, or give the new one an id of its own`,
     );
   const listed = new Map(configured.map((k) => [k.key_id, k]));
   const problems = [...firstUse].flatMap(([id, first]) => {
@@ -176,6 +197,6 @@ export async function assertKeysKnown(check: KeyCheck): Promise<void> {
     valid_until: lastUse.get(key_id)?.at ?? null,
   }));
   throw new Error(
-    `published items are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key: save this as a file, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,
+    `items of this feed are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key: save this as a file, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,
   );
 }

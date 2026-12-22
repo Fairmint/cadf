@@ -76,6 +76,19 @@ describe("cadf check", () => {
     expect(stdout).toContain("error: the sources module does not load: no database");
   });
 
+  it("closes a module whose factory fails", async () => {
+    const module = fileOf(
+      "half-open.mjs",
+      `export const sources = () => { throw new Error("no such table"); };
+export const close = () => { throw new Error("close was called"); };
+`,
+    );
+    const { code, stdout } = await check(METHODOLOGY, "--sources", module);
+    expect(code).toBe(1);
+    expect(stdout).toContain("error: the sources module does not load: no such table");
+    expect(stdout).toContain("close was called");
+  });
+
   it("tells a module that does not close from one that does not load", async () => {
     const module = fileOf(
       "unclosed.mjs",
