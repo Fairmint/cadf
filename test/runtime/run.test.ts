@@ -1039,6 +1039,33 @@ describe("feed job: a clock that was wrong", () => {
     expect(after.snapshots).toEqual([{ date: "2027-01-01", status: "published" }]);
   }, 60_000);
 
+  it("does not hold back other corrections while a decided one waits for its time", async () => {
+    const corrections = new MemoryCorrectionQueue(exampleMethodology());
+    const h = harness({ corrections });
+    const now = new Date("2026-06-04T00:30:00Z");
+    h.env.clock.set(now);
+    await runJob(h.deps, now);
+    const point = "example.com/companies_onboarded_count";
+    await request(corrections, "2026-06-01", point);
+    await request(corrections, "2026-06-02", point);
+    // Decided on a clock a year ahead; the ledger is down before it takes its log entry.
+    h.env.clock.set("2027-06-04T00:40:00Z");
+    const { ledger } = h.env.ctx.adapters;
+    h.env.ctx.adapters.ledger = ledgerWith(ledger, {
+      activeDeclarations: async () => {
+        throw new Error("ledger down");
+      },
+    });
+    await runJob(h.deps, now);
+    h.env.ctx.adapters.ledger = ledger;
+    h.env.clock.set("2026-06-04T00:50:00Z");
+    expect((await runJob(h.deps, now)).correction).toMatchObject({ status: "done", revision: 2 });
+    expect((await corrections.list()).map((r) => `${r.date} ${r.status}`)).toEqual([
+      "2026-06-01 running",
+      "2026-06-02 done",
+    ]);
+  }, 60_000);
+
   it("finishes a day begun after midnight before a correction, though the clock is back before it", async () => {
     const corrections = new MemoryCorrectionQueue(exampleMethodology());
     const h = harness({ corrections });

@@ -285,7 +285,9 @@ The publisher's clock writes two times that readers rely on, so keep it synchron
   `runCorrection` throws `CorrectionTooEarlyError` (`correction_too_early`) before it opens a
   revision. In the job the request stays in the queue, is alerted and is tried again on every run,
   and the days and other requests go on. After a clock that ran an hour fast is corrected, a flow of
-  that date can be corrected once the hour has passed.
+  that date can be corrected once the hour has passed. When that time is wrong and more than a day
+  off, the request is refused instead (`correction_refused`), so that the date's other series can be
+  corrected.
 - `published_at` orders the feed, and readers poll from the last position they read. The publisher
   never writes one before the newest published snapshot's: it repeats that time, or adds a second
   where the two would sort the wrong way round. A move of more than a minute is alerted
@@ -299,8 +301,9 @@ a `released_at` that is not reached for long. The items that state it fail valid
 What to do depends on what follows them:
 
 - **A point, held:** every day that would repeat the wrong time is refused. File a correction of the
-  date the message names; lift a freeze of the series first. The job runs corrections although the day
-  is refused, and the next sweep goes on: the held items then repeat the correction's time.
+  date the message names, for its points only: a flow released then cannot be corrected yet. Lift a
+  freeze of the series first. The job runs corrections although the day is refused, and the next
+  sweep goes on: the held items then repeat the correction's time.
 - **A flow, released:** nothing to do. When the last release's time is later than its own
   declaration's record time and more than a day away, the next release goes on at the true time.
   Its items are valid. `cadf validate` reports the one step back in time, beside the wrong item. A

@@ -185,6 +185,32 @@ describe("a flow's release after one stated far in the future", () => {
   });
 });
 
+describe("a correction of a flow whose release time is far ahead", () => {
+  it("is refused, not kept waiting, so the date's other series can be corrected", async () => {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z", "2036-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-02T00:41:00Z");
+    const error = await failure(runCorrection(env.ctx, "2026-12-01", [POINT, FLOW]));
+    expect(error).toBeInstanceOf(PublisherError);
+    expect(errorContext(error).code).toBe("correction_refused");
+    expect(error.message).toContain(`${FLOW}:all:2026-12-01 says it was released at 2036-12-02`);
+    const r2 = { feed_id: "small", date: "2026-12-01", revision: 2 };
+    expect(await env.store.loadSnapshot(r2)).toBeNull();
+    await runCorrection(env.ctx, "2026-12-01", [POINT]);
+  });
+
+  it("waits when that time was right and only the clock is far behind now", async () => {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-02T06:00:00Z", "1970-01-01T00:00:00Z");
+    expect(await failure(runCorrection(env.ctx, "2026-12-01", [FLOW]))).toBeInstanceOf(
+      CorrectionTooEarlyError,
+    );
+  });
+});
+
 describe("a held item whose release time has not come", () => {
   it("is refused for a point, until a correction of its date puts the time right", async () => {
     const env = await setup(scheduled("small-0.1", { [POINT]: "quarter_start" }));
@@ -230,6 +256,24 @@ describe("a held item whose release time has not come", () => {
     env.at("2027-01-02T00:31:00Z", "2027-01-01T00:00:00Z");
     expect((await runSnapshot(env.ctx, "2027-01-01")).status).toBe("published");
     expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("asks the ledger for the time once, however many items are held", async () => {
+    const held = { [POINT]: "quarter_start", [FLOW]: "quarter_start" } as const;
+    const env = await setup(scheduled("small-0.1", held));
+    env.at("2027-01-01T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-31");
+    let asked = 0;
+    env.at("2027-01-02T00:31:00Z");
+    env.ctx.adapters.ledger = ledgerWith(env.ctx.adapters.ledger, {
+      now: async () => {
+        asked++;
+        return env.clock.now();
+      },
+    });
+    await runSnapshot(env.ctx, "2027-01-01");
+    // Once for the local clock, once for the held items.
+    expect(asked).toBe(2);
   });
 });
 

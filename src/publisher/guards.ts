@@ -32,7 +32,7 @@ import {
 } from "./errors.js";
 import { holdsEntry, newestDeclaration } from "./log.js";
 import { archiveMethodologyKey, checkMethodologyProfiles } from "./methodology.js";
-import { CLOCK_TOLERANCE_MS, hasLogEntry, ledgerTime } from "./release-times.js";
+import { CLOCK_TOLERANCE_MS, hasLogEntry, latestRelease, ledgerTime } from "./release-times.js";
 import type { PublisherContext } from "./run.js";
 import type {
   ActiveDeclaration,
@@ -311,9 +311,7 @@ export async function assertClockNotAhead(ctx: PublisherContext): Promise<void> 
 export function releasedAfterRecord(state: SnapshotState): SnapshotWarning | null {
   const { decide, anchor, key } = state;
   if (!decide || !anchor) return null;
-  const latest = decide.items
-    .map((i) => i.release.released_at)
-    .reduce((a, b) => (compareUtcTimestamps(a, b) >= 0 ? a : b), "0000-01-01T00:00:00Z");
+  const latest = latestRelease(decide.items);
   if (compareUtcTimestamps(latest, anchor.record_time) <= 0) return null;
   return new SnapshotWarning(
     "released_after_record",

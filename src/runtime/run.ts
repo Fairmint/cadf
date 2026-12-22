@@ -425,7 +425,7 @@ async function runNextCorrection(deps: JobDeps, result: JobResult): Promise<void
   }
 }
 
-/** Runs `task`; true when it is too early for it, and nothing of it was started. */
+/** Runs `task`; true when it is too early for it, and nothing of it is in the feed's log. */
 async function waitsAfterRun(
   deps: JobDeps,
   queue: CorrectionQueue,
@@ -468,7 +468,7 @@ async function waitsAfterRun(
     // Either way the task stays running and the next run resumes it.
     if (!(error instanceof PublisherError) || (await mustFinish(deps, task.date, revision))) {
       result.correction = { id: task.id, status: "retrying" };
-      return error instanceof CorrectionTooEarlyError;
+      return error instanceof CorrectionTooEarlyError || error instanceof ReleaseTooEarlyError;
     }
     // A refusal stays failed: a person files a new request after fixing the cause.
     await queue.fail(task.id, errorMessage(error));

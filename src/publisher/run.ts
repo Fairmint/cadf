@@ -404,7 +404,7 @@ async function stepDecide(
           { code: "correction_refused" },
         );
       }
-      assertReleasedLater([replaced.item], releasedAt);
+      await assertReleasedLater(adapters.store, [replaced.item], releasedAt);
       item.replaces = replaced.item.item_id;
     }
     items.push(item);
@@ -861,7 +861,8 @@ export interface CorrectionOptions {
  * through the same release rules, whose declaration supersedes the latest
  * earlier one. A person starts it; nothing calls it automatically. Throws
  * `CorrectionTooEarlyError`, with no revision opened, while the clock does not
- * read later than the `released_at` of a flow item it replaces, and
+ * read later than the `released_at` of a flow item it replaces (a refusal for
+ * good when that time is wrong and more than a day off), and
  * `LogEntryHeldError` while the feed's newest day is decided and not published.
  */
 export async function runCorrection(
@@ -890,8 +891,9 @@ export async function runCorrection(
     }
   };
   // Before anything is opened or saved. The decide step checks the time it releases at again.
-  const assertLater = (earlier: ReadonlyMap<string, EarlierItem>): void =>
+  const assertLater = (earlier: ReadonlyMap<string, EarlierItem>): Promise<void> =>
     assertReleasedLater(
+      store,
       series.flatMap((s) => earlier.get(s)?.item ?? []),
       isoSeconds(ctx.adapters.clock.now()),
     );
@@ -944,7 +946,7 @@ export async function runCorrection(
       });
     }
     // Resume an unfinished correction.
-    if (!latest.decide) assertLater(await earlierItems(ctx, latest.key));
+    if (!latest.decide) await assertLater(await earlierItems(ctx, latest.key));
     if (!latest.decide && latest.compute) {
       // Refused at its decide step (say the rule left a series absent): the
       // saved true values are what was refused, so compute again from the
@@ -973,7 +975,7 @@ export async function runCorrection(
       );
     }
   }
-  assertLater(earlier);
+  await assertLater(earlier);
   return runKey(
     ctx,
     { feed_id: feedId, date, revision: latest.key.revision + 1 },

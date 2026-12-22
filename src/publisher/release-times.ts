@@ -35,29 +35,66 @@ export async function ledgerTime(ctx: PublisherContext): Promise<number | null> 
 
 /**
  * How far `time` is ahead of when a declaration submitted now is recorded, in
- * milliseconds; 0 when it is not. By the ledger's clock when it tells the time.
+ * milliseconds; 0 when it is not. By the ledger's clock (`there`) when it told the time.
  */
-async function aheadOfRecord(ctx: PublisherContext, time: string): Promise<number> {
-  const there = await ledgerTime(ctx);
+function aheadOfRecord(ctx: PublisherContext, there: number | null, time: string): number {
   const ahead = Date.parse(time) - (there ?? ctx.adapters.clock.now().getTime());
   return ahead > (there === null ? 0 : CLOCK_TOLERANCE_MS) ? ahead : 0;
 }
 
-/** The first flow item of `replaced` that a correction released at `releasedAt` is not later than. */
-function notLater(replaced: readonly HashedItem[], releasedAt: string): HashedItem | undefined {
-  return replaced.find(
+/**
+ * Whether a release's time is more than `LONGEST_WAIT_MS` after `now` and is
+ * itself wrong: later than its own declaration was recorded.
+ */
+async function wrongAndFarOff(
+  store: Store,
+  feedId: string,
+  { date, released_at }: Pick<PreviousRelease, "date" | "released_at">,
+  now: string,
+): Promise<boolean> {
+  if (Date.parse(released_at) - Date.parse(now) <= LONGEST_WAIT_MS) return false;
+  for (let revision = 1; ; revision++) {
+    const state = await store.loadSnapshot({ feed_id: feedId, date, revision });
+    if (!state) return false;
+    const stated = state.decide?.items.some((i) => i.release.released_at === released_at);
+    if (stated && state.anchor)
+      return compareUtcTimestamps(released_at, state.anchor.record_time) > 0;
+  }
+}
+
+/** The flow items of `replaced` that a correction released at `releasedAt` is not later than. */
+function notLater(replaced: readonly HashedItem[], releasedAt: string): HashedItem[] {
+  return replaced.filter(
     (item) =>
       item.period_start !== undefined &&
       compareUtcTimestamps(releasedAt, item.release.released_at) <= 0,
   );
 }
 
-/** Refuses a correction whose `releasedAt` is not after that of every flow item it replaces. */
-export function assertReleasedLater(replaced: readonly HashedItem[], releasedAt: string): void {
-  const item = notLater(replaced, releasedAt);
-  if (item === undefined) return;
+/**
+ * Refuses a correction whose `releasedAt` is not after that of every flow item
+ * it replaces: to be tried again, or for good when that time is wrong and far
+ * off. The date's request would otherwise stay open as long, and no other
+ * series of the date could be corrected meanwhile.
+ */
+export async function assertReleasedLater(
+  store: Store,
+  replaced: readonly HashedItem[],
+  releasedAt: string,
+): Promise<void> {
+  const early = notLater(replaced, releasedAt);
+  const [first] = early;
+  if (first === undefined) return;
+  for (const { item_id, feed_id, as_of, release } of early) {
+    const { released_at } = release;
+    if (await wrongAndFarOff(store, feed_id, { date: as_of.slice(0, 10), released_at }, releasedAt))
+      throw new PublisherError(
+        `${item_id} says it was released at ${released_at}, after its own declaration was recorded; a flow is corrected only after that time. Correct the date's other series without it, and this one then`,
+        { code: "correction_refused" },
+      );
+  }
   throw new CorrectionTooEarlyError(
-    `${item.item_id} was released at ${item.release.released_at}, and the clock reads ${releasedAt}; a flow is corrected only after that time. Nothing was decided; a run after that time goes on`,
+    `${first.item_id} was released at ${first.release.released_at}, and the clock reads ${releasedAt}; a flow is corrected only after that time. Nothing was decided; a run after that time goes on`,
   );
 }
 
@@ -70,25 +107,14 @@ export interface NextItem {
   hold: boolean;
 }
 
-/** Whether the release says it was made after its own declaration was recorded: its time is wrong. */
-async function releasedAheadOfRecord(
-  store: Store,
-  feedId: string,
-  { date, released_at }: PreviousRelease,
-): Promise<boolean> {
-  for (let revision = 1; ; revision++) {
-    const state = await store.loadSnapshot({ feed_id: feedId, date, revision });
-    if (!state) return false;
-    const stated = state.decide?.items.some((i) => i.release.released_at === released_at);
-    if (stated && state.anchor)
-      return compareUtcTimestamps(released_at, state.anchor.record_time) > 0;
-  }
-}
-
 /** Why a held item cannot be recorded now, or null. */
-async function heldTooEarly(ctx: PublisherContext, { series, previous }: NextItem) {
+function heldTooEarly(
+  ctx: PublisherContext,
+  there: number | null,
+  { series, previous }: NextItem,
+): string | null {
   const { date, period_end, released_at: last } = previous;
-  if ((await aheadOfRecord(ctx, last)) === 0) return null;
+  if (aheadOfRecord(ctx, there, last) === 0) return null;
   const remedy = period_end === undefined ? `correct ${series} on ${date}` : FAR_OFF;
   return `${series} is held at its release of ${date}, which says it was released at ${last}; an item recorded before that time is refused by readers for good (if that time is wrong, ${remedy})`;
 }
@@ -102,9 +128,7 @@ async function releasedTooEarly(
 ) {
   const last = previous.released_at;
   if (compareUtcTimestamps(releasedAt, last) >= 0) return null;
-  const wait = Date.parse(last) - Date.parse(releasedAt);
-  if (wait > LONGEST_WAIT_MS && (await releasedAheadOfRecord(ctx.adapters.store, feedId, previous)))
-    return null;
+  if (await wrongAndFarOff(ctx.adapters.store, feedId, previous, releasedAt)) return null;
   return `${series} was last released at ${last}, and a flow is not released before its last release`;
 }
 
@@ -127,11 +151,13 @@ export async function assertNotBeforeLastRelease(
   releasedAt: string,
 ): Promise<void> {
   const problems: string[] = [];
+  // Asked once, however many items are held.
+  const there = next.some((item) => item.hold) ? await ledgerTime(ctx) : null;
   for (const item of next) {
     const isFlow = item.previous.period_end !== undefined;
     if (!item.hold && !isFlow) continue;
     const problem = item.hold
-      ? await heldTooEarly(ctx, item)
+      ? heldTooEarly(ctx, there, item)
       : await releasedTooEarly(ctx, feedId, item, releasedAt);
     if (problem !== null) problems.push(problem);
   }
@@ -148,7 +174,8 @@ export async function hasLogEntry(store: Store, key: SnapshotKey): Promise<boole
   );
 }
 
-function latestRelease(items: readonly HashedItem[]): string {
+/** The latest `released_at` of a snapshot's items. */
+export function latestRelease(items: readonly HashedItem[]): string {
   return items
     .map((i) => i.release.released_at)
     .reduce((a, b) => (compareUtcTimestamps(a, b) >= 0 ? a : b), "0000-01-01T00:00:00Z");
@@ -177,13 +204,13 @@ export async function assertAnchorable(
   const entered = state.log !== undefined || (await hasLogEntry(ctx.adapters.store, key));
   const remove = `remove ${name} from the store (docs/operating.md, "Clocks") and it is decided again`;
   const latest = latestRelease(decide.items);
-  const early = entered ? undefined : notLater(replaced, latest);
+  const [early] = entered ? [] : notLater(replaced, latest);
   if (early !== undefined)
     throw new PublisherError(
       `${name} was decided by an earlier version, no later than ${early.item_id} was released (${early.release.released_at}); readers would refuse it and every item after it. Nothing was submitted: ${remove}`,
       { code: "correction_refused" },
     );
-  const ahead = await aheadOfRecord(ctx, latest);
+  const ahead = aheadOfRecord(ctx, await ledgerTime(ctx), latest);
   if (ahead === 0 || (entered && ahead > LONGEST_WAIT_MS)) return;
   throw new ReleaseTooEarlyError(
     `${name} says it was released at ${latest}, and that time has not come: the clock ran ahead when it was decided. Anchored now, readers would refuse it for good. A run after that time goes on${entered ? "" : `; when that is too long, ${remove}`}`,

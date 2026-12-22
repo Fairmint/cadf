@@ -241,6 +241,21 @@ describe("methodologyWithHash", () => {
   });
 });
 
+describe("methodologyWithHash after the clock was set back", () => {
+  it("finds the freezes a day was decided under, though no time of the history gives them", async () => {
+    const base = exampleMethodology();
+    let at = new Date("2026-06-15T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+    const decided = effectiveMethodology(base, await freezes.load(FEED));
+    // Recorded as earlier than the first: from then on every time has both.
+    at = new Date("2026-06-14T00:00:00Z");
+    await freezes.record(change());
+    const find = methodologyWithHash(freezes, base);
+    expect(await find(methodologyHash(decided))).toEqual(decided);
+  });
+});
+
 describe("job replay under a freeze", () => {
   it("produces the same declarations as the reference publisher did before the move", async () => {
     const base = exampleMethodology();

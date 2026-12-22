@@ -175,18 +175,22 @@ function frozenTargets(freezes: readonly FreezeRecord[]): string {
   return [...new Set(active)].sort().join("\u0001");
 }
 
+/** At most how many targets are tried in every combination, which makes 256 sets. */
+const COMBINED_TARGETS = 8;
+
 /**
  * Every set of freezes a snapshot can have been decided under, each once: as
  * each change left them, newest first, then every two of those together (at a
- * day's cutoff and at the run that decided it).
+ * day's cutoff and at the run that decided it). Last, any set of the targets
+ * ever frozen: a change recorded while the clock was set back also changes
+ * what earlier times say, so no time gives the set a day was decided under.
  */
 async function freezeStates(
   store: Pick<FreezeStore, "history" | "load">,
   feedId: string,
 ): Promise<FreezeRecord[][]> {
-  const changes = [
-    ...new Set((await store.history(feedId)).map((r) => Date.parse(r.createdAt))),
-  ].sort((a, b) => b - a);
+  const history = await store.history(feedId);
+  const changes = [...new Set(history.map((r) => Date.parse(r.createdAt)))].sort((a, b) => b - a);
   const single = new Map<string, FreezeRecord[]>();
   const add = (to: Map<string, FreezeRecord[]>, freezes: FreezeRecord[]): void => {
     const key = frozenTargets(freezes);
@@ -198,6 +202,13 @@ async function freezeStates(
   }
   const all = new Map(single);
   for (const a of single.values()) for (const b of single.values()) add(all, [...a, ...b]);
+  const frozen = new Map(history.filter((r) => r.frozen).map((r) => [frozenTargets([r]), r]));
+  const targets = [...frozen.values()].slice(-COMBINED_TARGETS);
+  for (let set = 0; set < 2 ** targets.length; set++)
+    add(
+      all,
+      targets.filter((_, i) => set & (1 << i)),
+    );
   return [...all.values()];
 }
 
