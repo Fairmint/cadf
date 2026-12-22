@@ -7,7 +7,7 @@
 import type { JsonValue } from "../core/canonical-json.js";
 import type { CadfItem, DiscoveryFeed, SigningKey, Supersession } from "../core/types.js";
 import { errorText } from "../internal/util.js";
-import { changedKeyErrors, verifiesUnder } from "../validate/keys.js";
+import { changedKeyErrors } from "../validate/keys.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
 import {
   advanceRecordedHead,
@@ -31,7 +31,10 @@ import { type FeedPoll, type PollState, pollFeed } from "./poll.js";
 import {
   type AddResult,
   type CopyStatus,
+  fittingKeys,
   type ItemStore,
+  itemsWithoutKey,
+  recordCheckedKeys,
   restoreStore,
   type StoredItem,
   UNKNOWN_KEY_GRACE_MS,
@@ -251,7 +254,9 @@ export interface SyncResult {
    * dropped them from the store (it could, on a long first read). An item left
    * out whose archive cannot be read, or holds an altered copy, is in
    * `blocked` until it can be stored. So is one served, but only in a copy
-   * whose signature fails and which its archive holds too.
+   * whose signature fails and which its archive holds too. A rejected copy that
+   * the pages did serve is listed too when its entry settles after the store
+   * dropped it (it keeps 1,000 of them).
    */
   readonly unserved: readonly string[];
   /**
@@ -364,37 +369,23 @@ function archiveReasons(archives: readonly ArchiveVerification[]): string[] {
 
 /** What a sync may conclude from the keys that discovery lists. */
 interface ListedKeys {
-  /** Whether items were accepted under this key id before; true for all when the store holds none. */
+  /** Whether items of the feed were accepted under this key id before; true for all when none is held. */
   readonly isAccepted: (keyId: string) => boolean;
-  /** The listed keys, without those that fail an item held under their id. */
+  /** The listed keys, without those that fail an item of the feed held under their id. */
   readonly toRecord: ReadonlyMap<string, SigningKey>;
-  /** The feeds of the discovery document: a store may hold those of other publishers too. */
-  readonly feedIds: ReadonlySet<string>;
-}
-
-/**
- * Held items that failed a listed key. The next sync of the same store tries these
- * first, so that it finds the failure again without verifying every item held.
- */
-const failedItems = new WeakSet<CadfItem>();
-
-/** Whether every item verifies under `key`. */
-function allVerifyUnder(items: readonly CadfItem[], key: SigningKey): boolean {
-  const failed = [...items.filter((i) => failedItems.has(i)), ...items].find(
-    (item) => !verifiesUnder(item, key),
-  );
-  if (failed) failedItems.add(failed);
-  return failed === undefined;
 }
 
 /**
  * Refuses a discovery document that lists another key under an id that items
  * were accepted under: a host could sign a broken copy of a correction with it,
  * and the reader would settle the correction as the publisher's own mistake.
+ * Only the feeds of this document count: another publisher may use the same key id.
+ *
+ * What was accepted before is a matter of the feed synced alone. The document is
+ * not signed, so one that lists two feeds does not make them the same publisher's.
  * A state saved before keys were recorded has only the items: a key that fails
  * one of them is not taken for the one they were accepted under. Their order says
- * nothing: a host may have signed the first one held on the sync before. Only the
- * feeds of this document count: another publisher may use the same key id.
+ * nothing: a host may have signed the first one held on the sync before.
  */
 function checkListedKeys(
   store: ItemStore,
@@ -402,30 +393,22 @@ function checkListedKeys(
   feed: DiscoveryFeed,
 ): ListedKeys {
   const feedIds = new Set([feed.feed_id, ...document.feeds.map((f) => f.feed_id)]);
-  const recorded = store.keys().filter((k) => feedIds.has(k.feed_id));
-  const errors = changedKeyErrors(keys, recorded);
+  const recorded = store.keys();
+  const errors = changedKeyErrors(
+    keys,
+    recorded.filter((k) => feedIds.has(k.feed_id)),
+  );
   if (errors.length > 0)
     throw new ConsumerError(
       `${errors.join("; ")}. Nothing was read. If the publisher did this itself, start again with a new state`,
       url,
     );
-  const accepted = new Set(recorded.map((k) => k.key_id));
-  const unrecorded = new Map<string, CadfItem[]>();
-  for (const { item } of store.verified()) {
-    const id = item.signature?.key_id;
-    if (id === undefined || accepted.has(id) || !feedIds.has(item.feed_id)) continue;
-    const items = unrecorded.get(id);
-    if (items) items.push(item);
-    else unrecorded.set(id, [item]);
-  }
+  const accepted = new Set(recorded.filter((k) => k.feed_id === feed.feed_id).map((k) => k.key_id));
+  const unrecorded = store[itemsWithoutKey](new Set([feed.feed_id])).get(feed.feed_id) ?? new Map();
   const isFirst = accepted.size === 0 && unrecorded.size === 0;
-  const toRecord = new Map(keys);
-  for (const [id, items] of unrecorded) {
-    const key = keys.get(id);
-    if (!key || allVerifyUnder(items, key)) accepted.add(id);
-    else toRecord.delete(id);
-  }
-  return { isAccepted: (id) => isFirst || accepted.has(id), toRecord, feedIds };
+  const toRecord = fittingKeys(keys, unrecorded);
+  for (const id of unrecorded.keys()) if (toRecord.has(id) || !keys.has(id)) accepted.add(id);
+  return { isAccepted: (id) => isFirst || accepted.has(id), toRecord };
 }
 
 /**
@@ -616,8 +599,9 @@ function nextState(
   const { state, store } = options;
   let compared = state?.compared;
   let unresolved = state?.unresolved ?? [];
+  let failing = state?.failing ?? [];
   if (checked?.comparison && archived && Number.isFinite(checked.comparison.from))
-    ({ compared, unresolved } = nextComparison(checked.comparison, store, archived.inFull));
+    ({ compared, unresolved, failing } = nextComparison(checked.comparison, store, archived));
   // A reader that began at the feed's start and could not read the log yet still did begin there.
   else if (checked) compared = comparedOf(state)?.toString();
   return {
@@ -625,6 +609,7 @@ function nextState(
     etag,
     ...(compared !== undefined ? { compared } : {}),
     ...(unresolved.length > 0 ? { unresolved } : {}),
+    ...(failing.length > 0 ? { failing } : {}),
   };
 }
 
@@ -647,7 +632,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     fetch: options.onEvent ? observed(fetchOf(options), emit) : fetchOf(options),
   };
   const { store, feed } = options;
-  const { isAccepted, toRecord, feedIds } = checkListedKeys(store, options.discovery, feed);
+  const { isAccepted, toRecord } = checkListedKeys(store, options.discovery, feed);
   const poll = await pollFeed(feed, options.state, {
     ...fetchOptions,
     discovery: options.discovery,
@@ -766,7 +751,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const fromArchive = (archived?.items ?? []).map(({ raw, verification }) =>
     keep(raw, verification, [], true),
   );
-  store.recordKeys(toRecord, feedIds);
+  store[recordCheckedKeys](feed.feed_id, toRecord);
   // After the items: the store limits only those no correction it holds confirms.
   store.addSupersessions(poll.supersessions);
   if (undo) {

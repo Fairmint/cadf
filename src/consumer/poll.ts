@@ -24,6 +24,16 @@ import {
 
 const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
 
+/** A log entry with copies that fail for good, under a key no item was accepted under. */
+export interface FailingEntry {
+  /** The log index: one of `PollState.unresolved`, or one not compared yet (`PollState.compared` or later). */
+  readonly entry: string;
+  /** When this reader first read its snapshot with these items from the archive (ISO 8601). */
+  readonly since: string;
+  /** SHA-256 over the canonical items of the snapshot: other items start the time again. */
+  readonly sha256: string;
+}
+
 /** What a consumer stores between polls of one feed. */
 export interface PollState {
   /** Cursor to poll with next (`start` before the first poll). */
@@ -45,6 +55,12 @@ export interface PollState {
    * there are none.
    */
   readonly unresolved?: readonly string[];
+  /**
+   * The entries that settle once they failed for `UNKNOWN_KEY_GRACE_MS`, at most
+   * 1,000: the time of a later one starts when earlier ones settled. Absent when
+   * there are none.
+   */
+  readonly failing?: readonly FailingEntry[];
 }
 
 export interface PollOptions extends FetchOptions {

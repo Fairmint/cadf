@@ -31,7 +31,9 @@ const FAR_OFF = 'see docs/operating.md, "Clocks"';
 /** The ledger's time, or null when it cannot tell it. */
 export async function ledgerTime(ctx: PublisherContext): Promise<number | null> {
   const { ledger } = ctx.adapters;
-  return (await ledger.now?.().catch(() => null))?.getTime() ?? null;
+  const time = (await ledger.now?.().catch(() => null))?.getTime();
+  // An invalid `Date` (a header that does not parse) has the time NaN.
+  return time === undefined || Number.isNaN(time) ? null : time;
 }
 
 /**

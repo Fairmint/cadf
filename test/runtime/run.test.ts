@@ -1247,14 +1247,14 @@ describe("feed job over a store without incompleteDates", () => {
       return load(k);
     };
     await runJob(h.deps, new Date("2026-06-25T00:30:00Z"));
-    // The two days (06-24 again as it is run), then 06-23 as the day that must be in the log, as
-    // the last release, whose unit is kept, and as the head 06-24 follows: its observers, its
-    // published_at.
+    // 06-23 as a day in the log that may not be published, the two days (06-24 again as it is
+    // run), then 06-23 as the last release, whose unit is kept, and as the head 06-24 follows:
+    // its observers, its published_at.
     expect(read).toEqual([
       "2026-06-23",
-      "2026-06-24",
-      "2026-06-24",
       "2026-06-23",
+      "2026-06-24",
+      "2026-06-24",
       "2026-06-23",
       "2026-06-23",
       "2026-06-23",

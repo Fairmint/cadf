@@ -20,8 +20,9 @@
  *
  * A day refused because a release time has not come (`ReleaseTooEarlyError`)
  * does not stop the correction, which may put that time right; the run then
- * throws the day's error. A day anchored and not published is finished first
- * even when the clock was set back to before its end.
+ * throws the day's error. A day that has its log entry and is not published is
+ * finished before the other days, since they cannot be anchored while it is
+ * not, even when the clock was set back to before its end.
  *
  * A snapshot's log entry is reserved before its declaration is submitted. No
  * later snapshot can take an entry until that one is anchored, and none may be
@@ -56,7 +57,7 @@ import {
   ReleaseTooEarlyError,
   RunStoppedError,
 } from "../publisher/errors.js";
-import { RECENT_ENTRIES } from "../publisher/guards.js";
+import { loggedDaysFirst, RECENT_ENTRIES } from "../publisher/guards.js";
 import {
   type ComputeOutput,
   isSnapshotComplete,
@@ -178,7 +179,7 @@ export interface JobDeps {
 export interface JobResult {
   /** The last date the run was asked for: the last full UTC day. */
   through: string;
-  /** The snapshots it finished, oldest first. */
+  /** The snapshots it finished, in order: oldest first, after a day that had its log entry already. */
   snapshots: { date: string; status: SnapshotResult["status"] }[];
   /** The day whose inputs are not ready; later days wait for it. `reason` is restricted. */
   waiting: { date: string; reason: string } | null;
@@ -318,21 +319,6 @@ function undecidedForNow(error: unknown): boolean {
   return error instanceof ReleaseTooEarlyError && errorContext(error).step === "decide";
 }
 
-/**
- * Days after `through` that have their log entry and are not published: the
- * clock was set back over midnight after they were decided. They are finished
- * like any other day, so that no correction is published before them.
- */
-async function daysBegunAfter(deps: JobDeps, through: string): Promise<string[]> {
-  const { store } = contextFor(deps, deps.methodology).adapters;
-  const dates: string[] = [];
-  for (const { key } of (await logOf(deps)).slice(-RECENT_ENTRIES)) {
-    if (key.revision !== 1 || key.date <= through) continue;
-    if (!(await store.loadSnapshot(key))?.publish) dates.push(key.date);
-  }
-  return dates.sort();
-}
-
 async function runDays(
   deps: JobDeps,
   through: string,
@@ -348,7 +334,7 @@ async function runDays(
     });
   }
   const due = through < feedStart ? [] : await datesToVisit(deps, base, feedStart, through);
-  for (const date of [...due, ...(await daysBegunAfter(deps, through))]) {
+  for (const date of await loggedDaysFirst(base.adapters.store, feedId, due, through)) {
     if (stopping(deps, result)) return;
     const key = { feed_id: feedId, date, revision: 1 };
     const state = await base.adapters.store.loadSnapshot(key);

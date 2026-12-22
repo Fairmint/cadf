@@ -7,10 +7,11 @@
  * (`PollState.unresolved`): a host that fails one request at the right moment
  * must not make the reader forget a correction.
  */
+import { sha256Hex, utf8 } from "../core/bytes.js";
 import type { JsonValue } from "../core/canonical-json.js";
 import { itemDeclarationErrors } from "../validate/checks.js";
 import type { FeedLog, RecordedHead } from "../validate/log.js";
-import type { PollState } from "./poll.js";
+import type { FailingEntry, PollState } from "./poll.js";
 import { type ItemStore, type StoredItem, UNKNOWN_KEY_GRACE_MS } from "./store.js";
 import { type ArchiveVerification, type ItemVerification, problemsOf } from "./verify.js";
 
@@ -20,6 +21,9 @@ import { type ArchiveVerification, type ItemVerification, problemsOf } from "./v
  * read on an idle sync grow with what a host leaves out.
  */
 const MAX_UNRESOLVED = 24;
+
+/** Entries whose time is kept (`PollState.failing`), oldest first: a host decides how many fail. */
+const MAX_FAILING = 1000;
 
 /** The log entries a sync compared with the items it received. */
 export interface LogComparison {
@@ -33,6 +37,8 @@ export interface LogComparison {
   readonly newest: number;
   /** Earlier entries still unresolved (`PollState.unresolved`), or again (`isDoubted`), compared again. */
   readonly unresolved: ReadonlySet<number>;
+  /** Since when entries fail (`PollState.failing`), by entry. */
+  readonly failing: ReadonlyMap<number, FailingEntry>;
   /** The oldest entry this reader follows: nothing older is taken from an archive. */
   readonly floor: number;
   /** The dates of the entries whose archive is to be read: left out so far, or unresolved. */
@@ -168,7 +174,8 @@ export function compareWithLog(
   const dates = new Set([...missing].map((i) => (log.entries[i]?.as_of ?? "").slice(0, 10)));
   dates.delete("");
   const floor = Math.min(from, oldest, ...unresolved);
-  return { log, from, upTo, newest, unresolved, floor, missingDates: [...dates] };
+  const failing = new Map(state?.failing?.map((f) => [Number(f.entry), f]));
+  return { log, from, upTo, newest, unresolved, failing, floor, missingDates: [...dates] };
 }
 
 /** Where a comparison starts: 0 for a reader at the feed's start, null for a cursor never compared. */
@@ -197,10 +204,8 @@ export interface ArchivedItems {
   readonly refused: readonly string[];
   /** Per log entry read: whether every item of its snapshot was received, is held or is in `items`. */
   readonly inFull: ReadonlyMap<number, boolean>;
-}
-
-function isLongRejected(held: StoredItem | undefined): boolean {
-  return held?.status === "rejected" && Date.now() - Date.parse(held.since) > UNKNOWN_KEY_GRACE_MS;
+  /** `LogComparison.failing`, with the entries that fail since this sync. */
+  readonly failing: ReadonlyMap<number, FailingEntry>;
 }
 
 /** What a sync received, for `itemsNotReceived`. */
@@ -224,12 +229,12 @@ export interface ReceivedItems {
  * methodology could not be read, and rejected when its own bytes fail for
  * good, since no later read can change those. But a host can publish a key of its
  * own under a new id: until an item was accepted under a key, a copy
- * it signed that fails for good settles nothing, unless it was held rejected for
- * as long as an unknown key gets (`UNKNOWN_KEY_GRACE_MS`): a publisher may have
- * signed nothing else with that key. It is stored the first time, so that the
- * time counts also when no page serves it. A snapshot newer than the pages
- * is taken whole or not at all: they will serve it, or the next comparison
- * finds it.
+ * it signed that fails for good settles nothing, unless its snapshot was first read
+ * with the same items longer ago than an unknown key gets (`UNKNOWN_KEY_GRACE_MS`): a
+ * publisher may have signed nothing else with that key. The time is kept per log entry
+ * (`PollState.failing`) and not taken from the copies held: the store drops those past a
+ * limit. A snapshot newer than the pages is taken whole or not at all: they will serve it,
+ * or the next comparison finds it.
  */
 export function itemsNotReceived(
   archives: readonly ArchiveVerification[],
@@ -246,6 +251,9 @@ export function itemsNotReceived(
       `log: it has ${log.size} entries, and an earlier read listed entry ${Math.min(...cut)}, whose snapshot is still missing`,
     );
   const inFull = new Map<number, boolean>();
+  const failing = new Map(comparison.failing);
+  const isUnderNewKey = ({ checks, item }: ItemVerification) =>
+    checks.signature.status === "pass" && !received.isAccepted(item?.signature?.key_id ?? "");
   for (const a of archives)
     for (const [i, s] of (a.archive?.snapshots ?? []).entries()) {
       const at = Number(s.declaration.log_index);
@@ -253,6 +261,15 @@ export function itemsNotReceived(
       const checked = a.snapshots[i];
       if (!checked || checked.snapshotProblems.length > 0) continue;
       const compared = at <= upTo && (at >= from || unresolved.has(at));
+      let waits = false;
+      if (checked.items.some((v) => !v.ok && !v.retryable && isUnderNewKey(v))) {
+        const sha256 = sha256Hex(utf8(checked.items.map((v) => v.canonical ?? "").join("\n")));
+        const before = failing.get(at);
+        const now = new Date().toISOString();
+        const since = before?.sha256 === sha256 ? before.since : now;
+        failing.set(at, { entry: String(at), since, sha256 });
+        waits = Date.parse(now) - Date.parse(since) <= UNKNOWN_KEY_GRACE_MS;
+      }
       const found: ArchivedItem[] = [];
       let missing = false;
       for (const [k, verification] of checked.items.entries()) {
@@ -260,8 +277,7 @@ export function itemsNotReceived(
         const verifies = checks.signature.status === "pass";
         const copies = itemId === null ? [] : store.copiesOf(itemId);
         const held = copies.find((c) => c.canonical === canonical);
-        const isNewKey =
-          verifies && !received.isAccepted(item?.signature?.key_id ?? "") && !isLongRejected(held);
+        const isNewKey = waits && isUnderNewKey(verification);
         const signed = verifies && (ok || retryable || !isNewKey);
         if (itemId !== null && canonical !== null && store.hasVerified(itemId, canonical)) continue;
         const served = canonical !== null && received.copies.has(canonical);
@@ -291,8 +307,6 @@ export function itemsNotReceived(
           missing = true;
           // A pending copy (its key is not published yet) says itself why it waits.
           if (!compared || held?.status === "pending") continue;
-          // Held rejected from now on, which starts its time; its entry stays unresolved until then.
-          if (verifies && !signed && !served && !held) found.push(archived);
           const what =
             served || held
               ? "the archive holds the same copy of an item as received before, and it fails"
@@ -308,7 +322,7 @@ export function itemsNotReceived(
       if (at <= upTo || whole) for (const item of found) items.push(item);
       inFull.set(at, at <= upTo ? !missing : whole);
     }
-  return { items, refused, inFull };
+  return { items, refused, inFull, failing };
 }
 
 /**
@@ -321,8 +335,8 @@ export function itemsNotReceived(
 export function nextComparison(
   comparison: LogComparison,
   store: ItemStore,
-  inFull: ReadonlyMap<number, boolean>,
-): Required<Pick<PollState, "compared" | "unresolved">> {
+  { inFull, failing }: ArchivedItems,
+): Required<Pick<PollState, "compared" | "unresolved" | "failing">> {
   const { log, from, upTo, newest, unresolved } = comparison;
   const verified = entriesNamed(log, store.verifiedAnchors());
   const settled = (i: number) => inFull.get(i) ?? (verified.has(i) && !unresolved.has(i));
@@ -349,6 +363,12 @@ export function nextComparison(
   return {
     compared: String(next),
     unresolved: [...open].sort((a, b) => a - b).map(String),
+    // An entry the comparison stopped before keeps its time, or a long backlog would take a week per 24 entries.
+    failing: [...failing]
+      .filter(([i]) => open.has(i) || i >= next)
+      .sort(([a], [b]) => a - b)
+      .slice(0, MAX_FAILING)
+      .map(([, f]) => f),
   };
 }
 

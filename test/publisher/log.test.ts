@@ -187,10 +187,11 @@ describe("history log: root mode", () => {
     await runSnapshot(env.ctx, day(0));
     const stale = await env.store.loadLog(FEED);
     await runSnapshot(env.ctx, day(1));
-    // The first read is the check against the ledger; the append then works from the stale one.
+    // The first two reads are the checks of the earlier days and against the ledger; the append
+    // then works from the stale one.
     let reads = 0;
     env.ctx.adapters.store = storeWith(env.store, {
-      loadLog: async (f) => (reads++ === 0 ? env.store.loadLog(f) : stale),
+      loadLog: async (f) => (reads++ < 2 ? env.store.loadLog(f) : stale),
     });
     await expect(runSnapshot(env.ctx, day(2))).rejects.toBeInstanceOf(LogConflictError);
     expect(env.ledger.declarations).toHaveLength(2);

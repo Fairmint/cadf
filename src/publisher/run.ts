@@ -66,7 +66,7 @@ import {
 import {
   archiveMethodology,
   assertClockNotAhead,
-  assertEarlierDayLogged,
+  assertEarlierDaysLogged,
   assertItemsReadable,
   assertLaterDaysPublished,
   assertMethodologyReadable,
@@ -74,6 +74,7 @@ import {
   assertSeriesKept,
   assertStoreNotBehind,
   datesToFinish,
+  loggedDaysFirst,
   publicationTime,
   releasedAfterRecord,
 } from "./guards.js";
@@ -681,7 +682,8 @@ async function runKey(
         { code: "date_order" },
       );
     }
-    if (latest !== null && !before?.decide) await assertEarlierDayLogged(ctx, key, latest);
+    if (latest !== null && !before?.log && !isSnapshotComplete(before))
+      await assertEarlierDaysLogged(ctx, key, latest);
   }
   if (!before?.decide) {
     assertMethodologyReadable(ctx);
@@ -821,9 +823,9 @@ async function runKey(
  * Runs (or resumes) revision 1 of the snapshot for `date`. A late run
  * publishes the missed day: `as_of` is the day described, and the
  * declaration's record time shows when it was made. Refused once a later date
- * is decided: dates are decided oldest first. Throws `LogEntryHeldError`,
- * with nothing decided, while the day decided before it is not in the log or
- * another snapshot holds a log entry it has not anchored.
+ * is decided: dates are decided oldest first. Throws `LogEntryHeldError`, and
+ * goes no further, while an earlier day is decided with items and not in the
+ * log, or another snapshot holds a log entry it has not anchored.
  */
 export async function runSnapshot(ctx: PublisherContext, date: string): Promise<SnapshotResult> {
   return runKey(ctx, { feed_id: ctx.methodology.feed_id, date, revision: 1 }, null);
@@ -837,8 +839,10 @@ export function isSnapshotComplete(state: SnapshotState | null): boolean {
 /**
  * Runs every snapshot from `config.feedStart` through `throughDate` that is
  * not complete, oldest first (the daily job and the hourly sweep). Each date's
- * release rules read the releases before it, so dates run in order. Uses
- * `Store.incompleteDates` when the store offers it.
+ * release rules read the releases before it, so dates run in order. A day that
+ * has its log entry already is finished before the others, also one after
+ * `throughDate` (the clock was set back). Uses `Store.incompleteDates` when the
+ * store offers it.
  */
 export async function runThrough(
   ctx: PublisherContext,
@@ -851,9 +855,11 @@ export async function runThrough(
     });
   if (throughDate < start) return [];
   const { store } = ctx.adapters;
+  const { feed_id } = ctx.methodology;
   const results: SnapshotResult[] = [];
-  for (const date of await datesToFinish(store, ctx.methodology.feed_id, start, throughDate)) {
-    const key = { feed_id: ctx.methodology.feed_id, date, revision: 1 };
+  const dates = await datesToFinish(store, feed_id, start, throughDate);
+  for (const date of await loggedDaysFirst(store, feed_id, dates, throughDate)) {
+    const key = { feed_id, date, revision: 1 };
     if (isSnapshotComplete(await store.loadSnapshot(key))) continue;
     results.push(await runKey(ctx, key, null));
   }
