@@ -452,12 +452,47 @@ describe("a local clock that differs from the ledger's", () => {
     expect(error).toBeInstanceOf(ClockSkewError);
     expect(error).not.toBeInstanceOf(PublisherError);
     expect(error.message).toContain("3.0 s ahead");
-    expect(errorContext(error)).toEqual({ code: "clock_skew", step: "decide" });
-    expect(must(await env.store.loadSnapshot(key(0))).decide).toBeUndefined();
+    expect(errorContext(error)).toEqual({ code: "clock_skew", step: "compute" });
+    expect(must(await env.store.loadSnapshot(key(0))).compute).toBeUndefined();
     env.ledgerClock.advance(3_000);
     const done = await runSnapshot(env.ctx, day(0));
     expect(done.status).toBe("published");
     expect(done.warnings).toBeUndefined();
+  });
+
+  it.each([
+    ["when the ledger tells the time", 0, "compute"],
+    ["when it cannot at first", 1, "decide"],
+  ])("leaves no value of a day that is not over, %s", async (_when, silent, step) => {
+    const env = setup();
+    const real = new ManualClock(`${day(0)}T20:30:00Z`);
+    env.clock.set(`${day(1)}T00:30:00Z`);
+    let asked = 0;
+    env.ctx.adapters.ledger = ledgerWith(new MemoryLedger(real), {
+      now: async () => (asked++ < silent ? null : real.now()),
+    });
+    // Like a query on a table that grows: 20 by now, 24 once the day is over.
+    const { sources } = env.ctx.adapters;
+    const name = must(env.ctx.methodology.metrics.find((m) => m.key === ONBOARDED)).source_key;
+    const source = must(sources[name]);
+    env.ctx.adapters.sources = {
+      ...sources,
+      [name]: {
+        ...source,
+        compute: async (request) => {
+          const hours = (real.now().getTime() - Date.parse(`${day(0)}T00:00:00Z`)) / 3_600_000;
+          return {
+            ...(await source.compute(request)),
+            value: String(Math.min(24, Math.floor(hours))),
+          };
+        },
+      },
+    };
+    const error = await failure(runSnapshot(env.ctx, day(0)));
+    expect(errorContext(error)).toEqual({ code: "clock_skew", step });
+    real.set(`${day(1)}T00:30:00Z`);
+    const { state } = await runSnapshot(env.ctx, day(0));
+    expect(state.sign?.items.find((i) => i.metric === ONBOARDED)?.value).toBe("24");
   });
 
   it("is tolerated up to two seconds, and when the ledger cannot tell the time", async () => {
