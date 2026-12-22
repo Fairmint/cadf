@@ -727,6 +727,8 @@ async function runKey(
   let storeIsCurrent = false;
   if (!state.compute) {
     await run("compute", async () => {
+      // By a clock that is ahead the day may not be over yet, and the sources would give part of it.
+      await assertClockNotAhead(ctx);
       try {
         await assertStoreNotBehind(ctx, key.feed_id);
         storeIsCurrent = true;
@@ -748,8 +750,14 @@ async function runKey(
   }
   if (!state.decide) {
     await run("decide", async () => {
+      try {
+        await assertClockNotAhead(ctx);
+      } catch (error) {
+        // The ledger could not tell the time at the compute step: those values may be of a part of the day.
+        await store.discardCompute(key);
+        throw error;
+      }
       await assertNoEntryHeld(ctx, key);
-      await assertClockNotAhead(ctx);
       const output = await stepDecide(ctx, key, compute, only);
       // Before the decision is saved: a refused name leaves the day free to be computed again.
       await archiveMethodology(ctx);
