@@ -100,7 +100,8 @@ export function searchFor(
   feedId: string | null,
 ): string {
   const params = new URLSearchParams(current);
-  const feed = sourceToParam(source, draft);
+  // With a feed id and no `feed`, `sourceFromParam` opens the example.
+  const feed = sourceToParam(source, draft) ?? (feedId === null ? null : "sample");
   if (feed === null) params.delete("feed");
   else params.set("feed", feed);
   if (feedId === null) params.delete("feed_id");

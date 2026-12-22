@@ -113,6 +113,10 @@ describe("source", () => {
       "?x=1&feed=https%3A%2F%2Ffeed.example.com&feed_id=example-equity",
     );
     expect(searchFor("?feed=x&feed_id=a", SAMPLE_SOURCE, "", null)).toBe("");
+    // The sample with a feed id says so: without `feed`, that link opens the example.
+    const sample = searchFor("?feed=sample&feed_id=a", SAMPLE_SOURCE, "", "a");
+    expect(sample).toBe("?feed=sample&feed_id=a");
+    expect(sourceFromParam(new URLSearchParams(sample).get("feed"), "a").kind).toBe("sample");
     const search = searchFor("", custom, "", null);
     expect(sourceFromParam(new URLSearchParams(search).get("feed"))).toMatchObject(custom);
   });

@@ -8,6 +8,7 @@ import {
   type SigningKey,
   signingKeyIdFor,
   toBase64,
+  utf8,
 } from "../../src/core/index.js";
 import { followFeed } from "../../src/index.js";
 import { type LedgerClient, MemoryStore } from "../../src/publisher/index.js";
@@ -341,8 +342,34 @@ describe("the signing key", () => {
       { valid_until: "2026-12-32T00:00:00Z" },
     ])
       await expect(s.start({ configuredKeys: [{ ...entry, ...over }] })).rejects.toThrow(
-        /valid_from or valid_until is not an RFC 3339 UTC time/,
+        /configured key 0\.valid_(from|until) must be an RFC 3339 UTC time/,
       );
+  });
+
+  it("is refused when a key of the host's own is one no reader accepts, though it signed nothing", async () => {
+    const s = service();
+    const spare = {
+      key_id: "spare",
+      alg: "ed25519",
+      public_key: toBase64(new Uint8Array(32).fill(7)),
+      status: "retired",
+      valid_from: "2026-01-01T00:00:00Z",
+      valid_until: null,
+    } as const;
+    for (const [over, problem] of [
+      [{ public_key: "AAAA" }, /configured key 0\.public_key must be padded base64 of 32 bytes/],
+      [{ alg: "rsa" }, /configured key 0\.alg must be/],
+      [{ note: "x" }, /configured key 0 has unknown member note/],
+    ] as const)
+      await expect(
+        s.start({ configuredKeys: [{ ...spare, ...over } as SigningKey] }),
+      ).rejects.toThrow(problem);
+    const signer = {
+      ...ed25519SeedSigner("own", new Uint8Array(32)),
+      publicKey: async () => utf8("x"),
+    };
+    await expect(s.start({ signer })).rejects.toThrow(/the signer's key\.public_key must be/);
+    await s.start({ configuredKeys: [spare] });
   });
 
   it("checks an entry for the key it signs with, and that key against what is published", async () => {
