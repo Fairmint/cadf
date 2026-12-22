@@ -31,8 +31,13 @@ describe("extensions registry", () => {
   });
 
   describe.each(publishers.map((d) => d.name))("%s", (dns) => {
-    const rows = keyRows(readFileSync(join(ROOT, dns, "README.md"), "utf8"));
+    const text = readFileSync(join(ROOT, dns, "README.md"), "utf8");
+    const rows = keyRows(text);
     const keys = rows.map(([key]) => unquote(key));
+
+    it("lists only the keys in use", () => {
+      expect(text).not.toMatch(/^#+ .*retired/im);
+    });
 
     it("registers well-formed keys under its own DNS name, once each", () => {
       expect(rows.length).toBeGreaterThan(0);
