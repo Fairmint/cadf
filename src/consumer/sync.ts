@@ -39,9 +39,9 @@ import {
   type ArchivedItems,
   comparedOf,
   compareWithLog,
-  isDoubted,
   itemsNotReceived,
   type LogComparison,
+  namesEntry,
   nextComparison,
   withheldNewest,
 } from "./unserved.js";
@@ -477,7 +477,14 @@ async function checkThroughLog(
     // Compared again with a log read again. One that fails says nothing about what is missing.
     const compared: FeedLog | null = reader.log.ok ? reader.log.log : null;
     if (compared && comparison?.log !== compared)
-      comparison = compareWithLog(compared, store, verifications, options.state, poll.complete);
+      comparison = compareWithLog(
+        compared,
+        store,
+        raws,
+        verifications,
+        options.state,
+        poll.complete,
+      );
     const dates = [...new Set([...byDate.keys(), ...(comparison?.missingDates ?? [])])]
       .filter((date) => !archives.has(date))
       .sort()
@@ -654,9 +661,9 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     problems: readonly string[],
     archiveWasChecked: boolean,
   ): SyncedItem => {
-    // With no log to keep its entry unresolved, a copy in doubt waits for one.
+    // With no log to keep its entry unresolved, a copy that names one waits for a log.
     const status =
-      checked && !checked.comparison && isDoubted(verification, store)
+      checked && !checked.comparison && !verification.ok && namesEntry(raw)
         ? "pending"
         : statusOf(verification, problems, heldCopy(store, verification), now);
     const added = store.add(raw, {

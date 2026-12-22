@@ -125,6 +125,8 @@ describe("a process that stops at a file operation", () => {
     for (let stop = 0; stop < operations; stop++) {
       const w = world(new CrashFiles(new Map(), stop));
       expect(await runAll(w, (f) => f.restart(kind)), `stop ${stop}`).toBe(1);
+      // What a run went on from, or found done, is on the disk.
+      w.files = w.files.restart("power_cut");
       expect(await outcome(w), `stop ${stop}`).toEqual(expected);
     }
   });
@@ -136,7 +138,7 @@ describe("a process that stops at a file operation", () => {
     // in between, for the methodology that is there already.
     const w = world(new CrashFiles(new Map(), 10));
     expect(await runAll(w, (f) => f.restart(kind, 10))).toBeGreaterThan(10);
-    w.files = w.files.restart("killed");
+    w.files = w.files.restart("power_cut");
     expect(await outcome(w)).toEqual(expected);
   });
 

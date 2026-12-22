@@ -27,16 +27,21 @@ export class CrashFiles implements FileOps {
   /** Bytes written, so far. */
   written = 0;
 
-  constructor(files: ReadonlyMap<string, Uint8Array> = new Map(), stopAfter = Infinity) {
+  constructor(
+    files: ReadonlyMap<string, Uint8Array> = new Map(),
+    stopAfter = Infinity,
+    durable: ReadonlyMap<string, Uint8Array> = files,
+  ) {
     this.names = new Map(files);
-    this.durable = new Map(files);
+    this.durable = new Map(durable);
     this.left = stopAfter;
   }
 
   /** The disk as the next process finds it, which may stop after `stopAfter` more operations. */
   restart(kind: CrashKind, stopAfter = Infinity): CrashFiles {
     this.dead = true;
-    return new CrashFiles(kind === "killed" ? this.names : this.durable, stopAfter);
+    // What a killed process left unsynced can still be lost by a power cut after the restart.
+    return new CrashFiles(kind === "killed" ? this.names : this.durable, stopAfter, this.durable);
   }
 
   get files(): ReadonlyMap<string, Uint8Array> {
