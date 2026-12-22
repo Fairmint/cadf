@@ -66,7 +66,7 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
 - Code that compares the last line of `formatReport` with `RESULT: PASS` exactly must accept the
   text after it. `ok` and the exit code are unchanged.
 - `validateFeed` with `since: "start"` can fail a feed that passed before, when its pages leave out
-  snapshots its log lists.
+  snapshots its log lists. A correction that changes a series' unit fails too, with any `since`.
 - `cadf --help` lists the commands. The options of `validate` are in `cadf validate --help`.
 - Code that reads the first line of the text report of `cadf validate` finds the versions there;
   `cadf validate <target>` is the second line. `--json` is unchanged.
@@ -91,6 +91,8 @@ Fixed:
   `verifyArchive` and `syncFeed` throw a `RangeError`, nor does a page with very many entries.
 - A page with very many `supersessions` no longer blocks a sync for seconds. Nothing signs them, so
   `ItemStore` keeps the newest 1,000 that no verified correction confirms, where it kept every one.
+- `validateFeed` and `flowSeriesProblems` fail a correction that gives its series another unit or kind
+  than the item it replaces (S9). VERIFY S9 now states this, and `vectors/flows.json` has a case.
 
 Added:
 
