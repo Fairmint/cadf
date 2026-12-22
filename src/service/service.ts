@@ -61,7 +61,7 @@ import { FileFreezeStore } from "./file-freezes.js";
 import { nodeFiles } from "./files.js";
 import { nodeListener, setTimeouts } from "./listener.js";
 import { earlierMethodologies, saveMethodology } from "./methodologies.js";
-import { claimRequests, type RequestTargets } from "./requests.js";
+import { claimRequests, type RequestTargets, requestDir } from "./requests.js";
 import { assertKeysKnown, readRetiredKeys, saveKey } from "./signing-keys.js";
 import { type LoadedSources, loadSources, sourceProblems } from "./sources-module.js";
 import { checkProfiles, logTimes, profilesWith, warnUnknownFreezes } from "./start-checks.js";
@@ -177,6 +177,8 @@ async function fileState(
     ? null
     : new FileCorrectionQueue(files.corrections, methodology, now);
   const freezes = options.freezes ? null : new FileFreezeStore(files.freezes, now);
+  // Made here, so that the service can remove what another user files into it.
+  nodeFiles.makeDir(requestDir(stateDir));
   const hash = await saveMethodology(nodeFiles, stateDir, methodology);
   return {
     storage: options.storage ?? fileStorage(stateDir, methodology.feed_id),
@@ -417,10 +419,16 @@ async function startWith(
 
   const takeRequests = async (): Promise<void> => {
     if (!state.requests) return;
-    const { taken, refused } = await claimRequests(config.stateDir, state.requests);
-    for (const request of taken) log.info("cadf operator request taken up", { ...request });
-    // Why is in the refused file, for `cadf requests`: it can quote what a person wrote.
-    for (const { id } of refused) log.warn("cadf operator request refused", { id });
+    try {
+      const { taken, refused } = await claimRequests(config.stateDir, state.requests);
+      for (const request of taken) log.info("cadf operator request taken up", { ...request });
+      // Why is in the refused file, for `cadf requests`: it can quote what a person wrote.
+      for (const { id } of refused) log.warn("cadf operator request refused", { id });
+    } catch (error) {
+      // A request that cannot be read must not stop the day from being published.
+      const fields = errorLogFields(error, { errorDetail });
+      log.error("cadf operator requests could not be taken up", { ...fields });
+    }
   };
   const runOnce = async (now: Date): Promise<JobResult | null> => {
     const unwatch = watchRun(log);

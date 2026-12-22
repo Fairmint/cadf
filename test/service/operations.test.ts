@@ -1,5 +1,5 @@
 /** The running service: operator requests, injected parts, its status, its log and how it stops. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { followFeed } from "../../src/index.js";
@@ -148,6 +148,16 @@ describe("operator requests", () => {
       data: { id },
     });
   });
+});
+
+it("publishes although a request cannot be read", async () => {
+  const s = service();
+  const running = await s.start();
+  mkdirSync(join(s.config.stateDir, "requests", "a.json"));
+  expect((await running.sweep())?.snapshots).toHaveLength(3);
+  expect(s.log.lines).toContainEqual(
+    expect.objectContaining({ message: "cadf operator requests could not be taken up" }),
+  );
 });
 
 describe("injected parts", () => {

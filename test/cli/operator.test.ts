@@ -1,0 +1,175 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { operatorCommands } from "../../src/cli/operator.js";
+import { MemoryCorrectionQueue, MemoryFreezeStore } from "../../src/runtime/index.js";
+import { waitingRequests } from "../../src/service/requests.js";
+import { type TestService, testService } from "../helpers/service.js";
+import { smallMethodology } from "../helpers/small-feed.js";
+
+const services: TestService[] = [];
+afterEach(async () => {
+  for (const s of services.splice(0)) await s.stop();
+});
+/** A service that published its three days. */
+async function published() {
+  const s = testService();
+  services.push(s);
+  const running = await s.start();
+  await running.sweep();
+  return { s, running, dir: s.config.stateDir };
+}
+
+async function cadf(name: string, argv: string[], env: Record<string, string> = {}) {
+  const command = operatorCommands.find((c) => c.name === name);
+  let stdout = "";
+  let stderr = "";
+  const code = await command?.run(argv, env, {
+    stdout: (t) => {
+      stdout += t;
+    },
+    stderr: (t) => {
+      stderr += t;
+    },
+  });
+  return { code, stdout, stderr };
+}
+
+const PREMIUM = "example-warehouse/stock:grade=premium";
+const person = ["--reason", "late scanner upload", "--author", "ops@example.com"];
+
+it("every command says in its help what it takes and what its exit codes mean", () => {
+  expect(operatorCommands.map((c) => c.name)).toEqual([
+    "correct",
+    "freeze",
+    "unfreeze",
+    "requests",
+  ]);
+  for (const c of operatorCommands) {
+    expect(c.help).toMatch(new RegExp(`^usage: cadf ${c.name} `));
+    expect(c.help).toContain("--state-dir <dir>");
+    expect(c.help).toContain("Exit codes:");
+  }
+});
+
+describe("cadf correct", () => {
+  it("files a request that the next sweep publishes, and refuses another meanwhile", async () => {
+    const { running, dir } = await published();
+    const argv = ["2026-12-02", "--series", PREMIUM, ...person, "--state-dir", dir];
+    const filed = await cadf("correct", argv);
+    expect(filed).toMatchObject({ code: 0, stderr: "" });
+    expect(filed.stdout).toMatch(/^filed \S+; the service takes it up at its next sweep/);
+    expect(await cadf("correct", argv)).toMatchObject({
+      code: 1,
+      stderr: expect.stringMatching(/^refused: request \S+ for 2026-12-02 still waits/),
+    });
+    expect((await running.sweep())?.correction).toMatchObject({ status: "done" });
+    const shown = await cadf("requests", [], { CADF_STATE_DIR: dir });
+    expect(shown.stdout).toMatch(
+      /Corrections\n {2}\S+ {2}2026-12-02 \S+ {2}done, revision 2 {2}\(ops@example.com: late scanner upload\)/,
+    );
+  });
+
+  it.each([
+    ["2026-12-09", PREMIUM, "there is no published snapshot of 2026-12-09"],
+    ["2026-12-02", "example.com/none", "unknown series example.com/none"],
+    ["12-02", PREMIUM, "date must be YYYY-MM-DD"],
+  ])("refuses %s %s", async (date, series, why) => {
+    const { dir } = await published();
+    const refused = await cadf("correct", [
+      date,
+      "--series",
+      series,
+      ...person,
+      "--state-dir",
+      dir,
+    ]);
+    expect(refused).toMatchObject({ code: 1, stdout: "" });
+    expect(refused.stderr).toContain(why);
+    expect(waitingRequests(dir)).toEqual([]);
+  });
+
+  it("needs a date, a series, a reason, an author and a service's directory", async () => {
+    const { dir } = await published();
+    const all = ["2026-12-02", "--series", PREMIUM, ...person, "--state-dir", dir];
+    for (const without of ["2026-12-02", "--series", "--reason", "--author"]) {
+      const at = all.indexOf(without);
+      const argv = all.filter((_, n) => n !== at && (without === "2026-12-02" || n !== at + 1));
+      expect((await cadf("correct", argv)).code, without).toBe(2);
+    }
+    expect(
+      (
+        await cadf(
+          "correct",
+          all.map((a) => (a === "late scanner upload" ? " " : a)),
+        )
+      ).code,
+    ).toBe(2);
+    const empty = mkdtempSync(join(tmpdir(), "cadf-empty-"));
+    const nowhere = await cadf("correct", [...all.slice(0, -1), empty]);
+    expect(nowhere.code).toBe(2);
+    expect(nowhere.stderr).toContain("service.json does not exist");
+    expect(nowhere.stderr).toContain("Run cadf correct --help");
+  });
+});
+
+describe("cadf freeze and cadf unfreeze", () => {
+  it("hold and release a series through the running service", async () => {
+    const { running, dir } = await published();
+    const env = { CADF_STATE_DIR: dir };
+    expect(await cadf("unfreeze", [PREMIUM, ...person], env)).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining(`no operator freeze holds series ${PREMIUM}`),
+    });
+    expect((await cadf("freeze", [PREMIUM, ...person], env)).code).toBe(0);
+    expect((await cadf("requests", [], env)).stdout).toContain(`freeze ${PREMIUM}`);
+    await running.sweep();
+    const held = (await cadf("requests", [], env)).stdout;
+    expect(held).toMatch(/Operator freezes in force\n {2}series example-warehouse\/stock/);
+    expect(held).toMatch(/Series held\n {2}example-warehouse\/stock:grade=premium/);
+    expect((await cadf("unfreeze", [PREMIUM, ...person], env)).code).toBe(0);
+    await running.sweep();
+    const listing = JSON.parse((await cadf("requests", ["--json"], env)).stdout);
+    expect(listing.freezes.in_force).toEqual([]);
+    expect(listing.freezes.history).toHaveLength(2);
+    expect(listing.freezes.history[0]).toMatchObject({
+      frozen: true,
+      changed_by: "ops@example.com",
+    });
+  });
+
+  it("refuse a target the methodology does not have, and two targets", async () => {
+    const { dir } = await published();
+    const env = { CADF_STATE_DIR: dir };
+    expect((await cadf("freeze", ["--tag", "none", ...person], env)).code).toBe(1);
+    expect((await cadf("freeze", [PREMIUM, "--tag", "none", ...person], env)).code).toBe(2);
+    expect((await cadf("freeze", person, env)).code).toBe(2);
+    expect(waitingRequests(dir)).toEqual([]);
+  });
+});
+
+it("refuses what a service's host keeps itself", async () => {
+  const s = testService();
+  services.push(s);
+  await s.start({
+    corrections: new MemoryCorrectionQueue(smallMethodology()),
+    freezes: new MemoryFreezeStore(),
+  });
+  const env = { CADF_STATE_DIR: s.config.stateDir };
+  const correct = await cadf("correct", ["2026-12-02", "--series", PREMIUM, ...person], env);
+  expect(correct).toMatchObject({ code: 1, stderr: expect.stringContaining("host keeps") });
+  const freeze = await cadf("freeze", [PREMIUM, ...person], env);
+  expect(freeze).toMatchObject({ code: 1, stderr: expect.stringContaining("host keeps") });
+});
+
+it("cadf requests shows what was not taken up, and why", async () => {
+  const { s, running, dir } = await published();
+  writeFileSync(join(dir, "requests", "by-hand.json"), "{}");
+  await running.sweep();
+  const { code, stdout } = await cadf("requests", ["--state-dir", dir]);
+  expect(code).toBe(0);
+  expect(stdout).toContain("by-hand  not a request\n    refused: the request has no feedId");
+  expect(stdout).toContain("Waiting for the next sweep: none");
+  expect(s.log.lines.some((l) => l.message === "cadf operator request refused")).toBe(true);
+});

@@ -1,0 +1,159 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkCommand, compareMethodologies } from "../../src/cli/check.js";
+import { parseMethodology } from "../../src/publisher/index.js";
+import { EXAMPLE } from "../helpers/service.js";
+
+const dir = mkdtempSync(join(tmpdir(), "cadf-check-"));
+const METHODOLOGY = join(EXAMPLE, "methodology.json");
+const PROFILE = ["--profile", join(EXAMPLE, "profile.json")];
+
+type Json = any;
+function edited(edit: (m: Json) => void): Json {
+  const m = JSON.parse(readFileSync(METHODOLOGY, "utf8"));
+  edit(m);
+  return m;
+}
+function fileOf(name: string, content: unknown): string {
+  const file = join(dir, name);
+  writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
+  return file;
+}
+
+async function check(...argv: string[]) {
+  let stdout = "";
+  let stderr = "";
+  const code = await checkCommand.run(
+    argv,
+    {},
+    {
+      stdout: (t) => {
+        stdout += t;
+      },
+      stderr: (t) => {
+        stderr += t;
+      },
+    },
+  );
+  return { code, stdout, stderr };
+}
+
+describe("cadf check", () => {
+  it("passes the example with its profile, its sources and itself as the previous version", async () => {
+    const all = [METHODOLOGY, ...PROFILE, "--sources", join(EXAMPLE, "sources.mjs")];
+    const { code, stdout } = await check(...all, "--previous", METHODOLOGY);
+    expect(stdout).toMatch(/methodology coffee-0\.1 of feed coffee, sha256 [0-9a-f]{64}\n/);
+    expect(stdout).toContain("  example-warehouse/stock:grade=premium\n");
+    expect(stdout.endsWith("RESULT: OK\n")).toBe(true);
+    expect(code).toBe(0);
+  });
+
+  it("warns, and passes, when the profile is not given", async () => {
+    const { code, stdout } = await check(METHODOLOGY);
+    expect(stdout).toMatch(/warning: .*example-warehouse\/0\.1 is not known/);
+    expect(code).toBe(0);
+  });
+
+  it("exits 1 with every problem of the file, its profile and its sources", async () => {
+    const file = fileOf(
+      "bad-unit.json",
+      edited((m) => {
+        m.metrics[0].unit = "count";
+        m.metrics[2].source_key = "none";
+      }),
+    );
+    const sources = join(EXAMPLE, "sources.mjs");
+    const { code, stdout } = await check(file, ...PROFILE, "--sources", sources, "--json");
+    const report = JSON.parse(stdout);
+    expect(code).toBe(1);
+    expect(report.ok).toBe(false);
+    expect(report.errors).toEqual([
+      expect.stringContaining("unit count is not the profile's tonnes"),
+      expect.stringContaining("no source for source_key none"),
+    ]);
+    const schema = await check(
+      fileOf(
+        "no-name.json",
+        edited((m) => delete m.name),
+      ),
+    );
+    expect(schema).toMatchObject({ code: 1, stdout: expect.stringContaining("name") });
+    const text = await check(fileOf("not.json", "{"));
+    expect(text).toMatchObject({ code: 1, stdout: expect.stringContaining("not strict JSON") });
+  });
+
+  it("reports a sources module that does not load", async () => {
+    const module = fileOf("broken.mjs", 'throw new Error("no database");\n');
+    const { code, stdout } = await check(METHODOLOGY, "--sources", module);
+    expect(code).toBe(1);
+    expect(stdout).toContain("error: the sources module does not load: no database");
+  });
+
+  it("exits 2 when it cannot check", async () => {
+    expect((await check()).code).toBe(2);
+    expect((await check(METHODOLOGY, "extra")).code).toBe(2);
+    expect((await check(METHODOLOGY, "--compute")).code).toBe(2);
+    const missing = await check(join(dir, "missing.json"));
+    expect(missing).toMatchObject({ code: 2, stdout: "" });
+    expect(missing.stderr).toContain("missing.json could not be read");
+    expect((await check(METHODOLOGY, "--previous", join(dir, "missing.json"))).code).toBe(2);
+    expect((await check(METHODOLOGY, "--profile", METHODOLOGY)).code).toBe(2);
+  });
+});
+
+describe("--previous", () => {
+  const TODAY = "2026-12-10";
+  const compare = (edit: (m: Json) => void, before: (m: Json) => void = () => {}) =>
+    compareMethodologies(
+      parseMethodology(JSON.stringify(edited(before))),
+      parseMethodology(JSON.stringify(edited(edit))),
+      TODAY,
+    );
+  const next = (m: Json) => {
+    m.name = "coffee-0.2";
+  };
+
+  it("needs a new name for new content", () => {
+    expect(compare((m) => (m.description = "Other.")).errors).toEqual([
+      expect.stringContaining("the name coffee-0.1 did not"),
+    ]);
+    expect(compare(next)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("keeps the kind and the unit of a series", () => {
+    const { errors } = compare((m) => {
+      next(m);
+      m.metrics[0].unit = "kilograms";
+      m.metrics[2].kind = "point";
+      delete m.metrics[2].series_start;
+    });
+    expect(errors).toEqual([
+      expect.stringMatching(/^example-warehouse\/stock:grade=standard: unit changed from tonnes/),
+      expect.stringMatching(/^example-warehouse\/shipped: kind changed from flow to point/),
+    ]);
+  });
+
+  it("keeps the series_start of a flow that may have been released", () => {
+    const move = (m: Json) => {
+      next(m);
+      m.metrics[2].series_start = "2026-12-05";
+    };
+    expect(compare(move).errors).toEqual([expect.stringContaining("keeps its series_start")]);
+    const unreleased = compare(move, (m) => {
+      m.metrics[2].series_start = TODAY;
+    });
+    expect(unreleased.errors).toEqual([]);
+    expect(unreleased.warnings).toEqual([expect.stringContaining("never released")]);
+  });
+
+  it("warns of a series that ends, and refuses another feed", () => {
+    const { warnings } = compare((m) => {
+      next(m);
+      m.metrics.pop();
+    });
+    expect(warnings).toEqual(["example-warehouse/shipped is no longer published"]);
+    expect(compare((m) => (m.feed_id = "tea")).errors).toHaveLength(1);
+  });
+});

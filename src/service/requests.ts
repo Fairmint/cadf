@@ -49,7 +49,7 @@ export type RefusedRequest = (
   | { kind?: undefined }
 ) & { id: string; error: string };
 
-function requestDir(stateDir: string): string {
+export function requestDir(stateDir: string): string {
   return join(stateDir, "requests");
 }
 
