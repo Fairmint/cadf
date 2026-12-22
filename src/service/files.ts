@@ -3,13 +3,14 @@
  * write that returned is on the disk, not in a cache a power cut empties.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { makeDirectory, syncDirectory } from "../internal/sync-dir.js";
 
 /** The file operations the adapters use; tests replace them to crash between two. */
 export interface FileOps {
-  /** Creates `dir` and its parents when they are missing. */
+  /** Creates `dir` and its parents when they are missing, and waits until their names are on the disk. */
   makeDir(dir: string): void;
   /** File names in `dir`; none when it does not exist. */
   list(dir: string): string[];
@@ -38,7 +39,7 @@ export function errnoOf(e: unknown): string | null {
 }
 
 export const nodeFiles: FileOps = {
-  makeDir: (dir) => void mkdirSync(dir, { recursive: true }),
+  makeDir: (dir) => makeDirectory(dir),
   list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
   read(file) {
     try {
@@ -59,19 +60,7 @@ export const nodeFiles: FileOps = {
   },
   rename,
   remove: unlink,
-  async syncDir(dir) {
-    // Windows cannot open a directory, and some file systems cannot sync one: they order it themselves.
-    try {
-      const handle = await open(dir, "r");
-      try {
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-    } catch (e) {
-      if (!hasCode(e, "EISDIR", "EPERM", "EACCES", "EINVAL", "ENOTSUP")) throw e;
-    }
-  },
+  syncDir: async (dir) => syncDirectory(dir),
 };
 
 const TMP_SUFFIX = ".tmp";

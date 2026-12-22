@@ -2,7 +2,13 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { mlDsa65SeedSigner, type SigningKey, signingKeyIdFor } from "../../src/core/index.js";
+import {
+  ed25519SeedSigner,
+  mlDsa65SeedSigner,
+  type SigningKey,
+  signingKeyIdFor,
+  toBase64,
+} from "../../src/core/index.js";
 import { followFeed } from "../../src/index.js";
 import type { LedgerClient } from "../../src/publisher/index.js";
 import type { ServiceConfig } from "../../src/service/config.js";
@@ -146,7 +152,6 @@ describe("the signing key", () => {
   it("is refused while a snapshot is anchored and unsigned under the old key", async () => {
     const s = service();
     const seed = new Uint8Array(32).fill(1);
-    const { ed25519SeedSigner } = await import("../../src/core/index.js");
     const key = await ed25519SeedSigner("", seed).publicKey();
     const inner = ed25519SeedSigner(signingKeyIdFor("coffee", key), seed);
     const signer = { ...inner, sign: () => Promise.reject(new Error("the KMS is down")) };
@@ -179,6 +184,50 @@ describe("the signing key", () => {
     await s.stop();
     s.config.signingSeed = new Uint8Array(32).fill(1);
     await expect(s.start({ configuredKeys: [entry] })).rejects.toThrow(/listed as retired/);
+  });
+
+  it("is refused when a listed key is not the one that signed, or is listed twice", async () => {
+    const s = service();
+    await (await s.start()).sweep();
+    await s.stop();
+    s.config.signingSeed = new Uint8Array(32).fill(2);
+    const [entry] = retiredIn(await refusal(s));
+    if (!entry) throw new Error("no entry printed");
+    const other = toBase64(await ed25519SeedSigner("", new Uint8Array(32).fill(3)).publicKey());
+    await expect(s.start({ configuredKeys: [{ ...entry, public_key: other }] })).rejects.toThrow(
+      /is not the one published items were signed with/,
+    );
+    s.config.retiredKeysFile = join(s.dir, "retired.json");
+    writeFileSync(s.config.retiredKeysFile, JSON.stringify([entry]));
+    await expect(s.start({ configuredKeys: [entry] })).rejects.toThrow(/is listed twice/);
+    await s.start();
+  });
+
+  it("checks an entry for the key it signs with, and that key against what is published", async () => {
+    const s = service();
+    const seed = new Uint8Array(32).fill(1);
+    const publicKey = await ed25519SeedSigner("", seed).publicKey();
+    const signer = ed25519SeedSigner("coffee-key", seed);
+    const entry: SigningKey = {
+      key_id: "coffee-key",
+      alg: "ed25519",
+      public_key: toBase64(publicKey),
+      status: "active",
+      valid_from: "2026-01-01T00:00:00Z",
+      valid_until: null,
+    };
+    const start = (over: Partial<SigningKey>) =>
+      s.start({ signer, configuredKeys: [{ ...entry, ...over }] });
+    const another = ed25519SeedSigner("coffee-key", new Uint8Array(32).fill(2));
+    const public_key = toBase64(await another.publicKey());
+    await expect(start({ public_key })).rejects.toThrow(/with another public_key or alg/);
+    await expect(start({ valid_until: "2027-01-01T00:00:00Z" })).rejects.toThrow(/set it to null/);
+    await (await start({})).sweep();
+    await s.stop();
+    await expect(start({ valid_from: "2026-12-10T00:00:00Z" })).rejects.toThrow(
+      /when it first signed/,
+    );
+    await expect(s.start({ signer: another })).rejects.toThrow(/is the id of another key/);
   });
 
   it("takes a signer of the host's, and then needs no seed", async () => {

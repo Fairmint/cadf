@@ -1,4 +1,5 @@
 import { open, readFile, stat, truncate } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
   ITEM_CSV_COLUMNS,
   type ItemSink,
@@ -8,6 +9,7 @@ import {
 } from "../consumer/sink.js";
 import { parseStrictJson } from "../core/canonical-json.js";
 import type { CadfItem } from "../core/types.js";
+import { syncDirectory } from "../internal/sync-dir.js";
 import { parseDocument } from "../validate/schemas.js";
 
 /** A CSV text as records, and the offset just past the last record that ends in a line break. */
@@ -60,12 +62,16 @@ async function dropTornTail(path: string, text: string, end: number): Promise<vo
 /** Appends `text` and waits until it is on the disk, so a state saved next never claims lost rows. */
 async function appendDurably(path: string, text: string): Promise<void> {
   const file = await open(path, "a");
+  let created: boolean;
   try {
+    created = (await file.stat()).size === 0;
     await file.appendFile(text);
     await file.sync();
   } finally {
     await file.close();
   }
+  // The name of a new file is in its directory, which is written on its own.
+  if (created) syncDirectory(dirname(path));
 }
 
 /**

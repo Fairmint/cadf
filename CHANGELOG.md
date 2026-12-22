@@ -152,7 +152,7 @@ Changed:
   validate`; it was a failed check (exit 1).
 - An option with an empty value (`--feed ""`, an unset variable) is a usage error.
 - `cadf validate --state` refuses the state file of `cadf export`, which it would have overwritten.
-- `csvFileSink` and `jsonlFileSink` wait until the rows are on the disk, and refuse a path that is
+- `csvFileSink` and `jsonlFileSink` wait until the rows, and the name of a new file, are on the disk, and refuse a path that is
   not a regular file.
 
 ### Publisher library
@@ -273,7 +273,8 @@ Changed:
 - `FileStore` keeps one file per snapshot and a small index, synced to the disk, in place of one
   `store.json` rewritten at every step. It refuses a write when another process changed the files.
 - `cadf serve` checks more at its start and refuses to serve: a methodology that breaks its profile,
-  a name already published with other content, a signing key that published items still need.
+  a name already published with other content, a signing key that published items still need, and a
+  listed key that is not the one that signed them, is listed twice or contradicts the signer.
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
 - On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources
