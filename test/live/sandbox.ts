@@ -1,5 +1,5 @@
 /**
- * What the live tests need of a local Canton ledger: `scripts/test-ledger.sh`
+ * What the live tests need of a local Canton ledger: `scripts/test-ledger.ts`
  * starts a sandbox and names its Ledger JSON API in `CADF_TEST_LEDGER_URL`.
  * Without that variable the live tests are skipped.
  */

@@ -269,6 +269,10 @@ describe("disclosure declaration fetcher", () => {
         "INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED(8,2cfb429b): Interpretation error: failed to authenticate contract",
       ],
       [
+        "INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED",
+        "INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED(8,9f0c11aa): Interpretation error: Error: Translation of contract failed",
+      ],
+      [
         "INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED",
         "INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED(8,f88798ef): Interpretation error: Validation fails when trying to upgrade the contract",
       ],
@@ -303,6 +307,19 @@ describe("disclosure declaration fetcher", () => {
     expect(ledger.seen.map((s) => s.body.commands.disclosedContracts?.[0]?.synchronizerId)).toEqual(
       [SYNCHRONIZER, ""],
     );
+  });
+
+  it("retries the same way when its participant is not on the served synchronizer", async () => {
+    const { ledger, ctx } = setup();
+    const moved = `example-synchronizer-2::1220${"ab".repeat(32)}`;
+    must(ledger.contracts.get(CID)).synchronizerId = moved;
+    ledger.unconnected = SYNCHRONIZER;
+    const lookup = await fetcher(ledger).fetchDeclaration(CID, ctx);
+    expect(lookup).toMatchObject({
+      status: "active",
+      warnings: [expect.stringMatching(/INVALID_PRESCRIBED_SYNCHRONIZER_ID.*passed without it/)],
+    });
+    expect(ledger.seen).toHaveLength(2);
   });
 
   it("still reports an archived declaration as rejected after the retry without the synchronizer", async () => {

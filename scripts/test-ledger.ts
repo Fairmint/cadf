@@ -59,6 +59,7 @@ async function untilReady(sandbox: ChildProcess, ready: string): Promise<void> {
     ended = true;
   });
   for (const limit = Date.now() + START_LIMIT_MS; !existsSync(ready); ) {
+    if (interrupted) throw new Error("interrupted");
     if (ended || sandbox.exitCode !== null) throw new Error("the sandbox did not start");
     if (Date.now() > limit) throw new Error("the sandbox did not get ready");
     await new Promise((done) => setTimeout(done, 500));
@@ -66,7 +67,10 @@ async function untilReady(sandbox: ChildProcess, ready: string): Promise<void> {
 }
 
 // Ctrl-C ends vitest; the sandbox is stopped below, so this process must outlive it.
-process.once("SIGINT", () => {});
+let interrupted = false;
+process.on("SIGINT", () => {
+  interrupted = true;
+});
 const dir = mkdtempSync(join(tmpdir(), "cadf-sandbox-"));
 let sandbox: ChildProcess | null = null;
 try {

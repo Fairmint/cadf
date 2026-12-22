@@ -676,15 +676,18 @@ Then:
    `DISCLOSED_CONTRACT_AUTHENTICATION_FAILED`,
    `CONTRACT_AUTHENTICATION_FAILED`, `INVALID_DISCLOSED_CONTRACT`,
    `INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED`,
+   `INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED`,
    `INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED`, `DAML_FAILURE`, or
    `INVALID_ARGUMENT` with a `cause` that starts with `The submitted request
    has invalid arguments: Mismatch between DisclosedContract.` or `... Unable
    to decode disclosed contract event payload` (the blob or template id is not
-   the contract's; Canton 3.4 answers with these last four), or
+   the contract's; Canton 3.4 answers with these last five), or
    `DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH` (the contract is not on
    the served synchronizer). When a `synchronizerId` was served, first check
    once more with `""` in its place: the declaration may have been reassigned since its
-   create. If that passes, it is a success (step 1) with a warning that the
+   create. Do so too for `INVALID_PRESCRIBED_SYNCHRONIZER_ID` for another reason than
+   that of outcome 3: a participant that is not connected to the served synchronizer
+   answers with it. If that passes, it is a success (step 1) with a warning that the
    served synchronizer is stale. Otherwise each is a failure to report: the
    declaration is archived, unknown, or served wrongly. The check cannot
    tell which. For the head, fetch the log document again first: a new head
@@ -712,9 +715,8 @@ Then:
    not checked, not as a failure, and use route A if you can.
 4. **Any other refusal** says nothing about the declaration and is the
    checker's to fix: authentication, the check package not uploaded on the
-   checker's participant, `INVALID_PRESCRIBED_SYNCHRONIZER_ID` or
-   `NO_SYNCHRONIZER_FOR_SUBMISSION` for another reason (no shared
-   synchronizer), a bad request. Report the lookup as failed, fix the
+   checker's participant, `NO_SYNCHRONIZER_FOR_SUBMISSION` for another
+   reason (no shared synchronizer), a bad request. Report the lookup as failed, fix the
    setup and check again.
 
 Classify a refusal by its error code: the `code` member of the JSON API

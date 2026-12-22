@@ -15,6 +15,8 @@ export default defineConfig({
     environment: "node",
     // Some tests replay a feed at every point it can stop at: seconds alone, longer on a busy machine.
     testTimeout: 30_000,
+    // The live tests share one ledger, and its limits.
+    fileParallelism: !process.env.CADF_TEST_LEDGER_URL,
     include: ["test/**/*.test.ts"],
     exclude: ["dist/**", "daml/**", "node_modules/**"],
   },

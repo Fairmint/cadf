@@ -1,5 +1,5 @@
 /**
- * The package against a real Canton ledger (`scripts/test-ledger.sh`): `cadf
+ * The package against a real Canton ledger (`scripts/test-ledger.ts`): `cadf
  * serve` publishes several days, through a lost reply, a correction and an
  * observer change, and `cadf validate` and `cadf export` confirm the feed on
  * the ledger, as the publisher, as an observer and by disclosure.

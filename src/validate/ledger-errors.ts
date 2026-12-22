@@ -15,7 +15,7 @@ import { isRecord } from "../internal/util.js";
  * `INVALID_DISCLOSED_CONTRACT`), or a served synchronizer id the contract is
  * not on (`DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH`). A 3.4 participant
  * answers for an altered blob with what running the check on it gives instead:
- * the two `INTERPRETATION_UPGRADE_ERROR_*`, or `DAML_FAILURE` for fields the
+ * the three `INTERPRETATION_UPGRADE_ERROR_*`, or `DAML_FAILURE` for fields the
  * template refuses (the check itself has nothing that fails). A package the
  * participants have not vetted means the declaration cannot be checked this
  * way (`isUnvetted`). Any other refusal (authentication, no shared
@@ -33,6 +33,7 @@ const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "INVALID_DISCLOSED_CONTRACT",
   "DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH",
   "INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED",
+  "INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED",
   "INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED",
   "DAML_FAILURE",
 ]);
@@ -91,8 +92,7 @@ function ledgerErrorCause(text: string): string | null {
 }
 
 /** Whether a refusal is about the contract or what the feed serves for it (`CONTRACT_REFUSAL_CODES`). */
-export function isContractRefusal(code: string | null, text: string): boolean {
-  if (code === null) return false;
+export function isContractRefusal(code: string, text: string): boolean {
   if (CONTRACT_REFUSAL_CODES.has(code)) return true;
   return code === "INVALID_ARGUMENT" && BLOB_REFUSAL.test(ledgerErrorCause(text) ?? "");
 }

@@ -1,7 +1,8 @@
-/** `CantonDeclarationLedger` over `jsonApiLedger`, on a real Canton ledger (`scripts/test-ledger.sh`). */
+/** `CantonDeclarationLedger` over `jsonApiLedger`, on a real Canton ledger (`scripts/test-ledger.ts`). */
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   CantonDeclarationLedger,
+  type DeclarationCommand,
   type DeclarationLedgerApi,
   jsonApiLedger,
 } from "../../src/canton/index.js";
@@ -158,6 +159,9 @@ describe.skipIf(!LEDGER_URL)("the declarations of a publisher", { timeout: 60_00
     expect(await statuses(contract_id)).toEqual(["active", "active"]);
     const bare = { template_id: undefined, synchronizer_id: undefined } as never;
     expect(await statuses(contract_id, bare)).toEqual(["active", "active"]);
+    // A synchronizer this participant is not on, as after a reassignment.
+    const elsewhere = { synchronizer_id: `elsewhere::1220${hash("f")}` };
+    expect(await statuses(contract_id, elsewhere)).toEqual(["active", "active"]);
     const other = await ledger.createDeclaration(declaration({ feed_id: "other" }), "other");
     expect(await statuses(other.contract_id, { created_event_blob: blob })).toEqual([
       "active",
@@ -183,17 +187,29 @@ describe.skipIf(!LEDGER_URL)("the declarations of a publisher", { timeout: 60_00
         createArguments: createArguments(publisher, declaration({ feed_id: `feed-${i}` })),
       },
     }));
-    await api.submitAndWaitForTransaction({
-      commands: many,
-      commandId: "many",
-      submissionId: "many",
-      actAs: [publisher],
-      packageIdSelectionPreference: [CADF_DECLARATION_PACKAGE_ID],
-      transactionFormat: undefined as never,
-    });
+    const submit = (commandId: string, commands: DeclarationCommand[]) =>
+      api.submitAndWaitForTransaction({
+        commands,
+        commandId,
+        submissionId: commandId,
+        actAs: [publisher],
+        packageIdSelectionPreference: [CADF_DECLARATION_PACKAGE_ID],
+        transactionFormat: undefined as never,
+      });
+    const created = (await submit("many", many)) as {
+      transaction: { events: { CreatedEvent: { contractId: string } }[] };
+    };
     await expect(ledger.activeDeclarations("feed-1")).rejects.toMatchObject({
       code: "ledger_unavailable",
       status: 413,
     });
+    // Left active, they would fail every reader of all parties (`CADF_LEDGER_READ_AS=*`) too.
+    const archive = { choice: "Archive", choiceArgument: {} } as const;
+    const templateId = CADF_DECLARATION_TEMPLATE_ID;
+    const gone = created.transaction.events.map(({ CreatedEvent: { contractId } }) => ({
+      ExerciseCommand: { templateId, contractId, ...archive },
+    }));
+    await submit("none", gone);
+    expect(await ledger.activeDeclarations("feed-1")).toEqual([]);
   });
 });

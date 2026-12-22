@@ -123,7 +123,11 @@ async function submitCheck(
   // The body may describe the request; it never holds the token. Only its code classifies it.
   const code = ledgerErrorCode(text);
   if (isUnvetted(code, text)) return { kind: "unvetted", code: code ?? UNVETTED_CODE };
-  if (code !== null && isContractRefusal(code, text)) return { kind: "refused", code };
+  // Routing refuses a synchronizer the participant is not connected to before it looks at the
+  // contract, which may have been reassigned to one it is on: the caller checks again without it.
+  const misrouted = c.synchronizerId !== null && code === "INVALID_PRESCRIBED_SYNCHRONIZER_ID";
+  if (code !== null && (misrouted || isContractRefusal(code, text)))
+    return { kind: "refused", code };
   throw new LedgerError(
     `ledger JSON API returned HTTP ${res.status}${code ? ` (${code})` : ""} for the disclosure check`,
   );

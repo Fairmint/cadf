@@ -34,7 +34,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - VERIFY route A says that a `previous` declaration still active is a failure also for a reader that cannot
   list the active declarations.
 - VERIFY route B says that the disclosed contract always names a `synchronizerId`, empty when the feed serves
-  none, and lists the codes with which Canton 3.4 refuses a wrong blob. Both were found on a real ledger.
+  none, lists the codes with which Canton 3.4 refuses a wrong blob, and says that a participant that is not on
+  the served synchronizer checks once more without it. All were found on a real ledger.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
   not collide, and how to publish about many assets.
 - New vectors: `points.json` (series that break or respect P1 to P6), `rules.json` (what a rule
@@ -59,12 +60,14 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   about a second.
 - **`cadf serve` can anchor on an open local ledger.** A ledger with no authentication refuses a command
   that names no user: `CADF_LEDGER_USER_ID`, which `cadf validate --disclosure` already read, now sets it
-  for `cadf serve` too, and `jsonApiLedger` takes `userId`.
+  for `cadf serve` too, and `jsonApiLedger` takes `userId`. With a token, leave it out or give its user.
 - **`--disclosure` works for a feed that serves no `synchronizer_id`.** Canton's JSON API refuses a
   disclosed contract without that member, so the check of such a feed failed, and so did the second try
   that tells a stale synchronizer from an archived declaration.
 - `--disclosure` reports a declaration served with another contract's blob, or an altered one, as refused
   by the ledger, not as a failed lookup.
+- `--disclosure` tries again without the served `synchronizer_id` also when the checker's participant is not
+  connected to it, as after a move of the declaration. It reported a failed lookup.
 
 ### Migrating
 
