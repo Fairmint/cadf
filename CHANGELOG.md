@@ -47,6 +47,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- `formatReport`, `cadf validate` and `cadf export` show control characters in a feed's text as `?`, so it
+  cannot steer your terminal. `--json` and the exported rows are unchanged.
 
 ### Migrating
 
