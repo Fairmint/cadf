@@ -53,7 +53,9 @@ One `cadf serve` can publish several feeds.
   before, and one that gets a second feed keeps the first one's state where it is
   ([guide](docs/publishing.md#several-feeds-in-one-service)).
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
-  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
+  take `--feed`. The check reads no key list (`retired_keys`) and no state directory, and does not
+  compare the keys of the feeds, so a start can still refuse what it passed. New exports `startFeeds` and
+  `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 - With several feeds, a sources module's `close` is also called after each call of its factory that failed,
   and the next call waits until it has ended. So the factory must open anew, in each call, what `close` ends:
   `pool = new Pool()`, not `pool ??= new Pool()` and not when the module is imported. After a `close` that
@@ -61,15 +63,28 @@ One `cadf serve` can publish several feeds.
 - A start with several feeds is refused when items of two feeds cite one methodology name, or would: when a
   feed's methodology has a name that another feed decided a day under, or `<name>.freeze-` and 12 hex digits,
   which an operator freeze can give another feed's (it cuts a longer name to 108 characters).
-  `/methodology/<name>` serves one document. To tell, the start reads the newest snapshots of each feed, and
-  older ones only for a freeze or a methodology file that the state did not keep (version 0.14 or earlier).
+  `/methodology/<name>` serves one document. To tell, the start reads of each feed the corrections and
+  the days that are not published, those before its start date too (every day, from a store without
+  `Store.incompleteDates`), and the others only for a freeze or a methodology file that the state did not
+  keep (version 0.14 or earlier).
+- A start with several feeds is refused when a feed signs under a key id that another feed has too, unless
+  each of the two lists the same entry for it. An entry that is not listed follows the feed's first
+  publication, and discovery serves one for a key id. A key that both feeds only list is fine, with
+  the same entry in both.
 - `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
   takes longer than two seconds (null when it knew none), and logs a warning.
-
 - A start is refused when a feed would have the state directory of another, or when a feed's directory or
   `CADF_STATE_DIR` is inside what a feed keeps in its own (`requests/`, `store/` and so on), also when that
   other feed is left out of this start and `service.json` or `service-feeds.json` there says where it is.
+  So is one where two feeds have links to one `store/`, `requests/` or state file (one `archive/`,
+  `methodologies/` or `keys/` is fine), or one has a link to a place inside what the other keeps, such as a
+  `store/` inside its `archive/`; where a `state_dir` is in the place of a file such as `service.json` in
+  `CADF_STATE_DIR`; and where two directories that are not there yet differ only in case or Unicode form.
   A `cadf serve` of one feed refuses the same.
+- A start is refused when `service-feeds.json`, in `CADF_STATE_DIR` or in the directory of a feed of the
+  start, names a feed and nothing of its state is there, such as when its volume is not mounted: it would
+  start with an empty store. Mount or restore it, or remove the feed's entry from that file
+  ([guide](docs/publishing.md#several-feeds-in-one-service)).
 
 ### Server
 
@@ -165,6 +180,8 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules. Your
     profiles are added to the bundled ones, which always apply.
   - A flow's correction that version 0.14 or earlier decided too early and did not submit.
+  - A day that 0.15 or earlier decided, and did not submit, with a flow released before its last release (the
+    clock was behind). It is finished instead when a later day is in the log, since it could not be decided again.
   - A flow's correction that would have to wait more than a day for a release time that is itself wrong
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
   - A correction while any later day is decided and not published, and any snapshot while another one

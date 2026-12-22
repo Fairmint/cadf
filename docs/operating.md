@@ -342,7 +342,10 @@ later ones only once that time has passed; the archive and the log list them at 
 
 A flow's correction that version 0.14 or earlier decided too early is refused in the same way while it
 has no log entry (`correction_refused`): remove that revision from the store and file the request again.
-With a log entry it is finished, since every later snapshot waits for it.
+So is a day that 0.15 or earlier decided with a flow released before its last release, because the clock
+was behind (`release_too_early`, and waiting does not help): remove that day, and any later one without a
+log entry. With a log entry both are finished, since every later snapshot waits for them. So is a day
+that a later one in the log went past, which could not be decided again.
 
 ### Restoring the store
 
@@ -359,7 +362,10 @@ anything is submitted, so a lost reply is recovered as before.
    directory ([Backup and recovery](publishing.md#backup-and-recovery)).
 3. With no copy that holds every entry, start a new log: archive the feed's active declaration
    (`CantonDeclarationLedger.archiveDeclaration`), and start with an empty store and archive and
-   `feedStart` after every date the old log anchored. Readers must be told, as in
+   `feedStart` after every date the old log anchored. For `cadf serve`, move `store/`, `archive/` and an old
+   `store.json` out of the feed's state directory and keep the rest: with
+   [several feeds](publishing.md#several-feeds-in-one-service), a feed whose directory shows nothing of it
+   does not start. Readers must be told, as in
    [Retiring a release that is not an upgrade](#retiring-a-release-that-is-not-an-upgrade).
 
 An empty store is refused while the feed has an active declaration with a log. A declaration made
@@ -399,7 +405,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `store_invalid` | The store returned what its contract rules out | Run `storeContract` against it |
 | `date_order` | A later date is already decided | Correct past dates; do not lower `feedStart` |
 | `config_invalid` | The configuration cannot work | Fix what the message names |
-| `release_too_early` | A release time an item would follow or repeat has not come | Check the clock; the next sweep retries ([Clocks](#clocks), [A release time far ahead](#a-release-time-far-ahead)) |
+| `release_too_early` | A release time an item would follow or repeat has not come, or an earlier version decided a day with a wrong one | Check the clock; the next sweep retries. When the message says to remove a snapshot, only that helps ([Clocks](#clocks), [A release time far ahead](#a-release-time-far-ahead)) |
 | `correction_too_early` | A flow's correction would not be released after the item it replaces | Check the clock ([Clocks](#clocks)); the job retries until that time has passed |
 | `correction_refused`, `freeze_conflict` | An operator's request cannot be recorded or run | Read the message, and file it again |
 | `run_stopped` | `signal` ended the run | Nothing |

@@ -30,7 +30,7 @@ export interface FailingEntry {
   readonly entry: string;
   /** When this reader first read its snapshot with these items from the archive (ISO 8601). */
   readonly since: string;
-  /** SHA-256 over the canonical items of the snapshot: other items start the time again. */
+  /** SHA-256 over the canonical items of the snapshot, sorted: other items start the time again. */
   readonly sha256: string;
 }
 

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DiscoveryDocument } from "../../src/core/types.js";
-import { MemoryStore, type Methodology } from "../../src/publisher/index.js";
+import { MemoryStore, type Methodology, type Store } from "../../src/publisher/index.js";
 import { seriesKey } from "../../src/rules/engine.js";
 import {
   effectiveMethodology,
@@ -13,6 +13,7 @@ import {
 } from "../../src/runtime/index.js";
 import { MemoryFeedReader, type PublicFeedReader } from "../../src/server/index.js";
 import { loadModule, reopenedSources } from "../../src/service/sources-module.js";
+import { ledgerWith, storeWith } from "../helpers/delegate.js";
 import { statusAt, type TestFeeds, testFeeds } from "../helpers/feeds.js";
 
 const stops: TestFeeds[] = [];
@@ -71,6 +72,115 @@ describe("the methodology names of the feeds", () => {
     expect((await fetch(`${next.url}/methodology/coffee-0.1`)).status).toBe(200);
   });
 
+  it.each([
+    ["with Store.incompleteDates", true],
+    ["without it", false],
+  ])("are not free while version 0.15 left a day behind later ones, a store %s", async (_how, lists) => {
+    const f = feeds();
+    const memory = new MemoryStore();
+    // `storeWith` gives the required methods only.
+    const plain = storeWith(memory, {});
+    const storageOf = (store: Store) => ({
+      storage: { store, reader: MemoryFeedReader.fromStore(memory, "coffee") },
+    });
+    const parts = (id: string) => (id === "coffee" ? storageOf(lists ? memory : plain) : {});
+    // A ledger that does not tell its active declaration: the day is decided and gets no log entry.
+    const down = ledgerWith(f.ledger, {
+      activeDeclarations: () => Promise.reject(new Error("the ledger is down")),
+    });
+    expect(await (await f.start({ parts, ledger: down })).sweep("coffee")).toBeNull();
+    await f.stop();
+    // That version looked at no earlier day, so the next days went past the first.
+    rename(f, "coffee", "coffee-0.2");
+    Object.assign(f.feeds.coffee ?? {}, { feed_start: "2026-12-02" });
+    const refusal =
+      "feed tea: its methodology has the name coffee-0.1, which feed coffee had before";
+    const { tea } = structuredClone(f.feeds);
+    // Also when the feed now starts after that day.
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start({ parts })).rejects.toThrow(refusal);
+    Object.assign(f.feeds, { tea });
+    const past = storeWith(memory, {
+      loadSnapshot: async (key) => (key.date === "2026-12-01" ? null : memory.loadSnapshot(key)),
+    });
+    const second = await f.start({ parts: (id) => (id === "coffee" ? storageOf(past) : {}) });
+    expect((await second.sweep("coffee"))?.snapshots).toHaveLength(2);
+    await f.stop();
+    Object.assign(f.feeds.coffee ?? {}, { feed_start: "2026-12-01" });
+    rename(f, "coffee", "coffee-0.3");
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start({ parts })).rejects.toThrow(refusal);
+    rename(f, "tea", "tea-0.2");
+    const next = await f.start({ parts });
+    expect((await next.sweep("coffee"))?.snapshots).toMatchObject([{ date: "2026-12-01" }]);
+    expect((await fetch(`${next.url}/methodology/coffee-0.1`)).status).toBe(200);
+  });
+
+  it.each([
+    ["not in the log, nor is the next", { logged: false, drops: false, next: ["fails"] }],
+    ["one of two before the log", { logged: false, drops: false, next: ["fails", "runs"] }],
+    ["of a series the feed no longer has", { logged: false, drops: true, next: ["runs"] }],
+    ["in the log, many entries back", { logged: true, drops: false, next: ["runs"] }],
+  ])("are not free while the feed start is after an unfinished day: %s", async (_what, how) => {
+    const f = feeds();
+    const memory = new MemoryStore();
+    const storageOf = (store: Store) => ({
+      storage: { store, reader: MemoryFeedReader.fromStore(memory, "coffee") },
+    });
+    const parts = (id: string) => (id === "coffee" ? storageOf(memory) : {});
+    const original = methodologyOf(f, "coffee");
+    const [first, second] = original.metrics;
+    if (how.drops) {
+      f.set("one.json", JSON.stringify({ ...original, metrics: [first] }));
+      Object.assign(f.feeds.coffee ?? {}, { methodology: join(f.dir, "one.json") });
+    }
+    // The first day stops before its log entry, or once it is anchored.
+    const down = ledgerWith(f.ledger, {
+      activeDeclarations: () => Promise.reject(new Error("the ledger is down")),
+    });
+    const full = storeWith(memory, {
+      saveStep: (key, step, output) =>
+        step === "sign"
+          ? Promise.reject(new Error("the disk is full"))
+          : memory.saveStep(key, step, output),
+    });
+    f.clock.set("2026-12-02T00:30:00Z");
+    const broken = how.logged
+      ? await f.start({ parts: (id) => (id === "coffee" ? storageOf(full) : {}) })
+      : await f.start({ parts, ledger: down });
+    expect(await broken.sweep("coffee")).toBeNull();
+    await f.stop();
+    expect(await memory.loadLog("coffee")).toHaveLength(how.logged ? 1 : 0);
+
+    // The feed goes on from the next day under another name, once more if that one fails too.
+    // Version 0.15 did so in each case: it did not look at the days before the feed start.
+    if (how.drops) f.set("one.json", JSON.stringify({ ...original, metrics: [second] }));
+    rename(f, "coffee", "coffee-0.2");
+    f.clock.set("2026-12-16T00:30:00Z");
+    for (const [i, outcome] of how.next.entries()) {
+      const from = `2026-12-0${i + 2}`;
+      Object.assign(f.feeds.coffee ?? {}, { feed_start: from });
+      const past = storeWith(memory, {
+        loadSnapshot: async (key) => (key.date < from ? null : memory.loadSnapshot(key)),
+      });
+      const next = await f.start({
+        parts: how.logged ? parts : (id) => (id === "coffee" ? storageOf(past) : {}),
+        ledger: outcome === "runs" ? f.ledger : down,
+      });
+      expect((await next.sweep("coffee"))?.snapshots.length).toBe(
+        outcome === "runs" ? 14 - i : undefined,
+      );
+      await f.stop();
+    }
+
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start({ parts })).rejects.toThrow(
+      "feed tea: its methodology has the name coffee-0.1, which feed coffee had before",
+    );
+    rename(f, "tea", "tea-0.2");
+    await f.start({ parts });
+  });
+
   it("are not free while a correction decided under them is unfinished", async () => {
     const f = feeds();
     const { metrics } = methodologyOf(f, "coffee");
@@ -100,6 +210,64 @@ describe("the methodology names of the feeds", () => {
     rename(f, "coffee", "coffee-0.3");
     rename(f, "tea", "coffee-0.2");
     await expect(f.start({ parts })).rejects.toThrow(
+      "feed tea: its methodology has the name coffee-0.2, which feed coffee had before",
+    );
+  });
+
+  it("are not free while a correction is anchored and not published, many entries back", async () => {
+    const f = feeds();
+    const memory = new MemoryStore();
+    const { metrics } = methodologyOf(f, "coffee");
+    const corrections = new MemoryCorrectionQueue(methodologyOf(f, "coffee"), () => f.clock.now());
+    const coffee = (overrides: Partial<Store>, more = {}) => ({
+      parts: (id: string) =>
+        id === "coffee"
+          ? {
+              storage: {
+                store: storeWith(memory, overrides),
+                reader: MemoryFeedReader.fromStore(memory, "coffee"),
+              },
+              ...more,
+            }
+          : {},
+    });
+    expect((await (await f.start(coffee({}))).sweep("coffee"))?.snapshots).toHaveLength(3);
+    await f.stop();
+    rename(f, "coffee", "coffee-0.2");
+    await corrections.request({
+      feedId: "coffee",
+      date: "2026-12-02",
+      series: metrics.slice(0, 1).map(seriesKey),
+      reason: "recount",
+      requestedBy: "ops@example.com",
+    });
+    f.set("coffee-value", "41");
+    const full = coffee(
+      {
+        saveStep: (key, step, output) =>
+          step === "sign"
+            ? Promise.reject(new Error("the disk is full"))
+            : memory.saveStep(key, step, output),
+      },
+      { corrections },
+    );
+    await (await f.start(full)).sweep("coffee");
+    expect(await memory.loadLog("coffee")).toHaveLength(4);
+    await f.stop();
+    // An earlier version published the days after it, as if it were done, and the request is gone.
+    rename(f, "coffee", "coffee-0.3");
+    f.clock.set("2026-12-16T00:30:00Z");
+    const past = coffee({
+      loadSnapshot: async (key) => {
+        const state = await memory.loadSnapshot(key);
+        const publish = { published_at: "2026-12-04T00:30:00Z" };
+        return state && key.revision > 1 ? { ...state, publish } : state;
+      },
+    });
+    expect((await (await f.start(past)).sweep("coffee"))?.snapshots).toHaveLength(12);
+    await f.stop();
+    rename(f, "tea", "coffee-0.2");
+    await expect(f.start(coffee({}))).rejects.toThrow(
       "feed tea: its methodology has the name coffee-0.2, which feed coffee had before",
     );
   });
@@ -148,17 +316,44 @@ describe("the methodology names of the feeds", () => {
     await f.start({ parts });
   });
 
-  it("are not those of which another feed only published a freeze", async () => {
+  it("are not free when the file of another feed has the name that a freeze gives", async () => {
     const f = feeds();
-    const { freezes } = await frozen("coffee");
+    const all = f.feeds;
+    for (const id of ["coffee", "tea"]) rename(f, id, `house-${"x".repeat(110)}-${id}`);
+    const { record } = await frozen("coffee");
+    const { name } = effectiveMethodology(methodologyOf(f, "coffee"), [record]);
+    // Tea has had a file of which a freeze makes a name of that form too, and publishes under the name itself.
+    f.feeds = { tea: all.tea ?? {} };
+    await f.start();
+    await f.stop();
+    rename(f, "tea", name);
+    const refusal = `feed coffee: an operator freeze can give its methodology the name ${name}, which feed tea has`;
+    f.feeds = all;
+    await expect(f.start()).rejects.toThrow(refusal);
+    f.feeds = { tea: all.tea ?? {} };
+    expect((await (await f.start()).sweep("tea"))?.snapshots).not.toEqual([]);
+    await f.stop();
+    rename(f, "tea", "tea-0.3");
+    f.feeds = all;
+    await expect(f.start()).rejects.toThrow(refusal);
+  });
+
+  it.each([
+    ["short", "coffee-0.1", "coffee-0.2"],
+    ["long", `house-${"x".repeat(110)}-1`, `house-${"x".repeat(110)}-2`],
+  ])("are not those of which another feed only published a freeze: %s", async (_what, name, later) => {
+    const f = feeds();
+    rename(f, "coffee", name);
+    const { freezes, record } = await frozen("coffee");
     const parts = (id: string) => (id === "coffee" ? { freezes } : {});
     const first = await f.start({ parts });
     expect((await first.sweep("coffee"))?.snapshots).toHaveLength(3);
     await f.stop();
-    rename(f, "coffee", "coffee-0.2");
-    rename(f, "tea", "coffee-0.1");
+    rename(f, "coffee", later);
+    rename(f, "tea", name);
+    const { name: taken } = effectiveMethodology({ ...methodologyOf(f, "coffee"), name }, [record]);
     await expect(f.start({ parts })).rejects.toThrow(
-      /feed tea: an operator freeze can give its methodology the name coffee-0\.1\.freeze-[0-9a-f]{12}, which feed coffee has/,
+      `feed tea: an operator freeze can give its methodology the name ${taken}, which feed coffee has`,
     );
   });
 
@@ -281,7 +476,7 @@ describe("the snapshots read at a start", () => {
     }
   });
 
-  it("are none for the names when there is one feed", async () => {
+  it("are none for the names when all is published, as with one feed", async () => {
     const { f, parts, coffee } = await published();
     await f.start({ parts });
     const withBoth = coffee.reads.dates.length;
@@ -290,7 +485,7 @@ describe("the snapshots read at a start", () => {
     f.feeds = { coffee: f.feeds.coffee ?? {} };
     await f.start({ parts });
     // What is left is the check of the signing keys.
-    expect(coffee.reads.dates.length).toBeLessThan(withBoth);
+    expect(coffee.reads.dates).toHaveLength(withBoth);
     expect(new Set(coffee.reads.dates).size).toBeLessThanOrEqual(10);
   });
 

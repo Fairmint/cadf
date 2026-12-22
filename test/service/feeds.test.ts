@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ed25519SeedSigner } from "../../src/core/index.js";
-import type { DiscoveryDocument } from "../../src/core/types.js";
+import type { DiscoveryDocument, SigningKey } from "../../src/core/types.js";
 import { followFeed } from "../../src/index.js";
 import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../../src/publisher/index.js";
 import { feedsConfigFromEnv } from "../../src/service/feeds-config.js";
@@ -120,6 +120,31 @@ describe("two feeds in one service", () => {
     Object.assign(f.feeds.tea ?? {}, { retired_keys: "retired.json" });
     const second = await f.start();
     expect((await validated(second.url)).ok).toBe(true);
+  });
+
+  it("can share one list of keys, with those that they sign with now", async () => {
+    const f = feeds();
+    f.env.CADF_SIGNING_SEED = "04".repeat(32);
+    const first = await f.start();
+    for (const id of both) await first.sweep(id);
+    const discovery = await fetch(`${first.url}/.well-known/canton-asset-feed.json`);
+    const { signing_keys: old } = (await discovery.json()) as DiscoveryDocument;
+    await f.stop();
+    f.env.CADF_RETIRED_KEYS = join(f.dir, "all-keys.json");
+    f.set("all-keys.json", JSON.stringify(old));
+    await f.start();
+    await f.stop();
+    const retired = old.map((k) => ({
+      ...k,
+      status: "retired",
+      valid_until: "2026-12-04T01:00:00Z",
+    }));
+    f.set("all-keys.json", JSON.stringify(retired));
+    f.env.CADF_SIGNING_SEED = "05".repeat(32);
+    f.clock.set("2026-12-05T00:30:00Z");
+    const second = await f.start();
+    for (const id of both) await second.sweep(id);
+    expect(await validated(second.url)).toMatchObject({ ok: true });
   });
 
   it("do not wait for each other: one whose source fails, or hangs, stays behind alone", async () => {
@@ -613,12 +638,52 @@ export const sources = {}; export const close = () => ${close};`,
     );
   });
 
-  it("is so for a host's signers that share a key id", async () => {
+  it("is so for a feed that lists the key another signs with", async () => {
+    const f = feeds();
+    const keyOf = async (url: string) => {
+      const doc = await (await fetch(`${url}/.well-known/canton-asset-feed.json`)).json();
+      return (doc as DiscoveryDocument).signing_keys.find((k) => k.key_id.startsWith("coffee"));
+    };
+    const first = await f.start();
+    const unused = await keyOf(first.url);
+    await first.sweep("coffee");
+    const used = await keyOf(first.url);
+    // The entry follows the first publication, so an equal one is equal only for now.
+    expect(used?.valid_from).not.toBe(unused?.valid_from);
+    await f.stop();
+    Object.assign(f.feeds.tea ?? {}, { retired_keys: "keys.json" });
+    for (const key of [used, unused]) {
+      f.set("keys.json", JSON.stringify([key]));
+      if (key === unused) f.env.CADF_STATE_DIR = join(f.dir, "new");
+      await expect(f.start()).rejects.toThrow(
+        `feed coffee: it signs under the key id ${key?.key_id}, which feed tea has too`,
+      );
+    }
+  });
+
+  it("is so for a host's signers that share a key id, unless each feed lists its entry", async () => {
     const f = feeds();
     const signer = ed25519SeedSigner("shared", new Uint8Array(32).fill(5));
-    await expect(f.start({ parts: () => ({ signer }) })).rejects.toThrow(
-      /feeds coffee and tea sign under one key id, shared/,
-    );
+    const entry: SigningKey = {
+      key_id: "shared",
+      alg: "ed25519",
+      public_key: Buffer.from(await signer.publicKey()).toString("base64"),
+      status: "active",
+      valid_from: "2026-12-01T00:00:00Z",
+      valid_until: null,
+    };
+    const start = (...listing: string[]) =>
+      f.start({
+        parts: (id) => ({ signer, configuredKeys: listing.includes(id) ? [entry] : [] }),
+      });
+    for (const listing of [[], ["coffee"], ["tea"]])
+      await expect(start(...listing)).rejects.toThrow(/: it signs under the key id shared, which/);
+    // One entry that never changes: a host could serve two such feeds before, on one FeedHost.
+    const service = await start(...both);
+    for (const id of both) expect((await service.sweep(id))?.snapshots).not.toEqual([]);
+    expect(await validated(service.url)).toMatchObject({ ok: true });
+    await f.stop();
+    await start(...both);
   });
 });
 

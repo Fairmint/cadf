@@ -74,6 +74,7 @@ import {
   assertSeriesKept,
   assertStoreNotBehind,
   datesToFinish,
+  forgetSettled,
   loggedDaysFirst,
   publicationTime,
   releasedAfterRecord,
@@ -84,6 +85,7 @@ import {
   assertAnchorable,
   assertNotBeforeLastRelease,
   assertReleasedLater,
+  itemSeries,
   type NextItem,
 } from "./release-times.js";
 import { askSource, type Expected, sourceTimeout } from "./source-call.js";
@@ -137,10 +139,6 @@ export interface SnapshotResult {
 
 function metricsOf(methodology: Methodology, only?: ReadonlySet<string>): MethodologyMetric[] {
   return methodology.metrics.filter((m) => !only || only.has(seriesKey(m)));
-}
-
-function itemSeries(item: HashedItem | CadfItem): string {
-  return seriesKey({ key: item.metric, dimensions: item.dimensions });
 }
 
 /**
@@ -682,13 +680,14 @@ async function runKey(
         { code: "date_order" },
       );
     }
+    if (!before?.decide) {
+      assertMethodologyReadable(ctx);
+      forgetSettled(store, key);
+    }
     if (latest !== null && !before?.log && !isSnapshotComplete(before))
       await assertEarlierDaysLogged(ctx, key, latest);
-  }
-  if (!before?.decide) {
-    assertMethodologyReadable(ctx);
-    await assertSeriesKept(store, ctx.methodology);
-  }
+  } else if (!before?.decide) assertMethodologyReadable(ctx);
+  if (!before?.decide) await assertSeriesKept(store, ctx.methodology);
   if (key.revision > 1 && !before?.log) await assertLaterDaysPublished(ctx, key);
   let state = await store.openSnapshot(key, supersedes);
   /** Runs part of a step unless the run was asked to stop, and says which step an error came from. */
@@ -790,6 +789,8 @@ async function runKey(
   if (before?.decide && !state.anchor) {
     // Decided by an earlier run, so by another reading of the clock, or by an earlier version.
     await within(state.log ? "anchor" : "log", async () => {
+      // Whether a last release's time is wrong is known once it is anchored.
+      if (!state.log) await assertNoEntryHeld(ctx, key);
       const earlier =
         key.revision > 1 ? await earlierItems(ctx, key) : new Map<string, EarlierItem>();
       const replaced = decide.items.flatMap((i) => earlier.get(itemSeries(i))?.item ?? []);
@@ -853,11 +854,10 @@ export async function runThrough(
     throw new PublisherError("config.feedStart is required to run through a date", {
       code: "config_invalid",
     });
-  if (throughDate < start) return [];
   const { store } = ctx.adapters;
   const { feed_id } = ctx.methodology;
   const results: SnapshotResult[] = [];
-  const dates = await datesToFinish(store, feed_id, start, throughDate);
+  const dates = throughDate < start ? [] : await datesToFinish(store, feed_id, start, throughDate);
   for (const date of await loggedDaysFirst(store, feed_id, dates, throughDate)) {
     const key = { feed_id, date, revision: 1 };
     if (isSnapshotComplete(await store.loadSnapshot(key))) continue;

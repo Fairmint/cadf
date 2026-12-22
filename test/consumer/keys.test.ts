@@ -280,6 +280,29 @@ describe("a host that lists its own key", () => {
     await later(async () => expect(await feed.sync()).toMatchObject({ ok: true, blocked: [] }));
   });
 
+  it("settles after the same week a snapshot whose archive lists its items in another order", async () => {
+    const { test, host, feed } = await readerAndCorrection();
+    await feed.sync();
+    const lies: Awaited<ReturnType<typeof lyingHost>>[] = [];
+    for (const { item_id } of await test.publishDay())
+      lies.push(
+        await lyingHost(test, "new-key", "2026-12-01T00:00:00Z", (x) => x.item_id === item_id),
+      );
+    expect(lies.length).toBeGreaterThan(1);
+    let reversed = false;
+    host.edit = (path, doc) => {
+      for (const lie of lies) lie(path, doc);
+      if (reversed) for (const s of (doc.snapshots ?? []) as Snapshot[]) s.items.reverse();
+    };
+    expect((await feed.sync()).ok).toBe(false);
+    const { failing } = saved(feed).poll as PollState;
+    expect(failing).toHaveLength(1);
+    reversed = true;
+    expect((await feed.sync()).ok).toBe(false);
+    expect((saved(feed).poll as PollState).failing).toEqual(failing);
+    await later(async () => expect(await feed.sync()).toMatchObject({ ok: true, blocked: [] }));
+  });
+
   it("settles more failing entries than one comparison remembers after the same week", async () => {
     const test = await createTestFeed({ days: 2 });
     const host = hostOf(test);

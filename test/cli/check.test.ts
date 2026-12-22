@@ -177,6 +177,20 @@ describe("cadf check --feeds", () => {
     ]);
   });
 
+  it("reports a name that a freeze can give another feed, as the start does", async () => {
+    const frozen = "coffee-0.1.freeze-0123456789ab";
+    const named = JSON.parse(readFileSync(tea.methodology, "utf8"));
+    const file = feeds({
+      coffee: entry(METHODOLOGY),
+      tea: entry(fileOf("frozen-name.json", { ...named, name: frozen })),
+    });
+    const { code, stdout } = await check("--feeds", file, "--json");
+    expect(JSON.parse(stdout).errors).toEqual([
+      `feed coffee: an operator freeze can give its methodology the name ${frozen}, which feed tea has; give one of them another`,
+    ]);
+    expect(code).toBe(1);
+  });
+
   it("reports an entry that is no object, whatever the feed's name", async () => {
     const { code, stdout } = await check("--feeds", feeds({ tea, constructor: 1 }));
     expect(stdout).toContain("error: feed constructor: must be an object");

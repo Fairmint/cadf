@@ -263,7 +263,9 @@ export function itemsNotReceived(
       const compared = at <= upTo && (at >= from || unresolved.has(at));
       let waits = false;
       if (checked.items.some((v) => !v.ok && !v.retryable && isUnderNewKey(v))) {
-        const sha256 = sha256Hex(utf8(checked.items.map((v) => v.canonical ?? "").join("\n")));
+        // Sorted: a snapshot may list its items in any order.
+        const canonical = checked.items.map((v) => v.canonical ?? "").sort();
+        const sha256 = sha256Hex(utf8(canonical.join("\n")));
         const before = failing.get(at);
         const now = new Date().toISOString();
         const since = before?.sha256 === sha256 ? before.since : now;
