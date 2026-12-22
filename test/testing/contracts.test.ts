@@ -92,6 +92,16 @@ describe("a broken adapter fails its contract", () => {
       "store: returns every step exactly as saved",
     ],
     [
+      "drops what a compute step says is frozen",
+      (inner) => ({
+        saveStep: (k, s, o) => {
+          const { frozen: _f, ...rest } = o as { frozen?: unknown };
+          return inner.saveStep(k, s, (s === "compute" ? rest : o) as typeof o);
+        },
+      }),
+      "store: keeps what a compute step says is frozen",
+    ],
+    [
       "appends wherever it is asked to",
       (inner) => ({
         appendLog: async (f, _from, keys) =>
