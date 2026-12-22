@@ -259,7 +259,6 @@ describe("paging", () => {
         });
       }
     }
-    // Valid limits serve the same page as the route.
     expect(await feedPageHandler(context, { since: START_CURSOR, limit: 2 })).toEqual(
       await feedPage(`?since=${START_CURSOR}&limit=2`),
     );

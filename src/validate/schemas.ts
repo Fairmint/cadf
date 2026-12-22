@@ -80,11 +80,7 @@ export type Parsed<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problems: readonly string[] };
 
-/**
- * Checks `value` against the JSON Schema of `kind` and returns it typed, or
- * the schema's problems. The one place a schema-valid value becomes its
- * document type, so no caller needs a cast.
- */
+/** `value` typed as a document of `kind` when its JSON Schema accepts it, or the problems. */
 export function parseDocument<K extends keyof DocumentTypes>(
   kind: K,
   value: unknown,

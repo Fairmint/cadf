@@ -1,8 +1,4 @@
-/**
- * A feed with a history log, as a consumer reads it: the log rebuilt and
- * recorded, past snapshots checked through it, the head confirmed on the
- * ledger, and a rebuilt history caught by the heads recorded before.
- */
+/** A feed with a history log, as a consumer reads it. */
 import { describe, expect, it } from "vitest";
 import {
   discover,

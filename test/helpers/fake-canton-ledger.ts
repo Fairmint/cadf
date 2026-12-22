@@ -1,7 +1,3 @@
-/**
- * A participant fake for `CantonDeclarationLedger`: keeps active contracts,
- * deduplicates command ids, and runs the choices the client exercises.
- */
 import {
   CADF_DECLARATION_TEMPLATE_ID,
   type CreateArguments,
@@ -71,9 +67,7 @@ export class FakeLedger implements DeclarationLedgerApi {
   /** The synchronizer the ledger reports for a transaction, or none. */
   synchronizerId: string | null = SYNCHRONIZER;
 
-  /** Package preferences of every submit. */
   readonly preferences: string[][] = [];
-  /** The command of every submit. */
   readonly commands: DeclarationCommand[] = [];
 
   async submitAndWaitForTransaction(

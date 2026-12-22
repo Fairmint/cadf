@@ -78,7 +78,7 @@ export interface Asset {
   symbol?: string;
 }
 
-/** When the value last changed hands from the rule engine (SPEC.md, "Release"). */
+/** When and how the value was released (SPEC.md 4.1). */
 export interface Release {
   /** Rule schedule name, for example `daily` or `quarter_start`. */
   schedule: string;
@@ -205,7 +205,7 @@ export interface DiscoveryFeed {
   methodology_url: string;
   mode: PublicationMode;
   anchored: boolean;
-  /** Always `log`: every feed keeps a history log (SPEC.md section 6, History). */
+  /** Always `log`: every feed keeps a history log (SPEC.md 5.7). */
   history: "log";
   /** The feed's log document. */
   log_url: string;
@@ -236,14 +236,14 @@ export interface ArchiveDeclaration {
   /**
    * The declaration's template id in package-id form
    * (`<package id>:Cadf.Declaration:CadfDeclaration`), as the ledger reported
-   * the create. Absent for a snapshot anchored before it was recorded.
+   * the create. Absent when the feed does not serve it.
    */
   template_id?: string;
   /**
    * The synchronizer the create was committed on, as the ledger reported it.
    * With `created_event_blob`, what a party that is not an observer needs to
    * disclose the declaration (VERIFY, "Check a declaration on Canton").
-   * Absent for a snapshot anchored before it was recorded.
+   * Absent when the feed does not serve it.
    */
   synchronizer_id?: string;
   supersedes: string | null;

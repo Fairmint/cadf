@@ -1,8 +1,6 @@
 /**
- * The history log as `src/server` serves it (SPEC.md 9.4, 9.5): the log
- * route, the discovery members, the archive's log members, and the whole
- * path from a publisher run, through the shipped routes, to the validator and
- * the consumer.
+ * The history log as `src/server` serves it (SPEC.md 9.4, 9.5), from a publisher
+ * run to the validator and the consumer.
  */
 import { describe, expect, it } from "vitest";
 import {

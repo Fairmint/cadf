@@ -49,9 +49,9 @@ export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
  * The newest item of each series, in `itemSeriesKey` order. Pass effective items
  * (`store.items()`), so corrections are already applied. A point's is the item
  * with the newest `as_of`. A flow's is its newest period at the latest
- * `released_at` (SPEC.md 9.6): a hold published before a correction of its
- * period has a newer `as_of` but repeats the replaced value. Among items that
- * carry that same release (the release and its holds), the newest snapshot.
+ * `released_at` (SPEC.md 9.6), since a hold published before a correction has a
+ * newer `as_of` but the replaced value; among that release and its holds, the
+ * newest snapshot.
  */
 export function latestBySeries(items: readonly CadfItem[]): CadfItem[] {
   return [...seriesOf(items)]
@@ -88,13 +88,11 @@ export interface FlowPeriod {
 }
 
 /**
- * The item that carries a period's amount first: the latest `released_at`.
- * A correction is released after the item it replaces, and a hold repeats
- * the `released_at` of the revision it repeats, so this is the latest
- * revision the reader holds, whether it holds the revision itself or only a
- * hold of it. Ties (a release and its holds) carry the same amount; the
- * highest revision, then the earliest snapshot (the release itself), breaks
- * them.
+ * Orders the items of one period, the one to read first: the latest
+ * `released_at`. A correction is released after the item it replaces, and a
+ * hold repeats the `released_at` of its release, so this is the latest revision
+ * the reader holds, directly or through a hold. Ties carry the same amount:
+ * the highest revision, then the earliest snapshot (the release itself).
  */
 function periodPick(a: CadfItem, b: CadfItem): number {
   const x = a.release.released_at;
@@ -108,10 +106,8 @@ function periodPick(a: CadfItem, b: CadfItem): number {
 
 /**
  * One amount per distinct period of a flow series, oldest period first
- * (SPEC.md 9.6). Holds repeat a period under new item ids, and corrections
- * publish new revisions of it; each period counts once, at the amount of its
- * item with the latest `release.released_at` (its latest revision the reader
- * holds, directly or through a hold).
+ * (SPEC.md 9.6). Each period counts once, however many holds and corrections
+ * repeat it, at the amount of its item with the latest `release.released_at`.
  *
  * Pass the items of one series (`seriesOf`), every snapshot the reader holds
  * (`store.items()`). Throws when an item has no period (a point) or the items
@@ -148,10 +144,10 @@ export function flowPeriods(items: readonly CadfItem[]): FlowPeriod[] {
  * periods in it (SPEC.md 9.6). `from` and `to` are period boundaries,
  * `YYYY-MM-DDT00:00:00Z`.
  *
- * Throws when the range is not on the grid or is empty, when either end falls
- * inside a period (periods are never split), when two periods overlap, or when
- * part of the range is covered by no period: that time is not yet released
- * (or is before the series starts), which is never zero.
+ * Throws when the range is off the grid or empty, when either end falls inside
+ * a period (periods are never split), when two periods overlap, or when no
+ * period covers part of the range: that time is not yet released (or is before
+ * the series starts), which is never zero.
  */
 export function sumFlow(items: readonly CadfItem[], from: string, to: string): string {
   for (const edge of [from, to]) {

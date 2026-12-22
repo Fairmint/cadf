@@ -25,9 +25,8 @@ export interface PqsDeclarationFetcherOptions {
 /** PQS names a template by package name, module and entity. */
 const PQS_TEMPLATE = `${DECLARATION_PACKAGE_NAME}:${DECLARATION_TEMPLATE}`;
 
-// `lookup_contract` and `active` are the PQS SQL API, the interface PQS promises; the
-// tables behind them are not. A PQS database holds the contracts of the parties its
-// participant hosts and PQS follows, so there is no `readAs` here.
+// `lookup_contract` and `active` are the PQS SQL API; the tables behind them are not. A PQS
+// database holds only the contracts of the parties it follows, so there is no `readAs` here.
 const LOOKUP_SQL = `select template_fqn, creation_package_id, archived_at_offset, payload
 from lookup_contract($1)
 where payload_type = 'template'`;

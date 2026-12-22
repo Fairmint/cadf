@@ -1,10 +1,8 @@
 /**
- * A feed page's envelope: everything about a page but its items (the feed
- * schema with `items` replaced by `[]`, then its feed, network, publisher,
- * signing key and spec version against discovery). One definition for the
- * validator and the consumer: neither records a feed's head from a read that
- * met a page whose envelope failed (VERIFY "Check the log" step 4). Each item
- * is checked on its own (`own-checks.ts`), so one bad item hides no other.
+ * A feed page's envelope: everything about a page but its items. The validator
+ * and the consumer share it, and neither records a feed's head from a read that
+ * met a page whose envelope failed (VERIFY "Check the log" step 4). Each item is
+ * checked on its own (`own-checks.ts`), so one bad item hides no other.
  */
 import type { DiscoveryDocument, FeedDocument } from "../core/types.js";
 import { isRecord } from "../internal/util.js";

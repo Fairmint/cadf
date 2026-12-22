@@ -1,7 +1,6 @@
 /**
  * The test feed of `@fairmint/cadf/testing`, read by the consumer as an
- * integration would: everything it publishes verifies, and a correction and
- * a tampered item show up as they would on a live feed.
+ * integration would.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { ConsumerError, discover, followFeed, isJsonObject } from "../../src/consumer/index.js";
