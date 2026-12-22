@@ -40,6 +40,9 @@ import { DECLARATION_RELEASES } from "../src/internal/protocol.js";
 import { methodologyHash } from "../src/publisher/methodology.js";
 import type { Methodology } from "../src/publisher/types.js";
 import { flowVectors } from "./flow-vectors.js";
+import { itemVectors } from "./item-vectors.js";
+import { pointVectors } from "./point-vectors.js";
+import { ruleVectors } from "./rule-vectors.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const label = (s: string) => sha256Hex(utf8(`cadf-vectors/${s}`));
@@ -769,6 +772,9 @@ async function main(): Promise<void> {
   write("ml-dsa-65.json", await mlDsaVectors(built));
   write("log.json", logVectors(built));
   write("flows.json", flowVectors());
+  write("points.json", pointVectors());
+  write("rules.json", ruleVectors());
+  write("items.json", await itemVectors());
   examples(built);
 }
 

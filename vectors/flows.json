@@ -1,5 +1,5 @@
 {
-  "description": "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S9 find over consecutive snapshots read, by item id (by series for a missing series and for warnings). Items in `series_checks` may cite a later methodology version of `methodology_versions` instead. `reading_checks`: the items of one flow series a reader holds, the amount per period SPEC 9.6 gives (`periods`), and the sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time not released). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY.",
+  "description": "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S9 find over consecutive snapshots read, by item id (by series for a missing series and for warnings). Items in `series_checks` may cite a later methodology version of `methodology_versions` instead. `reading_checks`: the items of one flow series a reader holds, the amount per period SPEC 9.6 gives (`periods`), and the sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time not released). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY. `checks` names the check of each of `errors`, in the same order; a validator with other texts can compare `checks` instead (SPEC 14).",
   "feed_id": "example-flows",
   "methodology_url": "https://feed.example.com/methodology/flow-vectors-0.1",
   "methodology": {
@@ -322,7 +322,8 @@
           }
         ]
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "M1: an entry without a kind",
@@ -363,7 +364,8 @@
           }
         ]
       },
-      "errors": ["example.com/widgets_in_stock: kind must be point or flow"]
+      "errors": ["example.com/widgets_in_stock: kind must be point or flow"],
+      "checks": ["M1"]
     },
     {
       "name": "M1: a profile key whose kind is not the profile's",
@@ -406,7 +408,8 @@
           }
         ]
       },
-      "errors": ["equity/holders_count: kind flow is not the profile's point (equity/0.1)"]
+      "errors": ["equity/holders_count: kind flow is not the profile's point (equity/0.1)"],
+      "checks": ["M1"]
     },
     {
       "name": "M1: a profile key whose unit is not the profile's",
@@ -449,7 +452,8 @@
           }
         ]
       },
-      "errors": ["equity/shares_issued: unit count is not the profile's shares (equity/0.1)"]
+      "errors": ["equity/shares_issued: unit count is not the profile's shares (equity/0.1)"],
+      "checks": ["M1"]
     },
     {
       "name": "M2: a flow without series_start",
@@ -491,7 +495,8 @@
           }
         ]
       },
-      "errors": ["example.com/widgets_shipped: a flow needs series_start"]
+      "errors": ["example.com/widgets_shipped: a flow needs series_start"],
+      "checks": ["M2"]
     },
     {
       "name": "M2: a flow with round_down",
@@ -536,7 +541,8 @@
       },
       "errors": [
         "example.com/widgets_shipped: round_down is defined on points and must be off on a flow"
-      ]
+      ],
+      "checks": ["M2"]
     },
     {
       "name": "M2: a flow with never_decrease",
@@ -581,7 +587,8 @@
       },
       "errors": [
         "example.com/widgets_shipped: never_decrease is defined on points and must be off on a flow"
-      ]
+      ],
+      "checks": ["M2"]
     },
     {
       "name": "M2: a flow with max_share",
@@ -626,7 +633,8 @@
       },
       "errors": [
         "example.com/widgets_shipped: max_share is defined on points and must be off on a flow"
-      ]
+      ],
+      "checks": ["M2"]
     },
     {
       "name": "M2: a flow with a large-change holdout",
@@ -680,7 +688,8 @@
       },
       "errors": [
         "example.com/widgets_shipped: large_change_holdout is defined on points and must be off on a flow"
-      ]
+      ],
+      "checks": ["M2"]
     },
     {
       "name": "M3: threshold_by names a flow",
@@ -757,7 +766,8 @@
       },
       "errors": [
         "example.com/widgets_in_stock: threshold_by names the flow example.com/widgets_shipped"
-      ]
+      ],
+      "checks": ["M3"]
     },
     {
       "name": "M3: threshold_by names no entry",
@@ -810,7 +820,8 @@
       },
       "errors": [
         "example.com/widgets_in_stock: threshold_by names unknown metric example.com/widgets_painted"
-      ]
+      ],
+      "checks": ["M3"]
     }
   ],
   "item_checks": [
@@ -849,7 +860,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "valid: a point",
@@ -884,7 +896,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "valid: a flow over several days",
@@ -921,7 +934,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "valid: a lagged flow",
@@ -958,7 +972,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "valid: equity/shares_issued",
@@ -995,7 +1010,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "valid: a correction with the same period, released later",
@@ -1066,7 +1082,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": []
+      "errors": [],
+      "checks": []
     },
     {
       "name": "I1: a point with a period",
@@ -1103,7 +1120,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["example.com/widgets_in_stock is a point and must not carry a period"]
+      "errors": ["example.com/widgets_in_stock is a point and must not carry a period"],
+      "checks": ["I1"]
     },
     {
       "name": "I1: a flow without a period",
@@ -1138,7 +1156,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"]
+      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"],
+      "checks": ["I1"]
     },
     {
       "name": "I1: a flow with period_start only",
@@ -1174,7 +1193,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"]
+      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"],
+      "checks": ["I1"]
     },
     {
       "name": "I2: a boundary that is not midnight",
@@ -1211,7 +1231,10 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["period 2027-01-05T00:00:01Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"]
+      "errors": [
+        "period 2027-01-05T00:00:01Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"
+      ],
+      "checks": ["I2"]
     },
     {
       "name": "I2: a fractional boundary",
@@ -1250,7 +1273,8 @@
       },
       "errors": [
         "period 2027-01-05T00:00:00.000Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"
-      ]
+      ],
+      "checks": ["I2"]
     },
     {
       "name": "I2: a boundary on a day that does not exist",
@@ -1287,7 +1311,10 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["period 2027-02-30T00:00:00Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"]
+      "errors": [
+        "period 2027-02-30T00:00:00Z/2027-01-06T00:00:00Z is not on the UTC-midnight grid"
+      ],
+      "checks": ["I2"]
     },
     {
       "name": "I2: an empty period",
@@ -1324,7 +1351,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["period 2027-01-05T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"]
+      "errors": ["period 2027-01-05T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"],
+      "checks": ["I2"]
     },
     {
       "name": "I2: a reversed period",
@@ -1361,7 +1389,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["period 2027-01-06T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"]
+      "errors": ["period 2027-01-06T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"],
+      "checks": ["I2"]
     },
     {
       "name": "I3: a period that ends after the snapshot's cutoff",
@@ -1400,7 +1429,8 @@
       },
       "errors": [
         "period_end 2027-01-07T00:00:00Z is after the snapshot cutoff 2027-01-06T00:00:00Z"
-      ]
+      ],
+      "checks": ["I3"]
     },
     {
       "name": "I3: a period that starts before series_start",
@@ -1437,7 +1467,8 @@
           "methodology_sha256": "a99ce0717f57c6aa7106aa256deb1c7e09f1094beaaa43984dfededa830ac911"
         }
       },
-      "errors": ["period_start 2026-12-31T00:00:00Z is before series_start 2027-01-01"]
+      "errors": ["period_start 2026-12-31T00:00:00Z is before series_start 2027-01-01"],
+      "checks": ["I3"]
     },
     {
       "name": "I4: value_as_of is not the period's last day",
@@ -1476,7 +1507,8 @@
       },
       "errors": [
         "value_as_of 2027-01-04 is not the last day of period 2027-01-05T00:00:00Z/2027-01-06T00:00:00Z"
-      ]
+      ],
+      "checks": ["I4"]
     },
     {
       "name": "I5: a correction that moved the period",
@@ -1549,7 +1581,8 @@
       },
       "errors": [
         "correction example-flows:example.com/widgets_shipped:all:2027-01-05:r2 changed the period of example-flows:example.com/widgets_shipped:all:2027-01-05"
-      ]
+      ],
+      "checks": ["I5"]
     },
     {
       "name": "I5: a correction not released after the item it replaces",
@@ -1622,7 +1655,8 @@
       },
       "errors": [
         "correction example-flows:example.com/widgets_shipped:all:2027-01-05:r2 was released at 2027-01-06T00:31:00Z, not after example-flows:example.com/widgets_shipped:all:2027-01-05 at 2027-01-06T00:31:00Z"
-      ]
+      ],
+      "checks": ["I5"]
     }
   ],
   "methodology_versions": [
@@ -2533,7 +2567,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a held flow",
@@ -2738,7 +2773,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a release after a two-day hold covers the time since",
@@ -3053,7 +3089,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a flow lagged by one day starts on the day after its series_start",
@@ -3259,7 +3296,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a quarterly flow releases on the quarter's last day only",
@@ -3464,7 +3502,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a correction keeps the period, and a later hold repeats the corrected value",
@@ -3668,7 +3707,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a hold published before a correction keeps the earlier value",
@@ -3949,7 +3989,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: equity/shares_issued",
@@ -4154,7 +4195,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "not checked: a snapshot between two read ones was not read",
@@ -4321,7 +4363,8 @@
           "subject": "example.com/widgets_shipped",
           "message": "series example.com/widgets_shipped not checked between 2027-01-01 and 2027-01-03"
         }
-      ]
+      ],
+      "checks": []
     },
     {
       "name": "S1: the first release does not start at series_start",
@@ -4455,7 +4498,8 @@
           "message": "flow example.com/widgets_shipped first released 2027-01-02T00:00:00Z/2027-01-03T00:00:00Z, not from its series_start 2027-01-01"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S1"]
     },
     {
       "name": "S2: a gap",
@@ -4742,7 +4786,8 @@
           "message": "flow example.com/widgets_shipped released 2027-01-03T00:00:00Z/2027-01-04T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "S2: an overlap",
@@ -4952,7 +4997,8 @@
           "message": "flow example.com/widgets_shipped released 2027-01-01T00:00:00Z/2027-01-03T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "S2: a hold that changed its period",
@@ -5162,7 +5208,8 @@
           "message": "held flow example.com/widgets_shipped changed its period"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "S2: a hold that repeats a value never published",
@@ -5373,7 +5420,8 @@
           "message": "held flow example.com/widgets_shipped does not repeat the latest revision of 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z published before it"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "S2: a hold that repeats a correction published after it",
@@ -5626,7 +5674,8 @@
           "message": "held flow example.com/widgets_shipped does not repeat the latest revision of 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z published before it"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "S2: a hold published after a correction repeats the replaced value",
@@ -5879,7 +5928,8 @@
           "message": "held flow example.com/widgets_shipped does not repeat the latest revision of 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z published before it"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "not checked: a hold that differs from the item before it, whose release was not read",
@@ -6045,7 +6095,8 @@
           "subject": "example.com/widgets_shipped",
           "message": "series example.com/widgets_shipped not checked between 2027-01-02 and 2027-01-03"
         }
-      ]
+      ],
+      "checks": []
     },
     {
       "name": "S2: a release with a released_at before the previous release's",
@@ -6255,7 +6306,8 @@
           "message": "flow example.com/widgets_shipped released 2027-01-02T00:00:00Z/2027-01-03T00:00:00Z at 2027-01-02T00:30:59Z, before the previous release at 2027-01-02T00:31:00Z"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S2"]
     },
     {
       "name": "S3: a release that does not end at the end of its value date",
@@ -6389,7 +6441,8 @@
           "message": "flow example.com/widgets_returned released 2027-01-01T00:00:00Z/2027-01-03T00:00:00Z on 2027-01-02, but its rule ends that period at 2027-01-02T00:00:00Z"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S3"]
     },
     {
       "name": "S4: a quarterly flow released on another day",
@@ -6523,7 +6576,8 @@
           "message": "flow example.com/widgets_scrapped released 2027-01-01T00:00:00Z/2027-01-16T00:00:00Z on 2027-01-15, which its schedule quarter_start does not release on"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S4"]
     },
     {
       "name": "S4: a frozen flow released",
@@ -6657,7 +6711,8 @@
           "message": "flow example.com/widgets_recalled released 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-01 while frozen"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S4"]
     },
     {
       "name": "S5: a daily flow without a gate held on a release day",
@@ -6867,7 +6922,8 @@
           "message": "flow equity/shares_issued held 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-02, but its rule releases a period ending 2027-01-03T00:00:00Z on that snapshot"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S5"]
     },
     {
       "name": "S6: a flow missing from a snapshot",
@@ -7121,7 +7177,8 @@
           "message": "series example.com/widgets_shipped is missing from the snapshot of 2027-01-02"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S6"]
     },
     {
       "name": "S6: a gap after a flow missing from a snapshot",
@@ -7379,7 +7436,8 @@
           "message": "flow example.com/widgets_shipped released 2027-01-03T00:00:00Z/2027-01-04T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S6", "S2"]
     },
     {
       "name": "S6: a point missing from a snapshot",
@@ -7514,7 +7572,8 @@
           "message": "series example.com/widgets_in_stock is missing from the snapshot of 2027-01-02"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S6"]
     },
     {
       "name": "valid: a series leaves with its methodology entry",
@@ -7686,7 +7745,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a new methodology raises lag_days, and the flow holds until E passes the period's end",
@@ -7968,7 +8028,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "valid: a new methodology lowers lag_days, and the next release covers the days since",
@@ -8173,7 +8234,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     },
     {
       "name": "S7: a new methodology moves a released flow's series_start",
@@ -8383,7 +8445,8 @@
           "message": "flow equity/shares_issued changed its series_start from 2027-01-01 to 2026-12-31"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S7"]
     },
     {
       "name": "S8: a correction of a held item",
@@ -8635,7 +8698,8 @@
           "message": "correction example-flows:example.com/widgets_shipped:all:2027-01-02:r2 corrects the held item example-flows:example.com/widgets_shipped:all:2027-01-02"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S8"]
     },
     {
       "name": "S8: a correction of the hold a raised lag_days ends at E",
@@ -8887,7 +8951,8 @@
           "message": "correction example-flows:example.com/widgets_returned:all:2027-01-03:r2 corrects the held item example-flows:example.com/widgets_returned:all:2027-01-03"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S8"]
     },
     {
       "name": "S8: a correction that cites a methodology freezing the metric",
@@ -9063,7 +9128,8 @@
           "message": "correction example-flows:example.com/widgets_shipped:all:2027-01-01:r2 of example.com/widgets_shipped was published while frozen"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S8"]
     },
     {
       "name": "S8: a correction on a snapshot the schedule it cites does not release on",
@@ -9239,7 +9305,8 @@
           "message": "correction example-flows:example.com/widgets_returned:all:2027-01-02:r2 of example.com/widgets_returned is on 2027-01-02, which its schedule quarter_start does not release on"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S8"]
     },
     {
       "name": "S9: a new methodology lists a point as a flow",
@@ -9341,7 +9408,8 @@
           "message": "series example.com/widgets_in_stock changed its kind from point to flow"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S9"]
     },
     {
       "name": "S9: a new methodology changes a series' unit",
@@ -9551,7 +9619,8 @@
           "message": "series example.com/widgets_scrapped changed its unit from count to usd"
         }
       ],
-      "warnings": []
+      "warnings": [],
+      "checks": ["S9"]
     },
     {
       "name": "not checked: a flow a methodology dropped and listed again, read from inside the gap",
@@ -9685,7 +9754,8 @@
           "subject": "equity/shares_issued",
           "message": "series equity/shares_issued not checked between 2027-01-01 and 2027-01-04"
         }
-      ]
+      ],
+      "checks": []
     },
     {
       "name": "valid for the series checks: a flow item without a period (I1) is skipped, and the next item is not compared across it",
@@ -9965,7 +10035,8 @@
         }
       ],
       "errors": [],
-      "warnings": []
+      "warnings": [],
+      "checks": []
     }
   ],
   "reading_checks": [
