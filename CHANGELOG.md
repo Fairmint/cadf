@@ -26,6 +26,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - VERIFY "Check the log" says what the reference tools do when a head changes while they read, which
   snapshots the feed's pages may leave out, that only the newest recorded head needs keeping, and that a
   long read may be accepted in batches of dates.
+- VERIFY "Check a snapshot" says two more things the reference validator refuses: an archived snapshot that
+  lists an item id twice, and a full-mode created-event blob served for a snapshot with a restricted item.
 - VERIFY "Check the release rules" says how to tell a point's release from a hold, after a new
   methodology raised `lag_days` too, and what is checked when the last release was not read.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does

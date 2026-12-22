@@ -337,8 +337,8 @@ reference layout). For each snapshot in it:
    `declaration.merkle_root`, and the leaf count must equal `tree_size`.
    Each item's `leaf_index` must be its position in that order.
 4. **Check the revisions** (section 8). The archive's snapshots are
-   revisions 1, 2 and so on, in order. Each has at least one item, and an
-   `as_of` on the archive's date. Revision 1 has `supersedes` null.
+   revisions 1, 2 and so on, in order. Each has at least one item, no
+   `item_id` twice, and an `as_of` on the archive's date. Revision 1 has `supersedes` null.
    Each later revision's `supersedes` is the contract id of the revision
    before it (archived or not). It holds only items whose ids end in
    `:r<revision>`, and each of them `replaces` the id of the latest earlier
@@ -349,7 +349,9 @@ reference layout). For each snapshot in it:
    blob is served, decode the declaration's `items`: entry `i` is
    `<salt hex>:<hashed text>`, and its leaf hash is the leaf of section 5.2
    computed from those bytes. The root of those leaves must equal
-   `merkleRoot`.
+   `merkleRoot`. The blob shows every item to anyone who reads the archive, so
+   it is a failure to serve it when an item's `privacy.visibility` is not
+   `public`.
 6. **The log** (section 5.7). The snapshot serves `declaration.log_index`
    and `declaration.history`. The log document's entry at `log_index` has
    the snapshot's `as_of`, `revision`, `merkle_root` and
@@ -782,7 +784,7 @@ is the snapshot date:
 
 | Check | What must hold in the published items |
 | --- | --- |
-| P1, rounding | Under `round_down-S` a release's `value` is a multiple of S: `point <series> released <v> on <d>, which is not a multiple of <S>`. Not reported when the value is that of its last release and the rule has `never_decrease` or `min_contributors`: these keep a value released under an earlier rule. A hold is never checked, for the same reason |
+| P1, rounding | Under `round_down-S` a release's `value` is a multiple of S: `point <series> released <v> on <d>, which is not a multiple of <S>`. Not reported when the value and `unit` are those of its last release and the rule has `never_decrease` or `min_contributors`: these keep a value released under an earlier rule. A hold is never checked, for the same reason |
 | P2, value date | A release's `value_as_of` is the snapshot date minus `lag_days`: `point <series> released the value of <value_as_of> on <d>, but its rule releases the value of <date>` |
 | P3, release day | A release is on a snapshot its rule releases on: `point <series> released on <d> while frozen`; `point <series> released on <d>, which its schedule <s> does not release on`; for a correction, `correction <id> of <series> was published while frozen` and `correction <id> of <series> is on <d>, which its schedule <s> does not release on` |
 | P4, never decrease | Under `never_decrease` a release is not below its last release: `point <series> released <v> on <d>, below the <p> released before it, but its rule never decreases`. A correction of D is compared with the last release before D, not with the item it replaces, so it can be lower than that item. Values of another `unit` are not compared (S9 reports the change) |
@@ -790,34 +792,47 @@ is the snapshot date:
 | P6, next release | `next_release_not_before` is `null` exactly while the metric is frozen: `next_release_not_before is <x>, but the metric is frozen`, or `next_release_not_before is null, but the metric is not frozen` |
 
 The reference validator reports P1 to P6 as **warnings**: a feed that breaks
-one still passes. Where the feed does not say which of two releases was an
-item's last one, it reports only what is wrong with both.
+one still passes.
 
-A snapshot is decided a little before it is recorded. So a correction
-recorded between the snapshot before an item (for a correction, the revision
-before it) and the item itself may have come too late for it: the item's last
-release is either the corrected or the earlier revision. In the same way, an
-item under the second rule above that the third would call a release may be
-either, so for a later item the last release is that item or the one it
-repeats.
+The feed does not always say which release was an item's last one. It then
+has more than one **possible last release**:
+
+- A snapshot is decided a little before it is recorded, so a correction
+  recorded shortly before an item may have come too late for it. The latest
+  revision recorded not after the item is possible, and so is an earlier one
+  when no revision after it was recorded before the snapshot before the item.
+  That is revision 1 of the feed's snapshot date before, or for a correction
+  the revision before it that has the series.
+- An item under the second rule above that the third would call a release may
+  be either. For a later item it is possible, and so is the one it repeats.
+
+An item that repeats any of them is under the second rule. One that is under
+none of the first three rules, and has the `released_at` or the `value_as_of`
+of any of them, is a hold that breaks P5. The exception of P1
+applies when the value and `unit` are those of any of them. P4 is reported
+only when the value is below every one that has the item's `unit`, and names
+the lowest.
 
 An item's last release is known only when every snapshot from that release to
-the item was read, with the methodologies the series' items cite. That an
-item has none is known only when every snapshot since the feed's first one
-was. Otherwise the validator leaves out, without a message, the checks that
-need it:
+the item was read, with the methodologies that the possible last releases and
+the holds between them and the item cite. The methodology of a correction is
+not needed, because a correction is always a release. That an item has none is
+known only when every snapshot since the feed's first one was read. Otherwise
+the validator leaves out, without a message, the checks that need it:
 
+- an item that repeats a possible last release that was read is still under
+  the second rule;
 - P4 is left out, and so is P1 under a rule with `never_decrease` or
   `min_contributors`;
 - a correction is still checked for P1, P2 and P3;
 - an item that the third rule above calls a release may be a hold under a
   raised `lag_days`. It is checked for P1 only when that cannot be: its
-  `lag_days` is 0, or its `released_at` is after the `record_time` of the
-  feed's snapshot before it;
+  `lag_days` is 0, or its `released_at` is after the `record_time` of
+  revision 1 of the feed's snapshot date before it, when that was read;
 - any other item is taken for a hold. It is compared only with its series'
   revision 1 item in the snapshot before it: when the two have the same
   `value_as_of` and `released_at`, a different `value` is a P5;
-- P6 needs the item alone, and is always checked.
+- P6 needs only the item and its methodology, and is still checked.
 
 [`../vectors/points.json`](../vectors/points.json) has series that
 break each check, and series that look as if they do.

@@ -4,8 +4,14 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../src/core/bytes.js";
 import { canonicalize } from "../src/core/canonical-json.js";
-import { makeItemId, signItem } from "../src/core/item.js";
-import { type ArchiveDeclaration, type CadfItem, isExtensionKey } from "../src/core/types.js";
+import { itemLeafHash, makeItemId, signItem } from "../src/core/item.js";
+import { merkleRoot } from "../src/core/merkle.js";
+import {
+  type ArchiveDeclaration,
+  type ArchiveSnapshot,
+  type CadfItem,
+  isExtensionKey,
+} from "../src/core/types.js";
 import {
   archiveSnapshotKey,
   dailySumSource,
@@ -36,6 +42,8 @@ import {
   jsonApiDeclarationFetcher,
   parseDeclarationArgument,
   parseProfile,
+  snapshotChainErrors,
+  snapshotRootErrors,
   type ValidationReport,
   validateFeed,
 } from "../src/validate/index.js";
@@ -325,6 +333,42 @@ describe("cadf validate against a fixture feed", () => {
       text.replace('"network":"devnet"', '"network":"devnet","network":"mainnet"'),
     );
     expectFailure(await validate(model), "discovery", /duplicate/);
+  });
+});
+
+describe("an archived snapshot (VERIFY, Check a snapshot)", () => {
+  const first = async () => must((await buildModel(server.base)).snapshots[0]);
+
+  it("fails with an item id listed twice, though the tree rebuilds", async () => {
+    const s = await first();
+    const item = must(s.items[0]);
+    const anchor = must(item.evidence.anchor);
+    const leaf = itemLeafHash(item, anchor.leaf_salt);
+    const twice: ArchiveSnapshot = {
+      ...s,
+      items: ["0", "1"].map((leaf_index) => ({
+        ...item,
+        evidence: { ...item.evidence, anchor: { ...anchor, leaf_index } },
+      })),
+      padding_leaves: [],
+      declaration: { ...s.declaration, tree_size: "2", merkle_root: merkleRoot([leaf, leaf]) },
+    };
+    expect(snapshotRootErrors(twice)).toEqual([`item ${item.item_id} is listed more than once`]);
+  });
+
+  it("fails with a full-mode blob served for a restricted item", async () => {
+    const s = await first();
+    const date = s.as_of.slice(0, 10);
+    const full = (visibility: "public" | "restricted", blob: string | null): ArchiveSnapshot => ({
+      ...s,
+      items: s.items.map((i) => ({ ...i, privacy: { ...i.privacy, visibility } })),
+      declaration: { ...s.declaration, mode: "full", created_event_blob: blob },
+    });
+    expect(snapshotChainErrors(date, full("restricted", "AA=="), 0, null)).toEqual([
+      "a full-mode created-event blob is served while some items are restricted",
+    ]);
+    expect(snapshotChainErrors(date, full("restricted", null), 0, null)).toEqual([]);
+    expect(snapshotChainErrors(date, full("public", "AA=="), 0, null)).toEqual([]);
   });
 });
 

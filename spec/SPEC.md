@@ -443,7 +443,10 @@ published total. These are restricted data and are never published.
    value, the last release's value is published instead.
 
 The counted values of this release are the `n[i]`, whatever steps 6 and 7
-did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped. The
+did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped. A
+release under a rule with none of the three parts of step 2 keeps no counted
+values, even when the source gave contributors, so every `c[i]` of the next
+release is 0. The
 publisher also keeps which part held out each contributor that step 3 or 4
 held out. A held item has the counted values of the last release, and holds
 out no one.
