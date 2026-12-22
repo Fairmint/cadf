@@ -118,15 +118,21 @@ export async function previousCheck(
   } catch (e) {
     return { problems: [`ledger lookup failed: ${errorText(e)}`] };
   }
-  if ((lookup.status === "active" || lookup.status === "archived") && lookup.declaration)
-    return {
-      problems: prefixErrors(
-        log,
-        previous,
-        lookup.declaration,
-        `the head's previous declaration ${previous}`,
-      ),
-    };
+  if ((lookup.status === "active" || lookup.status === "archived") && lookup.declaration) {
+    const problems = prefixErrors(
+      log,
+      previous,
+      lookup.declaration,
+      `the head's previous declaration ${previous}`,
+    );
+    // Advance archives the declaration it follows, so a feed has one active declaration, its head.
+    // A fetcher that lists active declarations reports this through the fork check instead.
+    if (lookup.status === "active" && !fetcher.listActiveDeclarations)
+      problems.push(
+        `the head's previous declaration ${previous} is still active; a feed has one active declaration`,
+      );
+    return { problems };
+  }
   return { problems: [], skipped: notReadable(lookup) };
 }
 

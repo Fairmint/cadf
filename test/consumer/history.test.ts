@@ -468,6 +468,57 @@ describe("a feed with a log", () => {
     expect(refused.heads).toEqual([]);
   });
 
+  it("fails the log when the head's previous declaration is still active (route A)", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const log = exampleLog(publisher);
+    const head = activeHead(log);
+    if (head.status !== "active" || !head.declaration) throw new Error("not active");
+    const first = log.entries[0];
+    const previous = log.head.history.previous;
+    if (!first || previous === null) throw new Error("the example head has no previous");
+    const root = logRoot([
+      {
+        feedId: log.feed_id,
+        asOf: first.as_of,
+        revision: first.revision,
+        merkleRoot: first.merkle_root,
+      },
+    ]);
+    // A fetcher that reads archived declarations but cannot list the active ones, so no fork check runs.
+    const fetcher: DeclarationFetcher = {
+      readsArchived: true,
+      async fetchDeclaration(contractId) {
+        if (contractId === log.head.contract_id) return head;
+        return {
+          status: "active",
+          template_id: head.template_id ?? "",
+          declaration: {
+            ...head.declaration,
+            merkleRoot: first.merkle_root,
+            revision: first.revision,
+            supersedes: null,
+            history: { size: "1", root, previous: null },
+          },
+        };
+      },
+    };
+    const result = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+      ledger: fetcher,
+    });
+    expect(result.log?.ok).toBe(false);
+    expect(result.log?.problems).toContainEqual(
+      expect.stringMatching(
+        /previous declaration .* is still active; a feed has one active declaration/,
+      ),
+    );
+    expect(result.heads).toEqual([]);
+  });
+
   it("holds items pending when the head's archived previous is not a prefix of the log (route A)", async () => {
     const { publisher, discovery, feed } = await setup();
     const log = exampleLog(publisher);

@@ -11,6 +11,18 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.14.1
+
+- `CantonDeclarationLedger.advanceDeclaration` accepts only a canonical history size (`"2"`, not
+  `"02"`, `"2.0"` or `"2e0"`). The choice creates the canonical string, so another spelling passed
+  the check, consumed the head and then failed to find the successor it had just created.
+- The head check reports a previous declaration that is still active (a feed has one active
+  declaration) when the fetcher cannot list active declarations; a fetcher that can reports it
+  through the fork check, once.
+- SPEC 5.6 names no default mode: root mode no longer says "This is the default." A publisher
+  chooses root or full mode; what is valid is unchanged. `docs/publishing.md` says the same of
+  `CADF_MODE`: unset, the reference service publishes in root mode, as its own setting.
+
 ## 0.14.0
 
 - Adds ML-DSA-65 (FIPS 204, post-quantum) as a second signature algorithm beside Ed25519: `alg` is

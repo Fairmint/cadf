@@ -478,6 +478,16 @@ describe("CantonDeclarationLedger history log", () => {
         "cmd-size",
       ),
     ).rejects.toThrow(/history size/);
+    // Same number, not the string the choice creates: the successor would not match it after the head is consumed.
+    for (const size of ["02", "2.0", "2e0"]) {
+      await expect(
+        ledger.advanceDeclaration(
+          head.contract_id,
+          nextOf(head.contract_id, size, "2026-12-02"),
+          `cmd-size-${size}`,
+        ),
+      ).rejects.toThrow(/history size/);
+    }
     await expect(
       ledger.advanceDeclaration(
         head.contract_id,
