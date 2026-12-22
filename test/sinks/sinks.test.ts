@@ -2,10 +2,10 @@
  * The CSV and JSONL formats and the file sinks, on the items a real sync of
  * the example feed verified.
  */
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type CadfItem,
   followFeed,
@@ -137,6 +137,21 @@ describe("jsonlFileSink", () => {
     await mkdir(join(dir, "missing"));
     await expect(sink.write(items)).rejects.toThrow(/open a new sink/);
     expect(await (await jsonlFileSink(path)).write(items)).toBe(2);
+  });
+
+  it("waits until the rows are on the disk, so that a state saved next never claims lost ones", async () => {
+    const path = join(dir, "items.jsonl");
+    const probe = await open(join(dir, "probe"), "w");
+    const synced = vi.spyOn(Object.getPrototypeOf(probe), "sync");
+    await probe.close();
+    await (await jsonlFileSink(path)).write(await verifiedItems());
+    expect(synced).toHaveBeenCalledTimes(1);
+    synced.mockRestore();
+  });
+
+  it("refuses a path that is not a regular file", async () => {
+    await expect(jsonlFileSink(dir)).rejects.toThrow(/not a regular file/);
+    await expect(csvFileSink(dir)).rejects.toThrow(/not a regular file/);
   });
 
   it("refuses a line that is not strict CADF JSON, so it reserves no id", async () => {

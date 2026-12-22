@@ -1,4 +1,4 @@
-import { appendFile, readFile, truncate } from "node:fs/promises";
+import { open, readFile, stat, truncate } from "node:fs/promises";
 import {
   ITEM_CSV_COLUMNS,
   type ItemSink,
@@ -43,6 +43,8 @@ function parseCsv(text: string): { records: string[][]; end: number } {
 
 async function readIfExists(path: string): Promise<string> {
   try {
+    // A pipe or a device would never end, and holds no ids to skip.
+    if (!(await stat(path)).isFile()) throw new Error(`${path}: not a regular file`);
     return await readFile(path, "utf8");
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") return "";
@@ -53,6 +55,17 @@ async function readIfExists(path: string): Promise<string> {
 /** Cuts `path` back to the first `end` characters of `text` when a torn last record follows. */
 async function dropTornTail(path: string, text: string, end: number): Promise<void> {
   if (end < text.length) await truncate(path, Buffer.byteLength(text.slice(0, end)));
+}
+
+/** Appends `text` and waits until it is on the disk, so a state saved next never claims lost rows. */
+async function appendDurably(path: string, text: string): Promise<void> {
+  const file = await open(path, "a");
+  try {
+    await file.appendFile(text);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
 }
 
 /**
@@ -79,7 +92,7 @@ function appender(
     if (fresh.size === 0) return 0;
     const text = [...fresh.values()].map(format).join("");
     try {
-      await appendFile(path, prefixed ? text : prefix + text);
+      await appendDurably(path, prefixed ? text : prefix + text);
     } catch (e) {
       failed = true;
       throw e;
