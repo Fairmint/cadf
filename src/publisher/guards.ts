@@ -219,8 +219,13 @@ export function releasedAfterRecord(state: SnapshotState): SnapshotWarning | nul
   );
 }
 
-/** How many of the newest log entries are searched for the newest published snapshot. */
-const RECENT_ENTRIES = 5;
+/**
+ * How many of the newest log entries are searched for a snapshot that was not
+ * finished in its turn. The job resumes a correction among them, the service
+ * refuses another signing key while one of them needs the old one, and a new
+ * `published_at` follows theirs, so all three must look equally far back.
+ */
+export const RECENT_ENTRIES = 10;
 /** A published time moved further than this is worth a warning. */
 const MOVED_WARNING_MS = 60_000;
 
@@ -244,7 +249,8 @@ function compareInFeed(a: Published, b: Published): number {
 async function newestPublished(ctx: PublisherContext, key: SnapshotKey): Promise<Published | null> {
   const { store } = ctx.adapters;
   let newest: Published | null = null;
-  for (const record of (await store.loadLog(key.feed_id)).slice(-RECENT_ENTRIES).reverse()) {
+  // One more: the snapshot itself is in the log by now.
+  for (const record of (await store.loadLog(key.feed_id)).slice(-RECENT_ENTRIES - 1).reverse()) {
     if (record.key.date === key.date && record.key.revision === key.revision) continue;
     if (newest !== null && record.key.revision === 1) continue;
     const at = (await store.loadSnapshot(record.key))?.publish?.published_at;

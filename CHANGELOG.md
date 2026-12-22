@@ -26,6 +26,9 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
   it would miss what was published since. Back up the state directory before you upgrade.
 - **A start can now be refused.** Run `cadf check` first, with your profile. A feed whose signing
   key was changed before must list the old key in `CADF_RETIRED_KEYS`; the error prints the entry.
+  0.14 kept no public keys, so the entry has a placeholder at first. Start once with the old seed:
+  that saves the old public key, also when the start is refused. Then start with the new seed again,
+  and the error prints the complete entry.
 - **Sources time out after 5 minutes** in `cadf serve`. Set `CADF_SOURCE_TIMEOUT_SECONDS` for slower
   ones (0 for no limit). `runJob` keeps its default: no limit.
 - **One process per state directory**, also during a deploy: stop the old instance, then start the
@@ -188,6 +191,11 @@ Fixed:
   whose `publicKey()` fails is not checked.
 - A flow's item is no longer corrected once a new methodology made its metric a point: readers
   refuse a correction with another period.
+- A day is finished also when the base URL changed after its archive object was written and before
+  the step was saved. The archive's `methodology_url` is the one the signed items name; a rebuilt
+  object with the new URL was refused on every run (`archive_conflict`).
+- `parseSigningKeys` refuses a `valid_from` or `valid_until` that no calendar has
+  (`2026-11-31T00:00:00Z`). Readers refuse every item under such a key.
 
 Added:
 
@@ -280,7 +288,8 @@ Changed:
 - `cadf serve` checks more at its start and refuses to serve: a methodology that breaks its profile,
   a name already published with other content, a signing key that published items, or signed ones
   not published yet, still need, and a listed key that is not the one that signed them, is listed
-  twice or contradicts the signer.
+  twice, has a time no calendar has, or contradicts the signer (also with a `valid_from` still to
+  come).
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
 - On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources
