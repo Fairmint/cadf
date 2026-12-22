@@ -1,6 +1,7 @@
 /**
  * Item commitment, anchoring and signing (SPEC.md sections 4 to 6).
  */
+import { ALGORITHM_SIZES, isSignatureAlgorithm } from "./algorithms.js";
 import { fromBase64, toBase64, utf8 } from "./bytes.js";
 import { canonicalize } from "./canonical-json.js";
 import {
@@ -11,7 +12,7 @@ import {
   paddingLeafHash,
   verifyInclusion,
 } from "./merkle.js";
-import { ed25519Verify, type Signer } from "./signing.js";
+import { type Signer, verifySignature } from "./signing.js";
 import {
   type Anchor,
   type CadfItem,
@@ -185,13 +186,20 @@ export function signingInput(item: CadfItem): Uint8Array {
 export async function signItem(item: CadfItem, signer: Signer): Promise<CadfItem> {
   const { signature: _signature, ...unsigned } = item;
   const sig = await signer.sign(signingInput(unsigned));
-  if (sig.length !== 64) throw new Error("signer returned a signature that is not 64 bytes");
-  return { ...unsigned, signature: { key_id: signer.keyId, alg: "ed25519", sig: toBase64(sig) } };
+  const size = ALGORITHM_SIZES[signer.alg].signature;
+  if (sig.length !== size) {
+    throw new Error(`signer returned an ${signer.alg} signature that is not ${size} bytes`);
+  }
+  return { ...unsigned, signature: { key_id: signer.keyId, alg: signer.alg, sig: toBase64(sig) } };
 }
 
-/** True when the item's signature verifies under the raw 32-byte public key. */
+/**
+ * True when the item's signature verifies, under the algorithm its `alg`
+ * names, with the raw public key. False for an `alg` this library does not
+ * implement, and for a key of another algorithm (the sizes differ).
+ */
 export function verifyItemSignature(item: CadfItem, publicKey: Uint8Array): boolean {
-  if (!item.signature || item.signature.alg !== "ed25519") return false;
+  if (!item.signature || !isSignatureAlgorithm(item.signature.alg)) return false;
   let sig: Uint8Array;
   try {
     sig = fromBase64(item.signature.sig);
@@ -199,7 +207,7 @@ export function verifyItemSignature(item: CadfItem, publicKey: Uint8Array): bool
     return false;
   }
   try {
-    return ed25519Verify(publicKey, signingInput(item), sig);
+    return verifySignature(item.signature.alg, publicKey, signingInput(item), sig);
   } catch {
     return false;
   }

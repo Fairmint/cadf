@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../src/core/index.js";
 import { verifyItemAnchor, verifyItemSignature } from "../src/core/item.js";
-import { ed25519SeedSigner, type Signer } from "../src/core/signing.js";
+import { ed25519SeedSigner, mlDsa65SeedSigner, type Signer } from "../src/core/signing.js";
 import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/types.js";
 import {
   archiveSnapshotKey,
@@ -83,6 +83,7 @@ function makeEnv(
     arrival?: { from: string; disclosure: Contribution["disclosure"] };
     store?: (s: MemoryStore) => Store;
     ledger?: (l: MemoryLedger) => LedgerClient;
+    signer?: Signer;
   } = {},
 ): Env {
   const methodology = opts.methodology ?? parseMethodology(methodologyText);
@@ -90,7 +91,7 @@ function makeEnv(
   const store = new MemoryStore();
   const ledger = new MemoryLedger(clock);
   const archive = new MemoryArchive();
-  const signer = ed25519SeedSigner("test-key-1", new Uint8Array(32).fill(7));
+  const signer = opts.signer ?? ed25519SeedSigner("test-key-1", new Uint8Array(32).fill(7));
   const overrides = new Map<string, string>();
   let saltCounter = 0;
   const count = (base: number, perDay: number) =>
@@ -306,6 +307,29 @@ describe("crash recovery", () => {
       expect(env.ledger.declarations).toHaveLength(1);
     });
   }
+
+  // Hedged ML-DSA signatures differ each time, so a resumed run that signed again would serve and
+  // archive two versions of one item.
+  it.each([
+    "sign",
+    "archive",
+  ] as const)("keeps the saved hedged ML-DSA signatures after a crash after %s", async (step) => {
+    const signer = mlDsa65SeedSigner("test-key-2", new Uint8Array(32).fill(7));
+    const env = makeEnv({ store: crashAfter(step), signer });
+    await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/injected crash/);
+    const saved = must(env.store.list(env.ctx.methodology.feed_id)[0]?.sign).items;
+    expect(saved[0]?.signature?.alg).toBe("ml-dsa-65");
+
+    const r = await runSnapshot(env.ctx, "2026-12-31");
+    expect(r.status).toBe("published");
+    expect(must(r.state.sign).items).toEqual(saved);
+    await checkServed(env, saved, must(r.state.commit).root);
+    const archived = [...env.archive.objects.keys()].map((k) => must(env.archive.text(k)));
+    for (const item of saved) {
+      const sig = must(item.signature).sig;
+      expect(archived.some((body) => body.includes(sig))).toBe(true);
+    }
+  });
 
   it("resumes when the ledger created the contract but the reply was lost", async () => {
     let lost = false;

@@ -1,9 +1,17 @@
 /**
- * Ed25519 (RFC 8032). Through the platform's native crypto where it has one
+ * Item signing and verification (SPEC.md 7), in two algorithms.
+ *
+ * Ed25519 (RFC 8032): through the platform's native crypto where it has one
  * (Node.js, see `native.ts`) and `@noble/curves` otherwise, so signing and
  * verifying give the same bytes and answers in Node.js and in a browser.
+ *
+ * ML-DSA-65 (FIPS 204): pure ML-DSA with an empty context string, through
+ * `@noble/post-quantum` everywhere. Node.js offers it natively only from 24.6
+ * on OpenSSL 3.5, and one implementation keeps every runtime's answer the same.
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { ALGORITHM_SIZES, type SignatureAlgorithm } from "./algorithms.js";
 import { concatBytes } from "./bytes.js";
 import { SPKI_ED25519_PREFIX } from "./keys.js";
 import { type NativeCrypto, type NativeKey, nativeCrypto, PKCS8_ED25519_PREFIX } from "./native.js";
@@ -22,21 +30,21 @@ function nativeRawPublicKey(native: NativeCrypto, key: NativeKey): Uint8Array {
 }
 
 /**
- * Signs bytes with an Ed25519 key. Backed by a local key in tests and by a
+ * Signs bytes with the key `keyId` names. Backed by a local key in tests and by a
  * key service (for example KMS) in production; the private key never has to
  * leave the service.
  */
 export interface Signer {
   readonly keyId: string;
-  readonly alg: "ed25519";
-  /** Returns the 64-byte Ed25519 signature of `message`. */
+  readonly alg: SignatureAlgorithm;
+  /** Returns the raw signature of `message`: 64 bytes for `ed25519`, 3309 for `ml-dsa-65`. */
   sign(message: Uint8Array): Promise<Uint8Array>;
-  /** Returns the 32-byte raw Ed25519 public key. */
+  /** Returns the raw public key: 32 bytes for `ed25519`, 1952 for `ml-dsa-65`. */
   publicKey(): Promise<Uint8Array>;
 }
 
-function checkSeed(seed: Uint8Array): void {
-  if (seed.length !== 32) throw new Error("Ed25519 seed must be 32 bytes");
+function checkSeed(seed: Uint8Array, name = "Ed25519"): void {
+  if (seed.length !== 32) throw new Error(`${name} seed must be 32 bytes`);
 }
 
 /** Raw 32-byte public key for an Ed25519 seed. */
@@ -113,5 +121,65 @@ function nativeVerify(
     return !ed25519.Point.fromBytes(publicKey, false).isSmallOrder();
   } catch {
     return false;
+  }
+}
+
+/** Raw 1952-byte public key for an ML-DSA-65 seed (FIPS 204's 32-byte `xi`). */
+export function mlDsa65PublicKeyFromSeed(seed: Uint8Array): Uint8Array {
+  checkSeed(seed, "ML-DSA-65");
+  return ml_dsa65.keygen(seed).publicKey;
+}
+
+/**
+ * A local ML-DSA-65 signer from a 32-byte seed, for tests, vectors and
+ * self-hosted publishers. Signing is hedged, as FIPS 204 recommends: two
+ * signatures of one message differ and both verify. `deterministic` signs
+ * without the randomness, for reproducible vectors.
+ */
+export function mlDsa65SeedSigner(
+  keyId: string,
+  seed: Uint8Array,
+  options: { deterministic?: boolean } = {},
+): Signer {
+  checkSeed(seed, "ML-DSA-65");
+  const { publicKey, secretKey } = ml_dsa65.keygen(seed);
+  const signOptions = options.deterministic === true ? { extraEntropy: false as const } : {};
+  return {
+    keyId,
+    alg: "ml-dsa-65",
+    sign: async (message) => ml_dsa65.sign(message, secretKey, signOptions),
+    publicKey: async () => Uint8Array.from(publicKey),
+  };
+}
+
+/** Verifies a pure ML-DSA-65 signature (empty context) against a raw 1952-byte public key. */
+export function mlDsa65Verify(
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+): boolean {
+  const size = ALGORITHM_SIZES["ml-dsa-65"];
+  if (publicKey.length !== size.publicKey || signature.length !== size.signature) return false;
+  try {
+    return ml_dsa65.verify(signature, message, publicKey);
+  } catch {
+    return false;
+  }
+}
+
+/** Verifies `signature` over `message` under the algorithm `alg` names. */
+export function verifySignature(
+  alg: SignatureAlgorithm,
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+): boolean {
+  switch (alg) {
+    case "ed25519":
+      return ed25519Verify(publicKey, message, signature);
+    case "ml-dsa-65":
+      return mlDsa65Verify(publicKey, message, signature);
+    default:
+      return false;
   }
 }

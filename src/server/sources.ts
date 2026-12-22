@@ -4,6 +4,8 @@
  * publisher archived) and the public signing keys (configuration, and the
  * active signer's public key).
  */
+
+import type { SignatureAlgorithm } from "../core/algorithms.js";
 import { sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { signingKeyIdFor } from "../core/keys.js";
@@ -70,15 +72,20 @@ export async function methodologyText(args: {
   return (await args.publishedHashes()).has(sha256Hex(utf8(text))) ? text : null;
 }
 
-/** The active signer's public key: its key id and padded base64 of the raw 32-byte key. */
+/** The active signer's public key: its key id, algorithm and padded base64 of the raw key. */
 export interface ActiveKey {
   keyId: string;
+  alg: SignatureAlgorithm;
   publicKey: string;
 }
 
-/** The `ActiveKey` of a raw Ed25519 public key, under the key id convention (`signingKeyIdFor`). */
-export function activeKeyFor(feedId: string, publicKey: Uint8Array): ActiveKey {
-  return { keyId: signingKeyIdFor(feedId, publicKey), publicKey: toBase64(publicKey) };
+/** The `ActiveKey` of a raw public key of `alg`, under the key id convention (`signingKeyIdFor`). */
+export function activeKeyFor(
+  feedId: string,
+  publicKey: Uint8Array,
+  alg: SignatureAlgorithm = "ed25519",
+): ActiveKey {
+  return { keyId: signingKeyIdFor(feedId, publicKey, alg), alg, publicKey: toBase64(publicKey) };
 }
 
 /**
@@ -98,7 +105,7 @@ export function signingKeys(args: {
   if (active && !keys.some((k) => k.key_id === active.keyId)) {
     keys.push({
       key_id: active.keyId,
-      alg: "ed25519",
+      alg: active.alg,
       public_key: active.publicKey,
       status: "active",
       valid_from: args.firstUse.get(active.keyId) ?? args.fallbackValidFrom,

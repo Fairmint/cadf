@@ -1,6 +1,6 @@
 {
   "name": "@fairmint/cadf",
-  "version": "0.13.1",
+  "version": "0.14.1",
   "description": "Canton Asset Data Feed (CADF): specification, schemas, test vectors, validator, publisher library, browser-safe consumer, Canton anchor and feed job",
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +12,8 @@
     "data-feed",
     "merkle",
     "ed25519",
+    "ml-dsa",
+    "post-quantum",
     "json-schema",
     "validator"
   ],
@@ -111,8 +113,9 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0"
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0"
   },
   "peerDependencies": {
     "@daml/types": ">=3.4.0",

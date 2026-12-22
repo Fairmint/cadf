@@ -1,7 +1,7 @@
 /**
  * Writes the CADF test vectors in `vectors/`. Deterministic: salts and the
- * test key are derived from fixed labels, and Ed25519 signatures are
- * deterministic. Run with `bun scripts/generate-vectors.ts`; the vectors
+ * test keys are derived from fixed labels, Ed25519 signatures are
+ * deterministic, and ML-DSA-65 is signed in its deterministic variant. Run with `bun scripts/generate-vectors.ts`; the vectors
  * test fails if the checked-in files differ from what the text defines.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -15,6 +15,7 @@ import {
   ed25519SeedSigner,
   type HashedItem,
   ITEM_SIGNATURE_DOMAIN,
+  type ItemSignature,
   inclusionPath,
   type LogEntry,
   leafHash,
@@ -24,10 +25,13 @@ import {
   logRoot,
   makeItemId,
   merkleRoot,
+  mlDsa65PublicKeyFromSeed,
+  mlDsa65SeedSigner,
   SPEC_VERSION,
   sha256Hex,
   signItem,
   signingInput,
+  signingKeyIdFor,
   stampAnchor,
   toBase64,
   utf8,
@@ -42,6 +46,8 @@ const label = (s: string) => sha256Hex(utf8(`cadf-vectors/${s}`));
 
 export const TEST_KEY_ID = "cadf-test-vector-key-0";
 export const TEST_KEY_SEED = label("ed25519-test-key-0");
+
+export const ML_DSA_TEST_KEY_SEED = label("ml-dsa-65-test-key-0");
 
 /** The same bytes in base64 with the lowest unused padding bit set: not canonical (RFC 4648 3.5). */
 function withPaddingBit(canonical: string): string {
@@ -347,6 +353,48 @@ async function snapshotVectors() {
     cDecl,
     commitment,
     cCommit,
+  };
+}
+
+/* ML-DSA-65 --------------------------------------------------------- */
+
+/** The snapshot vector's first item under an ML-DSA-65 key: only `signature` differs. */
+async function mlDsaVectors(b: Built) {
+  const seed = Buffer.from(ML_DSA_TEST_KEY_SEED, "hex");
+  const publicKey = mlDsa65PublicKeyFromSeed(seed);
+  const signer = mlDsa65SeedSigner(signingKeyIdFor(FEED, publicKey, "ml-dsa-65"), seed, {
+    deterministic: true,
+  });
+  const item = await signItem(b.served[0] as CadfItem, signer);
+  const signature = item.signature as ItemSignature;
+  const key = toBase64(publicKey);
+  const flipped = `${signature.sig[0] === "A" ? "B" : "A"}${signature.sig.slice(1)}`;
+  return {
+    description:
+      "The first served item of snapshot.json signed with ML-DSA-65 (FIPS 204, pure, empty context string) instead of Ed25519. The signing input, the leaf and the anchor are the same as under Ed25519. The signature is FIPS 204's deterministic variant, so it can be reproduced from the seed; a publisher SHOULD sign hedged, and a verifier cannot tell the two apart. Each entry of reject replaces the item's signature or the public key: a verifier must refuse the item.",
+    signing_domain: ITEM_SIGNATURE_DOMAIN,
+    key: {
+      key_id: signer.keyId,
+      alg: "ml-dsa-65",
+      seed_hex: ML_DSA_TEST_KEY_SEED,
+      public_key: key,
+      warning: "Published test key. Never use it to sign a real feed.",
+    },
+    root: b.commitment.root,
+    served_item: { item, signing_input_sha256: sha256Hex(signingInput(item)) },
+    reject: [
+      { name: "a changed signature", signature: { ...signature, sig: flipped } },
+      { name: "a truncated signature", signature: { ...signature, sig: signature.sig.slice(4) } },
+      {
+        name: "an ML-DSA-65 signature labelled ed25519",
+        signature: { ...signature, alg: "ed25519" },
+      },
+      {
+        name: "an algorithm the spec does not define",
+        signature: { ...signature, alg: "ml-dsa-87" },
+      },
+      { name: "public key with a padding bit set", public_key: withPaddingBit(key) },
+    ],
   };
 }
 
@@ -718,6 +766,7 @@ async function main(): Promise<void> {
   const built = await snapshotVectors();
   write("snapshot.json", built.snapshot);
   write("correction.json", built.correction);
+  write("ml-dsa-65.json", await mlDsaVectors(built));
   write("log.json", logVectors(built));
   write("flows.json", flowVectors());
   examples(built);

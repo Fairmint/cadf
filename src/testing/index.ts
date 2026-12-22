@@ -15,8 +15,9 @@
  * The values are synthetic; the signing key is fixed and public, so never
  * trust it outside tests.
  */
+import type { SignatureAlgorithm } from "../core/algorithms.js";
 import { sha256Hex, utf8 } from "../core/bytes.js";
-import { ed25519SeedSigner } from "../core/signing.js";
+import { ed25519SeedSigner, mlDsa65SeedSigner } from "../core/signing.js";
 import type { CadfItem } from "../core/types.js";
 import {
   type Contribution,
@@ -56,6 +57,8 @@ export function exampleMethodology(): Methodology {
 }
 
 export interface TestFeedOptions {
+  /** The algorithm the feed signs with. Default `ed25519`; `ml-dsa-65` tests the post-quantum path. */
+  signingAlg?: SignatureAlgorithm;
   /** Days to publish before `createTestFeed` returns. Default 3. */
   days?: number;
   /**
@@ -192,8 +195,9 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
   );
   const basePath = new URL(baseUrl).pathname.replace(/\/+$/, "");
 
-  const probe = ed25519SeedSigner("probe", TEST_SEED);
-  const active = activeKeyFor(feedId, await probe.publicKey());
+  const alg = options.signingAlg ?? "ed25519";
+  const seedSigner = alg === "ml-dsa-65" ? mlDsa65SeedSigner : ed25519SeedSigner;
+  const active = activeKeyFor(feedId, await seedSigner("probe", TEST_SEED).publicKey(), alg);
   const store = new MemoryStore();
   const clock = new ManualClock(`${start}T00:00:00Z`);
   const archive = new MemoryArchive();
@@ -214,7 +218,7 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
       sources: exampleSources(start, overrides),
       store,
       ledger: new MemoryLedger(clock),
-      signer: ed25519SeedSigner(active.keyId, TEST_SEED),
+      signer: seedSigner(active.keyId, TEST_SEED),
       archive,
       clock,
       salt: () => sha256Hex(utf8(`test-salt-${salt++}`)),

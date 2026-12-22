@@ -87,7 +87,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
    anchor's `record_time` (once the declaration is archived and pruned, the
    publisher's statement of it: SPEC section 6, History). The signed bytes are
    `ASCII("cadf-item-signature-v0") || 0x00 || canonical(item without "signature")`,
-   and `sig` is a base64 Ed25519 (RFC 8032) signature over them. `sig` and
+   and `sig` is a base64 signature over them in the algorithm `alg` names:
+   `ed25519` (RFC 8032) or `ml-dsa-65` (FIPS 204, pure, empty context). The
+   key's `alg` must be the same; fail any other `alg`. `sig` and
    the key's `public_key` must be canonical base64 (RFC 4648 section 3.5:
    the unused bits of the last character are zero): reject any other
    encoding, or changing that last character makes a second copy of the
@@ -156,8 +158,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
    between). The item is then committed by the head, which
    [Check a declaration on Canton](#check-a-declaration-on-canton) confirms.
 
-A minimal checker for steps 3, 4 and 6 needs only a SHA-256 and an Ed25519
-implementation. This one uses Node.js built-ins and nothing else. It skips
+A minimal checker for steps 3, 4 and 6 needs only a SHA-256 and the two signature
+algorithms. This one uses Node.js built-ins and nothing else (ML-DSA needs
+Node.js 24.6 or later). It skips
 strict parsing and the path-shape check (steps 1 and 5), which a conforming
 verifier must also do, and stops at the snapshot root (step 9 folds a path
 the same way):
@@ -201,10 +204,15 @@ const root = node.toString("hex");
 const rootOk = root === anchor.merkle_root && (!expectedRoot || root === expectedRoot);
 
 // Signature over the item without "signature".
-const spki = Buffer.concat([
-  Buffer.from("302a300506032b6570032100", "hex"), // DER prefix of a raw Ed25519 public key
-  base64(publicKeyB64),
-]);
+const algorithm = {
+  ed25519: { keyBytes: 32, spkiPrefix: "302a300506032b6570032100" },
+  "ml-dsa-65": { keyBytes: 1952, spkiPrefix: "308207b2300b0609608648016503040312038207a100" },
+}[signature.alg];
+if (!algorithm) throw new Error(`unknown algorithm: ${signature.alg}`);
+const publicKey = base64(publicKeyB64);
+// The two key sizes differ, so this also refuses an item whose alg is not its key's.
+if (publicKey.length !== algorithm.keyBytes) throw new Error(`not an ${signature.alg} key`);
+const spki = Buffer.concat([Buffer.from(algorithm.spkiPrefix, "hex"), publicKey]);
 const signed = Buffer.concat([
   Buffer.from("cadf-item-signature-v0", "ascii"),
   Buffer.from([0]),
@@ -220,7 +228,8 @@ process.exit(rootOk && sigOk ? 0 : 1);
 
 Run against the test vectors, every item of
 [`../vectors/snapshot.json`](../vectors/snapshot.json) (`served_items[].item`,
-with `key.public_key` and `root`) passes, and changing any member of an item
+with `key.public_key` and `root`) passes, as does the `served_item.item` of
+[`../vectors/ml-dsa-65.json`](../vectors/ml-dsa-65.json), and changing any member of an item
 fails both checks.
 
 ## Check a snapshot

@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CantonDeclarationLedger } from "../canton/index.js";
 import { type Env, LEDGER_ENV, tokenFromEnv } from "../cli-env.js";
-import { ed25519SeedSigner, signingKeyIdFor } from "../core/index.js";
+import { ed25519SeedSigner, mlDsa65SeedSigner, signingKeyIdFor } from "../core/index.js";
 import { isRecord } from "../internal/util.js";
 import {
   type ArchiveWriter,
@@ -140,8 +140,10 @@ export async function startService(
   if (problems.length > 0) throw new Error(`${config.sourcesModule}: ${problems.join("; ")}`);
 
   const seed = config.signingSeed ?? crypto.getRandomValues(new Uint8Array(32));
-  const publicKey = await ed25519SeedSigner("", seed).publicKey();
-  const signer = ed25519SeedSigner(signingKeyIdFor(methodology.feed_id, publicKey), seed);
+  const alg = config.signingAlg;
+  const seedSigner = alg === "ml-dsa-65" ? mlDsa65SeedSigner : ed25519SeedSigner;
+  const publicKey = await seedSigner("", seed).publicKey();
+  const signer = seedSigner(signingKeyIdFor(methodology.feed_id, publicKey, alg), seed);
   const clock = { now: () => new Date() };
   const publisherParty = config.publisherParty ?? `demo-publisher::1220${"0".repeat(64)}`;
 
@@ -210,7 +212,7 @@ export async function startService(
       bundled: bundledMethodologyFrom(methodology),
       reader: MemoryFeedReader.fromStore(store, methodology.feed_id),
       archive,
-      activeKey: async () => activeKeyFor(methodology.feed_id, publicKey),
+      activeKey: async () => activeKeyFor(methodology.feed_id, publicKey, alg),
       baseUrl: config.baseUrl,
       feedStart: config.feedStart,
       now: () => new Date(),

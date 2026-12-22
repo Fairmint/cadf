@@ -45,6 +45,7 @@ async function fixture(demo: boolean) {
     feedTitle: null,
     feedStart: addDays(today, -3),
     observers: [],
+    signingAlg: "ed25519",
     signingSeed: demo ? null : Uint8Array.from({ length: 32 }, (_, i) => i + 1),
     sweepMinutes: 60,
     settleSeconds: 0,
@@ -86,6 +87,16 @@ describe("startService", () => {
     ]);
     expect(shipped.at(-1)?.period_end).toBe(`${addDays(config.feedStart, 3)}T00:00:00Z`);
     expect((await fetch(`${config.baseUrl}/healthz`)).status).toBe(200);
+  });
+
+  it("signs with ML-DSA-65 when CADF_SIGNING_ALG selects it", async () => {
+    const config = { ...(await fixture(true)), signingAlg: "ml-dsa-65" as const };
+    const service = await startService(config, { env: {}, log: quiet, autoSweep: false });
+    running.push(service);
+    await service.sweep();
+    const { verified, total, feed } = await syncedValues(config.baseUrl);
+    expect([verified, total]).toEqual([6, 6]);
+    expect(new Set(feed.items().map((i) => i.signature?.alg))).toEqual(new Set(["ml-dsa-65"]));
   });
 
   it("keeps its state across a restart and publishes nothing twice", async () => {
@@ -195,6 +206,13 @@ describe("serviceConfigFromEnv", () => {
     });
     expect(config.demo).toBe(false);
     expect(config.signingSeed).toHaveLength(32);
+    expect(config.signingAlg).toBe("ed25519");
+    expect(serviceConfigFromEnv({ ...base, CADF_SIGNING_ALG: "ml-dsa-65" }).signingAlg).toBe(
+      "ml-dsa-65",
+    );
+    expect(() => serviceConfigFromEnv({ ...base, CADF_SIGNING_ALG: "ml-dsa-87" })).toThrow(
+      /CADF_SIGNING_ALG must be ed25519 or ml-dsa-65/,
+    );
     expect(() =>
       serviceConfigFromEnv({
         ...withLedger,

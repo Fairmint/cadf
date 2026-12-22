@@ -5,6 +5,8 @@
  * so both read a feed the same way. Each returns the problems it found, as
  * messages; an empty list is a pass.
  */
+
+import { ALGORITHM_SIZES, isSignatureAlgorithm } from "../core/algorithms.js";
 import { fromBase64 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds, itemLeafHash, makeItemId, verifyItemSignature } from "../core/item.js";
@@ -87,11 +89,12 @@ export function correctionErrors(item: CadfItem): string[] | null {
   return errors;
 }
 
-/** The raw 32-byte public key of a published signing key, or null when it is unusable. */
+/** The raw public key of a published signing key, or null when it is unusable for its `alg`. */
 export function signingKeyBytes(key: SigningKey): Uint8Array | null {
+  if (!isSignatureAlgorithm(key.alg)) return null;
   try {
     const raw = fromBase64(key.public_key);
-    return raw.length === 32 ? raw : null;
+    return raw.length === ALGORITHM_SIZES[key.alg].publicKey ? raw : null;
   } catch {
     return null;
   }
@@ -113,7 +116,9 @@ export function itemSignatureErrors(
   const keyId = signature.key_id;
   const key = keys.get(keyId);
   if (!key) return [`signing key ${keyId} is not published in discovery (missing key)`];
-  const raw = key.alg === "ed25519" ? signingKeyBytes(key) : null;
+  if (signature.alg !== key.alg)
+    return [`signature alg ${signature.alg} is not key ${keyId}'s alg ${key.alg}`];
+  const raw = signingKeyBytes(key);
   if (!raw) return [`signing key ${keyId} has an unusable public key`];
   if (!verifyItemSignature(item, raw)) return [`bad signature: does not verify under key ${keyId}`];
   const t = anchor.record_time;

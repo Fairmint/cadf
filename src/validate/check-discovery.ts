@@ -1,6 +1,7 @@
 /** The discovery document, its signing keys and the methodologies it names. */
 
 import { archiveUrl, discoveryUrl } from "../consumer/discovery.js";
+import { ALGORITHM_SIZES, isSignatureAlgorithm } from "../core/algorithms.js";
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { type DiscoveryDocument, SPEC_VERSION } from "../core/types.js";
@@ -147,8 +148,15 @@ async function checkKeys(s: Session, d: DiscoveryDocument, url: string): Promise
     let raw: Uint8Array | null = null;
     try {
       raw = fromBase64(k.public_key);
-      if (raw.length !== 32) {
-        s.r.fail("keys", k.key_id, `public key is ${raw.length} bytes, expected 32`);
+      const size = isSignatureAlgorithm(k.alg) ? ALGORITHM_SIZES[k.alg].publicKey : null;
+      if (raw.length !== size) {
+        s.r.fail(
+          "keys",
+          k.key_id,
+          size === null
+            ? `unknown algorithm ${String(k.alg)}`
+            : `public key is ${raw.length} bytes, expected ${size} for ${k.alg}`,
+        );
         raw = null;
       }
     } catch (e) {

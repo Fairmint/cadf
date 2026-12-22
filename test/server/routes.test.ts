@@ -140,6 +140,7 @@ describe("documents", () => {
         ...context,
         activeKey: async () => ({
           keyId: "example-equity-ed25519-unused",
+          alg: "ed25519" as const,
           publicKey: `${"A".repeat(43)}=`,
         }),
       },

@@ -1,7 +1,7 @@
 /**
- * The package's only runtime dependencies are the two audited `@noble`
- * packages core uses for SHA-256 and Ed25519 (so core runs in a browser), at
- * exact versions. Every other module imports only Node built-ins and its own
+ * The package's only runtime dependencies are the three `@noble` packages
+ * core uses for SHA-256, Ed25519 and ML-DSA-65 (so core runs in a browser),
+ * at exact versions. Every other module imports only Node built-ins and its own
  * files. A publisher's database, cloud or SDK code never moves in here (the
  * canton anchor takes a structural ledger API, and the runtime takes stores
  * and sinks as interfaces). The consumer and everything it imports use no
@@ -44,7 +44,7 @@ describe("imports", () => {
           (s) =>
             !(
               relative(SRC, f).startsWith("core/") &&
-              /^@noble\/(hashes|curves)\/[a-z0-9-]+\.js$/.test(s)
+              /^@noble\/(hashes|curves|post-quantum)\/[a-z0-9-]+\.js$/.test(s)
             ),
         )
         .map((s) => `${relative(SRC, f)}: ${s}`),
@@ -77,9 +77,13 @@ describe("imports", () => {
     }
   });
 
-  it("declare only @noble/hashes and @noble/curves, pinned, and only the optional peers of the Daml JS bindings", () => {
+  it("declare only the @noble packages, pinned, and only the optional peers of the Daml JS bindings", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual(["@noble/curves", "@noble/hashes"]);
+    expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual([
+      "@noble/curves",
+      "@noble/hashes",
+      "@noble/post-quantum",
+    ]);
     for (const version of Object.values<string>(pkg.dependencies)) {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     }
