@@ -9,7 +9,7 @@ check names the section of the specification it relies on.
 
 | Who | Has | Can check |
 | --- | --- | --- |
-| Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; each item's kind and period against its methodology; that each published number obeys its stated release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the release rules](#check-the-release-rules)) |
+| Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; each item's unit, trust, rule, asset, kind and period against its methodology; that each published number obeys the public parts of its stated release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the release rules](#check-the-release-rules)) |
 | Anyone who recorded earlier heads | Log roots and sizes seen before | That the current log extends every one of them, so no snapshot was dropped, changed or moved since ([Check the log](#check-the-log), step 4) |
 | An observer, or the publisher | Ledger API read access as a party that sees the declarations | That the head is active and commits the served log root and size, and that no other active declaration forks the log ([Check a declaration on Canton](#check-a-declaration-on-canton), route A) |
 | Any party on Canton | A party that can submit on a participant connected to the declarations' synchronizer | The same for the head, by exercising the declaration's check choice through explicit disclosure, but not the fork check ([Check a declaration on Canton](#check-a-declaration-on-canton), route B) |
@@ -18,8 +18,13 @@ check names the section of the specification it relies on.
 [SPEC section 16](SPEC.md#16-enforcement-boundary) states what each guarantee rests on and what
 no check here can detect.
 
-The reference tool runs every public check and, with `--ledger`, the
-declaration check:
+The reference tool runs every public check of this page and, with
+`--ledger`, the declaration check. A check that fails makes the feed fail.
+A **warning** does not: it changes neither the exit code nor whether a head
+is recorded. Warnings are the checks a feed could break before they existed
+(P1 to P6 of [Check the release rules](#check-the-release-rules)), the
+SHOULDs, and what the tool could not check. A message quoted here is the
+tool's text; another implementation may word its own.
 
 ```bash
 cadf validate <base URL>                          # discovery, each feed's latest page, its items, their archive dates
@@ -100,9 +105,26 @@ content of an Atom entry, never its text) and the publisher's signing keys
    `SHA-256(canonical(methodology))` must equal
    `evidence.methodology_sha256`, its `feed_id` must be the item's feed
    (check this for every feed whose items cite the URL, even one already
-   read for another feed), and the methodology must list the item's `metric` with the item's `unit` and
-   `profile`. The methodology itself must validate against
-   [`schema/methodology.schema.json`](schema/methodology.schema.json) and
+   read for another feed):
+   `methodology feed_id <x> is not <feed>`. The item's **entry** is the one
+   with its `metric` as `key` and the same `dimensions`; when there is none:
+   `<metric> with these dimensions is not a metric of methodology <name>`.
+   The item states what its entry states:
+
+   | Item | Entry | Text when they differ |
+   | --- | --- | --- |
+   | `unit` | `unit` | `unit <x> is not the methodology's <y>` |
+   | `profile` | `profile` | `profile <x> is not the methodology's <y>` |
+   | `trust` | `trust` | `trust <x> is not the methodology's <y>` |
+   | `privacy.aggregation` | `aggregation` | `aggregation <x> is not the methodology's <y>` |
+   | `release.schedule` | `rule.schedule` | `schedule <x> is not the rule's <y>` |
+   | `privacy.suppression` | The names of the rule's parts, in the order of SPEC section 4.3, with `freeze` when the entry or one of its tags is frozen | `privacy.suppression '<x>' is not the methodology rule '<y>'` |
+   | `asset` | The entry's `asset`, else the methodology's: every member the same | `asset differs from the methodology's` |
+
+   The methodology itself must validate against
+   [`schema/methodology.schema.json`](schema/methodology.schema.json), list
+   no key twice with the same dimensions
+   (`metric <key> is listed twice with the same dimensions`) and
    pass these checks (SPEC sections 3.3, 4.4 and 10), once per methodology.
    The reference validator reports each failure with the text shown, where
    `<key>` is the entry's metric key:
@@ -157,6 +179,44 @@ content of an Atom entry, never its text) and the publisher's signing keys
    log document's `head.history` (fetch both again if a new head arrived in
    between). The item is then committed by the head, which
    [Check a declaration on Canton](#check-a-declaration-on-canton) confirms.
+10. **Check the release block** (SPEC sections 3.3 and 4.1), with D the UTC
+    date of `as_of`:
+    - `release.value_as_of` is not after D:
+      `value_as_of <d> is after the snapshot date <D>`.
+    - `release.released_at` and `anchor.record_time` are real instants, which
+      the schema's pattern alone does not say (30 February matches it):
+      `<member> <t> is not an RFC 3339 UTC timestamp`. The first is not after
+      the second:
+      `released_at <t> is after the declaration's record_time <r>`.
+    - Warning: `as_of` is `D T23:59:59Z`, else
+      `as_of <x> is not the end of its day, <D>T23:59:59Z`.
+    - Warning: `next_release_not_before` is `null` or after D, else
+      `next_release_not_before <x> is not after the snapshot date`. That it
+      is `null` exactly while the metric is frozen is
+      [P6](#check-the-release-rules).
+11. **Check the profile** (SPEC section 11), with the definition of the
+    profile version that `profile` names (`profiles/<name>/profile.json`).
+    The item's `asset.asset_class` is the profile's. For a key of the
+    profile: the profile declares it, `unit` is the declared one, a period is
+    present exactly when the declared kind is `flow`, every declared
+    dimension is present, and no other dimension or value is. In a public
+    aggregate profile every item, extension items too, has
+    `privacy.visibility` `public`, `privacy.aggregation` `publisher` and a
+    `privacy.suppression`, no dimension whose name says it identifies a
+    company, register, holder or position, and no asset with the scheme
+    `isin`, `cusip` or `cip0056-instrument`, which names one security.
+
+    A verifier without that definition cannot do this step. It says so
+    (`profile <profile> is not known to this validator; its rules were not checked`),
+    as a warning, and does not count the item as having passed it.
+
+    Warning, whatever the profile: an `isin` or `cusip` asset id has the
+    form of SPEC section 3.4, else
+    `asset id <id> is not an ISIN (12 characters, upper case)` or
+    `asset id <id> is not a CUSIP (9 characters, upper case)`.
+
+[`../vectors/items.json`](../vectors/items.json) has an item that fails each
+of steps 1, 2, 4 to 8, 10 and 11.
 
 A minimal checker for steps 3, 4 and 6 needs only a SHA-256 and the two signature
 algorithms. This one uses Node.js built-ins and nothing else (ML-DSA needs
@@ -249,7 +309,8 @@ reference layout). For each snapshot in it:
    section 5.4 (odd leaves are never duplicated). It must equal
    `declaration.merkle_root`, and the leaf count must equal `tree_size`.
    Each item's `leaf_index` must be its position in that order.
-4. **Check the revisions** (section 8). Revision 1 has `supersedes` null.
+4. **Check the revisions** (section 8). Every snapshot in the archive has
+   an `as_of` on the archive's date. Revision 1 has `supersedes` null.
    Each later revision's `supersedes` is the contract id of the revision
    before it (archived or not), holds only items whose ids end in
    `:r<revision>`, and each of them `replaces` the previous revision's id
@@ -638,19 +699,48 @@ consecutive snapshots, for points and flows alike:
 | Part | What must hold in the published items |
 | --- | --- |
 | Suppression | `privacy.suppression` is exactly the methodology rule's parts in table order, with `freeze` when the metric or one of its tags is frozen |
-| `daily` | A point's `release.value_as_of` advances on every snapshot unless the metric is frozen or that day's value could not be computed. A flow's advances only on a release, and a flow is held only for a reason of SPEC section 4.4 (S5) |
-| `quarter_start` | `value` and `release.value_as_of` (and a flow's period) change only in the snapshot for a quarter's last day (31 March, 30 June, 30 September, 31 December). Every other snapshot repeats them |
-| `lag_days-N` | On a release, `release.value_as_of` is the snapshot date minus N days |
-| `round_down-S` | `value` is a multiple of S |
-| `freeze` | `value`, `value_as_of` and `released_at` (and a flow's period) do not change, and `next_release_not_before` is `null` |
+| `daily` | Every snapshot releases, unless the metric is frozen or that day's value could not be computed (for a flow, unless a reason of SPEC section 4.4 holds it: S5) |
+| `quarter_start` | A release happens only in the snapshot for a quarter's last day (31 March, 30 June, 30 September, 31 December) (P3, S4). Every other snapshot repeats the last one (P5, S2) |
+| `lag_days-N` | On a release, `release.value_as_of` is the snapshot date minus N days (P2, S3) |
+| `round_down-S` | On a release, `value` is a multiple of S (P1) |
+| `never_decrease` | A release's `value` is not below that of the release before it (P4) |
+| `freeze` | Nothing is released (P3, S4), and `next_release_not_before` is `null` (P6) |
 | First release | A series is absent until its first release, then present in every later snapshot while the snapshot's methodology lists it (S6) |
 
-For a point (section 4.2):
+The suppression is checked per item
+([Check an item](#check-an-item), step 7) and the first release by S6 below,
+for points and flows alike.
 
-| Part | What must hold in the published items |
+For a point (SPEC sections 4.2 and 4.5), each item is a release or a hold:
+
+- a correction (an item with `replaces`) is a release;
+- on a snapshot its rule releases on, an item whose `value_as_of` is the
+  snapshot date minus `lag_days` is a release;
+- any other item with the `released_at` or the `value_as_of` of the series'
+  last release is a hold, which must repeat all of it (P5);
+- the rest are releases.
+
+Each is checked under the methodology it cites. `<series>` is the metric,
+followed by the canonical JSON of its dimensions when it has any, and `<d>`
+is the snapshot date:
+
+| Check | What must hold in the published items |
 | --- | --- |
-| Held values | A held item repeats `value`, `release.value_as_of` and `release.released_at` of the previous release exactly |
-| `never_decrease` | `value` is never lower than the previous published value |
+| P1, rounding | Under `round_down-S` a release's `value` is a multiple of S: `point <series> released <v> on <d>, which is not a multiple of <S>`. Not reported when the value is that of the release before it and the rule has `never_decrease` or `min_contributors`: these keep a value released under an earlier rule. A hold is never checked, for the same reason |
+| P2, value date | A release's `value_as_of` is the snapshot date minus `lag_days`: `point <series> released the value of <value_as_of> on <d>, but its rule releases the value of <date>` |
+| P3, release day | A release is on a snapshot its rule releases on: `point <series> released on <d> while frozen`; `point <series> released on <d>, which its schedule <s> does not release on`; for a correction, `correction <id> of <series> was published while frozen` and `correction <id> of <series> is on <d>, which its schedule <s> does not release on` |
+| P4, never decrease | Under `never_decrease` a release is not below the series' release before it: `point <series> released <v> on <d>, below the <p> released before it, but its rule never decreases`. A correction of D is compared with the release before D, not with the item it replaces, so it can be lower than that item |
+| P5, hold | A hold repeats `value`, `release.value_as_of` and `release.released_at` of the latest revision of the series' last release whose declaration's `record_time` is not after the hold's own: `held point <series> does not repeat the latest revision of its last release published before it` |
+| P6, next release | `next_release_not_before` is `null` exactly while the metric is frozen: `next_release_not_before is <x>, but the metric is frozen`, or `next_release_not_before is null, but the metric is not frozen` |
+
+The reference validator reports P1 to P6 as **warnings**: a feed that breaks
+one still passes. It leaves two doubts to the publisher. A snapshot is
+decided a little before it is recorded, so when a correction was recorded
+after the snapshot before an item and before the item's own, P4 and P5
+accept both the corrected and the earlier value. And when a snapshot between
+two it read was not read, it leaves out, without a message, the checks that
+need it. [`../vectors/points.json`](../vectors/points.json) has series that
+break each check, and series that look as if they do.
 
 For a flow (section 4.4), each item is either a release or a hold. A
 validator compares the revision 1 item of each snapshot with the series'
@@ -693,7 +783,7 @@ left nothing unchecked. An item whose period fails I1 or I2 is left to those
 checks.
 
 The parts that depend on per-contributor values (`large_change_holdout`,
-`max_share`, `min_contributors`) cannot be checked from public data, because
+`max_share`, `min_contributors`, SPEC section 4.5) cannot be checked from public data, because
 the contributions are not public. That is what a reviewer checks. On a flow,
 `min_contributors` gates the whole period: whether a hold came from it
 cannot be told from the feed, so S5 accepts any hold of a gated flow.
@@ -748,8 +838,10 @@ Steps:
    used), the true value of the holdout's `threshold_by` series in the same
    snapshot, the series' previous release (its published value,
    `value_as_of`, `released_at`, counted contributions and, for a flow, its
-   period), and whether the metric was frozen. Run the rule. With the
-   reference library this is `decideMetric` from the `rules` module, given
+   period), and whether the metric was frozen. Run the rule: SPEC section
+   4.5 states it step by step for a point and section 4.4 for a flow, and
+   [`../vectors/rules.json`](../vectors/rules.json) has inputs and results to
+   check an implementation of 4.5 with. With the reference library this is `decideMetric` from the `rules` module, given
    the stored `released_at`. The published value, counted values and
    held-out contributors must equal the stored decision. A replay over every
    date in order checks the whole history.
