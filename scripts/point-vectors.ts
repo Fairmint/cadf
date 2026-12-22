@@ -585,6 +585,28 @@ const cases: {
     checks: ["P5"],
   },
   {
+    name: "P5: a hold ignores a correction, though the methodology of the item it replaced was not read",
+    archives: [
+      day(
+        "2026-12-31",
+        {
+          ...quarterly,
+          evidence: {
+            ...quarterly.evidence,
+            methodology: "https://feed.example.com/methodology/point-vectors-0.0",
+          },
+        },
+        correctedQuarter,
+      ),
+      day("2027-01-01", hold(quarterly, "2027-01-01")),
+      // It can have been decided before the correction; the next day cannot.
+      day("2027-01-02", hold(quarterly, "2027-01-02")),
+      day("2027-01-03", hold(quarterly, "2027-01-03")),
+    ],
+    warnings: [{ subject: release(VALUE, "2027-01-03", "0").item_id, message: HELD(VALUE) }],
+    checks: ["P5"],
+  },
+  {
     name: "P5: a hold with the released_at of one possible last release repeats neither, and the other has another value date",
     archives: [
       day(
