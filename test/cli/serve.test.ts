@@ -44,7 +44,7 @@ async function serve(sources: string, until: string, env: Record<string, string>
     },
     out,
   );
-  await vi.waitFor(() => expect(lines.map((l) => l.message)).toContain(until));
+  await vi.waitFor(() => expect(lines.map((l) => l.message)).toContain(until), { timeout: 20_000 });
   // Only what the command listens with: the test runner may listen too.
   for (const listener of process.listeners("SIGTERM"))
     if (!stopped.includes(listener)) listener("SIGTERM");

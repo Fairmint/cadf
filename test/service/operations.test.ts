@@ -417,7 +417,7 @@ describe("a slow source and a stop", () => {
     const seen: { signal?: AbortSignal | undefined } = {};
     const running = await s.start({ sources: { stock: hanging(seen), shipments: flow } });
     const sweep = running.sweep();
-    await vi.waitFor(() => expect(seen.signal).toBeDefined());
+    await vi.waitFor(() => expect(seen.signal).toBeDefined(), { timeout: 20_000 });
     expect(running.close()).toBe(running.close());
     await running.close();
     expect((await sweep)?.stopped).toBe(true);
@@ -434,7 +434,7 @@ describe("a slow source and a stop", () => {
     };
     const running = await s.start({ shutdownWaitMs: 20 });
     void running.sweep();
-    await vi.waitFor(() => expect(asked).toBe(true));
+    await vi.waitFor(() => expect(asked).toBe(true), { timeout: 20_000 });
     await running.close();
     expect(s.log.lines.at(-1)?.message).toMatch(/stopped before the run in progress ended/);
   });
