@@ -29,7 +29,7 @@ describe("FileArchive", () => {
     const second = a.put("k", utf8("two"), "text/plain");
     await expect(second).rejects.toBeInstanceOf(ArchiveConflictError);
     await expect(second).rejects.toThrow(
-      /^archive object k already exists .*cadf-archive-.*\/k\)$/,
+      /^archive object k already exists .*cadf-archive-.*\Wk\)$/,
     );
     expect(await a.get("k")).toBe("one");
   });
@@ -182,7 +182,7 @@ describe("FileStore", () => {
     await expect(attempt).rejects.toBeInstanceOf(StoreChangedError);
     await expect(attempt).rejects.toMatchObject({
       code: "runs_overlapped",
-      message: expect.stringMatching(/^\/state\/store\/snapshots\/widgets_2027-01-02_r1\.json /),
+      message: expect.stringMatching(/^\Wstate\Wstore\Wsnapshots\Wwidgets_2027-01-02_r1\.json /),
     });
     expect((await mine.loadSnapshot(DAY))?.compute).toEqual(saved);
     await expect(mine.saveStep(DAY, "compute", compute)).rejects.toThrow("already saved");
@@ -202,8 +202,8 @@ describe("FileStore", () => {
     const store = open(files);
     await store.openSnapshot(DAY, null);
     const [snapshot, index] = [
-      "/state/store/snapshots/widgets_2027-01-02_r1.json",
-      "/state/store/index.json",
+      join("/state/store/snapshots/widgets_2027-01-02_r1.json"),
+      join("/state/store/index.json"),
     ];
     const withFile = (name: string, text: string | null) => {
       const copy = new CrashFiles(files.files);

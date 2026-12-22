@@ -30,18 +30,26 @@ function installedProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "cadf-quickstart-"));
   const pkg = join(dir, "node_modules", "@fairmint", "cadf");
   mkdirSync(pkg, { recursive: true });
-  const tsc = join(ROOT, "node_modules", ".bin", "tsc");
-  execFileSync(tsc, ["-p", ROOT, "--outDir", join(pkg, "dist")], { cwd: ROOT });
+  const tsc = join(ROOT, "node_modules", "typescript", "bin", "tsc");
+  execFileSync(process.execPath, [tsc, "-p", ROOT, "--outDir", join(pkg, "dist")], { cwd: ROOT });
   cpSync(join(ROOT, "package.json"), join(pkg, "package.json"));
   const { files } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   for (const file of files as string[])
     if (file.startsWith("examples/")) cpSync(join(ROOT, file), join(pkg, file));
-  symlinkSync(join(ROOT, "node_modules", "@noble"), join(dir, "node_modules", "@noble"));
+  // A junction needs no privilege on Windows; elsewhere the type says nothing.
+  const noble = join("node_modules", "@noble");
+  symlinkSync(join(ROOT, noble), join(dir, noble), "junction");
+  return dir;
+}
+
+/** The same project with `cadf` on npx's path, and an `npm install` that has nothing to do. */
+function projectWithCommands(): string {
+  const dir = installedProject();
+  const cli = join(dir, "node_modules", "@fairmint", "cadf", "dist", "cli.js");
   const bin = join(dir, "node_modules", ".bin");
   mkdirSync(bin);
-  chmodSync(join(pkg, "dist", "cli.js"), 0o755);
-  symlinkSync(join(pkg, "dist", "cli.js"), join(bin, "cadf"));
-  // It is installed: `npm install` has nothing to do.
+  chmodSync(cli, 0o755);
+  symlinkSync(cli, join(bin, "cadf"));
   mkdirSync(join(dir, "shims"));
   writeFileSync(join(dir, "shims", "npm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   return dir;
@@ -71,45 +79,50 @@ it("the first example of the README runs as written", async () => {
   expect(stdout).toContain("equity/holders_count");
 }, 40_000);
 
-it("the publisher quickstart works as written", async () => {
-  const [first = "", second = "", ...more] = blocks();
-  expect(more).toEqual([]);
-  const dir = installedProject();
-  const port = await freePort();
-  const at = (script: string) => script.replaceAll("localhost:8080", `localhost:${port}`);
-  const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("CADF_"));
-  const env = {
-    ...Object.fromEntries(inherited),
-    PATH: `${join(dir, "shims")}:${process.env.PATH}`,
-    CADF_PORT: String(port),
-  };
-  let service: ChildProcess | undefined;
-  let output = "";
-  try {
-    // A group of its own, so that it ends with the shell and npx around it.
-    service = spawn("sh", ["-ec", at(first)], { cwd: dir, env, detached: true });
-    for (const stream of [service.stdout, service.stderr])
-      stream?.on("data", (chunk) => {
-        output += chunk;
-      });
-    await vi.waitFor(
-      async () => {
-        const response = await fetch(`http://localhost:${port}/status`);
-        const status = (await response.json()) as ServiceStatus;
-        expect(status.last_run?.result).toBe("ok");
-      },
-      { timeout: 20_000, interval: 50 },
-    );
-    expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
-    expect(output).not.toMatch(/"level":"(error)"/);
+// Its commands are for a POSIX shell, as the page says.
+it.skipIf(process.platform === "win32")(
+  "the publisher quickstart works as written",
+  async () => {
+    const [first = "", second = "", ...more] = blocks();
+    expect(more).toEqual([]);
+    const dir = projectWithCommands();
+    const port = await freePort();
+    const at = (script: string) => script.replaceAll("localhost:8080", `localhost:${port}`);
+    const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("CADF_"));
+    const env = {
+      ...Object.fromEntries(inherited),
+      PATH: `${join(dir, "shims")}:${process.env.PATH}`,
+      CADF_PORT: String(port),
+    };
+    let service: ChildProcess | undefined;
+    let output = "";
+    try {
+      // A group of its own, so that it ends with the shell and npx around it.
+      service = spawn("sh", ["-ec", at(first)], { cwd: dir, env, detached: true });
+      for (const stream of [service.stdout, service.stderr])
+        stream?.on("data", (chunk) => {
+          output += chunk;
+        });
+      await vi.waitFor(
+        async () => {
+          const response = await fetch(`http://localhost:${port}/status`);
+          const status = (await response.json()) as ServiceStatus;
+          expect(status.last_run?.result).toBe("ok");
+        },
+        { timeout: 20_000, interval: 50 },
+      );
+      expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
+      expect(output).not.toMatch(/"level":"(error)"/);
 
-    const { stdout } = await promisify(execFile)("sh", ["-ec", at(second)], { cwd: dir, env });
-    expect(stdout).toMatch(/RESULT: PASS/);
-    expect(stdout).not.toMatch(/is not known to this validator/);
-    expect(existsSync(join(dir, "cadf-state"))).toBe(false);
-  } catch (error) {
-    throw new Error(`the service printed:\n${output}`, { cause: error });
-  } finally {
-    if (service?.pid !== undefined) process.kill(-service.pid, "SIGTERM");
-  }
-}, 40_000);
+      const { stdout } = await promisify(execFile)("sh", ["-ec", at(second)], { cwd: dir, env });
+      expect(stdout).toMatch(/RESULT: PASS/);
+      expect(stdout).not.toMatch(/is not known to this validator/);
+      expect(existsSync(join(dir, "cadf-state"))).toBe(false);
+    } catch (error) {
+      throw new Error(`the service printed:\n${output}`, { cause: error });
+    } finally {
+      if (service?.pid !== undefined) process.kill(-service.pid, "SIGTERM");
+    }
+  },
+  40_000,
+);

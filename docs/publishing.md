@@ -54,6 +54,8 @@ soon as it is published. A real feed keeps the default of two minutes, so that a
 never passes a snapshot that is still being saved. The log has one `cadf snapshot` line for each of
 the three days.
 
+The commands are for a POSIX shell; on Windows, use Git Bash or WSL.
+
 In a second terminal, in the same directory, read every page of the feed and check it:
 
 ```sh

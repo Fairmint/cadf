@@ -142,7 +142,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   );
   if (values.state !== undefined) {
     try {
-      replaceFile(values.state, `${JSON.stringify({ heads: report.heads }, null, 2)}\n`);
+      await replaceFile(values.state, `${JSON.stringify({ heads: report.heads }, null, 2)}\n`);
     } catch (e) {
       out.stderr(`--state ${values.state} could not be written: ${errorText(e)}\n`);
       return 2;

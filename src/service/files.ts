@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 /** The file operations the adapters use; tests replace them to crash between two. */
 export interface FileOps {
@@ -37,6 +38,28 @@ export function errnoOf(e: unknown): string | null {
   return "code" in e ? String(e.code) : e.name;
 }
 
+/**
+ * Renames `from` over `to`. Windows refuses while another program, such as a
+ * virus scanner or a backup, has the file open: it is tried again there for
+ * about a second.
+ */
+export async function renameOver(
+  from: string,
+  to: string,
+  move: typeof rename = rename,
+  platform: string = process.platform,
+): Promise<void> {
+  for (let wait = 10; ; wait *= 2) {
+    try {
+      return await move(from, to);
+    } catch (e) {
+      const taken = platform === "win32" && hasCode(e, "EPERM", "EACCES", "EBUSY");
+      if (!taken || wait > 640) throw e;
+    }
+    await delay(wait);
+  }
+}
+
 export const nodeFiles: FileOps = {
   makeDir: (dir) => void mkdirSync(dir, { recursive: true }),
   list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
@@ -57,10 +80,10 @@ export const nodeFiles: FileOps = {
       await handle.close();
     }
   },
-  rename,
+  rename: (from, to) => renameOver(from, to),
   remove: unlink,
   async syncDir(dir) {
-    // Windows cannot open a directory, and some file systems cannot sync one: they order it themselves.
+    // Windows cannot sync a directory, and some file systems cannot sync one: they order it themselves.
     try {
       const handle = await open(dir, "r");
       try {

@@ -53,6 +53,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release has
   its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
   the build's own tools, which makes it about 230 MB smaller.
+- **Windows and macOS are tested on every change.** On Windows, a file that another program has open for a
+  moment (a virus scanner, a backup) no longer fails the write of a state file: the rename is tried again for
+  about a second.
 - **`cadf serve` can anchor on an open local ledger.** A ledger with no authentication refuses a command
   that names no user: `CADF_LEDGER_USER_ID`, which `cadf validate --disclosure` already read, now sets it
   for `cadf serve` too, and `jsonApiLedger` takes `userId`.

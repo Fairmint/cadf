@@ -68,7 +68,8 @@ function snapshotFileName(key: SnapshotKey): string {
  * One process at a time. Before each write the files are compared with what
  * this store last read or wrote; when another process changed them, the write
  * throws `StoreChangedError` and the store reads them again. Between that
- * comparison and the rename there is a moment (well under a millisecond) in
+ * comparison and the rename there is a moment (well under a millisecond, but on
+ * Windows up to a second while another program has the file open) in
  * which another process's write to the same file is overwritten unseen, so
  * this finds a mistake; it does not make two instances safe.
  *

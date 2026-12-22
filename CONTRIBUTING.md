@@ -47,7 +47,7 @@ The demo site has its own checks: `cd demo && bun install && bun run typecheck &
 bun run build` (see [`demo/README.md`](demo/README.md)).
 
 CI ([`.github/workflows/node.yml`](.github/workflows/node.yml)) runs all of these (the tests on
-Node 22 and 24), checks the generated files, and installs the packed tarball into an empty project.
+Node 22 and 24, and on Windows and macOS), checks the generated files, and installs the packed tarball into an empty project.
 
 ## Conventions
 

@@ -6,6 +6,7 @@
 #   browser (test/consumer/browser-bundle.test.ts checks the source the same way). (daml.yml checks daml-js/,
 #   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
+# - platforms: typecheck, the test suite, and the packed CLI on Windows and macOS.
 # - docker: the publisher service image builds without an operator's .env, gets healthy, and serves a
 #   demo feed from the shipped example that its own `cadf validate` accepts. publish.yml publishes it.
 # - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
@@ -145,6 +146,63 @@ jobs:
             lookupTemplate(`${packageId}:Cadf.Declaration:CadfDeclaration`);
             console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
           '
+
+  # A publisher's service runs on Linux; the library and the CLI also run where people work.
+  platforms:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: The packed CLI installs, serves a feed and validates it
+        run: |
+          tgz="$(npm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "../$tgz"
+          npx --no-install cadf --version
+          example=node_modules/@fairmint/cadf/examples/publisher-service
+          npx --no-install cadf check "$example/methodology.json" --profile "$example/profile.json" --sources "$example/sources.mjs"
+          export CADF_METHODOLOGY="$example/methodology.json" CADF_PROFILES="$example/profile.json" CADF_SOURCES="$example/sources.mjs"
+          export CADF_BASE_URL=http://localhost:8080 CADF_SETTLE_SECONDS=0
+          CADF_FEED_START="$(node -p 'new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)')"
+          export CADF_FEED_START
+          node node_modules/@fairmint/cadf/dist/cli.js serve > serve.log 2>&1 &
+          service=$!
+          trap 'cat serve.log; kill "$service"' EXIT
+          for _ in {1..60}; do
+            if curl -fsS http://localhost:8080/status | grep '"days_behind":0'; then break; fi
+            sleep 1
+          done
+          npx --no-install cadf validate http://localhost:8080 --since start --min-items 3 --profile "$example/profile.json"
+          npx --no-install cadf export http://localhost:8080 --format csv --out items.csv --state state.json
+          npx --no-install cadf export http://localhost:8080 --format csv --out items.csv --state state.json
+          wc -l items.csv
 
   docker:
     runs-on: ubuntu-24.04

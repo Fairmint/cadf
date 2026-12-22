@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { compareMethodologies } from "../../src/cli/check.js";
 import { parseMethodology } from "../../src/publisher/index.js";
@@ -79,7 +80,7 @@ describe("cadf check", () => {
   it("tells a module that does not close from one that does not load", async () => {
     const module = fileOf(
       "unclosed.mjs",
-      `export { sources } from ${JSON.stringify(join(EXAMPLE, "sources.mjs"))};
+      `export { sources } from ${JSON.stringify(pathToFileURL(join(EXAMPLE, "sources.mjs")).href)};
 export const close = () => { throw new Error("pool is busy"); };
 `,
     );
