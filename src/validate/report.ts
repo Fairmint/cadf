@@ -2,6 +2,7 @@
  * Findings of `cadf validate`. Every check has a stable id; failures and
  * warnings are listed one by one, passes are counted.
  */
+import type { RecordedKey } from "./keys.js";
 import type { RecordedHead } from "./log.js";
 
 export const CHECKS = [
@@ -93,6 +94,12 @@ export interface ValidationReport {
    * `recordedHeads` on the next run (`cadf validate --state` does).
    */
   heads: RecordedHead[];
+  /**
+   * The signing keys to keep: `ValidateOptions.recordedKeys`, with the keys of
+   * the items that passed every check, for each feed whose head this run
+   * recorded. Every report `validateFeed` returns has it.
+   */
+  keys?: RecordedKey[];
   /** How much of each feed was read; every report `validateFeed` returns has it. */
   coverage?: FeedCoverage[];
   /**

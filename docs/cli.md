@@ -76,8 +76,9 @@ otherwise.
 
 ### The state file of validate
 
-`--state` names a JSON file of the log heads (size and root) seen on earlier runs. Each feed's log must
-extend every one, or the publisher rebuilt its history. Use the same file on every scheduled run: a
+`--state` names a JSON file of the log heads (size and root) seen on earlier runs, and of the signing keys that
+items were accepted under. Each feed's log must
+extend every head, or the publisher rebuilt its history. Use the same file on every scheduled run: a
 head that was never recorded protects nothing.
 
 - The file is created when missing. A feed's new head takes the place of its earlier ones, which
@@ -91,6 +92,10 @@ head that was never recorded protects nothing.
   publisher than `--party`, `--network` or `--cns` ask for, no feed of that document records a head. A
   feed listed twice is checked as first listed.
 - A feed with recorded heads that discovery no longer lists fails, and its heads are kept.
+- A key is recorded with the head of its feed, once an item it signed passed every check. When discovery
+  lists another key under a recorded id, the run fails (`keys`) and no feed of that document records a
+  head: a rotation uses a new key id. A key that discovery no longer lists is not a failure by itself. A file
+  saved before 0.16 has no keys, and gets them on the next run that passes.
 - The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the
   saved heads.
 
@@ -202,6 +207,7 @@ line with the number of rows.
 | `--out <file>` | Keep a file that holds every verified item. The format is `csv` when the name ends in `.csv` and `--format` is not given. With `--latest` the file is replaced on each run |
 | `--state <file>` | What was read so far, so that the next run goes on from there. Created when missing |
 | `--retired <file>` | With `--state`: the ids of the items no longer in effect, as a CSV with the column `item_id`, replaced on each run ([Corrections](#corrections-and-withdrawn-items)) |
+| `--keep-days <n>` | With `--state`: keep the newest n days of values in the state, and only an id and a hash of older items ([The size of the state file](#the-size-of-the-state-file)) |
 | `--party <party-id>` | Refuse a feed whose discovery names another publisher party |
 | `--network <name>` | Refuse a feed on another network |
 | `--cns <name>` | Start from this CNS name instead of a base URL: discovery must name the entry's owner as the publisher |
@@ -265,6 +271,18 @@ Rows are only appended, so the output is a log:
 `--retired <file>` holds both kinds of id, so that a loader needs no rule of its own: the rows whose
 `item_id` is not in it are the effective items. It is written after the rows and before the state. Only
 a reader that kept its items can tell that an item changed, so it needs `--state`.
+
+### The size of the state file
+
+The state holds every item read, and is read and written whole on each run. For a feed of 20 items a day that
+is 14 MB after one year and 71 MB after five (46 and 229 MB when it is signed with ML-DSA-65).
+`--keep-days 90` keeps the values of the newest 90 days and the newest value of each series, and an id and a
+hash of every other item: about 9 MB after five years (17 MB with ML-DSA-65).
+
+What the run prints and its exit code stay the same, `--retired` included:
+[what a smaller state still detects](consuming.md#making-the-state-smaller). But the old values are gone from
+the state, so it is only for new rows on stdout and for `--latest`. A run with `--out` or `--format table`, which
+writes every item, refuses the option, and a state it was used on.
 
 ## cadf check
 

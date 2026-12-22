@@ -1,11 +1,12 @@
 /**
  * `cadf validate`: checks a served feed (`validateFeed`), prints the report,
- * and keeps the recorded log heads of `--state` between runs.
+ * and keeps the recorded log heads and keys of `--state` between runs.
  */
 import { existsSync } from "node:fs";
 import { type Env, LEDGER_ENV_HELP } from "../cli-env.js";
 import { DATE_RE, SPEC_VERSION } from "../core/types.js";
 import { errorText, isRecord } from "../internal/util.js";
+import { isRecordedKey, type RecordedKey } from "../validate/keys.js";
 import type { RecordedHead } from "../validate/log.js";
 import { formatReport, type ValidationReport } from "../validate/report.js";
 import { type ValidateOptions, validateFeed } from "../validate/validator.js";
@@ -56,7 +57,8 @@ What to check:
   --date <YYYY-MM-DD>    also check this archive date (repeatable)
   --feed <feed_id>       only this feed of the discovery document
   --min-items <n>        fail when fewer than n items of a feed were checked (an empty feed passes)
-  --state <file>         the log heads recorded on earlier runs: each feed's log must extend them.
+  --state <file>         the log heads and signing keys recorded on earlier runs: each feed's log must
+                         extend the heads, and discovery must list the same keys under their ids.
                          Created when missing, updated when a feed passes. Keep it between runs
   --profile <file>       an extra profile.json (repeatable)
 
@@ -106,7 +108,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   const ledger = ledgerOf(values, env);
   const profiles = profilesOf(values.profile);
   const expect = expectedOf(values);
-  const recordedHeads = values.state === undefined ? undefined : readHeads(values.state);
+  const recorded = values.state === undefined ? undefined : readState(values.state);
   // Last, so that the time a run has starts with the run.
   const signal = timeoutOf(values.timeout);
   const options: ValidateOptions = {
@@ -114,7 +116,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
     ...(ledger ? { ledger } : {}),
     ...(profiles ? { profiles } : {}),
     ...(expect ? { expect } : {}),
-    ...(recordedHeads ? { recordedHeads } : {}),
+    ...(recorded ? { recordedHeads: recorded.heads, recordedKeys: recorded.keys } : {}),
     ...(values.since !== undefined ? { since: values.since } : {}),
     ...(values.date ? { dates: values.date } : {}),
     ...(values.feed !== undefined ? { feedId: values.feed } : {}),
@@ -142,7 +144,8 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   );
   if (values.state !== undefined) {
     try {
-      replaceFile(values.state, `${JSON.stringify({ heads: report.heads }, null, 2)}\n`);
+      const state = { heads: report.heads, keys: report.keys ?? [] };
+      replaceFile(values.state, `${JSON.stringify(state, null, 2)}\n`);
     } catch (e) {
       out.stderr(`--state ${values.state} could not be written: ${errorText(e)}\n`);
       return 2;
@@ -166,9 +169,18 @@ function requireItems(report: ValidationReport, min: number): void {
   }
 }
 
-/** The `--state` file: `{ "heads": [...] }`. A missing file is an empty state. */
-function readHeads(file: string): RecordedHead[] {
-  if (!existsSync(file)) return [];
+/** What `--state` keeps between runs. */
+interface RecordedState {
+  readonly heads: RecordedHead[];
+  readonly keys: RecordedKey[];
+}
+
+/**
+ * The `--state` file: `{ "heads": [...], "keys": [...] }`, without `keys` when
+ * an earlier version wrote it. A missing file is an empty state.
+ */
+function readState(file: string): RecordedState {
+  if (!existsSync(file)) return { heads: [], keys: [] };
   const text = readOptionFile("--state", file);
   let state: unknown;
   try {
@@ -184,7 +196,10 @@ function readHeads(file: string): RecordedHead[] {
     throw new UsageError(
       `--state ${file} is not { "heads": [{ feed_id, size, root, contract_id, seen_at }] }`,
     );
-  return heads;
+  const keys = isRecord(state) && state.keys !== undefined ? state.keys : [];
+  if (!Array.isArray(keys) || !keys.every(isRecordedKey))
+    throw new UsageError(`--state ${file}: keys is not [{ feed_id, key_id, alg, public_key }]`);
+  return { heads, keys };
 }
 
 function isRecordedHead(h: unknown): h is RecordedHead {

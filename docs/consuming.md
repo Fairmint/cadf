@@ -50,7 +50,8 @@ daily cron job, and [`demo/examples/browser.mjs`](../demo/examples/browser.mjs) 
 `localStorage`; the [demo site](https://fairmint.github.io/cadf/)'s Code tab shows them filled in for any feed.
 
 A sync that cannot read discovery or a page throws `ConsumerError` and changes nothing, so retrying
-is safe. Anything else that goes wrong is in its result: `complete` says only that the feed's pages
+is safe. So does one whose discovery document names [another publisher](#what-verification-proves) or lists
+[another key under a known key id](#the-keys-a-reader-remembers). Anything else that goes wrong is in its result: `complete` says only that the feed's pages
 were read to the end, and `ok` says that nothing is held back
 ([Nothing came back](#nothing-came-back)). A publisher on another spec version is refused at discovery with a message that names
 both versions (`serves spec_version 0.2; this consumer reads 0.3`). Overlapping `sync()` calls run one after another.
@@ -310,6 +311,60 @@ A browser's `localStorage` holds about 5 million characters per site and throws 
 after you showed the values, catch the error, and use IndexedDB for a longer feed. A server that
 loads every item into its own database still needs the state to go on verifying.
 
+### Making the state smaller
+
+`store.compact({ keepDays })` keeps the newest days in full and drops the values of older items. Nothing
+does it unless you call it. Deliver `newlyEffective` first, then compact, then save:
+
+<!-- prelude
+import type { FollowedFeed } from "@fairmint/cadf";
+declare const feed: FollowedFeed;
+declare function load(items: readonly unknown[]): Promise<void>;
+declare function save(state: unknown): void;
+-->
+```ts
+const { newlyEffective } = await feed.sync();
+await load(newlyEffective); // a dropped value cannot be read from the state again
+feed.store.compact({ keepDays: 90 });
+save(feed.toJSON());
+```
+
+Measured once on a synthetic feed of 20 items a day, with `keepDays: 90`. The time is that of
+`ItemStore.fromJSON` on a busy 4-core machine, so read it as an order of magnitude:
+
+| | Whole state | Load | Compacted | Load |
+| --- | --- | --- | --- | --- |
+| 1 year, Ed25519 | 14 MB | 1.3 s | 4.4 MB | 0.4 s |
+| 5 years, Ed25519 | 71 MB | 8.6 s | 8.7 MB | 0.3 s |
+| 1 year, ML-DSA-65 | 46 MB | 2.6 s | 12 MB | 0.6 s |
+| 5 years, ML-DSA-65 | 229 MB | 12 s | 17 MB | 0.5 s |
+
+It still grows with the feed, by about 150 bytes per dropped item: its `item_id`, the SHA-256 of
+its canonical JSON and, for a correction, the id it replaces.
+
+**Kept in full:** the items of the newest `keepDays` days, counted from the newest effective item; the
+newest older value of each series, so that a series that stopped still has one; every pending and rejected
+copy; both copies of an id in conflict; the recorded head and keys; and the log entries still missing
+(`PollState.unresolved`).
+
+**What a compacted reader still does as a whole one does.** Every sync gives the same `ok`, `blocked`,
+`newlyEffective`, `noLongerEffective`, `recovered` and `unserved`:
+
+- it takes a dropped item served again for a replay, and does not deliver it twice;
+- it finds a second signed copy of a dropped item with other bytes: the id is in conflict;
+- it applies a correction of a dropped item, however old, and an earlier revision that verifies late stays
+  out of effect;
+- it checks that the log extends the recorded head, and gets back every snapshot that was left out.
+
+**What it no longer does:**
+
+- `items()`, `store.verified()`, `copiesOf()` and what is computed from them (`seriesOf`, `flowPeriods`,
+  `sumFlow`, a sink that is offered `items()`) lack the dropped values. `store.effectiveIds()` still has their ids.
+- `latest()` is the same, with one exception: when the publisher signed two different items under every id that
+  is kept of a series, `latest()` has no value for it, where a whole state goes back to an older one.
+- An earlier version of this library ignores what is left of the dropped items. If you go back to one, start a
+  new state.
+
 ## Limits, retries, cancelling and progress
 
 A request that gets no answer, or 429, 502, 503 or 504, is tried again (`retries`, 2 by default)
@@ -380,7 +435,7 @@ const discovery = await discover("https://feed.example.com"); // every sync: key
 const feed = selectFeed(discovery, "example-equity"); // omit the id when there is one feed
 const result = await syncFeed({ discovery, feed, store, state, heads });
 state = result.state; // the cursor, how much of the log was compared, and what is still missing
-heads = result.heads; // save state, heads and store.toJSON(): the next sync checks the log extends every head
+heads = result.heads; // save state, heads and store.toJSON() (items and keys): the next sync checks the log extends every head
 if (!result.ok) console.warn(result.blocked); // what holds items back
 for (const item of result.items) if (!item.ok) console.warn(item.verification.itemId, item.problems);
 const current = store.items(); // verified, unconflicted, corrections applied
@@ -393,7 +448,7 @@ const current = store.items(); // verified, unconflicted, corrections applied
 | Check an item | `verifyItem(raw, context)` | VERIFY "Check an item": schema, id, signature (Ed25519 or ML-DSA-65) under the discovery key named by `key_id` and valid at the anchor's record time, inclusion in the anchor's root with the RFC 6962 path shape, the methodology's hash and entry (fetched only once the signature passed), the kind and period against that entry, the release block and the profile |
 | Check the log | `verifyLog(feed, { discovery, heads, ledger })` | VERIFY "Check the log": reads `log_url`, rebuilds the log to its head's `history.root`, checks that it extends every head recorded before (`heads`, kept from `SyncResult.heads`) and, with a `ledger` fetcher, confirms the head on Canton; a route A fetcher that reads archived declarations (`readsArchived`) also checks that the head's `previous`, while the participant still holds it, is a prefix of the log (route A step 3), one that lists active declarations also runs the fork check, and a listing that fails fails the log. Its `candidateHeads` add the head before any snapshot is checked: persist `SyncResult.heads` instead. When the ledger shows the head archived, or another active declaration, the log is read once more: a snapshot may have been published since |
 | Check a date | `verifyArchive(feed, date, { discovery, bind, log })` | VERIFY "Check a snapshot": the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the `supersedes` chain, each correction replacing the latest earlier revision, every archived item checked in full as `verifyItem` does and bound to its snapshot (an archived item of another feed fails its snapshot, a snapshot problem, not only that item), and each item in `bind` matched to the archived item under the declaration its anchor names. With the checked `log`, each snapshot's `log_index` entry, `log_proof` and `consistency_proof`, and every log entry of the date served (a document problem). A document problem fails every binding |
-| Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections |
+| Keep items | `ItemStore` | Deduplicates on `item_id`, keeps each copy's status, applies corrections, remembers the keys, and gets smaller with `compact` |
 | All of it | `syncFeed` | Poll, check, read the log, bind, store. A feed page that cannot be read or fails its envelope throws `ConsumerError`, so no head is recorded and nothing is stored. Archives are read a few at a time and checked in date order, 24 dates to a batch; an archive or a log that names a snapshot the other does not have yet has both read again, a few times; each log read must extend every one read before it in the sync, one that failed included. `SyncResult.heads` is the `heads` passed in, with this sync's head in place of the feed's earlier ones (its log extends them) when (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded head, the ledger check (if any) confirmed the head, the head's `previous` (a `readsArchived` fetcher, while the participant holds it) is a prefix of its log, the fork check (a listing fetcher) found no active declaration but the head, every archive read served every log entry of its date and has the feed's id and the date asked for (an archive that cannot be read serves none: it holds the head back when the log has an entry of its date, and not when it was read only for an item with a made-up date), every snapshot checked (for polled items and rechecked held copies alike) passed its log proof, consistency proof and root rebuild and holds only items of the feed, and every item whose own checks passed bound to its snapshot. An item that fails only its own checks does not hold the head back. When a batch fails, the head of the batches before it is recorded and their items are verified; every other item this sync checked stays pending with a `log: head not recorded: ...` problem |
 
 ## Item ids and copy status
@@ -428,6 +483,33 @@ revision of a metric and date retires every earlier one ([SPEC 8](../spec/SPEC.m
 A page's `supersessions` are not signed and retire nothing on their own: one no verified correction
 confirms is listed by `store.unconfirmedSupersessions()` (and, for the pages a sync read,
 `SyncResult.unconfirmedSupersessions`), worth a warning.
+
+### The keys a reader remembers
+
+A key id names one key for the life of a feed ([SPEC 7](../spec/SPEC.md#7-signatures)), and discovery, which lists
+the keys, is not signed. A host that controls it could list a key of its own under the publisher's id, sign
+a broken copy of a correction with it, and have the reader take the correction for the publisher's own
+mistake. So the store keeps the public key and algorithm of each key id it holds a verified item of
+(`store.keys()`, in `toJSON()`):
+
+- A discovery document that lists another key under one of these ids is refused: the sync throws
+  `ConsumerError` before it reads a page, and changes nothing. The next sync goes on as soon as the host lists the
+  right key again.
+- A rotation uses a new key id and just works, also when the publisher drops the old key from discovery. A
+  copy that fails for good under a key no item was accepted under yet settles nothing: its log entry stays
+  unresolved, `ok` is false, and its archive is read again on each sync. The sync after one that verified an
+  item under that key settles it.
+- A state saved before 0.16 has no keys. The next sync checks the listed keys against the items it holds, and
+  records those that verify them.
+
+**What stays out of reach.** A reader trusts the keys of its first sync, and a new key id once items verified
+under it. A host that lies from the very first sync, or that signs items again with a key of its own under a
+new id for more than one sync, can make the reader forget a correction in this way. If it lied about the
+publisher's own key id, the sync throws once discovery is honest again: start again with a new state. Passing `expect` and `ledger` narrows this. The
+head on Canton then proves that the log, and so the content of every item in it, is that party's, so the
+host cannot invent a value or a history, from the first sync on. The ledger names a key by its id only, so it
+does not prove the key itself: a host can still hold a correction back, and only a reader that knew the
+key before notices.
 
 The saved state is versioned (version 2). `ItemStore.fromJSON` and `followFeed` refuse a version
 they do not know.

@@ -154,7 +154,10 @@ describe("cadf validate", () => {
     await run(["validate", server.base, "--state", file, "--json"]);
     const report = JSON.parse(stdout) as ValidationReport;
     expect(report.heads).toContainEqual(other);
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ heads: report.heads });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      heads: report.heads,
+      keys: report.keys,
+    });
 
     const created = join(dir, "new.json");
     await run(["validate", server.base, "--state", created]);

@@ -35,6 +35,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   list the active declarations.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
   not collide, and how to publish about many assets.
+- SPEC 7 and VERIFY say that a key id names one public key for the life of the feed, and that a reader that
+  keeps state refuses another one under it.
 - New vectors: `points.json` (series that break or respect P1 to P6), `rules.json` (what a rule
   publishes from contributors) and `items.json` (ids with dimensions, leaf order, a full-mode
   snapshot, items to refuse by step). Cases in `flows.json` name the check that reports each problem
@@ -48,12 +50,27 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A
+  discovery document that lists another key under one of those ids is refused: `syncFeed`, `followFeed` and
+  `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
+  (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
+  could make a reader forget a correction for good.
+- A copy that fails for good under a key no item was accepted under yet no longer settles its log entry.
+- `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
+  keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
+  reader still applies corrections and finds conflicts of dropped items
+  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
+  `compactedIds` and `hasVerified`.
 
 ### Migrating
 
 Nothing to do. No document that was valid is refused, and none that was refused is accepted. A feed
 whose points break their rule now shows warnings; a monitor that alerts on any warning, not on
 `ok`, will see them.
+
+A saved reader state or `--state` file without keys still loads, and gets them on the next run. If a
+publisher did list another key under a used key id, its readers now refuse the feed until they start with a
+new state.
 
 ## 0.15.0
 

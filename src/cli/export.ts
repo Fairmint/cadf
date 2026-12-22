@@ -55,6 +55,7 @@ export const EXPORT_OPTIONS = {
   out: { type: "string" },
   state: { type: "string" },
   retired: { type: "string" },
+  "keep-days": { type: "string" },
   latest: { type: "boolean" },
   party: { type: "string" },
   network: { type: "string" },
@@ -85,6 +86,9 @@ What to write:
                          run reads on from there, and prints only new rows when there is no --out
   --retired <file>       with --state: the item_id of every item that is no longer in effect (corrected,
                          or signed twice with different content), one per line. Replaced on each run
+  --keep-days <n>        with --state: keep the newest n days of values in the state, and only the id and
+                         hash of older items, so that it stays small. For new rows on stdout and
+                         --latest: not with an --out file or a table of every item
 
 Who publishes it:
   --party <party-id>     refuse a feed whose discovery names another publisher party
@@ -131,6 +135,8 @@ type Delivery = "new" | "whole";
 
 interface Output {
   readonly delivery: Delivery;
+  /** True when a run writes every effective item, which a compacted state does not hold. */
+  readonly everyItem: boolean;
   /** Called after each sync, before the state is saved; returns the rows written. */
   step(feed: FollowedFeed, result: SyncResult): Promise<number>;
   /** Called once the feed was read to its end; returns the rows written. */
@@ -164,6 +170,7 @@ function printNew(format: "jsonl" | "csv", out: CliOutput): Output {
   let started = false;
   return {
     delivery: "new",
+    everyItem: false,
     async step(_, { newlyEffective }) {
       const text = (started ? "" : header) + newlyEffective.map(row).join("");
       started = true;
@@ -189,6 +196,7 @@ async function appendTo(file: string, format: "jsonl" | "csv"): Promise<Output> 
   }
   return {
     delivery: "whole",
+    everyItem: true,
     step: (feed) => writing("--out", file, () => sink.write(feed.items())),
     // With nothing to write yet, a loader still finds a file.
     async end() {
@@ -202,15 +210,16 @@ async function appendTo(file: string, format: "jsonl" | "csv"): Promise<Output> 
 /** One text of the items at the end of the run, printed or put in place of `file`. */
 function writeOnce(
   file: string | undefined,
-  itemsOf: (feed: FollowedFeed) => CadfItem[],
+  latest: boolean,
   textOf: (items: readonly CadfItem[]) => string,
   out: CliOutput,
 ): Output {
   return {
     delivery: "whole",
+    everyItem: !latest,
     step: async () => 0,
     async end(feed) {
-      const items = itemsOf(feed);
+      const items = latest ? feed.latest() : feed.items();
       if (file !== undefined) await writing("--out", file, () => replaceFile(file, textOf(items)));
       else out.stdout(textOf(items));
       return items.length;
@@ -223,15 +232,14 @@ function outputOf(
   out: CliOutput,
 ): Output | Promise<Output> {
   const { format, latest, file } = options;
-  const itemsOf = (feed: FollowedFeed) => (latest ? feed.latest() : feed.items());
   if (format === "table") {
     if (file !== undefined)
       throw new UsageError("--format table is for reading: use csv or jsonl with --out");
-    return writeOnce(undefined, itemsOf, itemTable, out);
+    return writeOnce(undefined, latest, itemTable, out);
   }
   if (latest) {
     const { header, row } = ROWS[format];
-    return writeOnce(file, itemsOf, (items) => header + items.map(row).join(""), out);
+    return writeOnce(file, latest, (items) => header + items.map(row).join(""), out);
   }
   return file === undefined ? printNew(format, out) : appendTo(file, format);
 }
@@ -265,8 +273,8 @@ function readState(file: string, delivery: Delivery): FollowState | null {
 
 /** The ids held that are verified and not in effect: corrected, or in conflict. */
 function retiredIds(feed: FollowedFeed): string[] {
-  const effective = new Set(feed.items().map((i) => i.item_id));
-  const ids = feed.store.verified().map((c) => c.itemId);
+  const effective = feed.store.effectiveIds();
+  const ids = [...feed.store.compactedIds(), ...feed.store.verified().map((c) => c.itemId)];
   return [...new Set(ids)].filter((id) => !effective.has(id));
 }
 
@@ -318,7 +326,7 @@ class Notes {
       );
     this.rejectedBefore = result.rejected;
     // An item a correction replaced has a successor in effect; these have none.
-    const stated = new Set(this.feed.items().map((i) => statementOf(i.item_id)));
+    const stated = new Set([...this.feed.store.effectiveIds()].map(statementOf));
     const lost = [...result.noLongerEffective, ...result.newlyConflicted];
     for (const id of new Set(lost)) if (!stated.has(statementOf(id))) this.withdrawn.push(id);
   }
@@ -357,7 +365,7 @@ class Notes {
       this.unserved,
     );
     lines.push(
-      `${this.rows} row(s) written; ${this.feed.items().length} verified item(s) read from ${
+      `${this.rows} row(s) written; ${this.feed.store.effectiveIds().size} verified item(s) read from ${
         this.feed.feedId ?? "the feed"
       } so far`,
     );
@@ -412,6 +420,9 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   if (retiredFile !== undefined && stateFile === undefined)
     throw new UsageError("--retired needs --state: only a reader that kept its items can tell");
   checkFiles({ out: file, state: stateFile, retired: retiredFile });
+  const keepDays = countOf("--keep-days", values["keep-days"]);
+  if (keepDays !== undefined && stateFile === undefined)
+    throw new UsageError("--keep-days needs --state: it makes the saved state smaller");
   const maxPages = countOf("--max-pages", values["max-pages"]);
   const maxLogPages = countOf("--max-log-pages", values["max-log-pages"]);
   const profiles = profilesOf(values.profile);
@@ -421,7 +432,15 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
     { format: formatOf(values.format, file), latest: values.latest ?? false, file },
     out,
   );
+  if (keepDays !== undefined && output.everyItem)
+    throw new UsageError(
+      "--keep-days drops old values from the state, and --out and a table hold every item: use it for new rows on stdout, or with --latest",
+    );
   const state = stateFile === undefined ? null : readState(stateFile, output.delivery);
+  if (state?.store?.compacted?.length && output.everyItem)
+    throw new UsageError(
+      `--state ${stateFile} was made smaller with --keep-days, and no longer holds every item for --out or a table: use it with --latest, or start a new state file`,
+    );
   const signal = timeoutOf(values.timeout);
   let notes: Notes | null = null;
   try {
@@ -446,6 +465,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
         await writing("--retired", retiredFile, () =>
           replaceFile(retiredFile, retiredText(retiredIds(feed))),
         );
+      if (keepDays !== undefined) feed.store.compact({ keepDays });
       if (stateFile !== undefined)
         await writing("--state", stateFile, () =>
           replaceFile(

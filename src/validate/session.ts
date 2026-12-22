@@ -16,6 +16,7 @@ import {
 import { errorText, itemIdOf } from "../internal/util.js";
 import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
+import type { RecordedKey } from "./keys.js";
 import type { FeedLog, RecordedHead } from "./log.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
 import { type AnchorStatus, type CheckId, Reporter, type SnapshotAnchor } from "./report.js";
@@ -76,6 +77,10 @@ export class Session {
   readonly logs = new Map<string, FeedLog>();
   /** The recorded heads, each feed's replaced by the head this run verified. */
   heads: RecordedHead[];
+  /** The recorded keys, with those this run accepted items under (`recordVerifiedHeads`). */
+  recordedKeys: readonly RecordedKey[];
+  /** By feed id, the ids of the keys that signed an item which passed every check. */
+  readonly acceptedKeys = new Map<string, Set<string>>();
   /** Per feed id, why this run must not record its head (VERIFY "Check the log" step 4). */
   readonly headWithheld = new Map<string, string[]>();
   /** Signing keys by id, with the raw public key when it is usable. */
@@ -102,6 +107,7 @@ export class Session {
     this.r = new Reporter(opts.verbose ?? false);
     this.http = opts.http ?? fetchHttpClient(opts.fetch ? { fetch: opts.fetch } : {});
     this.heads = [...(opts.recordedHeads ?? [])];
+    this.recordedKeys = opts.recordedKeys ?? [];
     this.profiles = bundledProfiles();
     for (const p of opts.profiles ?? []) this.profiles.set(profileRef(p), p);
   }

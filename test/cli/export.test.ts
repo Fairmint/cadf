@@ -231,6 +231,43 @@ describe("cadf export: items that are not in effect", () => {
   });
 });
 
+describe("cadf export --keep-days", () => {
+  it("keeps the state small, and prints and retires what a run without it does", async () => {
+    const all = ["--state", file("all.json"), "--retired", file("all.csv")];
+    const few = ["--state", file("few.json"), "--retired", file("few.csv"), "--keep-days", "1"];
+    for (let round = 0; round < 3; round++) {
+      const [a, b] = [await run(...all), await run(...few)];
+      expect(b).toEqual(a);
+      expect(a.code).toBe(0);
+      expect(rowsOf(a.stdout).length).toBeGreaterThan(0);
+      expect(read("few.csv").split("\n").sort()).toEqual(read("all.csv").split("\n").sort());
+      await feed.publishDay();
+      await feed.correct("2026-12-31", METRIC, String(90 + round));
+    }
+    const { store } = JSON.parse(read("few.json")) as FollowState;
+    expect(store.compacted?.length).toBeGreaterThan(10);
+    expect(read("few.json").length).toBeLessThan(read("all.json").length * 0.7);
+  });
+
+  it("works with --latest, and refuses an output that needs every item", async () => {
+    const state = ["--state", file("state.json")];
+    const latest = await run(...state, "--latest", "--keep-days", "1");
+    expect(latest).toEqual(await run("--latest"));
+    for (const all of [
+      ["--out", file("items.jsonl")],
+      ["--format", "table"],
+    ]) {
+      const asked = await run("--state", file("new.json"), "--keep-days", "1", ...all);
+      expect(asked.code).toBe(2);
+      expect(asked.stderr).toMatch(/--out and a table hold every item/);
+      const held = await run(...state, ...all);
+      expect(held.code).toBe(2);
+      expect(held.stderr).toMatch(/no longer holds every item/);
+    }
+    expect((await run("--keep-days", "1")).stderr).toMatch(/--keep-days needs --state/);
+  });
+});
+
 describe("cadf export --latest and --format table", () => {
   it("prints the newest value of each series, whatever the state holds", async () => {
     const argv = ["--latest", "--state", file("state.json")];
