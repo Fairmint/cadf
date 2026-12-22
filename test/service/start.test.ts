@@ -263,6 +263,14 @@ describe("the signing key", () => {
       /when it first signed/,
     );
     await expect(s.start({ signer: another })).rejects.toThrow(/is the id of another key/);
+
+    // Nor does a newest day that is anchored and not signed hide it.
+    const down = { ...signer, sign: () => Promise.reject(new Error("the KMS is down")) };
+    down.publicKey = () => signer.publicKey();
+    s.clock.set("2026-12-05T00:30:00Z");
+    expect(await (await s.start({ signer: down })).sweep()).toBeNull();
+    await s.stop();
+    await expect(s.start({ signer: another })).rejects.toThrow(/is the id of another key/);
   });
 
   it("takes a signer of the host's, and then needs no seed", async () => {

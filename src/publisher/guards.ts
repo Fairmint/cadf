@@ -10,6 +10,7 @@ import { utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps, isoSeconds } from "../internal/time.js";
+import { addDays } from "../rules/dates.js";
 import {
   ClockSkewError,
   CorrectionTooEarlyError,
@@ -167,23 +168,30 @@ export async function assertClockNotAhead(ctx: PublisherContext): Promise<void> 
  * Refuses to go on with a correction while a later day is decided and has no
  * log entry. That day may repeat the value from before the correction, and a
  * hold recorded after a correction must repeat the corrected one (SPEC.md 4.2,
- * 4.4), so the day enters the log first. A correction with an entry of its own
- * goes on: the day waits for it.
+ * 4.4), so the day enters the log first. A day decided with no items never
+ * enters it. A correction with an entry of its own goes on: the day waits for
+ * it.
  */
 export async function assertNoDecidedDayAhead(
   ctx: PublisherContext,
   key: SnapshotKey,
 ): Promise<void> {
   const { store } = ctx.adapters;
-  const latest = await store.latestDecidedDate(key.feed_id);
-  if (latest === null || latest <= key.date) return;
-  const log = await store.loadLog(key.feed_id);
-  const holds = (date: string, revision: number) =>
-    log.some((r) => r.key.date === date && r.key.revision === revision);
-  if (holds(latest, 1) || holds(key.date, key.revision)) return;
-  throw new LogEntryHeldError(
-    `snapshot ${latest} is decided and not anchored; finish it before correcting ${key.date}`,
+  const { feed_id, date, revision } = key;
+  const latest = await store.latestDecidedDate(feed_id);
+  if (latest === null || latest <= date) return;
+  const logged = new Set(
+    (await store.loadLog(feed_id)).map((r) => `${r.key.date} r${r.key.revision}`),
   );
+  if (logged.has(`${date} r${revision}`)) return;
+  for (let day = addDays(date, 1); day <= latest; day = addDays(day, 1)) {
+    if (logged.has(`${day} r1`)) continue;
+    const state = await store.loadSnapshot({ feed_id, date: day, revision: 1 });
+    if (state?.decide && state.decide.items.length > 0)
+      throw new LogEntryHeldError(
+        `snapshot ${day} is decided and not anchored; finish it before correcting ${date}`,
+      );
+  }
 }
 
 /** Refuses a correction whose `releasedAt` is not after that of every flow item it replaces. */

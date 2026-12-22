@@ -531,6 +531,39 @@ describe("publishing a flow", () => {
     expect([await value("2027-04-01", 1), await value("2027-04-02", 1)]).toEqual(["900", "915"]);
   });
 
+  it("a correction waits for every later decided day, also one before a day that is in the log", async () => {
+    const env = makeEnv(
+      methodologyOf({ schedule: "quarter_start" }, { seriesStart: "2027-01-01" }),
+      "2027-03-31",
+    );
+    await runDays(env, "2027-03-31", "2027-03-31");
+    env.clock.set("2027-04-03T00:31:00Z");
+    const { appendLog } = env.store;
+    env.store.appendLog = () => Promise.reject(new Error("stopped"));
+    await expect(runSnapshot(env.ctx, "2027-04-01")).rejects.toThrow("stopped");
+    env.store.appendLog = appendLog;
+    await runSnapshot(env.ctx, "2027-04-02");
+    env.amounts.set("2027-03-31", "25");
+    await expect(runCorrection(env.ctx, "2027-03-31", [FLOW])).rejects.toThrow(
+      "snapshot 2027-04-01 is decided and not anchored",
+    );
+    await runSnapshot(env.ctx, "2027-04-01");
+    expect((await runCorrection(env.ctx, "2027-03-31", [FLOW])).status).toBe("published");
+  });
+
+  it("a correction does not wait for a later day that was decided with no items", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, "2027-03-01", "2027-03-01");
+    // The next methodology has one metric, which has not been released yet.
+    const next = widgets({}, { name: "widgets-0.2" }) as { metrics: Record<string, unknown>[] };
+    const rule = { ...OFF, schedule: "quarter_start" };
+    next.metrics = [{ ...next.metrics[0], key: "example.com/widgets_returned", rule }];
+    env.clock.set("2027-03-03T00:31:00Z");
+    const ctx = { ...env.ctx, methodology: parseMethodology(JSON.stringify(next)) };
+    expect((await runSnapshot(ctx, "2027-03-02")).status).toBe("empty");
+    expect((await runCorrection(env.ctx, "2027-03-01", [POINT])).status).toBe("published");
+  });
+
   it("a point is corrected whatever the clock reads", async () => {
     const { env, key } = await released();
     expect((await runCorrection(env.ctx, key.date, [POINT])).status).toBe("published");
