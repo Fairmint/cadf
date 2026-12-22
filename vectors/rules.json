@@ -1327,6 +1327,120 @@
       }
     },
     {
+      "name": "no part that needs contributors: the ones given are not counted",
+      "date": "2027-03-31",
+      "rule": {
+        "schedule": "daily",
+        "lag_days": "0",
+        "round_down": "100",
+        "never_decrease": false,
+        "large_change_holdout": null,
+        "max_share": null,
+        "min_contributors": null,
+        "freeze": false
+      },
+      "true_value": "345",
+      "contributors": [
+        {
+          "contributor_id": "a",
+          "value": "300",
+          "disclosure": null
+        },
+        {
+          "contributor_id": "b",
+          "value": "45",
+          "disclosure": null
+        }
+      ],
+      "threshold_by_value": null,
+      "previous": {
+        "value": "200",
+        "value_as_of": "2027-03-30",
+        "released_at": "2027-03-31T00:31:00Z",
+        "counted": [
+          {
+            "contributor_id": "a",
+            "value": "200"
+          }
+        ]
+      },
+      "expected": {
+        "action": "release",
+        "value": "300",
+        "value_as_of": "2027-03-31",
+        "released_at": "2027-04-01T00:31:00Z",
+        "next_release_not_before": "2027-04-02",
+        "counted": null,
+        "held_out": []
+      }
+    },
+    {
+      "name": "large_change_holdout: after a release that kept no counted values, every contributor starts from 0",
+      "date": "2027-03-31",
+      "rule": {
+        "schedule": "daily",
+        "lag_days": "0",
+        "round_down": null,
+        "never_decrease": false,
+        "large_change_holdout": {
+          "threshold_by": null,
+          "steps": [
+            {
+              "at_least": "0",
+              "threshold": "50"
+            }
+          ],
+          "exempt": ["public", "agreed"]
+        },
+        "max_share": null,
+        "min_contributors": null,
+        "freeze": false
+      },
+      "true_value": "345",
+      "contributors": [
+        {
+          "contributor_id": "a",
+          "value": "300",
+          "disclosure": null
+        },
+        {
+          "contributor_id": "b",
+          "value": "45",
+          "disclosure": null
+        }
+      ],
+      "threshold_by_value": null,
+      "previous": {
+        "value": "345",
+        "value_as_of": "2027-03-30",
+        "released_at": "2027-03-31T00:31:00Z",
+        "counted": null
+      },
+      "expected": {
+        "action": "release",
+        "value": "45",
+        "value_as_of": "2027-03-31",
+        "released_at": "2027-04-01T00:31:00Z",
+        "next_release_not_before": "2027-04-02",
+        "counted": [
+          {
+            "contributor_id": "a",
+            "value": "0"
+          },
+          {
+            "contributor_id": "b",
+            "value": "45"
+          }
+        ],
+        "held_out": [
+          {
+            "contributor_id": "a",
+            "rule": "large_change_holdout"
+          }
+        ]
+      }
+    },
+    {
       "name": "min_contributors: too few changes keep the published and counted values, with a new value_as_of",
       "date": "2027-03-31",
       "rule": {

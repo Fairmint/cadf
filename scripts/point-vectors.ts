@@ -361,6 +361,45 @@ const cases: {
     checks: [],
   },
   {
+    name: "not checked: a hold that repeats the replaced value and may have been decided before the correction, though another date was corrected in between",
+    archives: [
+      day("2026-12-31", quarterly, correctedQuarter),
+      {
+        date: "2027-01-01",
+        snapshots: [
+          {
+            revision: "1",
+            declaration: { record_time: "2027-01-02T00:31:10Z" },
+            items: [hold(quarterly, "2027-01-01"), stock1],
+          },
+          {
+            // Recorded after the correction above. The snapshot before the next is still revision 1.
+            revision: "2",
+            declaration: { record_time: "2027-01-02T18:00:30Z" },
+            items: [
+              release(STOCK, "2027-01-01", "350", {
+                revision: 2,
+                releasedAt: "2027-01-02T18:00:00Z",
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        date: "2027-01-02",
+        snapshots: [
+          {
+            revision: "1",
+            declaration: { record_time: "2027-01-03T00:31:10Z" },
+            items: [hold(quarterly, "2027-01-02"), stock2],
+          },
+        ],
+      },
+    ],
+    warnings: [],
+    checks: [],
+  },
+  {
     name: "not checked: a hold whose last release is in a snapshot that was not read",
     snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
     archives: [
@@ -533,6 +572,24 @@ const cases: {
       day("2027-01-03", hold(quarterly, "2027-01-03")),
     ],
     warnings: [{ subject: release(VALUE, "2027-01-03", "0").item_id, message: HELD(VALUE) }],
+    checks: ["P5"],
+  },
+  {
+    name: "P5: a hold with the released_at of one possible last release repeats neither, and the other has another value date",
+    archives: [
+      day(
+        "2027-01-01",
+        stock1,
+        release(STOCK, "2027-01-01", "350", {
+          revision: 2,
+          releasedAt: "2027-01-03T12:00:00Z",
+          version: V2,
+        }),
+      ),
+      day("2027-01-02", hold(stock1, "2027-01-02")),
+      day("2027-01-03", hold(stock1, "2027-01-03", { value: "999" })),
+    ],
+    warnings: [{ subject: release(STOCK, "2027-01-03", "0").item_id, message: HELD(STOCK) }],
     checks: ["P5"],
   },
   {

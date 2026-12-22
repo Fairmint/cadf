@@ -346,6 +346,20 @@ const cases: RuleCase[] = [
     { value: "140", counted: { a: "100", b: "40" } },
   ),
 
+  /* Counted values */
+  onReleaseDay(
+    "no part that needs contributors: the ones given are not counted",
+    { round_down: "100" },
+    { from: { a: "300", b: "45" }, previous: released("200", { a: "200" }) },
+    { value: "300" },
+  ),
+  onReleaseDay(
+    "large_change_holdout: after a release that kept no counted values, every contributor starts from 0",
+    { large_change_holdout: holdout("50") },
+    { from: { a: "300", b: "45" }, previous: released("345") },
+    { value: "45", counted: { a: "0", b: "45" }, heldOut: { a: "large_change_holdout" } },
+  ),
+
   /* min_contributors */
   onReleaseDay(
     "min_contributors: too few changes keep the published and counted values, with a new value_as_of",
