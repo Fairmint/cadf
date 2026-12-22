@@ -789,6 +789,13 @@ describe("loggedDaysFirst", () => {
       expect(first.indexOf(day(2))).toBeLessThan(first.indexOf(day(0)));
     });
 
+    it("puts a logged day that a published one went past before a day that was left out", async () => {
+      const { store } = logOf([day(0), day(2), day(3)], [day(2)], tells);
+      const first = await loggedDaysFirst(store, "small", [day(1), day(2)], day(3));
+      // A store that does not tell keeps the order of the days.
+      expect(first).toEqual(tells ? [day(2), day(1)] : [day(1), day(2)]);
+    });
+
     it("finds a day after the last one asked for, however many are logged after it", async () => {
       const { store } = logOf(range(30), [day(5)], tells);
       expect(await loggedDaysFirst(store, "small", [], day(2))).toEqual([day(5)]);

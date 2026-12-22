@@ -379,9 +379,11 @@ export async function assertEarlierDaysLogged(
 /**
  * `dates`, the days a run through `through` looks at, with the logged days that
  * are not published first, in the log's order. No other day can enter the log
- * while one of them is not anchored, and none may be published before it,
- * unless one was already: such a day keeps its turn. A day after `through` is
- * among them when the clock was set back over midnight after it was decided.
+ * while one of them is not anchored, and none may be published before it. One
+ * that a published day went past holds up nothing, so it comes after those, and
+ * before the days without an entry: one of these may have been left out for
+ * good. A day after `through` is among them when the clock was set back over
+ * midnight after it was decided.
  */
 export async function loggedDaysFirst(
   store: Store,
@@ -397,15 +399,17 @@ export async function loggedDaysFirst(
       : await datesToFinish(store, feedId, addDays(through, 1), newest);
   const asked = new Set([...dates, ...later]);
   const begun: string[] = [];
+  const wentPast: string[] = [];
   let passed = false;
   for (const { key } of log.slice().reverse()) {
     const { date, revision } = key;
-    // Of the days after `through` every one counts: no other run would finish it.
-    if (revision !== 1 || (passed && (date <= through || !asked.has(date)))) continue;
+    // Without `incompleteDates` every day is asked for: those up to `through` are not all read here too.
+    const looked = asked.has(date) && (date > through || store.incompleteDates !== undefined);
+    if (revision !== 1 || (passed && !looked)) continue;
     if ((await store.loadSnapshot(key))?.publish) passed = true;
-    else if (asked.has(date)) begun.unshift(date);
+    else if (asked.has(date)) (passed ? wentPast : begun).unshift(date);
   }
-  return [...new Set([...begun, ...dates])];
+  return [...new Set([...begun, ...wentPast, ...dates])];
 }
 
 /* ------------------------------------------------------------------ */
