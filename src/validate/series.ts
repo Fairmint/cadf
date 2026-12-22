@@ -603,13 +603,15 @@ function earlierReleases(
         ),
     );
     let decided = readable.length > 0;
+    let unknown = false;
     for (const o of readable) {
       // A correction is always a release: the rule refuses one it would hold.
       const found = o.revision > 1 ? "release" : day.found;
-      if (found === "unknown") return { candidates, settled: false };
-      if (found !== "hold") candidates.push(o);
+      if (found === "unknown") unknown = true;
+      else if (found !== "hold") candidates.push(o);
       if (found !== "release") decided = false;
     }
+    if (unknown) return { candidates, settled: false };
     if (decided) return { candidates, settled: true };
   }
   return { candidates, settled: range.fromFeedStart };

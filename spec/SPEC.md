@@ -461,15 +461,17 @@ What follows from these steps:
 - A contributor whose value did not change is never held out, so it can stay
   above the share F.
 - A contributor the source no longer gives has the value 0 (step 2), which is
-  a change like any other. No holdout stops it, because it is a fall. The
-  total shows it unless `min_contributors` stops the release, which keeps the
-  contributor's counted value, or `never_decrease` keeps the last value.
+  a change like any other. When its counted value was positive that is a
+  fall, which no part holds out; when it was negative it is a rise, which step
+  3 can hold out. A departure that is not held out shows in the total unless
+  `min_contributors` stops the release, which keeps the contributor's counted
+  value, or `never_decrease` keeps the last value.
 - A correction of D applies the same steps, with the last release before D.
 
 A `large_change_holdout` also has these limits, which the reference publisher
 checks before it runs a methodology: the first step's `at_least` is `0`, each
-step's `at_least` is more than the one before, and `threshold_by` names a
-point that the methodology lists once, with no dimensions.
+step's `at_least` is more than the one before, and `threshold_by`, when it is
+not null, names a point that the methodology lists once, with no dimensions.
 
 ## 5. Commitment
 

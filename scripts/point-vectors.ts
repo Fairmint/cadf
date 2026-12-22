@@ -215,6 +215,10 @@ const madeCorrected = release(MADE, "2027-01-01", "80", {
   releasedAt: "2027-01-02T12:00:00Z",
 });
 const stock1 = release(STOCK, "2027-01-01", "340");
+const correctedStock = release(STOCK, "2027-01-01", "355", {
+  revision: 2,
+  releasedAt: "2027-01-03T12:00:00Z",
+});
 const stock2 = release(STOCK, "2027-01-02", "340");
 const weight1 = release(WEIGHT, "2027-01-01", "5000");
 const recalled = release(RECALLED, "2026-12-31", "7", { next: null });
@@ -415,6 +419,26 @@ const cases: {
     archives: [
       day("2027-01-01", hold(quarterly, "2027-01-01")),
       day("2027-01-02", hold(quarterly, "2027-01-02", { value: "1300" })),
+    ],
+    warnings: [],
+    checks: [],
+  },
+  {
+    name: "not checked: a hold repeats a correction of an item whose methodology was not read, with the value date of today's release under a new lag_days and round_down",
+    archives: [
+      day(
+        "2027-01-01",
+        {
+          ...stock1,
+          evidence: {
+            ...stock1.evidence,
+            methodology: "https://feed.example.com/methodology/point-vectors-0.0",
+          },
+        },
+        correctedStock,
+      ),
+      day("2027-01-02", hold(stock1, "2027-01-02", { version: V3 })),
+      day("2027-01-03", hold(correctedStock, "2027-01-03", { version: V3 })),
     ],
     warnings: [],
     checks: [],
