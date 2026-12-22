@@ -440,9 +440,10 @@ published total. These are restricted data and are never published.
    release's value, the last release's counted values are kept, no
    contributor counts as held out, and steps 6 and 7 do not run. A point
    that was never released stays absent.
-6. **Sum and `round_down` S.** The total is the sum of all `n[i]`. With
-   `round_down`, it becomes the largest multiple of S that is not more than
-   it, so -12.5 becomes -20 when S is 10.
+6. **Sum and `round_down` S.** The total is the sum of all `n[i]`, or the
+   true value when step 2 came straight here. With `round_down`, it becomes
+   the largest multiple of S that is not more than it, so -12.5 becomes -20
+   when S is 10.
 7. **`never_decrease`.** When the result is less than the last release's
    value, the last release's value is published instead.
 
