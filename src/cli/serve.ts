@@ -94,21 +94,31 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   const write = out.log ?? out.stdout;
   const line = (level: string) => (message: string, data?: Record<string, unknown>) =>
     write(`${JSON.stringify({ level, message, ...data })}\n`);
-  let service: Awaited<ReturnType<Start>>;
+  // Before the start, which can wait long for a storage: a process that is the first of its
+  // container gets no signal that it does not listen for.
+  const stopped = new Promise<null>((done) => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => done(null));
+  });
+  let service: Awaited<ReturnType<Start>> | null;
   try {
-    service = await start({
-      env,
-      log: { info: line("info"), warn: line("warn"), error: line("error") },
-    });
+    const log = { info: line("info"), warn: line("warn"), error: line("error") };
+    const starting = start({ env, log });
+    service = await Promise.race([starting, stopped]);
+    // What was cut off closes what it opened, for a caller that is not about to exit.
+    if (service === null)
+      starting.then(
+        (late) => late.close(),
+        () => {},
+      );
   } catch (e) {
     out.stderr(`${errorText(e)}\n`);
     return 2;
   }
+  // Nothing is served yet, and a start that was cut off is made again as after a crash.
+  if (service === null) return 0;
   const { baseUrl, port, feeds } = service;
   line("info")("serving", { baseUrl, port, ...(feeds ? { feeds } : {}) });
-  await new Promise<void>((done) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => done());
-  });
+  await stopped;
   await service.close();
   return 0;
 }

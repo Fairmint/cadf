@@ -556,6 +556,7 @@ docker exec cadf cadf requests
 
 On SIGTERM the service asks the run in progress to end, waits up to 8 seconds for it and for the
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
+During its start the service exits at once.
 
 ## Configuration
 
