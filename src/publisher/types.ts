@@ -722,7 +722,8 @@ export interface LedgerClient {
    * A held item and a snapshot decided by an earlier run are compared with it
    * too, instead of with the local clock and with no tolerance
    * (`ReleaseTooEarlyError`). One-second resolution is enough, cut and never
-   * rounded up. A failed call skips the first check.
+   * rounded up. A failed call or an invalid `Date` skips the
+   * first check.
    */
   now?(): Promise<Date | null>;
 }
@@ -795,9 +796,11 @@ export interface PublisherConfig {
    * Profiles by `<profile>/<version>`, for example `bundledProfiles()` and your
    * own (`parseProfile`). With them the publisher refuses a methodology that
    * breaks its profile's rules before it computes a day under it
-   * (`checkMethodologyProfiles`); a profile not among them is not checked.
-   * Absent (the default): the rules are not checked, and a host calls
-   * `checkMethodologyProfiles` itself.
+   * (`checkMethodologyProfiles`). They are added to the bundled profiles and
+   * never replace one, since readers check against those; a profile in neither
+   * is not checked. Absent (the default): a host calls
+   * `checkMethodologyProfiles` itself, and only the kind and unit of a bundled
+   * profile's metric are checked.
    */
   profiles?: ReadonlyMap<string, ProfileDefinition>;
 }

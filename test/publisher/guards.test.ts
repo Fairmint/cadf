@@ -206,6 +206,37 @@ describe("a methodology that readers would refuse", () => {
     );
   });
 
+  it("compares the unit with the item in effect: a correction's, once it is anchored", async () => {
+    const env = setup();
+    const before = env.ctx.methodology;
+    const tonnes = changed(before, { unit: "tonnes" });
+    await runSnapshot(env.ctx, day(0));
+    // Version 0.15 published a correction under another unit: hide the release from the check.
+    const asBefore = (over: Partial<PublisherContext["adapters"]> = {}): PublisherContext => ({
+      ...withMethodology(env.ctx, tonnes),
+      adapters: {
+        ...env.ctx.adapters,
+        store: storeWith(env.store, { latestDecidedDate: async () => null }),
+        ...over,
+      },
+    });
+    const activeDeclarations = () => Promise.reject(new Error("ledger down"));
+    const down = asBefore({ ledger: ledgerWith(env.ledger, { activeDeclarations }) });
+    await expect(runCorrection(down, day(0), [ONBOARDED])).rejects.toThrow("ledger down");
+    expect(must(await env.store.loadSnapshot(key(0, 2))).decide).toBeDefined();
+    // Not anchored, so a hold would still repeat the first item.
+    await assertSeriesKept(env.store, before);
+    await expect(assertSeriesKept(env.store, tonnes)).rejects.toThrow("from count to tonnes");
+    await runCorrection(asBefore(), day(0), [ONBOARDED]);
+
+    await assertSeriesKept(env.store, tonnes);
+    const message = `${ONBOARDED}: unit changed from tonnes to count`;
+    await expect(assertSeriesKept(env.store, before)).rejects.toThrow(message);
+    expect(await refused(env, runSnapshot(env.ctx, day(1)), key(1))).toContain(message);
+    const next = await runSnapshot(withMethodology(env.ctx, tonnes), day(1));
+    expect(next.state.sign?.items.find((i) => i.metric === ONBOARDED)?.unit).toBe("tonnes");
+  });
+
   it("does not stop a day decided under the file before", async () => {
     const env = setup();
     env.ledger.loseNextReply = true;
@@ -265,6 +296,57 @@ describe("a methodology that readers would refuse", () => {
     expect(await refused(env, runSnapshot(checked, day(0)), key(0))).toContain(ONBOARDED);
     // A host that passes none runs as before.
     expect((await runSnapshot(bad, day(0))).status).toBe("published");
+  });
+
+  it("is refused for a bundled profile's rules, whatever profiles the host passes", async () => {
+    const env = setup();
+    const bundled = bundledProfiles();
+    const equity = must(bundled.get("equity/0.1"));
+    // The host's own copy of the bundled profile, in which the wrong unit is right.
+    const own = {
+      ...equity,
+      metrics: equity.metrics.map((x) => (x.key === VALUATION ? { ...x, unit: "eur" } : x)),
+    };
+    const eur = withMethodology(
+      env.ctx,
+      edited(env.ctx.methodology, VALUATION, (x) => ({ ...x, unit: "eur" })),
+    );
+    const asset = withMethodology(env.ctx, changed(env.ctx.methodology, { aggregation: "asset" }));
+    for (const profiles of [new Map(), new Map([["equity/0.1", own]])]) {
+      const passing = (ctx: PublisherContext) => ({ ...ctx, config: { ...ctx.config, profiles } });
+      expect(await refused(env, runSnapshot(passing(eur), day(0)), key(0))).toContain(
+        `${VALUATION}: unit eur is not the profile's usd`,
+      );
+      expect(await refused(env, runSnapshot(passing(asset), day(0)), key(0))).toContain(
+        "below the publisher level",
+      );
+    }
+    // The host's copy applies as well: the file that follows the bundled one breaks it.
+    const profiles = new Map([["equity/0.1", own]]);
+    const both = { ...env.ctx, config: { ...env.ctx.config, profiles } };
+    expect(await refused(env, runSnapshot(both, day(0)), key(0))).toContain(
+      `${VALUATION}: unit usd is not the profile's eur`,
+    );
+  });
+
+  it("is checked against a profile that only the host has", async () => {
+    const env = setup();
+    const equity = must(bundledProfiles().get("equity/0.1"));
+    const metric = { ...must(equity.metrics[0]), key: "parts/made", unit: "count", dimensions: {} };
+    const parts = { ...equity, profile: "parts", metrics: [metric] };
+    const methodology = (unit: string) =>
+      edited(env.ctx.methodology, ONBOARDED, (x) => ({
+        ...x,
+        key: "parts/made",
+        profile: "parts/0.1",
+        unit,
+      }));
+    const config = { ...env.ctx.config, profiles: new Map([["parts/0.1", parts]]) };
+    const ctx = (unit: string) => ({ ...env.ctx, config, methodology: methodology(unit) });
+    expect(await refused(env, runSnapshot(ctx("tonnes"), day(0)), key(0))).toContain(
+      "parts/made: unit tonnes is not the profile's count",
+    );
+    expect((await runSnapshot(ctx("count"), day(0))).status).toBe("published");
   });
 
   it("is refused at the decide step when an item would fail a reader's checks", async () => {
@@ -580,6 +662,7 @@ describe("a local clock that differs from the ledger's", () => {
     expect((await runSnapshot(skewed(2, true).ctx, day(0))).status).toBe("published");
     for (const now of [
       async () => null,
+      async () => new Date(Number.NaN),
       async () => {
         throw new Error("no Date header");
       },

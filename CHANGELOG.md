@@ -85,15 +85,18 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   - A methodology that breaks its schema or rules, also one built in code (the holdout rules of
     `checkMethodology` too: a wrong one could publish the wrong total), and an item that fails a
     reader's check of a single item (for example a methodology URL that is not one).
-  - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules.
+  - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules. Your
+    profiles are added to the bundled ones, which always apply.
   - A flow's correction that version 0.14 or earlier decided too early and did not submit.
   - A flow's correction that would have to wait more than a day for a release time that is itself wrong
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
   - A correction while any later day is decided and not published, and any snapshot while another one
     holds a log entry it has not anchored (`LogEntryHeldError`; retried).
-  - A day while the day decided before it is not in the feed's log (`LogEntryHeldError`; retried). After a
-    ledger outage, a host that called `runSnapshot` for the newest day only could record a held item before
-    the release it repeats.
+  - A day while an earlier day decided with items is not in the feed's log (`LogEntryHeldError`; retried),
+    also when 0.15 decided the later day already. After a ledger outage, a host that called `runSnapshot`
+    for the newest day only could record a held item before the release it repeats.
+- `runJob` and `runThrough` finish a day that has its log entry before the other days. When an earlier day was
+  decided and not in the log, they stopped at that one, which waits for the entry to be anchored, on every run.
 - A flow is computed again when an earlier day was released between the day's compute and decide steps (a
   skipped day run late, or `feedStart` lowered). The saved amount covered the earlier day's period too, so
   that period was published twice.
@@ -114,7 +117,9 @@ No document that follows the specification is refused, and none that was refused
 - An alert on `release_too_early` means a wrong clock. A feed that holds items with a release time still
   to come stops at the next day until that time is corrected; those items failed validation before too.
 - A feed that already changed the unit of a series it holds stops at the next day until the file has the
-  unit of the last release, or a new key; readers refuse that series already (VERIFY S9).
+  unit of the last release (of its correction, once that is anchored), or a new key; readers refuse that
+  series already (VERIFY S9). After a correction that changed the unit, validators report the series once
+  more on its next day in the corrected unit; a new key avoids that.
 - A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
   `cadf check` lists what is wrong.
 - A host that calls `runSnapshot` itself must finish a day that was decided and then failed before it runs
