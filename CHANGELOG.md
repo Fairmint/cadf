@@ -145,6 +145,8 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
     (`ReleaseTooEarlyError`, new code `release_too_early`; retried). A snapshot decided while the clock ran
     ahead is not anchored before its time. `docs/operating.md`, "A release time far ahead", says what to do
     when that time is far off. The job still runs queued corrections when a day is refused for this.
+    A release states the earlier of the local clock and the ledger's (when the ledger client tells the
+    time), so a local clock up to 2 seconds ahead no longer puts it after its record time.
   - A methodology that changes the unit, kind or `series_start` of a released series, at every run and at
     the start of `cadf serve`. New export `assertSeriesKept` for your own start.
   - A methodology that breaks its schema or rules, also one built in code (the holdout rules of
