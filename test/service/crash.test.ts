@@ -131,9 +131,11 @@ describe("a process that stops at a file operation", () => {
 
   it.each(KINDS)("still finishes when it stops after every second write (%s)", async (kind) => {
     const { expected } = await uninterrupted();
-    // Three operations make one write; a correction computes and decides in one life.
-    const w = world(new CrashFiles(new Map(), 6));
-    expect(await runAll(w, (f) => f.restart(kind, 6))).toBeGreaterThan(10);
+    // A life syncs the three directories it goes on from. Then three operations make one
+    // write; a correction computes and decides in one life, and syncs the archive's directory
+    // in between, for the methodology that is there already.
+    const w = world(new CrashFiles(new Map(), 10));
+    expect(await runAll(w, (f) => f.restart(kind, 10))).toBeGreaterThan(10);
     w.files = w.files.restart("killed");
     expect(await outcome(w)).toEqual(expected);
   });

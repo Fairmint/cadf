@@ -59,19 +59,20 @@ async function dropTornTail(path: string, text: string, end: number): Promise<vo
   if (end < text.length) await truncate(path, Buffer.byteLength(text.slice(0, end)));
 }
 
-/** Appends `text` and waits until it is on the disk, so a state saved next never claims lost rows. */
-async function appendDurably(path: string, text: string): Promise<void> {
+/**
+ * Appends `text` and waits until all of the file is on the disk, so a state
+ * saved next never claims lost rows. The name of a new file is in its
+ * directory, which is written on its own: `first` asks for that too.
+ */
+async function appendDurably(path: string, text: string, first: boolean): Promise<void> {
   const file = await open(path, "a");
-  let created: boolean;
   try {
-    created = (await file.stat()).size === 0;
     await file.appendFile(text);
     await file.sync();
   } finally {
     await file.close();
   }
-  // The name of a new file is in its directory, which is written on its own.
-  if (created) syncDirectory(dirname(path));
+  if (first) syncDirectory(dirname(path));
 }
 
 /**
@@ -87,6 +88,8 @@ function appender(
 ): ItemSink {
   let prefixed = prefix === "";
   let failed = false;
+  /** False until a write synced the file: a process that was killed may have left rows in the cache only. */
+  let settled = false;
   let queue: Promise<unknown> = Promise.resolve();
   const write = async (items: readonly CadfItem[]): Promise<number> => {
     // A failed append may have left part of a record. Appending after it would
@@ -95,15 +98,17 @@ function appender(
     if (failed) throw new Error(`${path}: an earlier write failed; open a new sink to resume`);
     const fresh = new Map<string, CadfItem>();
     for (const item of items) if (!ids.has(item.item_id)) fresh.set(item.item_id, item);
-    if (fresh.size === 0) return 0;
+    // Rows that are in the file already count as written, so they must be on the disk too.
+    if (fresh.size === 0 && (settled || ids.size === 0)) return 0;
     const text = [...fresh.values()].map(format).join("");
     try {
-      await appendDurably(path, prefixed ? text : prefix + text);
+      await appendDurably(path, prefixed ? text : prefix + text, !settled);
     } catch (e) {
       failed = true;
       throw e;
     }
     prefixed = true;
+    settled = true;
     for (const id of fresh.keys()) ids.add(id);
     return fresh.size;
   };

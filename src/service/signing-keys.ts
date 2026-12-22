@@ -3,7 +3,7 @@
  * serves the public key that signed them, so the service refuses to start
  * when that would stop being true, and says what to configure.
  */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fromBase64 } from "../core/bytes.js";
 import { verifyItemSignature } from "../core/item.js";
 import type { CadfItem, SigningKey } from "../core/types.js";
@@ -23,7 +23,7 @@ function keyFile(stateDir: string, keyId: string): string {
 /** Keeps the public key, so that a later refusal can print the entry to configure. */
 export async function saveKey(ops: FileOps, stateDir: string, key: ActiveKey): Promise<void> {
   const file = keyFile(stateDir, key.keyId);
-  if (ops.read(file) !== null) return;
+  if (ops.read(file) !== null) return ops.syncDir(dirname(file));
   ops.makeDir(join(stateDir, "keys"));
   const { keyId: key_id, alg, publicKey: public_key } = key;
   await writeJsonFile(ops, file, { key_id, alg, public_key });

@@ -1,5 +1,5 @@
 /** `cadf export`: which rows it writes, what each run repeats, and what its exit code says. */
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -73,15 +73,25 @@ describe("cadf export to stdout", () => {
   });
 
   it("repeats rows, and loses none, when it stops between the rows and the state", async () => {
-    const state = file("state.json");
-    // The state's temporary file cannot be created: the run ends after the rows went out.
-    mkdirSync(`${state}.tmp`);
+    const state = file("later/state.json");
+    // The state's directory is not there: the run ends after the rows went out.
     const stopped = await run("--state", state);
     expect(stopped.code).toBe(2);
     expect(stopped.stderr).toMatch(/--state .*state.json could not be written/);
-    rmdirSync(`${state}.tmp`);
+    mkdirSync(file("later"));
     expect((await run("--state", state)).stdout).toBe(stopped.stdout);
     expect(rowsOf(stopped.stdout)).toHaveLength(18);
+  });
+
+  it.each([
+    "csv",
+    "jsonl",
+  ])("keeps %s rows in a file named as the state's with .tmp", async (format) => {
+    const out = file("state.json.tmp");
+    const argv = ["--format", format, "--out", out, "--state", file("state.json")];
+    expect((await run(...argv)).code).toBe(0);
+    expect(readFileSync(out, "utf8").match(/example-/g)?.length).toBeGreaterThan(17);
+    expect(readdirSync(file(".")).sort()).toEqual(["state.json", "state.json.tmp"]);
   });
 
   it("saves no state and exits 141, saying nothing, when the reader closed the pipe", async () => {

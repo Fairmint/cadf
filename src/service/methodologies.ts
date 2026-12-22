@@ -31,6 +31,7 @@ export async function saveMethodology(
   ops.makeDir(directory(stateDir));
   const kept = ops.read(file);
   if (kept === null || sha256Hex(kept) !== hash) await replaceFile(ops, file, text);
+  else await ops.syncDir(directory(stateDir));
   return hash;
 }
 

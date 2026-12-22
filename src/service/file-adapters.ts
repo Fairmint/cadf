@@ -5,7 +5,7 @@
  * does there. A publisher that runs several instances writes a
  * database-backed `Store` instead (see docs/operating.md).
  */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { errorText, isRecord } from "../internal/util.js";
 import { ArchiveConflictError, type CadfErrorCode } from "../publisher/errors.js";
@@ -19,7 +19,14 @@ import type {
   Store,
 } from "../publisher/types.js";
 import type { ArchiveReader } from "../server/sources.js";
-import { type FileOps, isTemporary, nodeFiles, oneAtATime, replaceFile } from "./files.js";
+import {
+  type FileOps,
+  isTemporary,
+  nodeFiles,
+  oneAtATime,
+  replaceFile,
+  settledOnce,
+} from "./files.js";
 
 /**
  * Another process wrote the store's files since this one last read them.
@@ -85,6 +92,8 @@ export class FileStore extends MemoryStore {
   private readonly known = new Map<string, string>();
   /** False until the directory holds an index. */
   private ready = false;
+  /** Makes sure that what `load` read is on the disk. A run may go on from it only then. */
+  private settle: () => Promise<void> = async () => {};
   /** One write at a time: each is checked against the memory, then saved, then made there. */
   private readonly inTurn = oneAtATime();
 
@@ -141,6 +150,7 @@ export class FileStore extends MemoryStore {
     this.known.clear();
     for (const [file, hash] of known) this.known.set(file, hash);
     this.ready = body !== null;
+    this.settle = settledOnce(this.ops, this.snapshotDir, this.dir, dirname(this.dir));
   }
 
   private withIndex(snapshots: SnapshotState[], body: Uint8Array): MemoryStoreState {
@@ -213,6 +223,7 @@ export class FileStore extends MemoryStore {
   }
 
   private async save(change: StoreChange): Promise<void> {
+    await this.settle();
     await this.prepare();
     // A change is a snapshot or a part of the index, never both, so one rename makes it.
     if (change.snapshot) await this.saveSnapshot(change.snapshot);
@@ -234,8 +245,12 @@ export class FileStore extends MemoryStore {
     super.write(change);
   }
 
+  /** Every run and every resumed one starts here, and goes on from the steps that were saved. */
   override openSnapshot(...args: Parameters<Store["openSnapshot"]>) {
-    return this.inTurn(() => super.openSnapshot(...args));
+    return this.inTurn(async () => {
+      await this.settle();
+      return super.openSnapshot(...args);
+    });
   }
 
   override saveStep<S extends StepName>(
@@ -306,6 +321,8 @@ export class FileArchive implements ArchiveWriter, ArchiveReader {
       const existing = this.read(file);
       if (existing === null) await replaceFile(this.ops, file, body);
       else if (sha256Hex(existing) !== digest) throw new ArchiveConflictError(key, file);
+      // An earlier `put` may have failed, or been killed, before the name was on the disk.
+      else await this.ops.syncDir(this.dir);
       return { versionId: digest.slice(0, 32) };
     });
   }

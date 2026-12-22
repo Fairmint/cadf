@@ -196,8 +196,8 @@ Changed:
   validate`; it was a failed check (exit 1).
 - An option with an empty value (`--feed ""`, an unset variable) is a usage error.
 - `cadf validate --state` refuses the state file of `cadf export`, which it would have overwritten.
-- `csvFileSink` and `jsonlFileSink` wait until the rows, and the name of a new file, are on the disk, and refuse a path that is
-  not a regular file.
+- `csvFileSink` and `jsonlFileSink` wait until the rows, those an earlier process left and the
+  name of the file are on the disk, and refuse a path that is not a regular file.
 
 ### Publisher library
 

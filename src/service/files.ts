@@ -66,7 +66,7 @@ export const nodeFiles: FileOps = {
 const TMP_SUFFIX = ".tmp";
 
 /** A name no other write uses, in the same directory so that the rename is atomic. */
-function temporaryName(file: string): string {
+export function temporaryName(file: string): string {
   return `${file}.${process.pid}-${randomBytes(6).toString("hex")}${TMP_SUFFIX}`;
 }
 
@@ -96,6 +96,21 @@ export async function replaceFile(
     throw e;
   }
   await ops.syncDir(dirname(file));
+}
+
+/**
+ * Waits, the first time and until it succeeded, until the names in `dirs` are
+ * on the disk. Whoever acts on a file it did not write itself calls it before:
+ * a process that was killed may have left names that only the cache holds, and
+ * a power cut would take them back after others have relied on them.
+ */
+export function settledOnce(ops: FileOps, ...dirs: string[]): () => Promise<void> {
+  let settled = false;
+  return async () => {
+    if (settled) return;
+    for (const dir of dirs) await ops.syncDir(dir);
+    settled = true;
+  };
 }
 
 /** Runs what it is given one after the other, in the order it was asked. */

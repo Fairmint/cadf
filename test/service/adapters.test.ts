@@ -155,6 +155,64 @@ describe("FileStore", () => {
     expect((await open(files).loadSnapshot(DAY))?.compute).toEqual(compute);
   });
 
+  /** `files`, whose directory syncs fail while `broken` says so. */
+  class UnsyncedFiles extends CrashFiles {
+    broken = false;
+    override async syncDir(dir: string): Promise<void> {
+      if (this.broken) throw new Error("i/o error");
+      return super.syncDir(dir);
+    }
+  }
+
+  /** Saves the steps before a log entry. */
+  const committed = async (store: FileStore) => {
+    await store.openSnapshot(DAY, null);
+    for (const step of ["compute", "decide", "commit"] as const)
+      await store.saveStep(DAY, step, {} as never);
+  };
+
+  it("does not go on from a write that is not known to be on the disk", async () => {
+    const files = new UnsyncedFiles();
+    const store = open(files);
+    await committed(store);
+    files.broken = true;
+    await expect(store.appendLog("widgets", 0, [DAY])).rejects.toThrow("i/o error");
+    // The entry is in the file. A run that went on from it could anchor a snapshot whose
+    // entry a power cut then takes away.
+    expect(await store.loadLog("widgets")).toHaveLength(1);
+    await expect(store.openSnapshot(DAY, null)).rejects.toThrow("i/o error");
+    files.broken = false;
+    await store.openSnapshot(DAY, null);
+    const after = open(files.restart("power_cut"));
+    expect(await after.loadLog("widgets")).toHaveLength(1);
+  });
+
+  it("syncs what a process that was killed left, before a run goes on from it", async () => {
+    const first = new UnsyncedFiles();
+    const store = open(first);
+    await committed(store);
+    first.broken = true;
+    await expect(store.appendLog("widgets", 0, [DAY])).rejects.toThrow("i/o error");
+    // The next process has the names in its cache, and only the first ones on the disk.
+    const next = open(first);
+    first.broken = false;
+    await next.openSnapshot(DAY, null);
+    expect(await open(first.restart("power_cut")).loadLog("widgets")).toHaveLength(1);
+  });
+
+  it("archives an object again when its name is not known to be on the disk", async () => {
+    const files = new UnsyncedFiles();
+    const archive = new FileArchive("/archive", files);
+    const body = new TextEncoder().encode("{}");
+    files.broken = true;
+    await expect(archive.put("a/1.json", body, "application/json")).rejects.toThrow("i/o error");
+    await expect(archive.put("a/1.json", body, "application/json")).rejects.toThrow("i/o error");
+    files.broken = false;
+    await archive.put("a/1.json", body, "application/json");
+    const after = new FileArchive("/archive", files.restart("power_cut"));
+    expect(await after.get("a/1.json")).toBe("{}");
+  });
+
   it("writes one snapshot per step, however many the store holds", async () => {
     const files = new CrashFiles();
     const store = open(files);

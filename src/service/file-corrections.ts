@@ -7,7 +7,7 @@ import {
   type NewCorrectionRequest,
 } from "../runtime/corrections.js";
 import type { CorrectionQueue, CorrectionTask } from "../runtime/run.js";
-import { type FileOps, nodeFiles, oneAtATime } from "./files.js";
+import { type FileOps, nodeFiles, oneAtATime, settledOnce } from "./files.js";
 import { readRecords, toSnake, writeJsonFile } from "./json-file.js";
 
 const FORMAT = 1;
@@ -27,6 +27,8 @@ export function readCorrections(file: string, ops: FileOps = nodeFiles): Correct
 export class FileCorrectionQueue implements CorrectionQueue {
   private queue: MemoryCorrectionQueue;
   private readonly inTurn = oneAtATime();
+  /** A correction resumes as the revision its record names, so the record is on the disk first. */
+  private readonly settle: () => Promise<void>;
 
   constructor(
     private readonly file: string,
@@ -35,6 +37,7 @@ export class FileCorrectionQueue implements CorrectionQueue {
     private readonly ops: FileOps = nodeFiles,
   ) {
     ops.makeDir(dirname(file));
+    this.settle = settledOnce(ops, dirname(file));
     this.queue = this.queueOf(readCorrections(file, ops));
   }
 
@@ -45,6 +48,7 @@ export class FileCorrectionQueue implements CorrectionQueue {
   /** Runs `change` on a copy, saves the copy when it differs, and then uses it. */
   private change<T>(change: (queue: MemoryCorrectionQueue) => Promise<T>): Promise<T> {
     return this.inTurn(async () => {
+      await this.settle();
       const before = await this.queue.list();
       const next = this.queueOf(before);
       const result = await change(next);
@@ -66,6 +70,7 @@ export class FileCorrectionQueue implements CorrectionQueue {
    */
   request(request: NewCorrectionRequest, id?: string): Promise<CorrectionRequest> {
     return this.inTurn(async () => {
+      await this.settle();
       const before = await this.queue.list();
       const filed = before.find((r) => r.id === id);
       if (filed) return filed;
@@ -86,7 +91,8 @@ export class FileCorrectionQueue implements CorrectionQueue {
     return this.queue.list();
   }
 
-  running(): Promise<CorrectionTask[]> {
+  async running(): Promise<CorrectionTask[]> {
+    await this.settle();
     return this.queue.running();
   }
 
