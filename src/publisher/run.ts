@@ -581,10 +581,13 @@ export function archiveSnapshot(
 ): ArchiveSnapshot {
   const { compute, commit, anchor, sign } = state;
   if (!compute || !commit || !anchor || !sign) throw new PublisherError("archive needs sign");
+  // The URL the signed items name, so that a resumed step writes the same bytes
+  // when the configured URL changed in between.
+  const named = sign.items[0]?.evidence.methodology;
   return {
     revision: String(state.key.revision),
     as_of: snapshotAsOf(state.key.date),
-    methodology_url: ctx.config.methodologyUrl(ctx.methodology.name),
+    methodology_url: named ?? ctx.config.methodologyUrl(ctx.methodology.name),
     methodology_sha256: compute.methodology_sha256,
     signing_key_id: anchor.signing_key_id,
     declaration: {

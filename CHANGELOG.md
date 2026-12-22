@@ -184,6 +184,9 @@ Fixed:
   whose `publicKey()` fails is not checked.
 - A flow's item is no longer corrected once a new methodology made its metric a point: readers
   refuse a correction with another period.
+- A day is finished also when the base URL changed after its archive object was written and before
+  the step was saved. The archive's `methodology_url` is the one the signed items name; a rebuilt
+  object with the new URL was refused on every run (`archive_conflict`).
 
 Added:
 
