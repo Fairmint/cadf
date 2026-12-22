@@ -14,18 +14,31 @@ import { parseSigningKeys } from "../server/config.js";
 import type { PublicFeedReader } from "../server/reader.js";
 import type { ActiveKey } from "../server/sources.js";
 import { SERVICE_ENV } from "./config.js";
-import type { FileOps } from "./files.js";
+import { errnoOf, type FileOps } from "./files.js";
 import { readJsonFile, writeJsonFile } from "./json-file.js";
 
 function keyFile(stateDir: string, keyId: string): string {
   return join(stateDir, "keys", `${encodeURIComponent(keyId)}.json`);
 }
 
+/**
+ * The key kept under `keyId`, or null.
+ * A damaged file counts as none: a start with that key writes it again.
+ */
+function keptKey(ops: FileOps, stateDir: string, keyId: string): Record<string, unknown> | null {
+  try {
+    return readJsonFile(ops, keyFile(stateDir, keyId));
+  } catch (e) {
+    if (errnoOf(e) !== null) throw e;
+    return null;
+  }
+}
+
 /** Keeps the public key, so that a later refusal can print the entry to configure. */
 export async function saveKey(ops: FileOps, stateDir: string, key: ActiveKey): Promise<void> {
   const file = keyFile(stateDir, key.keyId);
   const { keyId: key_id, alg, publicKey: public_key } = key;
-  const kept = readJsonFile(ops, file);
+  const kept = keptKey(ops, stateDir, key_id);
   // A signer with an id of the host's choice can get another key before it has signed.
   if (kept?.alg === alg && kept.public_key === public_key) return ops.syncDir(dirname(file));
   ops.makeDir(join(stateDir, "keys"));
@@ -125,7 +138,7 @@ function publicPart(
   keyId: string,
   use: LastUse | undefined,
 ): { alg: unknown; public_key: unknown } {
-  const kept = saved && readJsonFile(saved.ops, keyFile(saved.stateDir, keyId));
+  const kept = saved && keptKey(saved.ops, saved.stateDir, keyId);
   return {
     alg: kept?.alg ?? use?.item?.signature?.alg ?? "<ed25519 or ml-dsa-65>",
     public_key: kept?.public_key ?? UNKNOWN_KEY,
@@ -221,10 +234,10 @@ export async function assertKeysKnown(check: KeyCheck): Promise<void> {
   }));
   const unknown = entries.filter((e) => e.public_key === UNKNOWN_KEY).map((e) => e.key_id);
   const incomplete =
-    unknown.length === 0
+    !saved || unknown.length === 0
       ? ""
       : ` The state directory does not hold the one of ${unknown.join(", ")} yet: start once with that key, which saves it even if that start is refused, then with ${active.keyId} again, which prints the complete entry.`;
   throw new Error(
-    `items of this feed are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key.${incomplete} Save this as a file, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,
+    `items of this feed are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key.${incomplete} Save this as a file${incomplete && ", once it is complete"}, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,
   );
 }

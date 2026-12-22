@@ -10,7 +10,8 @@ import {
   toBase64,
 } from "../../src/core/index.js";
 import { followFeed } from "../../src/index.js";
-import type { LedgerClient } from "../../src/publisher/index.js";
+import { type LedgerClient, MemoryStore } from "../../src/publisher/index.js";
+import { MemoryFeedReader } from "../../src/server/index.js";
 import type { ServiceConfig } from "../../src/service/config.js";
 import { FileArchive } from "../../src/service/file-adapters.js";
 import { FileFreezeStore } from "../../src/service/file-freezes.js";
@@ -274,6 +275,7 @@ describe("the signing key", () => {
     expect(retiredIn(message)).toEqual([
       { ...kept[0], public_key: "<padded base64 of the raw public key>" },
     ]);
+    expect(message).toContain("Save this as a file, once it is complete");
     s.config.signingSeed = old ?? null;
     expect(await refusal(s)).toMatch(/items of this feed are signed with/);
     s.config.signingSeed = current ?? null;
@@ -281,6 +283,32 @@ describe("the signing key", () => {
     expect(complete).not.toContain("does not hold");
     expect(retiredIn(complete)).toEqual(kept);
     await s.start({ configuredKeys: kept });
+  });
+
+  it("writes a damaged kept key again, and asks for a start with that key until then", async () => {
+    const s = service();
+    await (await s.start()).sweep();
+    await s.stop();
+    const [name] = readdirSync(join(s.config.stateDir, "keys"));
+    const file = join(s.config.stateDir, "keys", String(name));
+    const kept = readFileSync(file, "utf8");
+    writeFileSync(file, kept.slice(0, 20));
+    const next = ed25519SeedSigner("coffee-key-2", new Uint8Array(32).fill(2));
+    expect(await refusal(s, { signer: next })).toMatch(/start once with that key, which saves it/);
+    await s.start();
+    expect(readFileSync(file, "utf8")).toBe(kept);
+  });
+
+  it("does not promise to keep a key for a demo, which keeps nothing", async () => {
+    const s = service({ demo: true });
+    const store = new MemoryStore();
+    const storage = { store, reader: MemoryFeedReader.fromStore(store, "coffee") };
+    await (await s.start({ storage })).sweep();
+    await s.stop();
+    s.config.signingSeed = new Uint8Array(32).fill(2);
+    const message = await refusal(s, { storage });
+    expect(retiredIn(message)).toHaveLength(1);
+    expect(message).not.toContain("start once with that key");
   });
 
   it("keeps an old key also when a day still waits for the new one's signature", async () => {

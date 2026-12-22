@@ -27,8 +27,8 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
 - **A start can now be refused.** Run `cadf check` first, with your profile. A feed whose signing
   key was changed before must list the old key in `CADF_RETIRED_KEYS`; the error prints the entry.
   0.14 kept no public keys, so the entry has a placeholder at first. Start once with the old seed:
-  that start is refused too, and saves the old public key. Then start with the new seed again, and
-  the error prints the complete entry.
+  that saves the old public key, also when the start is refused. Then start with the new seed again,
+  and the error prints the complete entry.
 - **Sources time out after 5 minutes** in `cadf serve`. Set `CADF_SOURCE_TIMEOUT_SECONDS` for slower
   ones (0 for no limit). `runJob` keeps its default: no limit.
 - **One process per state directory**, also during a deploy: stop the old instance, then start the
