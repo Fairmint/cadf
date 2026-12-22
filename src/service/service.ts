@@ -14,6 +14,7 @@ import type { SigningKey } from "../core/types.js";
 import { isoSeconds } from "../internal/time.js";
 import {
   assertMethodologyName,
+  assertSeriesKept,
   type Clock,
   type Methodology,
   type MetricSourceRegistry,
@@ -101,6 +102,7 @@ async function prepare(
     ? memoryState(methodology, clock, options)
     : await fileState(stateDir, methodology, clock, options);
   await assertMethodologyName(state.archive, methodology);
+  await assertSeriesKept(state.storage.store, methodology);
   await warnUnknownFreezes(methodology, state.freezes, log);
 
   const feedId = methodology.feed_id;

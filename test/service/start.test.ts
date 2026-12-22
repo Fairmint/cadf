@@ -86,6 +86,20 @@ describe("the methodology", () => {
     await s.start();
   });
 
+  it("is refused when it changes the unit of a released series", async () => {
+    // Without its profile, which would refuse the unit before the store is asked.
+    const s = service({ profileFiles: [] });
+    await (await s.start()).sweep();
+    await s.stop();
+    editMethodology(s, (m) => {
+      Object.assign(m, { name: "coffee-0.2" });
+      Object.assign(m.metrics[0] as Json, { unit: "bags" });
+    });
+    await expect(s.start()).rejects.toThrow(
+      /unit changed from tonnes to bags; a series keeps both for good, so publish it under a new key/,
+    );
+  });
+
   it("finishes a day decided under the file before", async () => {
     const s = service();
     let down = true;

@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version
       description: The @fairmint/cadf version (`npx cadf --version`), and your runtime (Node.js version or browser).
-      placeholder: "@fairmint/cadf 0.15.0, Node.js 24.1"
+      placeholder: "@fairmint/cadf 0.16.0, Node.js 24.1"
     validations:
       required: true
   - type: textarea

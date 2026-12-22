@@ -24,7 +24,9 @@ import {
   itemCsvRow,
   itemJsonlLine,
 } from "../../src/consumer/index.js";
+import type { SigningKey } from "../../src/core/index.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
+import { hostOf } from "../helpers/host.js";
 import { cadf, serve, withoutRetryDelays } from "./run.js";
 
 const METRIC = "example.com/companies_onboarded_count";
@@ -294,6 +296,25 @@ describe("cadf export: items that are not in effect", () => {
     expect(ids(rowsOf(read("items.jsonl")))).toContain(first.item_id);
   });
 
+  it("names no row to drop for an id signed twice whose correction --keep-days dropped", async () => {
+    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    for (let i = 0; i < 4; i++) await feed.publishDay();
+    for (const keep of [[], ["--keep-days", "1"]]) {
+      const state = file(`state-${keep.length}.json`);
+      await run("--state", state, ...keep);
+      // As if other content had been verified under the id of the item that was corrected.
+      const saved = JSON.parse(readFileSync(state, "utf8")) as FollowState;
+      for (const c of saved.store.compacted ?? [])
+        if (c.item_id === corrected?.replaces) Object.assign(c, { sha256: "0".repeat(64) });
+      for (const { item } of saved.store.items)
+        if (item.item_id === corrected?.replaces) Object.assign(item, { value: "7" });
+      writeFileSync(state, JSON.stringify({ ...saved, poll: null }));
+      const { code, stderr } = await run("--state", state, ...keep);
+      expect(stderr).not.toContain("withdrawn");
+      expect(code).toBe(0);
+    }
+  });
+
   it("writes no altered item, holds back its day, says so and exits 1", async () => {
     const [fresh] = (await feed.publishDay()) as [CadfItem];
     feed.tamper(fresh.item_id);
@@ -317,6 +338,163 @@ describe("cadf export: items that are not in effect", () => {
     expect(second.code).toBe(0);
     const all = ids([...rowsOf(first.stdout), ...rowsOf(second.stdout)]);
     expect(all.sort()).toEqual(ids(feed.items()).sort());
+  });
+});
+
+describe("cadf export: a changed key", () => {
+  it("exits 3 when discovery lists another key under a known id, and keeps the state", async () => {
+    const state = ["--state", file("state.json")];
+    expect((await run(...state)).code).toBe(0);
+    const before = read("state.json");
+    await feed.publishDay();
+    const host = hostOf(feed);
+    host.edit = (_path, doc) => {
+      for (const key of (doc.signing_keys ?? []) as SigningKey[])
+        key.public_key = `${"A".repeat(43)}=`;
+    };
+    vi.stubGlobal("fetch", host.fetch);
+    const { code, stdout, stderr } = await run(...state);
+    expect({ code, stdout }).toEqual({ code: 3, stdout: "" });
+    expect(stderr).toMatch(/lists another key under/);
+    expect(read("state.json")).toBe(before);
+    host.edit = () => {};
+    expect(rowsOf((await run(...state)).stdout)).toHaveLength(6);
+  });
+});
+
+describe("cadf export --keep-days", () => {
+  it("keeps the state small, and prints and retires what a run without it does", async () => {
+    const all = ["--state", file("all.json"), "--retired", file("all.csv")];
+    const few = ["--state", file("few.json"), "--retired", file("few.csv"), "--keep-days", "1"];
+    for (let round = 0; round < 3; round++) {
+      const [a, b] = [await run(...all), await run(...few)];
+      expect(b).toEqual(a);
+      expect(a.code).toBe(0);
+      expect(rowsOf(a.stdout).length).toBeGreaterThan(0);
+      expect(read("few.csv").split("\n").sort()).toEqual(read("all.csv").split("\n").sort());
+      await feed.publishDay();
+      await feed.correct("2026-12-31", METRIC, String(90 + round));
+    }
+    const { store } = JSON.parse(read("few.json")) as FollowState;
+    expect(store.compacted?.length).toBeGreaterThan(10);
+    expect(read("few.json").length).toBeLessThan(read("all.json").length * 0.7);
+  });
+
+  it.each(["2147483647", "1e300"])("keeps every item when n is %s", async (days) => {
+    const kept = await run("--state", file("kept.json"), "--keep-days", days);
+    expect(kept).toEqual(await run("--state", file("all.json")));
+    expect(kept.code).toBe(0);
+    expect(JSON.parse(read("kept.json")).store).toMatchObject({ items: expect.any(Array) });
+    expect(JSON.parse(read("kept.json")).store.compacted).toBeUndefined();
+  });
+
+  it("works with --latest, and refuses an output that needs every item", async () => {
+    const state = ["--state", file("state.json")];
+    const latest = await run(...state, "--latest", "--keep-days", "1");
+    expect(latest).toEqual(await run("--latest"));
+    for (const all of [
+      ["--out", file("items.jsonl")],
+      ["--format", "table"],
+    ]) {
+      const asked = await run("--state", file("new.json"), "--keep-days", "1", ...all);
+      expect(asked.code).toBe(2);
+      expect(asked.stderr).toMatch(/--out and a table hold every item/);
+      const held = await run(...state, ...all);
+      expect(held.code).toBe(2);
+      expect(held.stderr).toMatch(/no longer holds every item/);
+    }
+    expect((await run("--keep-days", "1")).stderr).toMatch(/--keep-days needs --state/);
+  });
+});
+
+describe("cadf export: a run that is refused", () => {
+  it.each(["jsonl", "csv"])("leaves the --out file as it is (%s)", async (format) => {
+    const small = file("small.json");
+    expect((await run("--state", small, "--latest", "--keep-days", "1")).code).toBe(0);
+    const rows = file("rows.json");
+    expect((await run("--state", rows)).code).toBe(0);
+    writeFileSync(file("other.json"), JSON.stringify({ store: {}, version: 9 }));
+    const out = file(`items.${format}`);
+    expect((await run("--out", out)).code).toBe(0);
+    // Its last record has no line break: a run that writes it cuts the record off first.
+    const text = readFileSync(out, "utf8").trimEnd();
+    writeFileSync(out, text);
+    for (const [why, ...argv] of [
+      [/--keep-days drops old values/, "--state", file("new.json"), "--keep-days", "1"],
+      [/made smaller with --keep-days/, "--state", small],
+      [/belongs to a run that prints new rows/, "--state", rows],
+      [/unknown follow state version/, "--state", file("other.json")],
+      [/--timeout must be/, "--timeout", "0"],
+    ] as [RegExp, ...string[]][]) {
+      const refused = await run("--out", out, ...argv);
+      expect(refused).toMatchObject({ code: 2, stderr: expect.stringMatching(why) });
+      expect(readFileSync(out, "utf8") === text, String(why)).toBe(true);
+    }
+    expect((await run("--out", out)).code).toBe(0);
+    expect(readFileSync(out, "utf8").trimEnd().length).toBe(text.length);
+  });
+
+  it.each([
+    "jsonl",
+    "csv",
+  ])("leaves the --out file as it is when the feed cannot be read or is another one (%s)", async (format) => {
+    withoutRetryDelays();
+    const out = file(`items.${format}`);
+    const mine = file("mine.json");
+    expect((await run("--out", out, "--state", mine)).code).toBe(0);
+    const text = readFileSync(out, "utf8").trimEnd();
+    writeFileSync(out, text);
+    const theirs = file("theirs.json");
+    const saved = JSON.parse(read("mine.json")) as FollowState;
+    writeFileSync(
+      theirs,
+      JSON.stringify({ ...saved, publisher: { ...saved.publisher, party_id: "other::1220" } }),
+    );
+    const otherKey = hostOf(feed);
+    otherKey.edit = (_path, doc) => {
+      for (const key of (doc.signing_keys ?? []) as SigningKey[])
+        key.public_key = `${"A".repeat(43)}=`;
+    };
+    const down = async () => new Response(null, { status: 503 });
+    for (const [why, fetch, ...argv] of [
+      [/lists example-equity/, feed.fetch, "--feed", "typo"],
+      [/expected other::1220/, feed.fetch, "--party", "other::1220"],
+      [/mainnet/, feed.fetch, "--network", "mainnet"],
+      [/saved state follows/, feed.fetch, "--state", theirs],
+      [/lists another key under/, otherKey.fetch, "--state", mine],
+      [/503/, down],
+    ] as [RegExp, typeof feed.fetch, ...string[]][]) {
+      vi.stubGlobal("fetch", fetch);
+      const refused = await run("--out", out, ...argv);
+      expect(refused).toMatchObject({ code: 3, stderr: expect.stringMatching(why) });
+      expect(readFileSync(out, "utf8") === text, String(why)).toBe(true);
+    }
+  });
+
+  it("leaves whole records in --out while an item is held back, and adds that one later", async () => {
+    withoutRetryDelays();
+    const out = file("items.jsonl");
+    expect((await run("--out", out)).code).toBe(0);
+    const text = read("items.jsonl");
+    // Killed while it wrote the last row.
+    writeFileSync(out, text.slice(0, -500));
+    serve(feed, (url) => url.includes("2027-01-02"));
+    expect((await run("--out", out)).code).toBe(1);
+    expect(read("items.jsonl")).toMatch(/\n$/);
+    expect(text.startsWith(read("items.jsonl"))).toBe(true);
+    serve(feed);
+    expect((await run("--out", out)).code).toBe(0);
+    expect(read("items.jsonl")).toBe(text);
+  });
+
+  it("names a file that --out cannot add to before it asks the host for anything", async () => {
+    writeFileSync(file("notes.jsonl"), "my notes\n");
+    const requests = vi.fn(() => false);
+    serve(feed, requests);
+    const refused = await run("--out", file("notes.jsonl"));
+    expect(refused).toMatchObject({ code: 2, stderr: expect.stringMatching(/--out .*CADF item/) });
+    expect(requests).not.toHaveBeenCalled();
+    expect(read("notes.jsonl")).toBe("my notes\n");
   });
 });
 

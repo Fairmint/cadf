@@ -9,7 +9,9 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
-## Unreleased
+## 0.16.0
+
+The publisher refuses what readers would refuse for good, and a reader keeps the signing keys it knows.
 
 ### Specification (text revised 2026-12-22, `spec_version` stays 0.3)
 
@@ -34,12 +36,14 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   list the active declarations.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
   not collide, and how to publish about many assets.
+- SPEC 7 and VERIFY say that a key id names one public key for the life of the feed, and that a reader that
+  keeps state refuses another one under it.
 - New vectors: `points.json` (series that break or respect P1 to P6), `rules.json` (what a rule
   publishes from contributors) and `items.json` (ids with dimensions, leaf order, a full-mode
   snapshot, items to refuse by step). Cases in `flows.json` name the check that reports each problem
   (`checks`), and `vectors/README.md` describes every file.
 
-### SDK
+### Consumer and validator
 
 - `cadf validate` and `validateFeed` compare points with their release rule over consecutive
   snapshots (VERIFY P1 to P6): rounding, value date, release day, `never_decrease`, held values and
@@ -49,12 +53,90 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
 - `formatReport`, `cadf validate` and `cadf export` show control characters in a feed's text as `?`, so it
   cannot steer your terminal. `--json` and the exported rows are unchanged.
+- `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
+  one ending in `:r1`, as VERIFY says. New vector in `items.json`.
+- **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A
+  discovery document that lists another key under one of those ids is refused: `syncFeed`, `followFeed` and
+  `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
+  (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
+  could make a reader forget a correction for good.
+  Keys are kept per feed, so one `ItemStore` can hold feeds of publishers that use the same key id. A state saved
+  before 0.16 gets a key once every item held under its id verifies with it; until then `compact` keeps those items.
+  `ItemStore.recordKeys` makes the same check for a store you fill yourself.
+- A copy that fails for good under a key no item of the feed was accepted under yet settles its log entry only a week
+  after the reader first read it from the archive, also when only the archive holds it. The state keeps that time per log entry
+  (`PollState.failing`, `FailingEntry`), so it counts for a snapshot of any size.
+- `cadf export` no longer cuts a last record without its line break off the `--out` file in a run that is refused or
+  cannot read the feed. It cuts it once a sync succeeded.
+  `jsonlFileSink` and `csvFileSink` cut it at the first `write`, not when they open the file.
+- `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
+  keep their id and hash only. A feed of 20 items a day takes 9.1 MB after five years with 90 days kept, not 71 MB, and the
+  reader still applies corrections and finds conflicts of dropped items
+  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
+  `compactedIds`, `verifiedAnchors` and `hasVerified`.
+
+### Publisher library and service
+
+- The publisher refuses more that readers would refuse for good, before anything is decided or anchored:
+  - A day whose clock is behind a flow's last release, or behind the release time a held item repeats
+    (`ReleaseTooEarlyError`, new code `release_too_early`; retried). A snapshot decided while the clock ran
+    ahead is not anchored before its time. `docs/operating.md`, "A release time far ahead", says what to do
+    when that time is far off. The job still runs queued corrections when a day is refused for this.
+  - A methodology that changes the unit, kind or `series_start` of a released series, at every run and at
+    the start of `cadf serve`. New export `assertSeriesKept` for your own start.
+  - A methodology that breaks its schema or rules, also one built in code (the holdout rules of
+    `checkMethodology` too: a wrong one could publish the wrong total), and an item that fails a
+    reader's check of a single item (for example a methodology URL that is not one).
+  - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules. Your
+    profiles are added to the bundled ones, which always apply.
+  - A flow's correction that version 0.14 or earlier decided too early and did not submit.
+  - A day that 0.15 or earlier decided, and did not submit, with a flow released before its last release (the
+    clock was behind), or with a held value that was corrected since. It is finished instead when a later day is in the log, since it could not be decided again.
+  - A flow's correction that would have to wait more than a day for a release time that is itself wrong
+    (`correction_refused`; it waited before, and no other series of its date could be corrected).
+  - A correction while any later day is decided and not published, and any snapshot while another one
+    holds a log entry it has not anchored (`LogEntryHeldError`; retried).
+  - A day while an earlier day decided with items is not in the feed's log (`LogEntryHeldError`; retried),
+    also when 0.15 decided the later day already. After a ledger outage, a host that called `runSnapshot`
+    for the newest day only could record a held item before the release it repeats.
+- `runJob` and `runThrough` finish a day that has its log entry before the other days. When an earlier day was
+  decided and not in the log, they stopped at that one, which waits for the entry to be anchored, on every run.
+- A flow is computed again when an earlier day was released between the day's compute and decide steps (a
+  skipped day run late, or `feedStart` lowered). The saved amount covered the earlier day's period too, so
+  that period was published twice.
+- `runJob` finishes a day that is anchored and not published before any correction, also when the clock was
+  set back over midnight.
+- A correction that waits for its own release time no longer holds back the other requests.
+- `methodologyWithHash` also finds the freezes of a day decided before the clock was set back, when a freeze
+  was changed after that; the day could never be finished. A snapshot now saves what its methodology freezes
+  with its values (`ComputeOutput.frozen`), and `JobDeps.methodologyFor` gets it as a second argument, which
+  your own function may ignore.
 
 ### Migrating
 
-Nothing to do. No document that was valid is refused, and none that was refused is accepted. A feed
-whose points break their rule now shows warnings; a monitor that alerts on any warning, not on
-`ok`, will see them.
+No document that follows the specification is refused, and none that was refused is accepted.
+
+**Whoever publishes**
+
+- An alert on `release_too_early` means a wrong clock. A feed that holds items with a release time still
+  to come stops at the next day until that time is corrected; those items failed validation before too.
+- A feed that already changed the unit of a series it holds stops at the next day until the file has the
+  unit of the last release (of its correction, once that is anchored), or a new key; readers refuse that
+  series already (VERIFY S9). After a correction that changed the unit, validators report the series once
+  more on its next day in the corrected unit; a new key avoids that.
+- A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
+  `cadf check` lists what is wrong.
+- A host that calls `runSnapshot` itself must finish a day that was decided and then failed before it runs
+  a later one, as `runThrough` and `runJob` do.
+- A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not
+  `correction_refused`.
+
+**Whoever reads or validates**
+
+- A saved state or `--state` file without keys still loads, and gets them on the next run. If a publisher did
+  list another key under a used key id, its readers now refuse the feed until they start with a new state.
+- A feed whose points break their rule now shows warnings. A monitor that alerts on any warning, not on `ok`,
+  will see them.
 
 ## 0.15.0
 

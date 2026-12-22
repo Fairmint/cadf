@@ -18,7 +18,7 @@ import { type ExpectedPublisher, expectedPublisherErrors } from "../validate/exp
 import type { RecordedHead } from "../validate/log.js";
 import { type Discovery, discover, discoveryUrl, selectFeed } from "./discovery.js";
 import { ConsumerError, type FetchOptions, fetchOf, fetchOptionsOf, isJsonObject } from "./http.js";
-import type { PollState } from "./poll.js";
+import type { FailingEntry, PollState } from "./poll.js";
 import { latestBySeries } from "./series.js";
 import { ItemStore, type ItemStoreState } from "./store.js";
 import { observed, type SyncEvent, type SyncOptions, type SyncResult, syncFeed } from "./sync.js";
@@ -92,7 +92,8 @@ export interface FollowedFeed {
   /**
    * Reads discovery, polls from the saved cursor, verifies and stores what
    * arrived. Throws `ConsumerError` when discovery or a page cannot be read,
-   * or `signal` aborts; nothing changes then. Calls run one after another.
+   * when discovery names another publisher or another key under a known key id,
+   * or when `signal` aborts; nothing changes then. Calls run one after another.
    */
   sync(options?: { signal?: AbortSignal }): Promise<SyncResult>;
   /**
@@ -113,6 +114,17 @@ export interface FollowedFeed {
 
 const LOG_INDEX_RE = /^[0-9]{1,15}$/;
 
+function isFailingEntry(f: unknown): f is FailingEntry {
+  return (
+    isJsonObject(f) &&
+    typeof f.entry === "string" &&
+    LOG_INDEX_RE.test(f.entry) &&
+    typeof f.since === "string" &&
+    !Number.isNaN(Date.parse(f.since)) &&
+    typeof f.sha256 === "string"
+  );
+}
+
 function pollStateOf(value: unknown): PollState | null {
   if (value === null) return null;
   if (
@@ -123,13 +135,18 @@ function pollStateOf(value: unknown): PollState | null {
       (typeof value.compared === "string" && LOG_INDEX_RE.test(value.compared))) &&
     (value.unresolved === undefined ||
       (Array.isArray(value.unresolved) &&
-        value.unresolved.every((i) => typeof i === "string" && LOG_INDEX_RE.test(i))))
+        value.unresolved.every((i) => typeof i === "string" && LOG_INDEX_RE.test(i)))) &&
+    (value.failing === undefined ||
+      (Array.isArray(value.failing) && value.failing.every(isFailingEntry)))
   )
     return {
       cursor: value.cursor,
       etag: value.etag,
       ...(value.compared !== undefined ? { compared: value.compared } : {}),
       ...(value.unresolved !== undefined ? { unresolved: value.unresolved as string[] } : {}),
+      ...(value.failing !== undefined
+        ? { failing: value.failing as unknown as FailingEntry[] }
+        : {}),
     };
   throw new Error("not a follow state: poll is not { cursor, etag }");
 }

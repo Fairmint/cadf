@@ -28,7 +28,7 @@ Run it once per publication period of the feed (a daily feed daily), with the sa
 | --- | --- |
 | `cadf-items.csv` | One row per verified item, new ones appended ([`cadf_item`](#cadf_item-one-row-per-item-key-item_id)). With a `.jsonl` name, the item's canonical JSON on one line: for a raw or lake layer, or a semi-structured column |
 | `cadf-retired.csv` | The ids of rows no longer in effect ([Corrections](#corrections-and-revisions)), replaced on each run |
-| `cadf-state.json` | What the reader must remember: every item received and the recorded log head. Keep it with the files; it is not for loading |
+| `cadf-state.json` | What the reader must remember: every item received, the signing keys and the recorded log head. Keep it with the files; it is not for loading |
 
 Exit code 0 means that everything read is in the file. 1 means that some items are held back and will come on a later
 run: load the file, and alert. 2 and 3 are failures of the call and of the feed's host. Rows never repeat in the

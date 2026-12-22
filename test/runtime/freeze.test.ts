@@ -240,6 +240,20 @@ describe("methodologyWithHash", () => {
     expect(await find("00".repeat(32))).toBeNull();
   });
 
+  it("tries the targets frozen last, however long ago each was first frozen", async () => {
+    const base = exampleMethodology();
+    const at = (n: number) => ({ createdAt: new Date(Date.UTC(2026, 0, 1 + n)).toISOString() });
+    const others = Array.from({ length: 9 }, (_, n) => rec("tag", `tag-${n}`, at(n + 1)));
+    const again = rec("tag", "customer", { ...at(20), version: 3 });
+    // As when the clock was set back: no recorded time gives the freezes a day was decided under.
+    const store = {
+      history: async () => [rec("tag", "customer", at(0)), ...others, again],
+      load: async () => [],
+    };
+    const wanted = effectiveMethodology(base, [again]);
+    expect(await methodologyWithHash(store, base)(methodologyHash(wanted))).toEqual(wanted);
+  });
+
   it("combines no freezes of two times when those of one time are the ones", async () => {
     const base = exampleMethodology();
     let at = 0;
@@ -264,6 +278,78 @@ describe("methodologyWithHash", () => {
     expect(await methodologyWithHash(store, base)(methodologyHash(wanted))).toEqual(wanted);
     // Each of 41 states has 41 records at most; the pairs of them read over 50,000.
     expect(reads).toBeLessThan(5_000);
+  });
+});
+
+describe("methodologyWithHash after the clock was set back", () => {
+  it.each([
+    ["another target was frozen", change()],
+    [
+      "the freeze was cleared",
+      change({ kind: "series", target: ONBOARDED, frozen: false, expectedVersion: 1 }),
+    ],
+  ])("finds the freezes a day was decided under, though no time gives them once %s", async (_what, later) => {
+    const base = exampleMethodology();
+    let at = new Date("2026-06-15T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+    const decided = effectiveMethodology(base, await freezes.load(FEED));
+    // Recorded as earlier than the first: from then on every time has both.
+    at = new Date("2026-06-14T00:00:00Z");
+    await freezes.record(later);
+    const find = methodologyWithHash(freezes, base);
+    expect(await find(methodologyHash(decided))).toEqual(decided);
+  });
+});
+
+describe("a decided day after its freezes can no longer be found", () => {
+  it.each([
+    ["the file it was decided under", (m: Methodology) => m],
+    ["a newer file", (m: Methodology) => ({ ...m, name: "example-equity-0.2" })],
+  ])("finishes under the freezes it saved, with %s", async (_which, next) => {
+    // More targets than `methodologyWithHash` combines, and one that the file freezes itself.
+    const tags = Array.from({ length: 10 }, (_, n) => `tag-${n}`);
+    const example = exampleMethodology();
+    const base: Methodology = {
+      ...example,
+      freeze_tags: ["frozen-by-file"],
+      metrics: example.metrics.map((m) =>
+        m.key === VALUATION ? { ...m, tags: [...m.tags, ...tags, "frozen-by-file"] } : m,
+      ),
+    };
+    let at = new Date("2026-05-30T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    const last = tags.pop() as string;
+    for (const target of tags) await freezes.record(change({ target }));
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+
+    const store = new MemoryStore();
+    const env = feedEnv(store, { methodology: base });
+    const run = (file: Methodology) =>
+      runJob(
+        {
+          methodology: file,
+          effectiveMethodology: effectiveMethodologyAt(freezes, file),
+          methodologyFor: methodologyWithHash(freezes, file, [base]),
+          context: (methodology) => ({ ...env.ctx, methodology }),
+          alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
+        },
+        new Date("2026-06-02T00:30:00Z"),
+      );
+    env.ledger.loseNextReply = true;
+    await expect(run(base)).rejects.toThrow("socket hang up");
+
+    // The clock was set back: from now on every time gives the new target too.
+    at = new Date("2026-05-29T00:00:00Z");
+    await freezes.record(change({ target: last }));
+    const { snapshots } = await run(next(base));
+    expect(snapshots).toEqual([{ date: "2026-06-01", status: "published" }]);
+    const [declaration] = env.ledger.declarations;
+    const decided = effectiveMethodology(base, [
+      ...tags.map((t) => rec("tag", t)),
+      rec("series", ONBOARDED),
+    ]);
+    expect(declaration?.args.methodology_sha256).toBe(methodologyHash(decided));
   });
 });
 

@@ -24,6 +24,7 @@ import type {
   PublicationMode,
   Trust,
 } from "../core/types.js";
+import type { ProfileDefinition } from "../validate/profiles.js";
 
 export type { Signer } from "../core/signing.js";
 
@@ -284,6 +285,13 @@ export interface SnapshotKey {
 
 export interface ComputeOutput {
   methodology_sha256: string;
+  /**
+   * What that methodology freezes, operator freezes included: its frozen series
+   * and `freeze_tags`. `methodologyWithHash` rebuilds it from them, whatever the
+   * freeze store says later. Absent when it freezes nothing, and in a snapshot
+   * computed before version 0.16.
+   */
+  frozen?: { series: string[]; tags: string[] };
   cutoff: string;
   values: MetricValue[];
 }
@@ -575,9 +583,9 @@ export interface Store {
   /**
    * Drops the saved compute step of a snapshot whose decide step is not saved,
    * returning it to `open`, so it can be computed again: a correction refused
-   * at its decide step, or a snapshot whose methodology changed after compute.
-   * Nothing has been decided, committed or published from that compute. A
-   * no-op when nothing is computed; refuses
+   * at its decide step, or a snapshot computed before the methodology changed
+   * or an earlier date was released. Nothing has been decided, committed or
+   * published from that compute. A no-op when nothing is computed; refuses
    * (throws) once the decide step is saved.
    */
   discardCompute(key: SnapshotKey): Promise<void>;
@@ -711,7 +719,11 @@ export interface LedgerClient {
    * the `Date` header of a cheap read). With it the publisher refuses to
    * decide a day while the local clock is more than 2 seconds ahead, since the
    * items would state a `released_at` after their declaration's record time.
-   * One-second resolution is enough. A failed call skips the check.
+   * A held item and a snapshot decided by an earlier run are compared with it
+   * too, instead of with the local clock and with no tolerance
+   * (`ReleaseTooEarlyError`). One-second resolution is enough, cut and never
+   * rounded up. A failed call or an invalid `Date` skips the
+   * first check.
    */
   now?(): Promise<Date | null>;
 }
@@ -780,6 +792,17 @@ export interface PublisherConfig {
    * once the feed's readers accept these members.
    */
   serveDisclosureReference?: boolean;
+  /**
+   * Profiles by `<profile>/<version>`, for example `bundledProfiles()` and your
+   * own (`parseProfile`). With them the publisher refuses a methodology that
+   * breaks its profile's rules before it computes a day under it
+   * (`checkMethodologyProfiles`). They are added to the bundled profiles and
+   * never replace one, since readers check against those; a profile in neither
+   * is not checked. Absent (the default): a host calls
+   * `checkMethodologyProfiles` itself, and only the kind and unit of a bundled
+   * profile's metric are checked.
+   */
+  profiles?: ReadonlyMap<string, ProfileDefinition>;
 }
 
 /**

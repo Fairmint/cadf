@@ -21,7 +21,7 @@ export const CADF_ERROR_CODES = [
   "refused",
   /** The publisher's configuration cannot work (no feed start, a repeated observer). */
   "config_invalid",
-  /** The methodology breaks a rule, or moves a released flow's `series_start`. */
+  /** The methodology breaks a rule, or changes what a released series keeps (unit, kind, `series_start`). */
   "methodology_invalid",
   /** The methodology's name was already published with different content. */
   "methodology_name_reused",
@@ -35,6 +35,8 @@ export const CADF_ERROR_CODES = [
   "correction_refused",
   /** A flow would be corrected no later than the item it replaces was released; retried. */
   "correction_too_early",
+  /** An item would say it was released later than it is recorded, or a flow earlier than its last release; retried. */
+  "release_too_early",
   /** The signer returned a signature its own public key does not verify. */
   "signature_invalid",
   /** No source, or one of another kind, is registered for a metric. */
@@ -111,9 +113,9 @@ export class PublisherError extends Error {
 }
 
 /**
- * A snapshot cannot take a log entry yet because an earlier one holds the
- * entry before it, unanchored. Not a `PublisherError`: once that snapshot is
- * anchored, running again succeeds.
+ * A snapshot waits for another one, which holds a log entry it has not
+ * anchored, or is decided and must enter the log or be published first. Not a
+ * `PublisherError`: once that snapshot is finished, running again succeeds.
  */
 export class LogEntryHeldError extends Error {
   readonly code: CadfErrorCode = "log_entry_held";
@@ -169,6 +171,25 @@ export class CorrectionTooEarlyError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CorrectionTooEarlyError";
+  }
+}
+
+/**
+ * The clock reads earlier than a `released_at` an item would follow or state:
+ * the clock is behind, or ran ahead when that time was set. Readers would
+ * refuse a flow released before its last release, and any item that says it
+ * was released after its declaration was recorded, for good. Thrown before the
+ * item is decided, or, for a snapshot decided while the clock ran ahead,
+ * before it is anchored. Not a `PublisherError`: once that time has passed,
+ * running again succeeds. docs/operating.md, "Clocks", says what to do about a
+ * time far ahead.
+ */
+export class ReleaseTooEarlyError extends Error {
+  readonly code: CadfErrorCode = "release_too_early";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "ReleaseTooEarlyError";
   }
 }
 

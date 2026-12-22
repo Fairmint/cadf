@@ -173,7 +173,10 @@ describe("history log: root mode", () => {
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/ledger down/);
     env.ctx.adapters.ledger = ledger;
     await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow(
-      new RegExp(`${day(1)} r1 holds log entry 1 but is not anchored`),
+      `snapshot ${day(1)} r1 is decided and not published; finish it before the correction ${day(0)} r2`,
+    );
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(
+      `snapshot ${day(1)} r1 holds log entry 1 but is not anchored`,
     );
     await runThrough(env.ctx, day(2));
     await checkChain(env);
@@ -184,10 +187,11 @@ describe("history log: root mode", () => {
     await runSnapshot(env.ctx, day(0));
     const stale = await env.store.loadLog(FEED);
     await runSnapshot(env.ctx, day(1));
-    // The first read is the check against the ledger; the append then works from the stale one.
+    // The first two reads are the checks of the earlier days and against the ledger; the append
+    // then works from the stale one.
     let reads = 0;
     env.ctx.adapters.store = storeWith(env.store, {
-      loadLog: async (f) => (reads++ === 0 ? env.store.loadLog(f) : stale),
+      loadLog: async (f) => (reads++ < 2 ? env.store.loadLog(f) : stale),
     });
     await expect(runSnapshot(env.ctx, day(2))).rejects.toBeInstanceOf(LogConflictError);
     expect(env.ledger.declarations).toHaveLength(2);

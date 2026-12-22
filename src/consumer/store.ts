@@ -38,13 +38,23 @@
  *   `invalid` and not held, so a held copy restores from `toJSON` with the
  *   same bytes.
  *
- * The state round-trips through `toJSON` / `ItemStore.fromJSON`.
+ * The state round-trips through `toJSON` / `ItemStore.fromJSON`. It grows with
+ * every item; `compact` keeps old ones by id and hash only.
  */
+import { HASH_HEX_RE, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, type JsonValue } from "../core/canonical-json.js";
-import type { CadfItem, Supersession } from "../core/types.js";
+import type { CadfItem, SigningKey, Supersession } from "../core/types.js";
+import { addDays } from "../rules/dates.js";
 import { parseRevision } from "../validate/checks.js";
+import {
+  isRecordedKey,
+  type RecordedKey,
+  verifiesUnder,
+  withRecordedKeys,
+} from "../validate/keys.js";
 import { parseDocument } from "../validate/schemas.js";
 import { isJsonObject, type JsonObject } from "./http.js";
+import { latestBySeries } from "./series.js";
 
 /** What a verification said about a copy; see the module comment. */
 export type CopyStatus = "verified" | "pending" | "rejected";
@@ -112,6 +122,36 @@ export interface ItemStoreState {
     readonly signed?: boolean;
   }[];
   readonly supersessions: readonly Supersession[];
+  /** Verified items kept by id and hash only (`ItemStore.compact`); absent when there are none. */
+  readonly compacted?: readonly CompactedItem[];
+  /** The snapshots those items came in (`ItemStore.verifiedAnchors`), each once. */
+  readonly compacted_anchors?: readonly NamedAnchor[];
+  /** The signing keys items were verified under (`ItemStore.keys`); absent in a state saved before 0.16. */
+  readonly keys?: readonly RecordedKey[];
+}
+
+/** What names a snapshot's log entry in an item's anchor. */
+interface NamedAnchor {
+  readonly contract_id: string;
+  readonly merkle_root: string;
+}
+
+/** What stays of a verified item that `ItemStore.compact` dropped. */
+export interface CompactedItem {
+  readonly item_id: string;
+  /** SHA-256 of its canonical JSON, signature included: what tells the same copy from another one. */
+  readonly sha256: string;
+  /** Its signed `replaces`, for a correction. */
+  readonly replaces?: string;
+}
+
+/** Options of `ItemStore.compact`. */
+export interface CompactOptions {
+  /**
+   * Days kept in full, counted back from the newest effective item's date; a
+   * whole number, 1 or more. More days than the store spans keep everything.
+   */
+  readonly keepDays: number;
 }
 
 /** What `ItemStore.add` is told about a copy. */
@@ -136,6 +176,42 @@ const MAX_UNVERIFIED_COPIES = 8;
 const MAX_UNSIGNED_TOTAL = 1000;
 /** Supersessions no verified correction confirms, kept in the whole store: nothing signs them either. */
 const MAX_UNCONFIRMED_SUPERSESSIONS = 1000;
+
+/** More days than there are dates (years 0000 to 9999): so many kept drop nothing. */
+const ALL_DAYS = 4_000_000;
+
+/** The verified items held of these feeds that have no recorded key, by feed and key id. For `syncFeed`. */
+export const itemsWithoutKey: unique symbol = Symbol("itemsWithoutKey");
+/**
+ * Records keys as `ItemStore.recordKeys` does, without checking the items under them:
+ * `syncFeed` checked those held before (`fittingKeys`) and each one it added.
+ */
+export const recordCheckedKeys: unique symbol = Symbol("recordCheckedKeys");
+
+/**
+ * Held items that failed a listed key. The next check of the same store tries these
+ * first, so that it finds the failure again without verifying every item held.
+ */
+const failedItems = new WeakSet<CadfItem>();
+
+/** The keys of `listed`, without those that fail an item of `held` (`itemsWithoutKey`) under their id. */
+export function fittingKeys(
+  listed: ReadonlyMap<string, SigningKey>,
+  held: ReadonlyMap<string, readonly CadfItem[]>,
+): Map<string, SigningKey> {
+  const out = new Map(listed);
+  for (const [id, items] of held) {
+    const key = listed.get(id);
+    if (!key) continue;
+    const failed = [...items.filter((i) => failedItems.has(i)), ...items].find(
+      (item) => !verifiesUnder(item, key),
+    );
+    if (!failed) continue;
+    failedItems.add(failed);
+    out.delete(id);
+  }
+  return out;
+}
 
 /** Puts a store back to an earlier `toJSON`, in place; `syncFeed` uses it to undo a failed sync. */
 export const restoreStore: unique symbol = Symbol("restoreStore");
@@ -276,8 +352,16 @@ function firstToDrop(list: readonly StoredItem[]): number {
   return best;
 }
 
+function hashOf(canonical: string): string {
+  return sha256Hex(utf8(canonical));
+}
+
 function verifiedCount(copies: readonly StoredItem[] | undefined): number {
   return copies?.filter((c) => c.status === "verified").length ?? 0;
+}
+
+function isNamedAnchor(a: unknown): a is NamedAnchor {
+  return isJsonObject(a) && typeof a.contract_id === "string" && typeof a.merkle_root === "string";
 }
 
 export class ItemStore {
@@ -288,6 +372,11 @@ export class ItemStore {
   private readonly listed = new Map<string, Supersession>();
   /** The held copies `MAX_UNSIGNED_TOTAL` counts (`isDroppable`). */
   private readonly droppable = new Set<UnverifiedCopy>();
+  /** What is left of the verified items `compact` dropped, by id. */
+  private readonly compacted = new Map<string, CompactedItem>();
+  /** Their snapshots, by declaration and root. */
+  private readonly compactedAnchors = new Map<string, NamedAnchor>();
+  private recordedKeys: readonly RecordedKey[] = [];
 
   /**
    * Adds one received copy with the status its verification gave
@@ -323,13 +412,15 @@ export class ItemStore {
     }
     const print = fingerprint(raw, canonical);
     const list = this.copies.get(itemId) ?? [];
-    const wasConflicted = verifiedCount(list) > 1;
+    const old = this.compacted.has(itemId) ? 1 : 0;
+    const wasConflicted = verifiedCount(list) + old > 1;
     const result = (outcome: AddOutcome, upgraded: boolean): AddResult => ({
       outcome,
       itemId,
-      newlyConflicted: !wasConflicted && verifiedCount(list) > 1,
+      newlyConflicted: !wasConflicted && verifiedCount(list) + old > 1,
       upgraded,
     });
+    if (canonical !== null && this.isCompacted(itemId, canonical)) return result("replay", false);
 
     const held = list.findIndex((c) => fingerprint(c.raw, c.canonical) === print);
     const heldCopy = list[held];
@@ -360,7 +451,7 @@ export class ItemStore {
       this.trimTotal(copy);
     }
     return result(
-      copy.status === "verified" && verifiedCount(list) > 1 ? "conflict" : "added",
+      copy.status === "verified" && verifiedCount(list) + old > 1 ? "conflict" : "added",
       false,
     );
   }
@@ -430,20 +521,39 @@ export class ItemStore {
   /** True when a verified copy of `by` carries a signed `replaces` naming `replaced`. */
   private confirms(by: string, replaced: string): boolean {
     return (
-      this.copies.get(by)?.some((c) => c.status === "verified" && c.item.replaces === replaced) ??
-      false
+      this.compacted.get(by)?.replaces === replaced ||
+      (this.copies.get(by)?.some((c) => c.status === "verified" && c.item.replaces === replaced) ??
+        false)
     );
   }
 
-  /** Every copy held under `itemId`, in the order received. */
+  /** Every copy held in full under `itemId`, in the order received. */
   copiesOf(itemId: string): readonly StoredItem[] {
     return [...(this.copies.get(itemId) ?? [])];
+  }
+
+  /**
+   * True when a verified copy of `itemId` was received, with these canonical
+   * bytes when given. It counts the items `compact` dropped.
+   */
+  hasVerified(itemId: string, canonical?: string): boolean {
+    if (this.isCompacted(itemId, canonical)) return true;
+    const copies = this.copies.get(itemId) ?? [];
+    return copies.some(
+      (c) => c.status === "verified" && (canonical === undefined || c.canonical === canonical),
+    );
+  }
+
+  private isCompacted(itemId: string, canonical?: string): boolean {
+    const old = this.compacted.get(itemId);
+    return old !== undefined && (canonical === undefined || old.sha256 === hashOf(canonical));
   }
 
   /** The ids with two verified copies that differ (a fresh set: changing it changes nothing held). */
   conflicts(): ReadonlySet<string> {
     const out = new Set<string>();
-    for (const [id, copies] of this.copies) if (verifiedCount(copies) > 1) out.add(id);
+    for (const [id, copies] of this.copies)
+      if (verifiedCount(copies) + (this.compacted.has(id) ? 1 : 0) > 1) out.add(id);
     return out;
   }
 
@@ -457,7 +567,7 @@ export class ItemStore {
     return this.withStatus("rejected");
   }
 
-  /** Every verified copy held, replaced and conflicted ones included (`effective()` leaves those out). */
+  /** Every verified copy held in full, replaced and conflicted ones included (`effective()` leaves those out). */
   verified(): VerifiedCopy[] {
     const out: VerifiedCopy[] = [];
     for (const copies of this.copies.values())
@@ -484,9 +594,56 @@ export class ItemStore {
     return [...(this.replacedBy.get(itemId) ?? [])].filter((id) => this.confirms(id, itemId));
   }
 
-  /** Number of ids held. */
+  /** Number of ids held, those of compacted items included. */
   get size(): number {
-    return this.copies.size;
+    let more = 0;
+    for (const id of this.compacted.keys()) if (!this.copies.has(id)) more++;
+    return this.copies.size + more;
+  }
+
+  /**
+   * The signing keys that verified items were accepted under, as discovery
+   * listed them then. `syncFeed` keeps them and refuses a discovery document
+   * that lists another key under one of these ids for the same feed.
+   */
+  keys(): readonly RecordedKey[] {
+    return this.recordedKeys.map((k) => ({ ...k }));
+  }
+
+  /**
+   * Records the key of every verified item held that has none yet, from the
+   * keys by id that the discovery document of `feedIds` lists. Discovery is not
+   * signed, so a key is recorded for a feed only when every verified item of
+   * the feed held under its id verifies with it. Items of other feeds are left
+   * alone: another publisher may use the same id for a key of its own.
+   */
+  recordKeys(listed: ReadonlyMap<string, SigningKey>, feedIds: ReadonlySet<string>): void {
+    for (const [feedId, held] of this[itemsWithoutKey](feedIds)) {
+      const fitting = fittingKeys(listed, held);
+      this.recordedKeys = withRecordedKeys(this.recordedKeys, feedId, held.keys(), fitting);
+    }
+  }
+
+  [recordCheckedKeys](feedId: string, listed: ReadonlyMap<string, SigningKey>): void {
+    for (const held of this[itemsWithoutKey](new Set([feedId])).values())
+      this.recordedKeys = withRecordedKeys(this.recordedKeys, feedId, held.keys(), listed);
+  }
+
+  [itemsWithoutKey](feedIds: ReadonlySet<string>): Map<string, Map<string, CadfItem[]>> {
+    const known = new Map<string, Set<string>>();
+    for (const k of this.recordedKeys) link(known, k.feed_id, k.key_id);
+    const out = new Map<string, Map<string, CadfItem[]>>();
+    for (const { item } of this.verified()) {
+      const id = item.signature?.key_id;
+      const feedId = item.feed_id;
+      if (id === undefined || !feedIds.has(feedId) || known.get(feedId)?.has(id)) continue;
+      const byKey = out.get(feedId) ?? new Map<string, CadfItem[]>();
+      out.set(feedId, byKey);
+      const items = byKey.get(id);
+      if (items) items.push(item);
+      else byKey.set(id, [item]);
+    }
+    return out;
   }
 
   /**
@@ -498,22 +655,112 @@ export class ItemStore {
    * correction is not effective either: its current value is unknown.
    */
   effective(): VerifiedCopy[] {
-    const latest = new Map<string, number>();
-    for (const [id, copies] of this.copies) {
-      const rev = verifiedCount(copies) > 0 ? parseRevision(id) : null;
-      if (rev && rev.revision > (latest.get(rev.base) ?? 0)) latest.set(rev.base, rev.revision);
-    }
+    const isRetired = this.retiredTest();
     const out: VerifiedCopy[] = [];
     for (const [id, copies] of this.copies) {
       const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");
       const [only] = verified;
-      if (!only || verified.length !== 1) continue;
-      if (this.replacementsOf(id).length > 0) continue;
-      const rev = parseRevision(id);
-      if (rev && (latest.get(rev.base) ?? 0) > rev.revision) continue;
+      if (!only || verified.length !== 1 || this.compacted.has(id) || isRetired(id)) continue;
       out.push(only);
     }
     return out;
+  }
+
+  /** Tells the ids a held correction, or a verified later revision, took out of effect. */
+  private retiredTest(): (id: string) => boolean {
+    const latest = new Map<string, number>();
+    const see = (id: string) => {
+      const rev = parseRevision(id);
+      if (rev && rev.revision > (latest.get(rev.base) ?? 0)) latest.set(rev.base, rev.revision);
+    };
+    for (const [id, copies] of this.copies) if (verifiedCount(copies) > 0) see(id);
+    for (const id of this.compacted.keys()) see(id);
+    return (id) => {
+      if (this.replacementsOf(id).length > 0) return true;
+      const rev = parseRevision(id);
+      return rev !== null && (latest.get(rev.base) ?? 0) > rev.revision;
+    };
+  }
+
+  /** The ids in effect: those of `effective()`, and of compacted items nothing retired since. */
+  effectiveIds(): Set<string> {
+    const ids = new Set(this.effective().map((c) => c.itemId));
+    const isRetired = this.retiredTest();
+    for (const id of this.compacted.keys())
+      if (verifiedCount(this.copies.get(id)) === 0 && !isRetired(id)) ids.add(id);
+    return ids;
+  }
+
+  /** The ids of the items `compact` dropped, in effect or not. */
+  compactedIds(): string[] {
+    return [...this.compacted.keys()];
+  }
+
+  /**
+   * The declaration and root of the snapshot of each verified item, those of
+   * dropped items included: which entries of the feed's log this reader has
+   * items of. One may come more than once.
+   */
+  verifiedAnchors(): NamedAnchor[] {
+    const held = this.verified().flatMap((c) => c.item.evidence.anchor ?? []);
+    return [...this.copiedAnchors(), ...held];
+  }
+
+  /**
+   * Makes the store smaller: a verified item older than the newest `keepDays`
+   * days keeps only its id, the hash of its bytes and its `replaces`. Returns
+   * how many items it dropped. Call it after the items were delivered
+   * (`SyncResult.newlyEffective`) and before `toJSON`: a dropped value is gone.
+   *
+   * Kept in full: every pending and rejected copy, both copies of a conflict,
+   * the newest value of each series, also when it is older (`latestBySeries`),
+   * the first item received, every item signed with a key that is not
+   * recorded yet (`syncFeed` records them, `recordKeys` does without it), and
+   * the recorded keys. Each snapshot's declaration and root is
+   * kept once. So a store that was compacted takes the same
+   * decisions as one that was not: which copy is a replay, which ids conflict,
+   * and what a correction retires. `effective()` and everything read from it
+   * lack the dropped values.
+   */
+  compact({ keepDays }: CompactOptions): number {
+    if (!Number.isInteger(keepDays) || keepDays < 1)
+      throw new TypeError(`keepDays must be a whole number, 1 or more, not ${keepDays}`);
+    const effective = this.items();
+    const dateOf = (item: CadfItem) => item.as_of.slice(0, 10);
+    const newest = effective.reduce((max, i) => (dateOf(i) > max ? dateOf(i) : max), "");
+    if (newest === "") return 0;
+    const cutoff = addDays(newest, -Math.min(keepDays, ALL_DAYS));
+    const older = effective.filter((i) => dateOf(i) <= cutoff);
+    const keep = new Set(latestBySeries(older).map((i) => i.item_id));
+    // The items of a key not recorded yet are what tells it from one a host lists under its id.
+    const nameOf = (feedId: string, keyId: string) => JSON.stringify([feedId, keyId]);
+    const known = new Set(this.recordedKeys.map((k) => nameOf(k.feed_id, k.key_id)));
+    for (const [n, { itemId, item }] of this.verified().entries())
+      if (n === 0 || (item.signature && !known.has(nameOf(item.feed_id, item.signature.key_id))))
+        keep.add(itemId);
+    let dropped = 0;
+    for (const [id, copies] of [...this.copies]) {
+      const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");
+      const [only] = verified;
+      if (!only || verified.length !== 1 || this.compacted.has(id)) continue;
+      if (only.canonical === null || dateOf(only.item) > cutoff || keep.has(id)) continue;
+      const { replaces } = only.item;
+      const sha256 = hashOf(only.canonical);
+      this.compacted.set(id, { item_id: id, sha256, ...(replaces ? { replaces } : {}) });
+      if (only.item.evidence.anchor) this.addCompactedAnchor(only.item.evidence.anchor);
+      this.drop(copies, copies.indexOf(only));
+      if (copies.length === 0) this.copies.delete(id);
+      dropped++;
+    }
+    return dropped;
+  }
+
+  private copiedAnchors(): NamedAnchor[] {
+    return [...this.compactedAnchors.values()].map((a) => ({ ...a }));
+  }
+
+  private addCompactedAnchor({ contract_id, merkle_root }: NamedAnchor): void {
+    this.compactedAnchors.set(`${contract_id} ${merkle_root}`, { contract_id, merkle_root });
   }
 
   /** The effective items, typed (`effective()` without the copy metadata). */
@@ -530,6 +777,9 @@ export class ItemStore {
     refill(this.copies, back.copies);
     refill(this.replacedBy, back.replacedBy);
     refill(this.listed, back.listed);
+    refill(this.compacted, back.compacted);
+    refill(this.compactedAnchors, back.compactedAnchors);
+    this.recordedKeys = back.recordedKeys;
     this.droppable.clear();
     for (const c of back.droppable) this.droppable.add(c);
   }
@@ -545,6 +795,13 @@ export class ItemStore {
             : { item: c.raw, status: c.status, since: c.since, signed: c.signed },
         ),
       supersessions: this.supersessions(),
+      ...(this.compacted.size > 0
+        ? {
+            compacted: [...this.compacted.values()].map((c) => ({ ...c })),
+            compacted_anchors: this.copiedAnchors(),
+          }
+        : {}),
+      ...(this.recordedKeys.length > 0 ? { keys: this.keys() } : {}),
     };
   }
 
@@ -563,6 +820,23 @@ export class ItemStore {
     if (!Array.isArray(state.items)) return fail("items is not a list");
     if (!Array.isArray(state.supersessions)) return fail("supersessions is not a list");
     const store = new ItemStore();
+    // Before the items: a copy held under a compacted id is told apart by it.
+    store.loadCompacted(state.compacted, fail);
+    const anchors: unknown = state.compacted_anchors ?? [];
+    if (!Array.isArray(anchors) || !anchors.every(isNamedAnchor))
+      return fail("compacted_anchors is not a list of { contract_id, merkle_root }");
+    for (const a of anchors) store.addCompactedAnchor(a);
+    if (state.keys !== undefined) {
+      const keys: unknown = state.keys;
+      if (!Array.isArray(keys) || !keys.every(isRecordedKey))
+        return fail("keys is not a list of recorded keys");
+      store.recordedKeys = keys.map(({ feed_id, key_id, alg, public_key }) => ({
+        feed_id,
+        key_id,
+        alg,
+        public_key,
+      }));
+    }
     for (const entry of state.items as readonly unknown[]) {
       if (!isJsonObject(entry)) return fail("an item entry is not an object");
       const status: CopyStatus | null =
@@ -582,5 +856,23 @@ export class ItemStore {
     }
     store.addSupersessions(supersessions);
     return store;
+  }
+
+  private loadCompacted(list: unknown, fail: (why: string) => never): void {
+    if (list === undefined) return;
+    if (!Array.isArray(list)) fail("compacted is not a list");
+    for (const c of list as readonly unknown[]) {
+      if (
+        !isJsonObject(c) ||
+        typeof c.item_id !== "string" ||
+        typeof c.sha256 !== "string" ||
+        !HASH_HEX_RE.test(c.sha256) ||
+        (c.replaces !== undefined && typeof c.replaces !== "string")
+      )
+        fail("a compacted item is not { item_id, sha256 }");
+      const { item_id, sha256, replaces } = c;
+      this.compacted.set(item_id, { item_id, sha256, ...(replaces ? { replaces } : {}) });
+      if (replaces) link(this.replacedBy, replaces, item_id);
+    }
   }
 }

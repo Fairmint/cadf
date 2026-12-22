@@ -293,7 +293,10 @@ describe("end-to-end snapshot (in memory)", () => {
     const only = {
       ...m,
       name: "quarterly-only",
-      metrics: m.metrics.filter((x) => x.rule.schedule === "quarter_start"),
+      // The daily metric that selects the holdout's step is not in this file.
+      metrics: m.metrics
+        .filter((x) => x.rule.schedule === "quarter_start")
+        .map((x) => ({ ...x, rule: { ...x.rule, large_change_holdout: null } })),
     };
     const env = makeEnv({ methodology: only });
     const r = await runSnapshot(env.ctx, "2026-11-15");
@@ -658,7 +661,7 @@ describe("corrections", () => {
       saveStep: (k, s, o) => store.saveStep(k, s, o),
       ...logMethodsOf(store),
       async loadPreviousRelease(f, m, d) {
-        if (refuse) throw new Error("refused at decide");
+        if (refuse && d === "2026-12-31") throw new Error("refused at decide");
         return store.loadPreviousRelease(f, m, d);
       },
     };
@@ -967,9 +970,11 @@ describe("runThrough over a store without incompleteDates", () => {
     expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
     reads = 0;
     expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
-    // Every day, and the head each new snapshot follows (for its observers, then its published_at).
-    expect(reads).toBe(16);
-    // With incompleteDates, only the two new days and their heads are read.
+    // Every day, and the head each new snapshot follows (for its observers, then its
+    // published_at), and before each the day's own state and the last release's unit, with
+    // whether its date was corrected; and once whether the newest day in the log is published.
+    expect(reads).toBe(23);
+    // With incompleteDates, only the two new days, their heads and the newest day in the log are read.
     const fastStore = fast.store;
     let fastReads = 0;
     const load = fastStore.loadSnapshot.bind(fastStore);
@@ -978,6 +983,6 @@ describe("runThrough over a store without incompleteDates", () => {
       return load(k);
     };
     expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
-    expect(fastReads).toBe(6);
+    expect(fastReads).toBe(13);
   });
 });

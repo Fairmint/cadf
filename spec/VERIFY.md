@@ -109,7 +109,12 @@ content of an Atom entry, never its text) and the publisher's signing keys
    the key's `public_key` must be canonical base64 (RFC 4648 section 3.5:
    the unused bits of the last character are zero): reject any other
    encoding, or changing that last character makes a second copy of the
-   item that still verifies.
+   item that still verifies. A reader that keeps state remembers the
+   `public_key` and `alg` of each key id it accepted an item under. A
+   discovery document that lists another one under that id is refused, and
+   nothing is concluded from it: a key id never changes its key, and a rotation
+   uses a new id. A key's `status` and validity may change, and a key that is no longer
+   listed fails only the items it signed.
 7. **Check the methodology** (section 10). Only for an item whose signature
    verified, so an unsigned item cannot make a verifier request an arbitrary
    URL: fetch `evidence.methodology`;
@@ -439,7 +444,8 @@ Input: a feed listed in discovery, or any feed with heads recorded before
    schema, an entry of `items` that is not an object included, is that
    item's own failure); discovery lists every feed id once and every key id
    once (section 9.1 of the specification: a reader refuses a discovery
-   document that repeats one, so no feed of that document records a head);
+   document that repeats one, so no feed of that document records a head), and
+   no recorded key id with another key ([Check an item](#check-an-item), step 6);
    every snapshot checked in this read,
    for new items and held ones alike, passed its checks
    ([Check a snapshot](#check-a-snapshot): its log entry, `log_proof` and

@@ -40,6 +40,7 @@ export {
   jsonApiDeclarationFetcher,
 } from "./json-api-fetcher.js";
 export type { SchemaError } from "./json-schema.js";
+export type { RecordedKey } from "./keys.js";
 export {
   type ActiveDeclaration,
   type CreatedIn,
