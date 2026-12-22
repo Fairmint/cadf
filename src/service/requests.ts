@@ -12,7 +12,7 @@ import type { Methodology } from "../publisher/types.js";
 import { checkFreezeTarget, type FreezeTargetKind } from "../runtime/freeze.js";
 import type { FileCorrectionQueue } from "./file-corrections.js";
 import type { FileFreezeStore } from "./file-freezes.js";
-import { type FileOps, isTemporary, nodeFiles } from "./files.js";
+import { errnoOf, type FileOps, isTemporary, nodeFiles } from "./files.js";
 import { fromSnake, readJsonFile, type SnakeRecord, toSnake, writeJsonFile } from "./json-file.js";
 
 interface RequestBase {
@@ -61,9 +61,13 @@ function fileOf(dir: string, id: string): string {
   return join(dir, `${id}.json`);
 }
 
-/** Sorts by time, and two in one second do not collide. */
+/**
+ * Sorts by time, to the millisecond: requests are taken up in this order, and
+ * a script's `cadf unfreeze` and `cadf freeze` fall in one second. Two made
+ * at the same moment do not collide.
+ */
 function newId(now: Date): string {
-  return `${now.toISOString().slice(0, 19).replaceAll(":", "")}Z-${randomBytes(3).toString("hex")}`;
+  return `${now.toISOString().replaceAll(":", "")}-${randomBytes(3).toString("hex")}`;
 }
 
 /** Writes a request for the service to take up. The file appears whole or not at all. */
@@ -107,27 +111,53 @@ function parseRequest(id: string, value: Record<string, unknown>): OperatorReque
   return { ...r, id } as unknown as OperatorRequest;
 }
 
-/** The requests the service has not taken up yet, oldest first. One that cannot be read is left out. */
-export function waitingRequests(stateDir: string, ops: FileOps = nodeFiles): OperatorRequest[] {
+/** A file in the request directory that is not a readable request, with why. */
+export interface UnreadableRequest {
+  id: string;
+  error: string;
+}
+
+function isUnreadable(r: OperatorRequest | UnreadableRequest): r is UnreadableRequest {
+  return !("kind" in r);
+}
+
+function readRequests(stateDir: string, ops: FileOps): (OperatorRequest | UnreadableRequest)[] {
   const dir = requestDir(stateDir);
-  return idsIn(ops, dir).flatMap((id) => {
+  return idsIn(ops, dir).flatMap<OperatorRequest | UnreadableRequest>((id) => {
     try {
       const value = readJsonFile(ops, fileOf(dir, id));
       return value === null ? [] : [parseRequest(id, value)];
-    } catch {
-      return [];
+    } catch (e) {
+      return [{ id, error: errorText(e) }];
     }
   });
 }
 
-/** The requests the service refused, oldest first. */
+/** The requests the service has not taken up yet, oldest first, without `unreadableRequests`. */
+export function waitingRequests(stateDir: string, ops: FileOps = nodeFiles): OperatorRequest[] {
+  return readRequests(stateDir, ops).filter((r): r is OperatorRequest => !isUnreadable(r));
+}
+
+/** The files among the waiting requests that cannot be read, or hold no request. */
+export function unreadableRequests(
+  stateDir: string,
+  ops: FileOps = nodeFiles,
+): UnreadableRequest[] {
+  return readRequests(stateDir, ops).filter(isUnreadable);
+}
+
+/** The requests the service refused, oldest first; a file that cannot be read, with that as its error. */
 export function refusedRequests(stateDir: string, ops: FileOps = nodeFiles): RefusedRequest[] {
   const dir = refusedDir(stateDir);
   return idsIn(ops, dir).flatMap((id) => {
-    const value = readJsonFile(ops, fileOf(dir, id));
-    return value === null
-      ? []
-      : [{ ...fromSnake<RefusedRequest>(value as SnakeRecord<RefusedRequest>), id }];
+    try {
+      const value = readJsonFile(ops, fileOf(dir, id));
+      return value === null
+        ? []
+        : [{ ...fromSnake<RefusedRequest>(value as SnakeRecord<RefusedRequest>), id }];
+    } catch (e) {
+      return [{ id, error: errorText(e) }];
+    }
   });
 }
 
@@ -171,12 +201,18 @@ async function applyRequest(targets: RequestTargets, request: OperatorRequest): 
 export interface ClaimedRequests {
   taken: { id: string; kind: OperatorRequest["kind"] }[];
   refused: { id: string; error: string }[];
+  /** Left where they are, with the system's name for why. */
+  unreadable: { id: string; errno: string }[];
 }
 
 /**
  * Takes up every waiting request, oldest first: records it, then removes its
  * file. A refused one moves to `requests/refused` with why. A process that
  * stops in between finds the file again and records nothing twice.
+ *
+ * A file it may not read (another user's, with a strict umask) must not hold
+ * back a freeze filed after it: it is reported, left, and tried again by the
+ * next call. A failed write does stop it, since the next one would fail too.
  */
 export async function claimRequests(
   stateDir: string,
@@ -184,10 +220,10 @@ export async function claimRequests(
   ops: FileOps = nodeFiles,
 ): Promise<ClaimedRequests> {
   const dir = requestDir(stateDir);
-  const claimed: ClaimedRequests = { taken: [], refused: [] };
+  const claimed: ClaimedRequests = { taken: [], refused: [], unreadable: [] };
   for (const id of idsIn(ops, dir)) {
     const file = fileOf(dir, id);
-    let content: Record<string, unknown> = {};
+    let content: Record<string, unknown> | undefined;
     try {
       const value = readJsonFile(ops, file);
       if (value === null) continue;
@@ -196,7 +232,13 @@ export async function claimRequests(
       await applyRequest(targets, request);
       claimed.taken.push({ id, kind: request.kind });
     } catch (e) {
-      if (!isRefusal(e)) throw e;
+      const errno = errnoOf(e);
+      // A file system error is not the request's fault, so it is no refusal.
+      if (errno !== null && content === undefined) {
+        claimed.unreadable.push({ id, errno });
+        continue;
+      }
+      if (errno !== null) throw e;
       const error = errorText(e);
       ops.makeDir(refusedDir(stateDir));
       await writeJsonFile(ops, fileOf(refusedDir(stateDir), id), { ...content, id, error });
@@ -206,9 +248,4 @@ export async function claimRequests(
     await ops.syncDir(dir);
   }
   return claimed;
-}
-
-/** A file system error (`ENOSPC`, `EACCES`) is not the request's fault: the next sweep takes it up. */
-function isRefusal(e: unknown): boolean {
-  return !(e instanceof Error && "syscall" in e);
 }

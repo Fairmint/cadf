@@ -279,9 +279,10 @@ export function monthly(
 
 ## Corrections and freezes
 
-The operator commands leave a request in the state directory, and the running service takes it up at
-its next sweep. They need access to that directory and nothing else: run them where it is mounted
-(`docker exec <container> cadf ...`). A demo takes none.
+The operator commands leave a request in the state directory, and the running service takes the
+requests up at its next sweep, oldest first. They need access to that directory and nothing else: run
+them where it is mounted, as the service's user (`docker exec <container> cadf ...` does both). A demo
+takes none.
 
 ```sh
 cadf correct 2027-01-05 --series example-warehouse/stock:grade=premium \
@@ -302,6 +303,10 @@ cadf requests
 - **`cadf unfreeze`** lifts it. A day that ended while the freeze was in force stays held.
 - **`cadf requests`** shows what waits, what was refused and why, every correction with its revision,
   and the freezes in force; `--json` adds every freeze change ever made. Its output is restricted.
+
+A request file the service may not read, such as another user's with a strict umask, holds back
+nothing else. The service logs `cadf operator request could not be read` with its id at every sweep,
+and takes it up, after the later ones, once it can read it: correct its owner or its mode, or delete it.
 
 The reason and the author are required and kept, and never published or logged. To withdraw a
 request the service has not taken up yet, delete its file, `<state-dir>/requests/<id>.json`.

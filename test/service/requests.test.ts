@@ -7,7 +7,9 @@ import {
   claimRequests,
   dropRequest,
   type NewOperatorRequest,
+  type OperatorRequest,
   refusedRequests,
+  unreadableRequests,
   waitingRequests,
 } from "../../src/service/requests.js";
 import { CrashFiles } from "../helpers/crash-files.js";
@@ -68,6 +70,32 @@ describe("claimRequests", () => {
     expect(await outcome(files)).toEqual(EXPECTED);
   });
 
+  it("keeps the order of requests filed in the same second", async () => {
+    // Every pair would come out in order by chance once in a thousand million runs.
+    for (let n = 0; n < 30; n++) {
+      const files = new CrashFiles();
+      const at = (ms: number) => new Date(now().getTime() + ms);
+      const target = { targetKind: "series", target: PARTS } as const;
+      await dropRequest("/s", { ...by, kind: "unfreeze", ...target }, at(100), files);
+      await dropRequest("/s", { ...by, kind: "freeze", ...target }, at(400), files);
+      expect(waitingRequests("/s", files).map((r) => r.kind)).toEqual(["unfreeze", "freeze"]);
+      const t = targets(files);
+      await t.freezes.record({
+        kind: "series",
+        target: PARTS,
+        feedId: "small",
+        frozen: true,
+        reason: "the first reason",
+        changedBy: "ops",
+        expectedVersion: 0,
+      });
+      await claimRequests("/s", t, files);
+      expect((await t.freezes.load("small")).map((r) => [r.frozen, r.reason])).toEqual([
+        [true, "late data"],
+      ]);
+    }
+  });
+
   it("records nothing twice when the process stops at any file operation", async () => {
     const start = new CrashFiles();
     await filed(start);
@@ -85,7 +113,7 @@ describe("claimRequests", () => {
       }
   });
 
-  it("refuses a file a person wrote that is not a request, and leaves one it cannot read", async () => {
+  it("refuses a file a person wrote that is not a request", async () => {
     const files = new CrashFiles();
     files.set("/s/requests/a.json", "{");
     files.set("/s/requests/b.json", '{"kind":"correct","feed_id":"small"}');
@@ -95,16 +123,54 @@ describe("claimRequests", () => {
       expect.stringContaining("is not JSON"),
       "the request has no reason",
     ]);
-    const failing = Object.assign(new Error("EACCES"), { syscall: "open" });
-    await dropRequest("/s", REQUESTS[0] as NewOperatorRequest, now(), files);
-    const { read } = files;
-    files.read = () => {
-      throw failing;
+  });
+
+  it("goes on after a file it cannot read, and takes it up once it can", async () => {
+    const files = new CrashFiles();
+    await filed(files);
+    const [first] = waitingRequests("/s", files) as [OperatorRequest];
+    const read = files.read.bind(files);
+    files.read = (file) => {
+      if (file.endsWith(`${first.id}.json`))
+        throw Object.assign(new Error("EACCES: permission denied"), {
+          code: "EACCES",
+          syscall: "open",
+        });
+      return read(file);
     };
-    const t = targets(new CrashFiles());
-    await expect(claimRequests("/s", t, files)).rejects.toBe(failing);
+    const claimed = await claimRequests("/s", targets(files), files);
+    expect(claimed.unreadable).toEqual([{ id: first.id, errno: "EACCES" }]);
+    expect(claimed.taken.map((t) => t.kind)).toEqual(["freeze", "unfreeze"]);
+    expect(unreadableRequests("/s", files)).toEqual([
+      { id: first.id, error: "EACCES: permission denied" },
+    ]);
     files.read = read;
-    expect(waitingRequests("/s", files)).toHaveLength(1);
+    expect(unreadableRequests("/s", files)).toEqual([]);
+    const later = await claimRequests("/s", targets(files), files);
+    expect(later).toMatchObject({ taken: [{ id: first.id }], unreadable: [] });
+  });
+
+  it("stops where it cannot write, and keeps the request", async () => {
+    const files = new CrashFiles();
+    await filed(files);
+    const full = Object.assign(new Error("ENOSPC"), { syscall: "write" });
+    const create = files.create.bind(files);
+    files.create = async () => {
+      throw full;
+    };
+    await expect(claimRequests("/s", targets(files), files)).rejects.toBe(full);
+    files.create = create;
+    expect(waitingRequests("/s", files)).toHaveLength(REQUESTS.length);
+  });
+
+  it("lists a refused file it cannot read, with why, and the others", () => {
+    const files = new CrashFiles();
+    files.set("/s/requests/refused/a.json", "x");
+    files.set("/s/requests/refused/b.json", '{"kind":"freeze","error":"why"}');
+    expect(refusedRequests("/s", files)).toEqual([
+      { id: "a", error: expect.stringContaining("a.json is not JSON") },
+      { id: "b", kind: "freeze", error: "why" },
+    ]);
   });
 
   it("refuses a request for another feed", async () => {

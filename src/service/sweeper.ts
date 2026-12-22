@@ -6,6 +6,7 @@ import {
   type JobResult,
   runJob,
 } from "../runtime/index.js";
+import { errnoOf } from "./files.js";
 import type { ClaimedRequests } from "./requests.js";
 import type { StatusTracker } from "./status.js";
 
@@ -86,14 +87,19 @@ export class Sweeper {
   private async takeRequests(): Promise<void> {
     const { log, errorDetail, takeRequests } = this.options;
     try {
-      const { taken, refused } = await takeRequests();
+      const { taken, refused, unreadable } = await takeRequests();
       for (const request of taken) log.info("cadf operator request taken up", { ...request });
       // Why is in the refused file, for `cadf requests`: it can quote what a person wrote.
       for (const { id } of refused) log.warn("cadf operator request refused", { id });
+      for (const file of unreadable)
+        log.error("cadf operator request could not be read", { ...file });
     } catch (error) {
-      // A request that cannot be read must not stop the day from being published.
-      const fields = errorLogFields(error, { errorDetail });
-      log.error("cadf operator requests could not be taken up", { ...fields });
+      // Requests that cannot be recorded must not stop the day from being published.
+      const errno = errnoOf(error);
+      log.error("cadf operator requests could not be taken up", {
+        ...errorLogFields(error, { errorDetail }),
+        ...(errno === null ? {} : { errno }),
+      });
     }
   }
 }

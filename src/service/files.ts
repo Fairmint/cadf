@@ -27,6 +27,16 @@ function hasCode(e: unknown, ...codes: string[]): boolean {
   return e instanceof Error && "code" in e && codes.includes(String(e.code));
 }
 
+/**
+ * The system's name for a failed operation (`EACCES`, `ENOSPC`), or null for
+ * any other error. Unlike the message it holds no path and no content, so a
+ * log may name it.
+ */
+export function errnoOf(e: unknown): string | null {
+  if (!(e instanceof Error) || !("syscall" in e)) return null;
+  return "code" in e ? String(e.code) : e.name;
+}
+
 export const nodeFiles: FileOps = {
   makeDir: (dir) => void mkdirSync(dir, { recursive: true }),
   list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),

@@ -150,14 +150,39 @@ describe("operator requests", () => {
   });
 });
 
-it("publishes although a request cannot be read", async () => {
-  const s = service();
-  const running = await s.start();
-  mkdirSync(join(s.config.stateDir, "requests", "a.json"));
-  expect((await running.sweep())?.snapshots).toHaveLength(3);
-  expect(s.log.lines).toContainEqual(
-    expect.objectContaining({ message: "cadf operator requests could not be taken up" }),
-  );
+describe("a request that cannot be read or recorded", () => {
+  const FREEZE = { ...person, kind: "freeze", targetKind: "series", target: PREMIUM } as const;
+
+  it("holds back neither the later ones nor the day, and is named in the log", async () => {
+    const s = service();
+    const running = await s.start();
+    // Read as a file, a directory fails for every user, root included.
+    mkdirSync(join(s.config.stateDir, "requests", "0.json"));
+    const { id } = await dropRequest(s.config.stateDir, FREEZE);
+    expect((await running.sweep())?.snapshots).toHaveLength(3);
+    expect(s.log.lines).toContainEqual({
+      level: "error",
+      message: "cadf operator request could not be read",
+      data: { id: "0", errno: "EISDIR" },
+    });
+    expect(s.log.lines).toContainEqual(expect.objectContaining({ data: { id, kind: "freeze" } }));
+    expect(waitingRequests(s.config.stateDir)).toEqual([]);
+  });
+
+  it("stays, with the system's error in the log, when it cannot be recorded", async () => {
+    const s = service();
+    const running = await s.start();
+    // Nothing can be renamed over a directory that is not empty.
+    mkdirSync(join(s.config.stateDir, "freezes.json", "in-the-way"), { recursive: true });
+    await dropRequest(s.config.stateDir, FREEZE);
+    expect((await running.sweep())?.snapshots).toHaveLength(3);
+    expect(s.log.lines).toContainEqual({
+      level: "error",
+      message: "cadf operator requests could not be taken up",
+      data: { error: "Error", errno: "EISDIR" },
+    });
+    expect(waitingRequests(s.config.stateDir)).toHaveLength(1);
+  });
 });
 
 describe("injected parts", () => {

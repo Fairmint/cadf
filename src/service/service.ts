@@ -270,7 +270,9 @@ async function run(prepared: Prepared, loaded: LoadedSources): Promise<RunningSe
     errorDetail: config.logErrorDetail === true,
     tracker,
     takeRequests: async () =>
-      requests ? claimRequests(config.stateDir, requests) : { taken: [], refused: [] },
+      requests
+        ? claimRequests(config.stateDir, requests)
+        : { taken: [], refused: [], unreadable: [] },
   });
   const sweep = (now: Date = clock.now()): Promise<JobResult | null> => sweeper.sweep(now);
   const timer =
