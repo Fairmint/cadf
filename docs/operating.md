@@ -113,8 +113,9 @@ A reader reads the `release` block
 
 - `release.value_as_of` is the day whose data the number describes;
 - `release.released_at` is when that number was released;
-- `release.next_release_not_before` is the earliest day a different number may appear, or `null`
-  while the metric is frozen.
+- `release.next_release_not_before` is the earliest day the next scheduled release can appear, or `null`
+  while the metric is frozen. A correction, or a new methodology with another schedule, can change
+  the number sooner.
 
 A flat line with an old `value_as_of` means "not released since", not "no activity".
 `privacy.suppression` on each item names the rule parts that apply to it

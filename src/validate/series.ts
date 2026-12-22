@@ -614,6 +614,8 @@ interface Chain {
 
 interface EarlierReleases {
   readonly candidates: readonly Candidates[];
+  /** Releases of earlier dates recorded only after the item: it cannot repeat one (SPEC 4.2). */
+  readonly late: Candidates;
   /** False when an item that was not read could be the last release. */
   readonly settled: boolean;
 }
@@ -669,6 +671,7 @@ function earlierReleases(
 ): EarlierReleases {
   const own = new Candidates();
   const candidates = [own];
+  const late = new Candidates();
   for (let i = range.last; i >= range.first; i--) {
     const day = days[i];
     if (!day) continue;
@@ -682,6 +685,8 @@ function earlierReleases(
       i = chain.first;
       continue;
     }
+    for (const o of day.revisions)
+      if (o.revision === 1 && compareUtcTimestamps(o.recordTime, recorded.at) > 0) late.add(o);
     const replaced = replacedAt(day);
     const readable = day.revisions.filter((o, k) => {
       const next = replaced[k] ?? null;
@@ -699,10 +704,10 @@ function earlierReleases(
       else if (found !== "hold") own.add(o);
       if (found !== "release") decided = false;
     }
-    if (unknown) return { candidates, settled: false };
-    if (decided) return { candidates, settled: true };
+    if (unknown) return { candidates, late, settled: false };
+    if (decided) return { candidates, late, settled: true };
   }
-  return { candidates, settled: range.fromFeedStart };
+  return { candidates, late, settled: range.fromFeedStart };
 }
 
 /** Puts `day`, at `i`, in the chain that ends before it, or starts one. */
@@ -796,7 +801,7 @@ function judgePoint(
         : `${text} is on ${date}, ${reason}`,
     ]);
   }
-  const { candidates, settled } = earlier;
+  const { candidates, late, settled } = earlier;
   const releasesToday =
     reason === null && item.release.value_as_of === ruleValueDate(rule.entry, date);
   if (candidates.some((c) => c.repeats(item)))
@@ -810,7 +815,7 @@ function judgePoint(
       ? release([])
       : { found: "either", warnings: [] };
   if (!settled) return { found: "hold", warnings: [] };
-  const holds = candidates.some((c) => c.sharesDate(item));
+  const holds = late.repeats(item) || candidates.some((c) => c.sharesDate(item));
   if (holds) return { found: "hold", warnings: [notRepeated(series)] };
   if (reason === null) return release([]);
   return release([
