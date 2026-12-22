@@ -298,7 +298,7 @@ Changed:
   a name already published with other content, a signing key that published items, or signed ones
   not published yet, still need, and a listed key that is not the one that signed them, is listed
   twice, has a time no calendar has, or contradicts the signer (also with a `valid_from` still to
-  come).
+  come), and a key no reader accepts, listed or the signer's own.
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
 - On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources
