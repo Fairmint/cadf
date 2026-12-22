@@ -4,6 +4,7 @@ import {
   Code,
   CopyButton,
   Group,
+  NativeSelect,
   SegmentedControl,
   Stack,
   Text,
@@ -35,7 +36,7 @@ const OPTIONS = {
   },
   flows: {
     label: "Flows",
-    note: "Paste into flows.mjs and run it: for each flow it prints every distinct period's amount once and sums them. A held period repeats under new item ids, so a flow is read by period, never added up by as_of.",
+    note: "Paste into flows.mjs and run it. A flow is an amount over a period, such as shares issued in a day: this prints every period's amount once and sums them. A held period repeats under new item ids, so a flow is read by period, never added up by as_of.",
     code: flows,
   },
   daily: {
@@ -52,8 +53,9 @@ const OPTIONS = {
     label: "Plain HTTP",
     note: (
       <>
-        For any language: discovery, then the feed from a cursor. Verify every item before you use
-        it, as <Anchor href={`${REPO}/spec/VERIFY.md`}>spec/VERIFY.md</Anchor> describes.
+        For any language: the publisher's discovery document, then the feed from a cursor, the
+        bookmark of the last item you read. Verify every item before you use it, as{" "}
+        <Anchor href={`${REPO}/spec/VERIFY.md`}>spec/VERIFY.md</Anchor> describes.
       </>
     ),
     code: httpRecipe,
@@ -75,11 +77,14 @@ const isOptionKey = (value: string): value is CodeOption => Object.hasOwn(OPTION
 
 /** The code to consume this feed yourself, one snippet at a time. */
 export function CodePanel({
+  sample,
   baseUrl,
   feedId,
   option,
   onOptionChange,
 }: {
+  /** The page reads its own sample feed, which no program outside it can reach. */
+  sample: boolean;
   baseUrl: string;
   feedId: string | null;
   option: CodeOption;
@@ -87,15 +92,27 @@ export function CodePanel({
 }) {
   const { label, note, code }: Option = OPTIONS[option];
   const source = code(baseUrl, feedId);
+  const choices = Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }));
+  const pick = (value: string) => {
+    if (isOptionKey(value)) onOptionChange(value);
+  };
   return (
     <Stack gap="md">
       <Group justify="space-between">
         <SegmentedControl
+          visibleFrom="md"
+          aria-label="Example"
           value={option}
-          onChange={(value) => {
-            if (isOptionKey(value)) onOptionChange(value);
-          }}
-          data={Object.entries(OPTIONS).map(([value, o]) => ({ value, label: o.label }))}
+          onChange={pick}
+          data={choices}
+        />
+        {/* The options do not fit side by side on a small screen. */}
+        <NativeSelect
+          hiddenFrom="md"
+          aria-label="Example"
+          value={option}
+          onChange={(event) => pick(event.currentTarget.value)}
+          data={choices}
         />
         <CopyButton value={source}>
           {({ copied, copy }) => (
@@ -108,6 +125,16 @@ export function CodePanel({
       <Text size="sm" c="dimmed">
         {note}
       </Text>
+      {sample ? (
+        <Text size="sm">
+          The sample feed exists only in this page. Replace the address below with a publisher's, or
+          pick a feed above to fill it in. To try the code offline, see{" "}
+          <Anchor href={`${REPO}/docs/consuming.md#testing-your-integration`}>
+            testing your integration
+          </Anchor>
+          .
+        </Text>
+      ) : null}
       {/* Focusable, so a keyboard can scroll it; a region, so its label is read. */}
       <Code block mah={560} tabIndex={0} role="region" aria-label={`${label} code`}>
         {source}

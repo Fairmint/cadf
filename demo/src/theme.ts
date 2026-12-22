@@ -1,4 +1,4 @@
-import { createTheme, type MantineColorsTuple } from "@mantine/core";
+import { createTheme, type MantineColorsTuple, SegmentedControl } from "@mantine/core";
 
 // Fairmint's colors, copied from its design system (@fairmint/ui). Everything else is Mantine's default.
 
@@ -48,4 +48,17 @@ export const theme = createTheme({
   primaryColor: "indigo",
   primaryShade: 6,
   colors: { indigo, gray, dark },
+  components: {
+    // The dark surfaces are close together: a lighter indicator shows which option is on.
+    SegmentedControl: SegmentedControl.extend({
+      styles: {
+        indicator: {
+          backgroundColor: "light-dark(var(--mantine-color-white), var(--mantine-color-dark-4))",
+        },
+      },
+    }),
+  },
 });
+
+/** Text that reports a problem: plain `red` is too light for small text on white (WCAG AA). */
+export const PROBLEM_COLOR = "light-dark(var(--mantine-color-red-9), var(--mantine-color-red-4))";

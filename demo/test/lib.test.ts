@@ -24,6 +24,7 @@ import {
   shorten,
   valueDate,
 } from "../src/lib/format";
+import { SAMPLE_BASE_URL } from "../src/lib/sample";
 import {
   buildSeries,
   flowBars,
@@ -35,6 +36,8 @@ import type { ItemRecord, Step } from "../src/lib/session";
 import {
   baseUrlProblem,
   EXAMPLE_FEED,
+  EXAMPLE_SOURCE,
+  SAMPLE_SOURCE,
   searchFor,
   sourceFromParam,
   sourceToParam,
@@ -63,9 +66,17 @@ function item(overrides: {
 }
 
 describe("source", () => {
-  it("defaults to the example feed and reads ?feed=", () => {
+  it("opens on the sample feed", () => {
+    const sample = { kind: "sample", baseUrl: SAMPLE_BASE_URL };
+    expect(sourceFromParam(null)).toMatchObject(sample);
+    expect(sourceFromParam("")).toMatchObject(sample);
+    expect(sourceFromParam("sample")).toMatchObject(sample);
+  });
+
+  it("reads ?feed=, with the links made before the sample", () => {
     const example = { kind: "example", baseUrl: EXAMPLE_FEED.baseUrl };
-    expect(sourceFromParam(null)).toMatchObject(example);
+    // The live feed was the default then, so a link could name only its feed id.
+    expect(sourceFromParam(null, "some-feed")).toMatchObject(example);
     expect(sourceFromParam("example")).toMatchObject(example);
     // Links made before the example feed was named keep working.
     expect(sourceFromParam("devnet")).toMatchObject(example);
@@ -95,11 +106,13 @@ describe("source", () => {
 
   it("round-trips a source through the query string", () => {
     const custom = { kind: "custom", baseUrl: "https://feed.example.com" } as const;
-    expect(sourceToParam({ kind: "example", baseUrl: EXAMPLE_FEED.baseUrl }, "")).toBeNull();
+    expect(sourceToParam(SAMPLE_SOURCE, "")).toBeNull();
+    // Never null: a reload must not turn the live feed into the sample.
+    expect(sourceToParam(EXAMPLE_SOURCE, "")).toBe("example");
     expect(searchFor("?x=1", custom, "", "example-equity")).toBe(
       "?x=1&feed=https%3A%2F%2Ffeed.example.com&feed_id=example-equity",
     );
-    expect(searchFor("?feed=x&feed_id=a", { kind: "example", baseUrl: "" }, "", null)).toBe("");
+    expect(searchFor("?feed=x&feed_id=a", SAMPLE_SOURCE, "", null)).toBe("");
     const search = searchFor("", custom, "", null);
     expect(sourceFromParam(new URLSearchParams(search).get("feed"))).toMatchObject(custom);
   });
@@ -681,16 +694,20 @@ describe("failureAdvice", () => {
     })),
   });
 
+  it("does not send a reader of the sample feed to a publisher", () => {
+    expect(failureAdvice(step("discovery", null), "sample")).toContain("in this browser");
+  });
+
   it("suggests CORS only when a custom publisher's discovery got no answer", () => {
-    expect(failureAdvice(step("discovery", null), true)).toContain("CORS");
-    expect(failureAdvice(step("discovery", null), false)).toContain("did not answer");
-    expect(failureAdvice(step("discovery", 500), true)).toContain("did not answer");
-    expect(failureAdvice(step("discovery", 200), true)).toContain("does not pass the checks");
-    expect(failureAdvice(step("discovery", 404), true)).toBe("Check the URL.");
-    expect(failureAdvice(step("poll", 403), true)).toBe("The publisher refused a request.");
-    expect(failureAdvice(step("poll", 200, null), true)).toContain("did not answer");
-    expect(failureAdvice(step("discovery", 429), true)).toContain("did not answer");
-    expect(failureAdvice(step("poll", 408), false)).toContain("did not answer");
+    expect(failureAdvice(step("discovery", null), "custom")).toContain("CORS");
+    expect(failureAdvice(step("discovery", null), "example")).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 500), "custom")).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 200), "custom")).toContain("does not pass the checks");
+    expect(failureAdvice(step("discovery", 404), "custom")).toBe("Check the URL.");
+    expect(failureAdvice(step("poll", 403), "custom")).toBe("The publisher refused a request.");
+    expect(failureAdvice(step("poll", 200, null), "custom")).toContain("did not answer");
+    expect(failureAdvice(step("discovery", 429), "custom")).toContain("did not answer");
+    expect(failureAdvice(step("poll", 408), "example")).toContain("did not answer");
   });
 
   it("names a spec version mismatch", () => {
@@ -699,7 +716,7 @@ describe("failureAdvice", () => {
       summary:
         "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.3",
     };
-    expect(failureAdvice(older, true)).toBe(
+    expect(failureAdvice(older, "custom")).toBe(
       "The feed serves CADF spec version 0.2 and this page reads 0.3: a reader checks only its own version, so the publisher must upgrade first.",
     );
     const newer = {
@@ -707,15 +724,15 @@ describe("failureAdvice", () => {
       summary:
         "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.10; this consumer reads 0.3",
     };
-    expect(failureAdvice(newer, true)).toBe(
+    expect(failureAdvice(newer, "custom")).toBe(
       "The feed serves CADF spec version 0.10 and this page reads 0.3: a reader checks only its own version, so this page must upgrade first.",
     );
     const odd = { ...older, summary: "x serves spec_version draft; this consumer reads 0.3" };
-    expect(failureAdvice(odd, true)).toBe(
+    expect(failureAdvice(odd, "custom")).toBe(
       "The feed serves CADF spec version draft and this page reads 0.3: a reader checks only its own version.",
     );
     const page = { ...step("poll", 200), details: ['$.spec_version must equal "0.3"'] };
-    expect(failureAdvice(page, false)).toContain(
+    expect(failureAdvice(page, "example")).toContain(
       "another CADF spec version and this page reads 0.3",
     );
   });
@@ -782,6 +799,7 @@ describe("canton wording", () => {
       "Run 3 finished: fail (the run stopped; see the failed step).",
     );
     expect(runFinishedLine(1, "pick-feed")).not.toContain("verified");
+    expect(runFinishedLine(1, "ok", true)).toBe("Run 1 finished: the feed has no items yet.");
   });
 
   it("says a snapshot is checked through the head, and finds declarations by contract id", () => {

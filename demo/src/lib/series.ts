@@ -37,6 +37,8 @@ export type Point = ItemRecord & {
   readonly effective: boolean;
   /** Every copy held under this `item_id`: one, or more when it is in conflict. */
   readonly copies: readonly JsonObject[];
+  /** The items a correction replaced, newest first: each `replaces` link followed; empty for an original. */
+  readonly replaced: readonly CadfItem[];
 };
 
 export interface Series {
@@ -138,6 +140,24 @@ export function buildSeries(
     )
       corrected.add(id);
   }
+  // A corrected item stays in the feed and in the store: the correction leads back to it.
+  const itemsById = new Map<string, CadfItem>();
+  for (const { verification } of records) {
+    const item = verification.item;
+    if (item && (verification.ok || !itemsById.has(item.item_id)))
+      itemsById.set(item.item_id, item);
+  }
+  const replacedBy = (item: CadfItem): CadfItem[] => {
+    const chain: CadfItem[] = [];
+    let id = item.replaces;
+    while (id !== undefined) {
+      const earlier = itemsById.get(id);
+      if (!earlier || chain.includes(earlier)) break;
+      chain.push(earlier);
+      id = earlier.replaces;
+    }
+    return chain;
+  };
   // The units each metric's usable values use, with their dates, oldest first;
   // and the first unit seen, for a metric with no usable value.
   const usableUnits = new Map<string, { unit: string; date: string }[]>();
@@ -174,6 +194,7 @@ export function buildSeries(
       item,
       effective: isEffective(record.raw),
       copies: copies.get(item.item_id) ?? [record.raw],
+      replaced: replacedBy(item),
     };
     if (!point.effective && point.copies.length === 1 && corrected.has(item.item_id)) continue;
     const unit = unitOf(item, point.effective);
@@ -270,6 +291,12 @@ export function heldLine(series: Series, feedLatest: string | undefined): string
   if (held === null) return "Held state unknown";
   if (held) return `Held since ${formatDate(latest.release.value_as_of)}`;
   return stale ? `As of ${formatDate(latest.release.value_as_of)}` : null;
+}
+
+/** True when the series' newest usable value repeats an earlier release. */
+export function heldNow(series: Series): boolean {
+  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  return latest !== undefined && heldState(latest, series.snapshots).held === true;
 }
 
 /**

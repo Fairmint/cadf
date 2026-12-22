@@ -1,4 +1,5 @@
 import type { JsonObject } from "@fairmint/cadf/consumer";
+import { createTestFeed } from "@fairmint/cadf/testing";
 import { describe, expect, it } from "vitest";
 import { BASE, example, fakePublisher, resign } from "../../test/consumer/publisher";
 import { buildSeries, pointProblems } from "../src/lib/series";
@@ -117,6 +118,19 @@ describe("ConsumerSession", () => {
       ),
     );
     expect(session.heads).toEqual([]);
+  });
+
+  it("says so too when only the dates at the end of a long read were not accepted", async () => {
+    // A long read is accepted 24 dates at a time: the first items stored are fine here.
+    const feed = await createTestFeed({ days: 25 });
+    const last = feed.items().at(-1);
+    if (!last) throw new Error("no items");
+    feed.tamper(last.item_id);
+    const session = new ConsumerSession(feed.baseUrl, null, feed.fetch);
+    const run = await session.run("first");
+    expect(run.steps.find((s) => s.id === "archive")?.summary).toBe(
+      "The log's head was not recorded; 1 of 25 dates failed",
+    );
   });
 
   it("fails the archive step and holds every item when the log cannot be read", async () => {

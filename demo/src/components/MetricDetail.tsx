@@ -38,6 +38,7 @@ import {
   type Series,
   zeroBasedDomain,
 } from "../lib/series";
+import { PROBLEM_COLOR } from "../theme";
 import { Breakable } from "./Breakable";
 import { InfoTip } from "./InfoTip";
 
@@ -101,6 +102,14 @@ function PointDetails({
               ["Released", formatTimestamp(item.release.released_at)],
               ["Next release", formatDate(held.nextRelease)],
               ["Held", held.reason ?? "No"],
+              [
+                "Corrects",
+                point.replaced.length > 0
+                  ? point.replaced
+                      .map((old) => `${formatValue(old.value, old.unit)} (${old.item_id})`)
+                      .join("\n")
+                  : null,
+              ],
             ]}
           />
         </Accordion.Panel>
@@ -150,6 +159,24 @@ function PointDetails({
           </Stack>
         </Accordion.Panel>
       </Accordion.Item>
+      {point.replaced.length > 0 ? (
+        <Accordion.Item value="replaced">
+          <Accordion.Control>Item it replaced</Accordion.Control>
+          <Accordion.Panel>
+            <Text size="sm" c="dimmed" mb="xs">
+              The publisher does not change or remove an item: the corrected one stays in the feed,
+              still signed.
+            </Text>
+            <Stack gap="xs">
+              {point.replaced.map((old) => (
+                <Code key={old.item_id} block>
+                  {JSON.stringify(old, null, 2)}
+                </Code>
+              ))}
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
+      ) : null}
     </Accordion>
   );
 }
@@ -318,7 +345,9 @@ export function MetricDetail({
                     </UnstyledButton>
                     {p.item.replaces ? (
                       <Text span size="xs" c="dimmed" ml="xs">
-                        corrected
+                        {p.replaced[0]
+                          ? `corrected, was ${formatValue(p.replaced[0].value, p.replaced[0].unit)}`
+                          : "corrected"}
                       </Text>
                     ) : null}
                   </Table.Td>
@@ -326,7 +355,7 @@ export function MetricDetail({
                     {p.effective ? (
                       formatValue(p.item.value, p.item.unit)
                     ) : (
-                      <Text span size="sm" c="red">
+                      <Text span size="sm" c={PROBLEM_COLOR}>
                         Not verified
                       </Text>
                     )}

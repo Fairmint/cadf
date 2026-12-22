@@ -3,14 +3,19 @@
  * records, not the last run, so a later clean poll does not hide an item that
  * failed or a conflict that is still held.
  */
+import { plural } from "./format";
 import { type ConsumerSession, checkCoverage, type Step } from "./session";
+import type { SourceKind } from "./source";
 
 export type StoreStatus =
+  /** The feed has published nothing: there is nothing to call verified, and nothing failed. */
+  | { readonly tone: "empty" }
   /** Some items cannot be used: they failed a check, failed their archive, conflict, or have no item_id. */
   | { readonly tone: "fail"; readonly count: number }
   /**
    * Every item passed, but a check did not run on some, a supersession is
-   * unsigned, or an archive failed on a snapshot no stored item binds to.
+   * unsigned, the feed's pages left items out, or an archive failed on a
+   * snapshot no stored item binds to.
    */
   | { readonly tone: "warn" }
   /** Every item passed every check; `count` values can be used. */
@@ -32,12 +37,50 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
   // those too, so the page cannot say "verified" while one was served.
   const unreadable = session.rejected.size;
   if (bad.size + unreadable > 0) return { tone: "fail", count: bad.size + unreadable };
+  if (records.length === 0) return { tone: "empty" };
   const notRun = checkCoverage(records.map((r) => r.verification)).notRun;
   // Kept per date across polls, so a quiet poll does not hide it.
   const archiveFailed = [...session.archives.values()].some((a) => !a.ok);
-  if (notRun.length > 0 || store.unconfirmedSupersessions().length > 0 || archiveFailed)
+  if (
+    notRun.length > 0 ||
+    store.unconfirmedSupersessions().length > 0 ||
+    session.unserved.size > 0 ||
+    archiveFailed
+  )
     return { tone: "warn" };
   return { tone: "ok", count: session.effectiveIds().size };
+}
+
+/**
+ * What a sync could not settle, for a reader: a sentence that says what it
+ * means, and the reasons as the consumer gave them. Null when nothing is held
+ * back. `SyncResult.stale` has no place here: only a ledger check sets it, and
+ * this page has no Canton node to ask.
+ */
+export interface Notice {
+  readonly title: string;
+  readonly text: string;
+  readonly reasons: readonly string[];
+}
+
+export function syncNotice(session: ConsumerSession): Notice | null {
+  const { sync, unserved } = session;
+  if (sync && !sync.ok)
+    return {
+      title: sync.pending > 0 ? "Some values are held back" : "Part of this feed failed a check",
+      text:
+        sync.pending > 0
+          ? `${plural(sync.pending, "item")} could not be checked in full yet, so ${sync.pending === 1 ? "its value is" : "their values are"} not used. A new check may settle it. If it does not, only the publisher can.`
+          : "The values shown passed their checks earlier. What failed now is not used.",
+      reasons: sync.blocked,
+    };
+  if (unserved.size > 0)
+    return {
+      title: "The feed left items out",
+      text: `${plural(unserved.size, "item")} missing from the feed's pages ${unserved.size === 1 ? "was" : "were"} found through its history log and verified. A correct publisher leaves none out, so tell this one.`,
+      reasons: [...unserved],
+    };
+  return null;
 }
 
 const SERVED_VERSION = /serves spec_version (\S+); this consumer reads (\S+)/;
@@ -77,7 +120,10 @@ export function versionMismatch(step: Step): string | null {
 }
 
 /** What to do about the step that stopped a run, in one sentence. */
-export function failureAdvice(step: Step, customUrl: boolean): string {
+export function failureAdvice(step: Step, source: SourceKind): string {
+  if (source === "sample")
+    return "The sample feed could not run in this browser. Try again, or pick another feed above.";
+  const customUrl = source === "custom";
   const version = versionMismatch(step);
   if (version) return version;
   // No answer at all: from a custom publisher, most often a cross-origin refusal.
