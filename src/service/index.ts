@@ -16,10 +16,6 @@ export {
 export { FileArchive, FileStore, StoreChangedError } from "./file-adapters.js";
 export { FileCorrectionQueue } from "./file-corrections.js";
 export { FileFreezeStore } from "./file-freezes.js";
-export {
-  type RunningService,
-  type ServiceStorage,
-  type StartOptions,
-  startService,
-} from "./service.js";
+export type { ServiceStorage, StartOptions } from "./options.js";
+export { type RunningService, startService } from "./service.js";
 export type { RunOutcome, ServiceStatus } from "./status.js";

@@ -15,8 +15,8 @@ import { MemoryFeedReader } from "../../src/server/index.js";
 import type { ServiceConfig } from "../../src/service/config.js";
 import { FileFreezeStore } from "../../src/service/file-freezes.js";
 import { dropRequest, refusedRequests, waitingRequests } from "../../src/service/requests.js";
-import { watchRun } from "../../src/service/service.js";
 import type { ServiceStatus } from "../../src/service/status.js";
+import { watchRun } from "../../src/service/sweeper.js";
 import { fetchAt, recordedLog, type TestService, testService } from "../helpers/service.js";
 
 const services: TestService[] = [];

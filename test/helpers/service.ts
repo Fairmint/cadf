@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ManualClock, MemoryLedger } from "../../src/publisher/index.js";
 import type { ServiceConfig } from "../../src/service/config.js";
-import { type RunningService, type StartOptions, startService } from "../../src/service/service.js";
+import type { StartOptions } from "../../src/service/options.js";
+import { type RunningService, startService } from "../../src/service/service.js";
 
 /** The deployable example: the files the Dockerfile ships and docs/publishing.md walks through. */
 export const EXAMPLE = fileURLToPath(new URL("../../examples/publisher-service", import.meta.url));
