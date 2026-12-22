@@ -90,7 +90,11 @@ export function selectFeed(discovery: Discovery, feedId?: string): DiscoveryFeed
     return only;
   }
   const feed = feeds.find((f) => f.feed_id === feedId);
-  if (!feed) throw new ConsumerError(`${discovery.url} lists no feed ${feedId}`, discovery.url);
+  if (!feed)
+    throw new ConsumerError(
+      `${discovery.url} lists no feed ${feedId}; it lists ${feeds.map((f) => f.feed_id).join(", ") || "none"}`,
+      discovery.url,
+    );
   return feed;
 }
 

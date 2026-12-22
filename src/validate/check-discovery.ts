@@ -13,9 +13,11 @@ import {
   scanUrlProblem,
 } from "../internal/cns.js";
 import { DISCOVERY_PATH } from "../internal/protocol.js";
+import { withMissingScheme } from "../internal/request.js";
 import { compareUtcTimestamps } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import { methodologyDocumentErrors } from "./checks.js";
+import { type ExpectedPublisher, expectedPublisherErrors } from "./expect.js";
 import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
 import {
   parseDocument,
@@ -68,7 +70,23 @@ export function checkCnsBinding(s: Session, entry: CnsEntry, d: DiscoveryDocumen
     s.r.pass("discovery", `cns:${entry.name}`, "discovery's publisher is the CNS entry's owner");
 }
 
+/** The discovery document must name the publisher and network the caller expects (`ValidateOptions.expect`). */
+export function checkExpected(s: Session, expected: ExpectedPublisher, d: DiscoveryDocument): void {
+  const errors = expectedPublisherErrors(expected, d);
+  s.r.expect("discovery", s.baseUrl, errors, "discovery names the expected publisher");
+  // Another publisher's feeds must not record heads into this one's state.
+  if (errors.length > 0)
+    for (const f of d.feeds)
+      s.withholdHead(f.feed_id, "discovery does not name the expected publisher");
+}
+
 export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | null> {
+  // A caller's own client may resolve anything; the platform's fetch cannot.
+  const suggested = s.opts.http || s.opts.fetch ? null : withMissingScheme(s.baseUrl);
+  if (suggested !== null) {
+    s.r.fail("discovery", s.baseUrl, `the URL has no scheme: did you mean ${suggested}?`);
+    return null;
+  }
   const url = discoveryUrl(s.baseUrl);
   s.keysBase = keysBaseOf(url);
   const got = await s.getJson("discovery", url);

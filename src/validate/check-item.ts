@@ -11,6 +11,15 @@ import {
 } from "./own-checks.js";
 import type { SeenItem, Session } from "./session.js";
 
+/** Checks every copy `feed` served that was not checked yet. */
+export async function checkItems(s: Session, feed: DiscoveryFeed): Promise<void> {
+  for (const seen of s.feedItems(feed.feed_id)) {
+    if (s.checkedItems.has(seen)) continue;
+    s.checkedItems.add(seen);
+    await checkItem(s, seen, feed);
+  }
+}
+
 export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed): Promise<void> {
   const item = seen.item;
   const id = seen.subject;

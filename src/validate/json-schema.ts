@@ -76,6 +76,22 @@ function deepEqual(a: unknown, b: unknown): boolean {
   );
 }
 
+/** The same text for two JSON values exactly when `deepEqual` finds them equal. */
+function equalityKey(value: unknown): string {
+  return (
+    JSON.stringify(value, (_key, v: unknown) =>
+      typeof v === "object" && v !== null && !Array.isArray(v)
+        ? Object.fromEntries(
+            // An array of entries, not the object itself: integer-like keys keep no order.
+            Object.keys(v)
+              .sort()
+              .map((k, i) => [`${i}:${k}`, (v as Record<string, unknown>)[k]]),
+          )
+        : v,
+    ) ?? "undefined"
+  );
+}
+
 /** Graphemes are not counted: lengths are Unicode code points, as JSON Schema says. */
 function codePointLength(s: string): number {
   return [...s].length;
@@ -258,10 +274,13 @@ export class SchemaRegistry {
         fail(`more than ${s.maxItems} items`);
       }
       if (s.uniqueItems === true) {
-        for (let i = 0; i < arr.length; i++) {
-          for (let j = i + 1; j < arr.length; j++) {
-            if (deepEqual(arr[i], arr[j])) fail(`items ${i} and ${j} are equal`);
-          }
+        // One pass: a hostile page can hold very many items. Each repeat names the first.
+        const first = new Map<string, number>();
+        for (const [j, item] of arr.entries()) {
+          const key = equalityKey(item);
+          const i = first.get(key);
+          if (i === undefined) first.set(key, j);
+          else fail(`items ${i} and ${j} are equal`);
         }
       }
     }

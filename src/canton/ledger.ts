@@ -40,6 +40,7 @@ import {
 } from "../internal/protocol.js";
 import { sameInstant as sameInstantOf, toUtcTimestamp } from "../internal/time.js";
 import { isRecord } from "../internal/util.js";
+import type { CadfErrorCode } from "../publisher/errors.js";
 import type {
   ActiveDeclaration,
   DeclarationArgs,
@@ -117,6 +118,12 @@ export interface DeclarationLedgerApi {
     includeCreatedEventBlob: boolean;
   }): Promise<unknown>;
   getUpdateByOffset(params: { offset: number; updateFormat: UpdateFormat }): Promise<unknown>;
+  /**
+   * Optional. The participant's time now, for example the `Date` header of its
+   * `/v2/state/ledger-end` answer, or null when it is absent
+   * (`LedgerClient.now`).
+   */
+  now?(): Promise<Date | null>;
 }
 
 export type CreateArguments = {
@@ -158,10 +165,17 @@ export type TransactionFormat = ReturnType<typeof transactionFormatFor>;
 /** Ledger JSON API v2 `UpdateFormat`: transactions in {@link TransactionFormat}. */
 export type UpdateFormat = ReturnType<typeof transactionsFor>;
 
+/**
+ * A declaration the client will not write, or cannot be sure it wrote. Its
+ * `code` says which, with no value (`CadfErrorCode`).
+ */
 export class LedgerAnchorError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  readonly code: CadfErrorCode;
+
+  constructor(message: string, options: { cause?: unknown; code?: CadfErrorCode } = {}) {
+    super(message, "cause" in options ? { cause: options.cause } : undefined);
     this.name = "LedgerAnchorError";
+    this.code = options.code ?? "ledger_command_invalid";
   }
 }
 
@@ -313,7 +327,10 @@ function createdEvents(events: readonly unknown[]): Record<string, unknown>[] {
 /** Normalizes the ledger's record time to RFC 3339 UTC with a `Z` suffix. */
 export function normalizeRecordTime(value: string): string {
   const utc = toUtcTimestamp(value);
-  if (utc === null) throw new LedgerAnchorError(`ledger returned record time ${value}`);
+  if (utc === null)
+    throw new LedgerAnchorError(`ledger returned record time ${value}`, {
+      code: "ledger_answer_invalid",
+    });
   return utc;
 }
 
@@ -324,15 +341,20 @@ function refFrom(tx: Transaction, expected: CreateArguments): DeclarationRef {
   if (created.length !== 1) {
     throw new LedgerAnchorError(
       `transaction ${tx.updateId} created ${created.length} matching declarations, expected 1`,
+      { code: "ledger_answer_invalid" },
     );
   }
   const event = created[0] as Record<string, unknown>;
   const contractId = str(event.contractId);
   const blob = str(event.createdEventBlob);
-  if (!contractId) throw new LedgerAnchorError(`transaction ${tx.updateId} has no contract id`);
+  if (!contractId)
+    throw new LedgerAnchorError(`transaction ${tx.updateId} has no contract id`, {
+      code: "ledger_answer_invalid",
+    });
   if (!blob) {
     throw new LedgerAnchorError(
       `transaction ${tx.updateId} carries no created-event blob; the submit must request it`,
+      { code: "ledger_answer_invalid" },
     );
   }
   // Package-id form only: a template id by package name (`#name:...`) names no exact package.
@@ -390,6 +412,7 @@ function ancestorsOf(
   return out;
 }
 
+/** What `CantonDeclarationLedger` needs: the ledger's API and the party it writes as. */
 export interface CantonLedgerOptions {
   api: DeclarationLedgerApi;
   /** The publisher party (sole signatory). Resolved from configuration, never hardcoded. */
@@ -603,7 +626,9 @@ export class CantonDeclarationLedger implements LedgerClient {
         typeof a.merkleRoot !== "string" ||
         !Array.isArray(a.observers)
       ) {
-        throw new LedgerAnchorError(`active declaration ${String(event.contractId)} is malformed`);
+        throw new LedgerAnchorError(`active declaration ${String(event.contractId)} is malformed`, {
+          code: "ledger_answer_invalid",
+        });
       }
       out.push({
         contract_id: event.contractId,
@@ -614,6 +639,11 @@ export class CantonDeclarationLedger implements LedgerClient {
       });
     }
     return out;
+  }
+
+  /** The participant's time, when the API client reports it (`DeclarationLedgerApi.now`). */
+  async now(): Promise<Date | null> {
+    return (await this.options.api.now?.()) ?? null;
   }
 
   private readActive(): Promise<unknown> {
@@ -660,13 +690,18 @@ export class CantonDeclarationLedger implements LedgerClient {
         consumed
           ? `declaration ${current} is no longer active and command ${commandId} created no declaration from it`
           : `command ${commandId} was already submitted, but no active declaration with these arguments was found`,
-        { cause: error },
+        { cause: error, code: consumed ? "ledger_head_inactive" : "ledger_conflict" },
       );
     }
     const tx = transactionFromResponse(response);
-    if (!tx) throw new LedgerAnchorError(`command ${commandId}: unexpected submit response`);
+    if (!tx)
+      throw new LedgerAnchorError(`command ${commandId}: unexpected submit response`, {
+        code: "ledger_answer_invalid",
+      });
     if (tx.commandId !== null && tx.commandId !== commandId) {
-      throw new LedgerAnchorError(`command ${commandId}: the ledger answered for ${tx.commandId}`);
+      throw new LedgerAnchorError(`command ${commandId}: the ledger answered for ${tx.commandId}`, {
+        code: "ledger_answer_invalid",
+      });
     }
     return refFrom(tx, expected);
   }
@@ -739,6 +774,7 @@ export class CantonDeclarationLedger implements LedgerClient {
         if (tx?.commandId === commandId) {
           throw new LedgerAnchorError(
             `command ${commandId} already created declaration ${event.contractId}, which this declaration follows`,
+            { code: "ledger_conflict" },
           );
         }
         continue;
@@ -748,17 +784,20 @@ export class CantonDeclarationLedger implements LedgerClient {
       if (!tx) {
         throw new LedgerAnchorError(
           `declaration ${String(event.contractId)} may have been created by command ${commandId}, but its update at offset ${String(event.offset)} cannot be read`,
+          { code: "ledger_answer_invalid" },
         );
       }
       if (tx.commandId === commandId) {
         if (matches) return refFrom(tx, expected);
         throw new LedgerAnchorError(
           `command ${commandId} already created declaration ${String(event.contractId)} with different arguments`,
+          { code: "ledger_conflict" },
         );
       }
       if (current !== null && historyOf(argumentOf(event).history)?.previous === current) {
         throw new LedgerAnchorError(
           `declaration ${String(event.contractId)}, created by another command, already follows ${current}; command ${commandId} would fork the log`,
+          { code: "ledger_conflict" },
         );
       }
       if (matches) unconfirmedMatch = true;
@@ -766,6 +805,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     if (unconfirmedMatch) {
       throw new LedgerAnchorError(
         `an active declaration matches command ${commandId} but was created by another command`,
+        { code: "ledger_conflict" },
       );
     }
     return null;

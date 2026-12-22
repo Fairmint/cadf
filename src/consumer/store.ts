@@ -71,8 +71,9 @@ export interface UnverifiedCopy extends CopyFields {
   readonly since: string;
   /**
    * True when the copy's signature verified under a published key, so only
-   * the publisher could have made it. A copy that is not signed goes first
-   * when the store drops unverified copies.
+   * the publisher could have made it. The store drops copies that are not
+   * signed (or that are rejected) past 1,000 of them; a signed pending copy
+   * stays until it verifies or its id holds too many copies.
    */
   readonly signed: boolean;
 }
@@ -121,13 +122,20 @@ export interface AddOptions {
 }
 
 /**
- * Copies that are not verified, kept per id and in the whole store. Past
- * either limit the oldest rejected copy goes, else the oldest pending copy
- * that is not signed, else the oldest pending copy: forged copies cannot push
- * out one the publisher signed while an unsigned one is held.
+ * Copies that are not verified, kept per id. Past it the oldest rejected copy
+ * goes, else the oldest pending copy that is not signed, else the oldest
+ * pending copy.
  */
 const MAX_UNVERIFIED_COPIES = 8;
-const MAX_UNVERIFIED_TOTAL = 1000;
+/**
+ * Copies anyone could have made (rejected, or pending and not signed), kept in
+ * the whole store. A signed pending copy never counts towards it:
+ * only the publisher can make one, and the cursor has moved past it, so a
+ * dropped one would be lost.
+ */
+const MAX_UNSIGNED_TOTAL = 1000;
+/** Supersessions no verified correction confirms, kept in the whole store: nothing signs them either. */
+const MAX_UNCONFIRMED_SUPERSESSIONS = 1000;
 
 /** Puts a store back to an earlier `toJSON`, in place; `syncFeed` uses it to undo a failed sync. */
 export const restoreStore: unique symbol = Symbol("restoreStore");
@@ -136,7 +144,8 @@ export const restoreStore: unique symbol = Symbol("restoreStore");
  * How long a pending copy whose signing key is not in discovery stays
  * pending (7 days). A publisher lists a key before it signs with it, so a
  * key still missing after this is one nobody published, and `syncFeed`
- * stores the copy as `rejected`.
+ * stores the copy as `rejected`. A held copy whose signature fails later
+ * waits as long for a log that lists its snapshot.
  */
 export const UNKNOWN_KEY_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -226,6 +235,11 @@ function makeCopy(
   });
 }
 
+/** True for a copy the store-wide limit counts and may drop. */
+function isDroppable(c: StoredItem): c is UnverifiedCopy {
+  return c.status === "rejected" || (c.status === "pending" && !c.signed);
+}
+
 /** Which unverified copy goes first: rejected, then pending not signed, then pending; oldest first. */
 function dropRank(c: StoredItem): number {
   if (c.status === "verified") return Number.POSITIVE_INFINITY;
@@ -237,6 +251,10 @@ function link(map: Map<string, Set<string>>, replaced: string, by: string): void
   const set = map.get(replaced);
   if (set) set.add(by);
   else map.set(replaced, new Set([by]));
+}
+
+function supersessionKey(replaced: string, by: string): string {
+  return JSON.stringify([replaced, by]);
 }
 
 /** The index of the copy to drop first (`dropRank`, oldest first), or -1 when none is unverified. */
@@ -266,11 +284,10 @@ export class ItemStore {
   private readonly copies = new Map<string, StoredItem[]>();
   /** Replaced id to the ids of held items whose `replaces` names it. */
   private readonly replacedBy = new Map<string, Set<string>>();
-  /** The pages' supersessions, by replaced id (unsigned: informational only). */
-  private readonly listed = new Map<string, Set<string>>();
-  /** Ids holding at least one unverified copy, and how many such copies are held in all. */
-  private readonly unverifiedIds = new Set<string>();
-  private unverifiedTotal = 0;
+  /** The pages' supersessions by both ids, oldest first (unsigned: informational only). */
+  private readonly listed = new Map<string, Supersession>();
+  /** The held copies `MAX_UNSIGNED_TOTAL` counts (`isDroppable`). */
+  private readonly droppable = new Set<UnverifiedCopy>();
 
   /**
    * Adds one received copy with the status its verification gave
@@ -323,35 +340,24 @@ export class ItemStore {
       if (status === heldCopy.status || status === "pending") {
         // The latest check says whether its key is published now.
         if (heldCopy.status === "pending" && status === "pending")
-          list[held] = makeCopy(
-            itemId,
-            heldCopy.raw,
-            heldCopy.canonical,
-            "pending",
-            heldSince,
-            signed,
+          this.put(
+            list,
+            held,
+            makeCopy(itemId, heldCopy.raw, heldCopy.canonical, "pending", heldSince, signed),
           );
         return result("replay", false);
       }
       const next = makeCopy(itemId, heldCopy.raw, heldCopy.canonical, status, heldSince, signed);
-      list[held] = next;
-      if (next.status === "verified") {
-        this.linkReplaces(next);
-        this.unverifiedTotal--;
-        if (list.every((c) => c.status === "verified")) this.unverifiedIds.delete(itemId);
-      }
+      this.put(list, held, next);
       return result("replay", next.status === "verified");
     }
 
     const copy = makeCopy(itemId, raw, canonical, status, since, signed);
-    list.push(copy);
     this.copies.set(itemId, list);
-    if (copy.status === "verified") this.linkReplaces(copy);
-    else {
-      this.unverifiedTotal++;
-      this.unverifiedIds.add(itemId);
+    this.put(list, list.length, copy);
+    if (copy.status !== "verified") {
       this.trimUnverified(list);
-      this.trimTotal(itemId);
+      this.trimTotal(copy);
     }
     return result(
       copy.status === "verified" && verifiedCount(list) > 1 ? "conflict" : "added",
@@ -359,37 +365,35 @@ export class ItemStore {
     );
   }
 
-  private linkReplaces(copy: VerifiedCopy): void {
-    if (copy.item.replaces !== undefined) link(this.replacedBy, copy.item.replaces, copy.itemId);
+  /** Holds `copy` at `index` of its id's list, in place of the copy there. */
+  private put(list: StoredItem[], index: number, copy: StoredItem): void {
+    const old = list[index];
+    if (old && isDroppable(old)) this.droppable.delete(old);
+    list[index] = copy;
+    if (isDroppable(copy)) this.droppable.add(copy);
+    if (copy.status === "verified" && copy.item.replaces !== undefined)
+      link(this.replacedBy, copy.item.replaces, copy.itemId);
+  }
+
+  private drop(list: StoredItem[], index: number): void {
+    const [old] = list.splice(index, 1);
+    if (old && isDroppable(old)) this.droppable.delete(old);
   }
 
   private trimUnverified(list: StoredItem[]): void {
-    while (list.filter((c) => c.status !== "verified").length > MAX_UNVERIFIED_COPIES) {
-      list.splice(firstToDrop(list), 1);
-      this.unverifiedTotal--;
-    }
+    while (list.filter((c) => c.status !== "verified").length > MAX_UNVERIFIED_COPIES)
+      this.drop(list, firstToDrop(list));
   }
 
-  /** Drops unverified copies past `MAX_UNVERIFIED_TOTAL`, never the copy of `keep` just added. */
-  private trimTotal(keep: string): void {
-    while (this.unverifiedTotal > MAX_UNVERIFIED_TOTAL) {
-      let pick: { id: string; index: number; rank: number; since: string } | null = null;
-      for (const id of this.unverifiedIds) {
-        const list = this.copies.get(id) ?? [];
-        const candidates = id === keep ? list.slice(0, -1) : list;
-        const index = firstToDrop(candidates);
-        const c = candidates[index];
-        if (!c || c.status === "verified") continue;
-        const rank = dropRank(c);
-        if (pick === null || rank < pick.rank || (rank === pick.rank && c.since < pick.since))
-          pick = { id, index, rank, since: c.since };
-      }
-      if (pick === null) return;
-      const list = this.copies.get(pick.id) ?? [];
-      list.splice(pick.index, 1);
-      this.unverifiedTotal--;
-      if (list.length === 0) this.copies.delete(pick.id);
-      if (list.every((c) => c.status === "verified")) this.unverifiedIds.delete(pick.id);
+  /** Drops the copies past `MAX_UNSIGNED_TOTAL`, never `added`, the one just added. */
+  private trimTotal(added: StoredItem): void {
+    while (this.droppable.size > MAX_UNSIGNED_TOTAL) {
+      const others = [...this.droppable].filter((c) => c !== added);
+      const pick = others[firstToDrop(others)];
+      if (!pick) return;
+      const list = this.copies.get(pick.itemId) ?? [];
+      this.drop(list, list.indexOf(pick));
+      if (list.length === 0) this.copies.delete(pick.itemId);
     }
   }
 
@@ -397,10 +401,15 @@ export class ItemStore {
    * Records a page's supersessions (SPEC.md 9.2). They are not signed, so
    * they never retire an item: only a verified correction's own `replaces`
    * does. One no such correction confirms is listed by
-   * `unconfirmedSupersessions()`.
+   * `unconfirmedSupersessions()`; past 1,000 of those the oldest are dropped.
    */
   addSupersessions(supersessions: readonly Supersession[]): void {
-    for (const s of supersessions) link(this.listed, s.item_id, s.replaced_by);
+    for (const { item_id, replaced_by } of supersessions) {
+      const key = supersessionKey(item_id, replaced_by);
+      if (!this.listed.has(key)) this.listed.set(key, { item_id, replaced_by });
+    }
+    for (const s of this.unconfirmedSupersessions().slice(0, -MAX_UNCONFIRMED_SUPERSESSIONS))
+      this.listed.delete(supersessionKey(s.item_id, s.replaced_by));
   }
 
   /**
@@ -410,11 +419,12 @@ export class ItemStore {
    * held or not verified yet). Worth a warning; they retire nothing.
    */
   unconfirmedSupersessions(): Supersession[] {
-    const out: Supersession[] = [];
-    for (const [item_id, by] of this.listed)
-      for (const replaced_by of by)
-        if (!this.confirms(replaced_by, item_id)) out.push({ item_id, replaced_by });
-    return out;
+    return this.supersessions().filter((s) => !this.confirms(s.replaced_by, s.item_id));
+  }
+
+  /** Fresh copies of the supersessions held. */
+  private supersessions(): Supersession[] {
+    return [...this.listed.values()].map((s) => ({ ...s }));
   }
 
   /** True when a verified copy of `by` carries a signed `replaces` naming `replaced`. */
@@ -445,6 +455,14 @@ export class ItemStore {
   /** Held copies whose own bytes failed a check, in the order received. They are not checked again. */
   rejected(): UnverifiedCopy[] {
     return this.withStatus("rejected");
+  }
+
+  /** Every verified copy held, replaced and conflicted ones included (`effective()` leaves those out). */
+  verified(): VerifiedCopy[] {
+    const out: VerifiedCopy[] = [];
+    for (const copies of this.copies.values())
+      for (const c of copies) if (c.status === "verified") out.push(c);
+    return out;
   }
 
   private withStatus(status: "pending" | "rejected"): UnverifiedCopy[] {
@@ -512,15 +530,11 @@ export class ItemStore {
     refill(this.copies, back.copies);
     refill(this.replacedBy, back.replacedBy);
     refill(this.listed, back.listed);
-    this.unverifiedIds.clear();
-    for (const id of back.unverifiedIds) this.unverifiedIds.add(id);
-    this.unverifiedTotal = back.unverifiedTotal;
+    this.droppable.clear();
+    for (const c of back.droppable) this.droppable.add(c);
   }
 
   toJSON(): ItemStoreState {
-    const supersessions: Supersession[] = [];
-    for (const [item_id, by] of this.listed)
-      for (const replaced_by of by) supersessions.push({ item_id, replaced_by });
     return {
       version: 2,
       items: [...this.copies.values()]
@@ -530,7 +544,7 @@ export class ItemStore {
             ? { item: c.raw, status: c.status }
             : { item: c.raw, status: c.status, since: c.since, signed: c.signed },
         ),
-      supersessions,
+      supersessions: this.supersessions(),
     };
   }
 

@@ -1,8 +1,8 @@
 # Loading a CADF feed into an analytics warehouse
 
 This page is informative. It maps what a CADF feed publishes onto the tables, keys and types of a
-typical analytics warehouse, for a data platform that republishes or charts the feed's metrics (a
-provider such as Blockworks). It describes the mapping generically: where the platform's own naming,
+typical analytics warehouse, for a data platform that republishes or charts the feed's metrics (an
+analytics provider, for example). It describes the mapping generically: where the platform's own naming,
 entity ids or SLAs decide, [the last section](#choices-that-belong-to-your-platform) says so. The
 rules are in [`spec/SPEC.md`](../spec/SPEC.md); where this page and the specification differ, the
 specification wins.
@@ -10,13 +10,83 @@ specification wins.
 ## Pipeline
 
 ```text
-publisher ──> followFeed (verify) ──> newlyEffective ──> CSV / JSONL sink ──> staging ──> warehouse
+publisher ──> cadf export (verify) ──> CSV / JSONL file ──> staging ──> warehouse
 ```
 
-Load only what the consumer verified. `followFeed` ([consuming](consuming.md)) checks every item's
-signature, anchor, methodology and history log, and `newlyEffective` is the items that
-became usable in a sync. Hand them to a sink from `@fairmint/cadf/sinks`, then save the follower's
-state:
+Load only what a consumer verified: raw JSON from the feed's pages was checked by nobody. One command
+reads the feed, checks every item's signature, anchor, methodology and history log, and keeps a file of
+the verified items ([`cadf export`](cli.md#cadf-export); it needs Node.js 22 or later, and no JavaScript of yours):
+
+```sh
+npx @fairmint/cadf export https://feed.example.com \
+  --state cadf-state.json --out cadf-items.csv --retired cadf-retired.csv
+```
+
+Run it once per publication period of the feed (a daily feed daily), with the same three files:
+
+| File | Holds |
+| --- | --- |
+| `cadf-items.csv` | One row per verified item, new ones appended ([`cadf_item`](#cadf_item-one-row-per-item-key-item_id)). With a `.jsonl` name, the item's canonical JSON on one line: for a raw or lake layer, or a semi-structured column |
+| `cadf-retired.csv` | The ids of rows no longer in effect ([Corrections](#corrections-and-revisions)), replaced on each run |
+| `cadf-state.json` | What the reader must remember: every item received and the recorded log head. Keep it with the files; it is not for loading |
+
+Exit code 0 means that everything read is in the file. 1 means that some items are held back and will come on a later
+run: load the file, and alert. 2 and 3 are failures of the call and of the feed's host. Rows never repeat in the
+file, and a run after a crash completes it.
+
+### In Python
+
+A decimal in a CSV is read as a float unless you say otherwise, and an empty cell or a name such as
+`NA` as a missing value. Read every column as text, then convert:
+
+```python
+from decimal import Decimal
+
+import pandas as pd
+
+items = pd.read_csv("cadf-items.csv", dtype=str, keep_default_na=False)
+retired = pd.read_csv("cadf-retired.csv", dtype=str)["item_id"]
+items = items[~items["item_id"].isin(retired)]  # leaves the items in effect
+items = items.assign(
+    value=items["value"].map(Decimal),
+    revision=items["revision"].astype(int),
+    as_of=pd.to_datetime(items["as_of"], utc=True),
+)
+holders = items[items["metric"] == "equity/holders_count"].set_index("as_of")["value"]
+```
+
+For the current values only, without files:
+
+```python
+import io
+import subprocess
+
+import pandas as pd
+
+command = ["npx", "@fairmint/cadf", "export", "https://feed.example.com", "--latest", "--format", "csv"]
+run = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+if run.returncode not in (0, 1):  # 1: verified rows, and others held back (stderr says why)
+    raise RuntimeError(f"cadf export exited {run.returncode}")
+latest = pd.read_csv(io.StringIO(run.stdout), dtype=str, keep_default_na=False)
+```
+
+### In DuckDB
+
+```sql
+create table cadf_item as
+select * replace (value::decimal(38, 6) as value, revision::integer as revision)
+from read_csv('cadf-items.csv', all_varchar = true);
+create table cadf_retired as select * from read_csv('cadf-retired.csv', all_varchar = true);
+```
+
+`decimal(38, 6)` rounds a value with more than six decimals: choose the scale for your metrics. The views below run
+on these tables.
+
+### In TypeScript
+
+A service on Node.js can do the same in process. `followFeed` ([consuming](consuming.md)) returns in
+`newlyEffective` the items that became usable in a sync. Hand them to a sink from
+`@fairmint/cadf/sinks`, then save the follower's state:
 
 ```js
 import { followFeed } from "@fairmint/cadf";
@@ -32,17 +102,18 @@ do {
   await jsonl.write(sync.newlyEffective);
 } while (!sync.complete);
 save(feed.toJSON()); // after the sinks: a crash in between only repeats items, which a sink skips
+if (!sync.ok) console.error(sync.blocked); // items held back, and why: they load on a later run
 ```
 
-| Sink | One row is | Use it for |
-| --- | --- | --- |
-| `csvFileSink` | The item's flat columns (`ITEM_CSV_COLUMNS`), RFC 4180, CRLF, header once | `COPY` or a bulk load into a relational table |
-| `jsonlFileSink` | The item's canonical JSON (RFC 8785) on one line | A raw or lake layer, a semi-structured column, replaying into another system |
+| Sink | One row is |
+| --- | --- |
+| `csvFileSink` | The item's flat columns (`ITEM_CSV_COLUMNS`), RFC 4180, CRLF, header once |
+| `jsonlFileSink` | The item's canonical JSON (RFC 8785) on one line |
 
-Both append and are idempotent on `item_id`: items already in the file are skipped, also by a new
-sink after a restart, and a last row a crash left unfinished is dropped and written again. Another
-destination is an `ItemSink` (`write(items): Promise<number>`); `itemCsvRow` and `itemJsonlLine`
-are the formats, and they run in a browser.
+Both append, wait until the rows are on the disk, and are idempotent on `item_id`: items already in the
+file are skipped, also by a new sink after a restart, and a last row a crash left unfinished is dropped
+and written again. Another destination is an `ItemSink` (`write(items): Promise<number>`); `itemCsvRow`
+and `itemJsonlLine` are the formats, and they run in a browser.
 
 ## Tables
 
@@ -74,9 +145,81 @@ as `NULL`.
 | `replaces` | text | The `item_id` a correction replaces |
 | `signature_key_id` | text | `signature.key_id` |
 
+In PostgreSQL, in the order of the CSV:
+
+<!-- sql: schema -->
+```sql
+create table cadf_item (
+  item_id text primary key,
+  feed_id text not null,
+  profile text not null,
+  asset_id_scheme text not null,
+  asset_id text not null,
+  asset_class text not null,
+  asset_name text,
+  asset_symbol text,
+  metric text not null,
+  value numeric not null,
+  unit text not null,
+  as_of timestamptz not null,
+  revision integer not null,
+  period_start timestamptz,
+  period_end timestamptz,
+  dimensions jsonb not null,
+  trust text not null,
+  release_schedule text not null,
+  value_as_of date not null,
+  released_at timestamptz not null,
+  next_release_not_before date,
+  privacy_visibility text not null,
+  privacy_aggregation text not null,
+  privacy_suppression text not null,
+  methodology text not null,
+  methodology_sha256 text not null,
+  anchor_record_time timestamptz,
+  anchor_contract_id text,
+  anchor_merkle_root text,
+  source_provider text,
+  source_license text,
+  replaces text,
+  signature_key_id text
+);
+
+-- The rows of cadf_item that are no longer in effect: cadf-retired.csv.
+create table cadf_retired (
+  item_id text primary key
+);
+```
+
+The views on this page use only standard SQL, so they run as they are on other engines with window functions
+too. SQLite has no exact decimal type: declare `value` as `text` there. Name the types of your own
+engine otherwise.
+
 The columns hold what a chart, a filter and a lineage link need. The JSONL line holds the whole
 item, including the signature and the inclusion path: keep it as a raw column if the platform will
 re-verify or show the evidence itself.
+
+### `cadf_effective`: the rows in effect
+
+A corrected row stays in the table, so read values through these views, which leave it out
+([Corrections](#corrections-and-revisions)). The other SQL on this page reads them, so create them first:
+
+<!-- sql: cadf_effective -->
+```sql
+create view cadf_effective as
+select * from (
+  select i.*, row_number() over (
+    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, as_of
+    order by revision desc
+  ) as revision_rank
+  from cadf_item i
+  where not exists (select 1 from cadf_retired r where r.item_id = i.item_id)
+) ranked where revision_rank = 1;
+
+-- Points: a level per day. Flows are in cadf_flow_period.
+create view cadf_metric_value as
+select * from cadf_effective where period_start is null;
+```
 
 ### Other tables
 
@@ -84,8 +227,9 @@ re-verify or show the evidence itself.
 | --- | --- | --- | --- |
 | `cadf_feed` | `feed_id` | Discovery (`feeds`) and each feed page (`publisher`, `network`, `spec_version`) | One row per feed followed. `network` (`mainnet`, `devnet`, ...) belongs here, not on every item, and a platform must not mix networks in one series |
 | `cadf_series` | the series key | Derived from `cadf_item` | One row per asset, metric, dimensions and unit; hold the display name and any platform entity id here |
-| `cadf_metric_value` | series key, `as_of` date | A view over `cadf_item` | Points: the effective value per day ([Corrections](#corrections-and-revisions)) |
-| `cadf_flow_period` | series key, `period_start` | A view over `cadf_item` | Flows: one amount per distinct period, that of its item with the latest `released_at` ([Points and flows](#points-and-flows)) |
+| `cadf_retired` | `item_id` | `cadf export --retired` | The rows no longer in effect; replace it on each load |
+| `cadf_metric_value` | series key, `as_of` | A view over `cadf_effective` | Points: the effective value per day ([its definition](#cadf_effective-the-rows-in-effect)) |
+| `cadf_flow_period` | series key, `period_start` | A view over `cadf_effective` | Flows: one amount per distinct period, that of its item with the latest `released_at` ([Points and flows](#points-and-flows)) |
 | `cadf_snapshot` (optional) | `feed_id`, date, `revision` | The archive document (`archive_url_template`) | Only to show a snapshot's declaration (`contract_id`, `update_id`, `record_time`, `merkle_root`, `tree_size`, `supersedes`) beyond what the items' anchor columns carry. The consumer has already checked it |
 
 A **series key** is the asset (`asset_id_scheme` and `asset_id`, an id is only unique within its
@@ -116,10 +260,15 @@ activity" or zero. A release day advances `value_as_of` even when the value is u
 `value_as_of` is the release marker, not the value. To get only the changes, keep the first row for
 each `value_as_of`:
 
+<!-- sql: releases -->
 ```sql
-select distinct on (feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, value_as_of) *
-from cadf_effective
-order by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, value_as_of, as_of;
+select * from (
+  select v.*, row_number() over (
+    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, value_as_of
+    order by as_of
+  ) as day_of_release
+  from cadf_metric_value v
+) ranked where day_of_release = 1;
 ```
 
 `next_release_not_before` is the earliest date the value can change (`NULL` for a frozen metric).
@@ -144,16 +293,17 @@ revision of the period. Keep one row per period: the item with the latest `relea
 repeats the `released_at` of the revision it repeats and a correction is released later, so that
 row holds the latest revision, even when the platform holds only a hold of it. Holds add nothing.
 
+<!-- sql: cadf_flow_period -->
 ```sql
 create view cadf_flow_period as
 select * from (
-  select i.*, row_number() over (
+  select e.*, row_number() over (
     partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, period_start, period_end
     order by released_at desc, revision desc, as_of
-  ) as rn
-  from cadf_item i
+  ) as period_rank
+  from cadf_effective e
   where period_start is not null
-) ranked where rn = 1;
+) ranked where period_rank = 1;
 ```
 
 Then sum `value` over the periods in a range. **Never sum a flow by `as_of`**: that adds a held
@@ -196,48 +346,61 @@ rows with different dimensions are different series.
 
 Items are never changed. A correction is a new item with the same `as_of` and metric, a higher
 `revision` and `replaces` naming the item it corrects ([SPEC 8](../spec/SPEC.md#8-corrections)). The
-effective value of a series on a day is its highest `revision`:
-
-```sql
-create view cadf_effective as
-select * from (
-  select i.*, row_number() over (
-    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, (as_of at time zone 'utc')::date
-    order by revision desc
-  ) as rn
-  from cadf_item i
-) ranked where rn = 1;
-```
+effective value of a series on a day is its highest `revision`, the one that
+[`cadf_effective`](#cadf_effective-the-rows-in-effect) keeps.
 
 Rank by `revision`, not by following `replaces`: a consumer that was away while two corrections were
 published loads only the last one, whose `replaces` names a revision that is not in the table. A
 correction changes history, so reload dependent aggregates, and keep the replaced rows: they are the
-audit trail of what the platform showed before. The sinks only append, and the consumer delivers a
-correction as a new item, so nothing needs deleting.
+audit trail of what the platform showed before. The files are only appended to, and a correction
+arrives as a new row, so nothing needs deleting.
 
-Two cases remove a row from use without a replacement: a verified item whose id the publisher later
-signed with different content is a conflict (`SyncResult.newlyConflicted`, `noLongerEffective`),
-and neither copy is effective again. A sink cannot withdraw a row it already wrote, so a platform
-that needs to retract it persists `noLongerEffective` from each sync (a `cadf_retired` table of
-`item_id`) and excludes those ids in the view.
+One case removes a row from use without a replacement: the publisher signed an item's id again with
+different content, and neither copy is effective again. A file cannot withdraw a row it already
+holds, so the id is in `cadf-retired.csv`, with those of the corrected rows, and the view leaves
+it out. Without that table the ranking still applies corrections, but a withdrawn value would stay. In
+TypeScript, persist `noLongerEffective` from each sync, or compare `feed.store.verified()` with
+`feed.items()`.
+
+The newest value of each series, as `cadf export --latest` prints it:
+
+<!-- sql: cadf_latest -->
+```sql
+create view cadf_latest as
+select * from (
+  select e.*, row_number() over (
+    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit
+    -- A flow's newest period at its latest release; a point's newest day.
+    order by period_start desc, case when period_start is not null then released_at end desc, as_of desc
+  ) as age_rank
+  from cadf_effective e
+) ranked where age_rank = 1;
+```
 
 ## Loading
 
 Load the CSV into a staging table, then merge on `item_id` so a reload changes nothing. In
-PostgreSQL, whose `COPY` reads RFC 4180 with CRLF and quoted line breaks:
+PostgreSQL, whose `COPY` reads RFC 4180 with CRLF and quoted line breaks, from `psql`:
 
 ```sql
-create temp table staging (like cadf_item including defaults);
+begin;
+create temp table staging (like cadf_item including defaults) on commit drop;
 \copy staging from 'cadf-items.csv' with (format csv, header true)
 insert into cadf_item select * from staging on conflict (item_id) do nothing;
+truncate cadf_retired;
+\copy cadf_retired from 'cadf-retired.csv' with (format csv, header true)
+commit;
 ```
+
+The merge reads the whole file each time and skips the rows it has. When the file gets too long for
+that, print only the new rows (`--state` without `--out`) into a file per run. Load it with the same merge
+when the run exited 0 or 1. After any other code the file may end in half a row: delete it and run again.
+Rows that were printed before can come again then, and the merge skips them.
 
 The CSV columns are a stable order and a file is refused when its header differs, so a new release
 that adds a column starts a new file; a warehouse that loads JSONL can read the new member without
-changing the table. A run that fails after the sinks and before the state is saved loads the same
-items again: the sink skips them, and the merge would anyway. Run the job once per publication
-period of the feed (a daily feed daily), and set the platform's own freshness alert from
-`next_release_not_before` and the last successful sync, not from the value.
+changing the table. Set the platform's own freshness alert from `next_release_not_before` and the last
+run that exited 0, not from the value.
 
 ## Choices that belong to your platform
 

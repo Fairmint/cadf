@@ -5,10 +5,12 @@ import { verifyItemAnchor, verifyItemSignature } from "../src/core/item.js";
 import { ed25519SeedSigner, mlDsa65SeedSigner, type Signer } from "../src/core/signing.js";
 import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/types.js";
 import {
+  archiveMethodologyKey,
   archiveSnapshotKey,
   type Contribution,
   dailySumSource,
   datedListSource,
+  errorContext,
   fixtureSource,
   type LedgerClient,
   ManualClock,
@@ -20,18 +22,19 @@ import {
   nextCorrectionRevision,
   type PublisherConfig,
   type PublisherContext,
+  PublisherError,
   parseMethodology,
   previewNextReleases,
   runCorrection,
   runSnapshot,
   runThrough,
+  SignatureInvalidError,
   STEPS,
   StepConflictError,
   type StepName,
   type Store,
   snapshotReport,
 } from "../src/publisher/index.js";
-import { archiveMethodologyKey } from "../src/publisher/run.js";
 import { addDays, daysBetween, decideMetric, isQuarterEnd } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 import { ledgerWith, logMethodsOf } from "./helpers/delegate.js";
@@ -153,6 +156,37 @@ async function checkServed(env: Env, items: readonly CadfItem[], root: string) {
 }
 
 describe("end-to-end snapshot (in memory)", () => {
+  it("saves and archives no signature the signer's public key does not verify", async () => {
+    const env = makeEnv();
+    const good = env.signer.sign;
+    const { signer } = env.ctx.adapters;
+    Object.assign(signer, { sign: async () => new Uint8Array(64) });
+    const error = await runSnapshot(env.ctx, "2026-12-31").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SignatureInvalidError);
+    expect(error).not.toBeInstanceOf(PublisherError);
+    expect(errorContext(error)).toMatchObject({ code: "signature_invalid", step: "sign" });
+    const saved = await env.store.loadSnapshot({
+      feed_id: "example-equity",
+      date: "2026-12-31",
+      revision: 1,
+    });
+    expect(saved?.anchor).toBeDefined();
+    expect(saved?.sign).toBeUndefined();
+    // With the signer repaired, the same snapshot is signed and published, anchored once.
+    Object.assign(signer, { sign: good });
+    const r = await runSnapshot(env.ctx, "2026-12-31");
+    expect(r.status).toBe("published");
+    expect(r.state.anchor).toEqual(saved?.anchor);
+  });
+
+  it("signs with a signer that may not read its public key", async () => {
+    const env = makeEnv();
+    Object.assign(env.ctx.adapters.signer, {
+      publicKey: () => Promise.reject(new Error("access denied")),
+    });
+    expect((await runSnapshot(env.ctx, "2026-12-31")).status).toBe("published");
+  });
+
   it("runs the seven steps and produces a valid, anchored, signed snapshot", async () => {
     const env = makeEnv();
     const r = await runSnapshot(env.ctx, "2026-12-31");
@@ -352,6 +386,24 @@ describe("crash recovery", () => {
     expect(env.ledger.calls).toBe(2);
     expect(env.ledger.declarations).toHaveLength(1);
     expect(must(r.state.anchor).contract_id).toBe(must(env.ledger.declarations[0]).ref.contract_id);
+  });
+
+  it("archives the same bytes again when the methodology's URL changed after a lost reply", async () => {
+    const env = makeEnv();
+    env.ctx.adapters.archive = {
+      put: async (key, body, type) => {
+        const stored = await env.archive.put(key, body, type);
+        if (key.endsWith("/r1.json")) throw new Error("the reply was lost");
+        return stored;
+      },
+    };
+    await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/reply was lost/);
+
+    env.ctx.adapters.archive = env.archive;
+    env.ctx.config.methodologyUrl = (name) => `https://moved.example.test/methodology/${name}`;
+    const { state } = await runSnapshot(env.ctx, "2026-12-31");
+    const archived = JSON.parse(must(env.archive.text(archiveSnapshotKey(state.key))));
+    expect(archived.methodology_url).toBe(must(state.sign?.items[0]).evidence.methodology);
   });
 
   it("never lets a resumed run change a saved step", async () => {
@@ -915,8 +967,8 @@ describe("runThrough over a store without incompleteDates", () => {
     expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
     reads = 0;
     expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
-    // Every day, and the head each new snapshot follows (for its observers).
-    expect(reads).toBe(14);
+    // Every day, and the head each new snapshot follows (for its observers, then its published_at).
+    expect(reads).toBe(16);
     // With incompleteDates, only the two new days and their heads are read.
     const fastStore = fast.store;
     let fastReads = 0;
@@ -926,6 +978,6 @@ describe("runThrough over a store without incompleteDates", () => {
       return load(k);
     };
     expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
-    expect(fastReads).toBe(4);
+    expect(fastReads).toBe(6);
   });
 });

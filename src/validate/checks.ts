@@ -414,8 +414,8 @@ export function correctionPeriodErrors(
 export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
   const errors: string[] = [];
   const leaves: string[] = [];
-  const ids = s.items.map((i) => i.item_id);
-  const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
+  const ids = new Set<string>();
+  const repeated = s.items.find((i) => ids.size === ids.add(i.item_id).size)?.item_id;
   if (repeated !== undefined) errors.push(`item ${repeated} is listed more than once`);
   const sorted = [...s.items].sort((x, y) => compareItemIds(x.item_id, y.item_id));
   for (const [i, item] of sorted.entries()) {
@@ -448,7 +448,8 @@ export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
       errors.push(`${item.item_id}: ${errorText(e)}`);
     }
   }
-  leaves.push(...s.padding_leaves);
+  // Not spread into one call: a tree can have more padding than a call takes arguments.
+  for (const leaf of s.padding_leaves) leaves.push(leaf);
   if (String(leaves.length) !== s.declaration.tree_size) {
     errors.push(
       `items and padding make ${leaves.length} leaves; the declaration says tree_size ${s.declaration.tree_size}`,

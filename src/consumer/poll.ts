@@ -30,6 +30,21 @@ export interface PollState {
   readonly cursor: string;
   /** `ETag` of the empty page this cursor returned last time, or null. */
   readonly etag: string | null;
+  /**
+   * How much of the feed's log `syncFeed` has compared with the items it
+   * received (`SyncResult.unserved`), as the log index to compare from next.
+   * Absent until a sync compared it; polling alone never sets it.
+   */
+  readonly compared?: string;
+  /**
+   * The log entries (indexes) whose snapshot `syncFeed` has not got in full:
+   * the pages left it out, or items of it, or served a copy that fails, and
+   * its archive could not be read, or did not pass, yet, or was not asked for
+   * before the last page. Each sync
+   * reads their archives again, one that received nothing too. Absent when
+   * there are none.
+   */
+  readonly unresolved?: readonly string[];
 }
 
 export interface PollOptions extends FetchOptions {
@@ -118,6 +133,8 @@ export async function pollFeed(
   const items: JsonValue[] = [];
   const supersessions: Supersession[] = [];
   let cursor = from.cursor;
+  // A cursor only moves forward: one seen again would walk the same pages for ever.
+  const visited = new Set([cursor]);
   let pages = 0;
   for (;;) {
     const url = pageUrl(feed.feed_url, cursor);
@@ -132,8 +149,9 @@ export async function pollFeed(
     if (!isJsonObject(got.value))
       throw new ConsumerError(`${url} is not a feed page: not an object`, url, 200);
     const page = readPage(got.value, url, feed, options.discovery);
-    items.push(...page.items);
-    supersessions.push(...page.supersessions);
+    // Not spread into one call: a page can have more entries than a call takes arguments.
+    for (const item of page.items) items.push(item);
+    for (const s of page.supersessions) supersessions.push(s);
     if (page.items.length === 0) {
       if (page.hasMore) throw new ConsumerError(`${url}: an empty page says has_more`, url, 200);
       // The cursor did not move: this page's ETag answers the next poll with the same cursor.
@@ -149,7 +167,10 @@ export async function pollFeed(
     }
     if (page.next === cursor)
       throw new ConsumerError(`${url}: a page with items returned its own cursor`, url, 200);
+    if (visited.has(page.next))
+      throw new ConsumerError(`${url} goes back to an earlier page: its cursors repeat`, url, 200);
     cursor = page.next;
+    visited.add(cursor);
     if (!page.hasMore)
       return {
         items,

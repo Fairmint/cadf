@@ -9,6 +9,7 @@ import {
   LedgerError,
   parseDeclarationArgument,
   platformFetch,
+  requestSignal,
 } from "./ledger.js";
 import {
   CONTRACT_REFUSAL_CODES,
@@ -33,8 +34,12 @@ export interface DisclosureDeclarationFetcherOptions {
   token?: () => Promise<string | null>;
   /** The participant user to submit as, when the token does not name one (an unauthenticated ledger). */
   userId?: string;
+  /** Default: `globalThis.fetch`. */
   fetchImpl?: typeof fetch;
+  /** Deadline of each request. Default 60 seconds. */
   timeoutMs?: number;
+  /** Cancels every request, as `DeclarationContext.signal` does for one call. */
+  signal?: AbortSignal;
   /** Command ids; default a random UUID per check. */
   commandId?: () => string;
   /**
@@ -62,6 +67,7 @@ async function submitCheck(
   checkPackageId: string,
   commandId: string,
   c: CheckCommand,
+  signal: AbortSignal | undefined,
 ): Promise<Outcome> {
   // The served synchronizer is where the declaration was created. It goes on the
   // disclosed contract only, never as the command's synchronizer, so routing can still
@@ -113,7 +119,7 @@ async function submitCheck(
       method: "POST",
       headers,
       body: JSON.stringify({ commands, transactionFormat }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000),
+      signal: requestSignal(opts.timeoutMs ?? 60_000, opts.signal, signal),
     },
   );
   const text = await res.text();
@@ -195,7 +201,6 @@ export function disclosureDeclarationFetcher(
     );
   }
   const checkTemplateId = cadfCheckTemplateId(checkPackageId);
-  const submit = (c: CheckCommand) => submitCheck(opts, checkPackageId, newCommandId(), c);
 
   return {
     async fetchDeclaration(contractId, context) {
@@ -221,6 +226,8 @@ export function disclosureDeclarationFetcher(
             : null,
         synchronizerId: served.synchronizer_id ?? null,
       };
+      const submit = (c: CheckCommand) =>
+        submitCheck(opts, checkPackageId, newCommandId(), c, context.signal);
       const warnings: string[] = [];
       let outcome = await submit(command);
       if (outcome.kind === "refused" && command.synchronizerId !== null) {

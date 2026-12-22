@@ -1,4 +1,5 @@
 import type { JsonObject } from "@fairmint/cadf/consumer";
+import { createTestFeed } from "@fairmint/cadf/testing";
 import { describe, expect, it } from "vitest";
 import { BASE, example, fakePublisher, resign } from "../../test/consumer/publisher";
 import { buildSeries, pointProblems } from "../src/lib/series";
@@ -51,7 +52,7 @@ describe("ConsumerSession", () => {
       "/example-equity/log",
       "/example-equity/archive/2026-12-31",
     ]);
-    expect(session.state).toEqual({ cursor: "i8", etag: null });
+    expect(session.state).toEqual({ cursor: "i8", etag: null, compared: "2" });
     // The correction replaces the item it corrects.
     expect(session.effectiveIds().has(CORRECTION)).toBe(true);
     expect(session.effectiveIds().has(CORRECTION.replace(/:r2$/, ""))).toBe(false);
@@ -117,6 +118,19 @@ describe("ConsumerSession", () => {
       ),
     );
     expect(session.heads).toEqual([]);
+  });
+
+  it("says so too when only the dates at the end of a long read were not accepted", async () => {
+    // A long read is accepted 24 dates at a time: the first items stored are fine here.
+    const feed = await createTestFeed({ days: 25 });
+    const last = feed.items().at(-1);
+    if (!last) throw new Error("no items");
+    feed.tamper(last.item_id);
+    const session = new ConsumerSession(feed.baseUrl, null, feed.fetch);
+    const run = await session.run("first");
+    expect(run.steps.find((s) => s.id === "archive")?.summary).toBe(
+      "The log's head was not recorded; 1 of 25 dates failed",
+    );
   });
 
   it("fails the archive step and holds every item when the log cannot be read", async () => {
@@ -197,7 +211,7 @@ describe("ConsumerSession", () => {
     expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 
-  it("fails the verify step for a tampered item and does not count it effective", async () => {
+  it("fails the verify step for a tampered item, and uses the archive's genuine copy instead", async () => {
     const pub = fakePublisher();
     const first = pub.model.items[0];
     if (!first) throw new Error("no items");
@@ -206,14 +220,16 @@ describe("ConsumerSession", () => {
     const run = await session.run("first");
     expect(run.steps.find((s) => s.id === "verify")?.status).toBe("fail");
     expect(run.counts.failed).toBe(1);
-    expect(session.effectiveIds().has(String(first.item_id))).toBe(false);
-    // The failed value stays on the chart as not usable instead of vanishing.
+    expect(session.store.items().find((i) => i.item_id === first.item_id)?.value).toBe(first.value);
+    // The failed copy stays on the chart beside the genuine one instead of vanishing.
     const points = buildSeries(
       session.records,
       session.effectiveCopies(),
       session.methodologyDocs,
     ).flatMap((s) => s.points);
-    expect(points.find((p) => p.item.item_id === first.item_id)?.effective).toBe(false);
+    const point = points.find((p) => p.item.item_id === first.item_id);
+    expect(point?.copies.map((raw) => raw.value)).toEqual(["1", first.value]);
+    expect(point?.effective).toBe(true);
     expect(storeStatus(session)).toEqual({ tone: "fail", count: 1 });
   });
 

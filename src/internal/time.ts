@@ -85,3 +85,8 @@ export function toUtcTimestamp(value: string): string | null {
   if (!m || !instant) return null;
   return `${new Date(instant.seconds).toISOString().slice(0, 19)}${m[2] ?? ""}Z`;
 }
+
+/** RFC 3339 UTC, whole seconds (`2026-12-02T00:31:04Z`): the time cut, not rounded. */
+export function isoSeconds(date: Date): string {
+  return date.toISOString().replace(/\.[0-9]{3}Z$/, "Z");
+}

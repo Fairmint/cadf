@@ -17,6 +17,7 @@ const ENTRIES: Record<string, () => Promise<object>> = {
   "./testing": () => import("../src/testing/index.js"),
   "./validate": () => import("../src/validate/index.js"),
   "./canton": () => import("../src/canton/index.js"),
+  "./service": () => import("../src/service/index.js"),
 };
 
 describe("package entries", () => {

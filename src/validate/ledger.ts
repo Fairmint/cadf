@@ -33,6 +33,15 @@ import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
  */
 export const platformFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
 
+/** One request's signal: its deadline, and whichever of the caller's signals there are. */
+export function requestSignal(
+  timeoutMs: number,
+  ...signals: readonly (AbortSignal | undefined)[]
+): AbortSignal {
+  const given = signals.filter((x) => x !== undefined);
+  return AbortSignal.any([AbortSignal.timeout(timeoutMs), ...given]);
+}
+
 /** The `CadfDeclaration` create arguments, normalized. */
 export interface LedgerDeclaration {
   publisher: string;
@@ -123,6 +132,8 @@ export interface DeclarationContext {
    * fetcher needs it (the blob to disclose).
    */
   declaration?: DisclosureReference;
+  /** Aborts when the caller stops waiting; a fetcher that can cancel its request should. */
+  signal?: AbortSignal;
 }
 
 /** The members of a served declaration reference that disclose it. */
@@ -155,6 +166,8 @@ export interface DeclarationFetcher {
   listActiveDeclarations?(context: {
     publisher_party: string;
     feed_id: string;
+    /** As `DeclarationContext.signal`. */
+    signal?: AbortSignal;
   }): Promise<ListedDeclaration[]>;
 }
 

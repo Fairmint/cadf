@@ -7,6 +7,7 @@ import {
   type ListedDeclaration,
   parseDeclarationArgument,
   platformFetch,
+  requestSignal,
 } from "./ledger.js";
 import { ledgerErrorCode } from "./ledger-errors.js";
 import { trimTrailingSlashes } from "./text-scan.js";
@@ -18,8 +19,12 @@ export interface JsonApiDeclarationFetcherOptions {
   token?: () => Promise<string | null>;
   /** Parties to read as; `any` reads as every hosted party (needs `CanReadAsAnyParty`). Default: the publisher. */
   readAs?: readonly string[] | "any";
+  /** Default: `globalThis.fetch`. */
   fetchImpl?: typeof fetch;
+  /** Deadline of each request. Default 30 seconds. */
   timeoutMs?: number;
+  /** Cancels every request, as `DeclarationContext.signal` does for one call. */
+  signal?: AbortSignal;
 }
 
 type Filter = { cumulative: { identifierFilter: Record<string, unknown> }[] };
@@ -93,7 +98,11 @@ export function jsonApiDeclarationFetcher(
 ): DeclarationFetcher {
   const doFetch = opts.fetchImpl ?? platformFetch;
   const base = trimTrailingSlashes(opts.url);
-  const request = async (path: string, body?: unknown): Promise<Response> => {
+  const request = async (
+    path: string,
+    signal: AbortSignal | undefined,
+    body?: unknown,
+  ): Promise<Response> => {
     const headers: Record<string, string> = { "content-type": "application/json" };
     const token = opts.token ? await opts.token() : null;
     if (token) headers.authorization = `Bearer ${token}`;
@@ -101,7 +110,7 @@ export function jsonApiDeclarationFetcher(
       method: body === undefined ? "GET" : "POST",
       headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
+      signal: requestSignal(opts.timeoutMs ?? 30_000, opts.signal, signal),
     });
   };
   // Ledger responses carry numbers (offsets), so the plain parser is right here.
@@ -119,13 +128,14 @@ export function jsonApiDeclarationFetcher(
   const createdIn = async (
     offset: unknown,
     readAs: readonly string[] | "any",
+    signal: AbortSignal | undefined,
   ): Promise<{ created?: CreatedIn; warnings?: string[] }> => {
     const unread = (why: string) => ({
       warnings: [`its create's update id and record time were not compared: ${why}`],
     });
     if (typeof offset !== "number" && typeof offset !== "string")
       return unread("the create event has no offset");
-    const res = await request("/v2/updates/update-by-offset", {
+    const res = await request("/v2/updates/update-by-offset", signal, {
       offset: Number(offset),
       updateFormat: {
         includeTransactions: {
@@ -145,12 +155,15 @@ export function jsonApiDeclarationFetcher(
   return {
     readsArchived: true,
     async listActiveDeclarations(context) {
-      const end = await json(await request("/v2/state/ledger-end"), "the ledger end");
+      const end = await json(
+        await request("/v2/state/ledger-end", context.signal),
+        "the ledger end",
+      );
       const offset = isRecord(end) ? end.offset : undefined;
       if (typeof offset !== "number" && typeof offset !== "string")
         throw new LedgerError("the ledger end has no offset");
       const readAs = opts.readAs ?? [context.publisher_party];
-      const res = await request("/v2/state/active-contracts", {
+      const res = await request("/v2/state/active-contracts", context.signal, {
         eventFormat: eventFormatFor(readAs, DECLARATIONS),
         activeAtOffset: offset,
       });
@@ -159,7 +172,7 @@ export function jsonApiDeclarationFetcher(
 
     async fetchDeclaration(contractId, context) {
       const readAs = opts.readAs ?? [context.publisher_party];
-      const res = await request("/v2/events/events-by-contract-id", {
+      const res = await request("/v2/events/events-by-contract-id", context.signal, {
         contractId,
         eventFormat: eventFormatFor(readAs, WILDCARD),
       });
@@ -191,7 +204,7 @@ export function jsonApiDeclarationFetcher(
       if (!created)
         return archived ? { status: "archived", template_id: templateId } : { status: "not_found" };
       const declaration = parseDeclarationArgument(created.createArgument);
-      const update = await createdIn(created.offset, readAs);
+      const update = await createdIn(created.offset, readAs, context.signal);
       return {
         status: archived ? "archived" : "active",
         template_id: templateId,

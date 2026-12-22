@@ -131,7 +131,7 @@ describe("the flows example", () => {
       join(pkg, "index.js"),
       `export { flowPeriods, seriesOf, sumFlow } from ${JSON.stringify(real)};
 const items = ${JSON.stringify([ledger, later, shares])};
-export const followFeed = () => ({ sync: async () => ({ complete: true }), items: () => items });
+export const followFeed = () => ({ sync: async () => ({ complete: true, ok: true }), items: () => items });
 `,
     );
     await writeFile(join(dir, "flows.mjs"), flows(BASE, FEED_ID));

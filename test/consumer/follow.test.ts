@@ -18,6 +18,7 @@ import {
   syncFeed,
 } from "../../src/consumer/index.js";
 import type { ArchiveSnapshot } from "../../src/core/types.js";
+import { createTestFeed } from "../../src/testing/index.js";
 import { snapshotCorrectionErrors } from "../../src/validate/checks.js";
 import { BASE, copy, exampleItems, fakePublisher } from "./publisher.js";
 
@@ -161,24 +162,21 @@ describe("syncFeed results", () => {
   });
 
   it("newlyEffective holds upgraded copies and corrections, and noLongerEffective what they retire", async () => {
-    const items = exampleItems();
-    const correction = items.find((i) => i.item_id === `${CORRECTED}:r2`);
-    const originals = items.filter((i) => i !== correction);
-    if (!correction) throw new Error("no correction");
-    const store = new ItemStore();
-    const { publisher, discovery, feed } = await setup(originals);
-    const first = await syncFeed({ discovery, feed, store, state: null, fetch: publisher.fetch });
-    expect(first.newlyEffective.map((i) => i.item_id)).toContain(CORRECTED);
-    publisher.model.items = [...originals, correction];
-    const second = await syncFeed({
-      discovery,
-      feed,
-      store,
-      state: first.state,
-      fetch: publisher.fetch,
-    });
-    expect(second.newlyEffective.map((i) => i.item_id)).toEqual([`${CORRECTED}:r2`]);
-    expect(second.noLongerEffective).toEqual([CORRECTED]);
+    const feed = await createTestFeed({ days: 1 });
+    const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
+    const first = await followed.sync();
+    const original = feed.items().find((i) => i.metric === "example.com/companies_onboarded_count");
+    if (!original) throw new Error("no item to correct");
+    expect(first.newlyEffective.map((i) => i.item_id)).toContain(original.item_id);
+    const [correction] = await feed.correct(
+      "2026-12-31",
+      "example.com/companies_onboarded_count",
+      "41",
+    );
+    const second = await followed.sync();
+    expect(second.newlyEffective.map((i) => i.item_id)).toContain(correction?.item_id);
+    expect(second.noLongerEffective).toContain(original.item_id);
+    expect(second.recovered).toEqual([]);
   });
 
   it("checks a held pending copy the poll serves again once, and lists it as upgraded", async () => {

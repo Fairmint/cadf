@@ -21,10 +21,12 @@ import {
   type VerifyContext,
   verifyArchive,
   verifyItem,
+  verifyLog,
 } from "../../src/consumer/index.js";
 import type { JsonValue } from "../../src/core/canonical-json.js";
 import { itemLeafHash } from "../../src/core/item.js";
 import type { CadfItem } from "../../src/core/types.js";
+import { bundledProfiles } from "../../src/validate/index.js";
 import {
   BASE,
   copy,
@@ -331,6 +333,41 @@ describe("verifyItem", () => {
     expect((await verifyItem(raw, context)).checks.methodology.status).toBe("fail");
     publisher.model.raw.delete("/methodology/example-equity-0.1");
     expect((await verifyItem(raw, context)).ok).toBe(true);
+  });
+
+  it("checks the methodology document once for all its items, and again for another feed or other profiles", async () => {
+    const { context } = await setup();
+    const raw = item(exampleItems(), 0);
+    const read = await context.methodologies.get(evidence(raw).methodology as string);
+    if (!read.ok) throw new Error(read.problem);
+    // An entry of no item: only the check of the whole document reads its rule.
+    let checks = 0;
+    const [entry] = read.methodology.metrics;
+    if (!entry) throw new Error("no metrics");
+    const { rule } = entry;
+    const other = {
+      ...entry,
+      key: "example.com/other_count",
+      get rule() {
+        checks++;
+        return rule;
+      },
+    };
+    (read.methodology.metrics as unknown[]).push(other);
+    expect((await verifyItem(raw, context)).ok).toBe(true);
+    const once = checks;
+    expect(once).toBeGreaterThan(0);
+    for (const x of exampleItems()) expect((await verifyItem(x, context)).ok).toBe(true);
+    expect(checks).toBe(once);
+    const feed = { ...context.feed, feed_id: "other-feed" };
+    const v = await verifyItem(raw, { ...context, feed });
+    expect(v.checks.methodology.problems.join()).toMatch(
+      /feed_id example-equity is not other-feed/,
+    );
+    expect(checks).toBe(2 * once);
+    const profiles = [...bundledProfiles().values()];
+    for (const x of exampleItems()) await verifyItem(x, { ...context, feed, profiles });
+    expect(checks).toBe(3 * once);
   });
 
   it("fails the schema for a __proto__ member, an unknown member and a JSON number", async () => {
@@ -768,14 +805,35 @@ describe("ItemStore limits on unverified copies", () => {
     ]);
   });
 
-  it("holds at most 1000 unverified copies across ids, rejected ones dropped first", () => {
+  it("holds at most 1000 rejected or unsigned copies across ids, rejected ones dropped first", () => {
     const store = new ItemStore();
     store.add(variant("signed", 0), { status: "pending", signed: true });
     for (let n = 0; n < 1100; n++)
       store.add(variant(`forged-${n}`, n), { status: n % 2 === 0 ? "rejected" : "pending" });
-    expect(store.pending().length + store.rejected().length).toBe(1000);
+    expect(store.pending().length + store.rejected().length).toBe(1001);
+    expect(store.rejected()).toHaveLength(450);
     expect(store.copiesOf("signed")).toHaveLength(1);
-    expect(store.size).toBe(1000);
+    expect(store.size).toBe(1001);
+  });
+
+  it("never drops a signed pending copy for the total, however many there are", () => {
+    const store = new ItemStore();
+    for (let n = 0; n < 2500; n++)
+      store.add(variant(`signed-${n}`, n), { status: "pending", signed: true });
+    for (let n = 0; n < 1200; n++) store.add(variant(`forged-${n}`, n), { status: "rejected" });
+    expect(store.pending()).toHaveLength(2500);
+    expect(store.rejected()).toHaveLength(1000);
+    // A restored store counts the same copies.
+    const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
+    for (let n = 0; n < 10; n++) restored.add(variant(`more-${n}`, n), { status: "rejected" });
+    restored.add(item(exampleItems(), 0), { status: "pending" });
+    expect(restored.pending()).toHaveLength(2501);
+    expect(restored.rejected()).toHaveLength(999);
+    // A copy that verifies stops counting, so one more fits.
+    restored.add(item(exampleItems(), 0), { status: "verified" });
+    expect(restored.rejected()).toHaveLength(999);
+    restored.add(variant("last", 1), { status: "rejected" });
+    expect(restored.rejected()).toHaveLength(1000);
   });
 });
 
@@ -822,6 +880,30 @@ describe("ItemStore page supersessions", () => {
       { item_id: correction.replaces as string, replaced_by: correction.item_id as string },
     ]);
     expect(store.unconfirmedSupersessions()).toEqual([]);
+  });
+
+  it("keeps the newest 1000 that no correction confirms, and every confirmed one", () => {
+    const store = new ItemStore();
+    for (const i of exampleItems()) store.add(i, { status: "verified" });
+    const correction = exampleItems().find((i) => typeof i.replaces === "string");
+    const confirmed = {
+      item_id: correction?.replaces as string,
+      replaced_by: correction?.item_id as string,
+    };
+    // Any number of replacements of one real id too.
+    const batch = (n: number) =>
+      Array.from({ length: 700 }, (_, i) => ({
+        item_id: confirmed.item_id,
+        replaced_by: `made-up:${n}:${i}`,
+      }));
+    store.addSupersessions([confirmed]);
+    for (let n = 0; n < 4; n++) store.addSupersessions(batch(n));
+    const newest = [...batch(2), ...batch(3)].slice(-1000);
+    expect(store.unconfirmedSupersessions()).toEqual(newest);
+    expect(store.toJSON().supersessions).toEqual([confirmed, ...newest]);
+    // A state saved with more than that is cut when it is loaded.
+    const grown = { ...store.toJSON(), supersessions: [0, 1, 2, 3].flatMap(batch) };
+    expect(ItemStore.fromJSON(grown).unconfirmedSupersessions()).toEqual(newest);
   });
 });
 
@@ -877,6 +959,21 @@ describe("verifyArchive checks the document and every archived item", () => {
     expect(a.snapshots[0]?.snapshotProblems).toContainEqual(
       expect.stringMatching(/ has feed_id example-equity, not other-feed$/),
     );
+  });
+
+  it("names every entry of the date the archive lacks, also when a log lists very many", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const { log } = await verifyLog(feed, { discovery, fetch: publisher.fetch });
+    const [entry] = log?.entries ?? [];
+    if (!log || !entry) throw new Error("no log entry");
+    const madeUp = Array.from({ length: 200_000 }, (_, i) => ({ ...entry, contract_id: `x${i}` }));
+    const a = await verifyArchive(feed, "2026-12-31", {
+      discovery,
+      fetch: publisher.fetch,
+      log: Object.create(log, { entries: { value: [...log.entries, ...madeUp] } }),
+    });
+    expect(a.ok).toBe(false);
+    expect(a.problems).toHaveLength(madeUp.length);
   });
 
   it("an archived item whose methodology does not resolve fails its snapshot", async () => {

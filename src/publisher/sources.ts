@@ -7,9 +7,11 @@ import { type CadfJson, canonicalize } from "../core/canonical-json.js";
 import { DATE_RE } from "../core/types.js";
 import { addDays, dateOfCutoff, daysBetween } from "../rules/dates.js";
 import { decAdd, isDecimal, normalizeDecimal } from "../rules/decimal.js";
+import { seriesKey } from "../rules/engine.js";
 import { cutoffIso, hashInput, periodLabel } from "./source-helpers.js";
 import type {
   ComputeRequest,
+  ComputeRequestSeries,
   Contribution,
   MetricSource,
   MetricValue,
@@ -59,17 +61,37 @@ export const datedListSource: MetricSource = {
   },
 };
 
+/**
+ * What a lookup is told about the series besides its metric key: the
+ * dimensions (`{}` for none), the asset, and the request's `signal` when it
+ * has one. The key is bare, so a lookup for a metric split by a dimension
+ * must read `dimensions`.
+ */
+export interface LookupSeries extends ComputeRequestSeries {
+  readonly dimensions: Readonly<Record<string, string>>;
+}
+
+function lookupSeries(request: ComputeRequest): LookupSeries {
+  const { dimensions = {}, asset, signal } = request;
+  return { dimensions, ...(asset ? { asset } : {}), ...(signal ? { signal } : {}) };
+}
+
 /** A fixture value: a decimal string, or a value with per-contributor parts. */
 export type FixtureValue = string | { value: string; contributions?: Contribution[] };
 
 /**
- * A point source backed by a function of (metric key, value date, params),
- * for tests, replays of stored history and simulations. Returning
+ * A point source backed by a function of (metric key, value date, params,
+ * series), for tests, replays of stored history and simulations. Returning
  * `undefined` throws, so a missing fixture never publishes a guess. For a
  * flow, use `dailySumSource`.
  */
 export function fixtureSource(
-  lookup: (metricKey: string, date: string, params: SourceParams) => FixtureValue | undefined,
+  lookup: (
+    metricKey: string,
+    date: string,
+    params: SourceParams,
+    series: LookupSeries,
+  ) => FixtureValue | undefined,
 ): MetricSource {
   return {
     kinds: ["point"],
@@ -77,8 +99,10 @@ export function fixtureSource(
       if (request.kind !== "point") throw wrongKind("fixture", request);
       const { metric_key: metricKey, cutoff } = request;
       const date = dateOfCutoff(cutoff);
-      const found = lookup(metricKey, date, request.params);
-      if (found === undefined) throw new Error(`no fixture for ${metricKey} on ${date}`);
+      const series = lookupSeries(request);
+      const found = lookup(metricKey, date, request.params, series);
+      const name = seriesKey({ key: metricKey, dimensions: series.dimensions });
+      if (found === undefined) throw new Error(`no fixture for ${name} on ${date}`);
       const v = typeof found === "string" ? { value: found } : found;
       return {
         metric_key: metricKey,
@@ -86,7 +110,7 @@ export function fixtureSource(
         value: v.value,
         ...(v.contributions ? { contributions: v.contributions } : {}),
         input_hashes: [
-          { input: `fixture:${metricKey}@${date}`, sha256: sha256Hex(utf8(canonicalize(v))) },
+          { input: `fixture:${name}@${date}`, sha256: sha256Hex(utf8(canonicalize(v))) },
         ],
       };
     },
@@ -104,13 +128,15 @@ export type DayAmount = FixtureValue;
  * by construction. `lookupDay` may be async and may throw
  * `SourceNotReadyError`; returning `undefined` throws, so a missing day never
  * publishes a guess. Its input hash covers every day's amount, labelled
- * `<metric>@<start>/<end>`.
+ * `<series>@<start>/<end>`. It stops between days once the request's `signal`
+ * is aborted.
  */
 export function dailySumSource(
   lookupDay: (
     metricKey: string,
     date: string,
     params: SourceParams,
+    series: LookupSeries,
   ) => DayAmount | undefined | Promise<DayAmount | undefined>,
 ): MetricSource {
   return {
@@ -119,6 +145,8 @@ export function dailySumSource(
       if (request.kind !== "flow") throw wrongKind("daily sum", request);
       const { metric_key: metricKey, period } = request;
       const label = periodLabel(period);
+      const series = lookupSeries(request);
+      const name = seriesKey({ key: metricKey, dimensions: series.dimensions });
       const first = period.start.toISOString().slice(0, 10);
       const days = daysBetween(first, dateOfCutoff(period.end));
       let total = "0";
@@ -127,15 +155,16 @@ export function dailySumSource(
       const read: { date: string; amount: DayAmount }[] = [];
       for (let i = 0; i <= days; i++) {
         const date = addDays(first, i);
-        const found = await lookupDay(metricKey, date, request.params);
-        if (found === undefined) throw new Error(`no amount for ${metricKey} on ${date}`);
+        series.signal?.throwIfAborted();
+        const found = await lookupDay(metricKey, date, request.params, series);
+        if (found === undefined) throw new Error(`no amount for ${name} on ${date}`);
         const amount = typeof found === "string" ? { value: found } : found;
         if (!isDecimal(amount.value)) {
-          throw new Error(`the amount for ${metricKey} on ${date} is not a decimal`);
+          throw new Error(`the amount for ${name} on ${date} is not a decimal`);
         }
         if (withParts === null) withParts = amount.contributions !== undefined;
         if (withParts !== (amount.contributions !== undefined)) {
-          throw new Error(`${metricKey}: some days have contributions and some do not`);
+          throw new Error(`${name}: some days have contributions and some do not`);
         }
         total = decAdd(total, amount.value);
         for (const c of amount.contributions ?? []) {
@@ -154,9 +183,7 @@ export function dailySumSource(
         period_start: cutoffIso(period.start),
         value: normalizeDecimal(total),
         ...(withParts ? { contributions: [...parts.values()] } : {}),
-        input_hashes: [
-          { input: `${metricKey}@${label}`, sha256: sha256Hex(utf8(canonicalize(read))) },
-        ],
+        input_hashes: [{ input: `${name}@${label}`, sha256: sha256Hex(utf8(canonicalize(read))) }],
       };
     },
   };

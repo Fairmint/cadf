@@ -11,6 +11,321 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.15.0
+
+This release makes the package safer to run and easier to start with. No document changes: `spec_version`
+stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers of 0.14 work with it.
+**Read "Migrating" before you upgrade a `cadf serve`.**
+
+### Migrating
+
+**Whoever runs `cadf serve`**
+
+- **The store moves.** The first write of this version moves `<state>/store.json` into
+  `<state>/store/`. The old file stays and is not updated: do not go back to 0.14 with it, because
+  it would miss what was published since. Back up the state directory before you upgrade.
+- **A start can now be refused.** Run `cadf check` first, with your profile. A feed whose signing
+  key was changed before must list the old key in `CADF_RETIRED_KEYS`; the error prints the entry.
+  0.14 kept no public keys, so the entry has a placeholder at first. Start once with the old seed:
+  that saves the old public key, also when the start is refused. Then start with the new seed again,
+  and the error prints the complete entry.
+- **Sources time out after 5 minutes** in `cadf serve`. Set `CADF_SOURCE_TIMEOUT_SECONDS` for slower
+  ones (0 for no limit). `runJob` keeps its default: no limit.
+- **One process per state directory**, also during a deploy: stop the old instance, then start the
+  new one.
+- Objects a `MemoryFeedReader` or `servedLog` returns are shared between requests: do not write to
+  them.
+
+**Whoever runs the publisher library**
+
+- Nothing to change for a feed that runs today. Every new interface member is optional, and saved
+  steps from earlier versions load and resume.
+- A new day costs one more `ArchiveWriter.put` (the methodology, idempotent), two more
+  `LedgerClient.activeDeclarations`, and a few more store reads. A `put` that refuses different
+  bytes should throw `ArchiveConflictError`, an error of that name, or be readable through the
+  optional `ArchiveWriter.get`.
+- A store that compares or validates saved steps must accept the `log` step's optional `mode` and
+  `signing_key_id`. `storeContract` checks this.
+- An empty or old store is refused while its feed has an active declaration with a log. To start a
+  new log on purpose, archive that declaration first (docs/operating.md, "Restoring the store").
+- `AlertSink.failed` receives a `SnapshotWarning` when the sink has no `warning` method.
+- The input label of `fixtureSource` and `dailySumSource` holds the series key when the metric has
+  dimensions; without dimensions it is unchanged. Labels appear only in the stored inputs.
+- Some error messages changed. Match `code`, not the text.
+
+**Readers and validators**
+
+- Saved states, stores and head files load as they are. The first sync that receives items after the
+  upgrade compares the whole log with the store, so it may read archives again for items an earlier
+  version dropped, and list them in `unserved`.
+- Requests are tried up to three times by default; pass `retries: 0` if your `fetch` or `HttpClient`
+  already retries. A custom `HttpClient` is not retried by the package.
+- `SyncResult`, `SnapshotVerification` and `FollowedFeed` have new required members: add them to
+  values you build by hand in tests.
+- `SyncEvent` has a new type, `recovered`; `log` and `archive` events can come more than once for
+  one sync, and `request`/`response` once per try.
+- With a route A `ledger`, an idle sync now makes one ledger read; pass `checkIdleHead: false` for
+  none.
+- Code that compares the last line of `formatReport` with `RESULT: PASS` exactly must accept the
+  text after it. `ok` and the exit code are unchanged.
+- `validateFeed` with `since: "start"` can fail a feed that passed before, when its pages leave out
+  snapshots its log lists. A correction that changes a series' unit fails too, with any `since`.
+- `cadf --help` lists the commands. The options of `validate` are in `cadf validate --help`.
+- Code that reads the first line of the text report of `cadf validate` finds the versions there;
+  `cadf validate <target>` is the second line. `--json` is unchanged.
+
+### Consumer and validator
+
+Fixed:
+
+- `ItemStore`: signed pending items no longer count towards the store-wide limit of 1,000 unverified
+  copies, so a long first read that was held back does not lose items. Only rejected and unsigned
+  copies are limited in all.
+- `syncFeed`, `followFeed`, `verifyLog` and `validateFeed`: a snapshot published while they run is
+  no failure. The log, and archives read before it, are read again, a few times. Each log read must
+  extend all those read before it, so a host cannot swap in another history half way.
+- A bad `onEvent` handler during a request is not reported as a network failure, and is not retried.
+- `validateFeed`: a feed that has published nothing passes when its log answers 404; with an item
+  served or a recorded head it still fails.
+- Duplicate checks on arrays (`uniqueItems`, archived items, page order) take linear time.
+- A snapshot with very many padding leaves (130,000, for example) no longer makes `validateFeed`,
+  `verifyArchive` and `syncFeed` throw a `RangeError`, nor does a page with very many entries or a log
+  with very many entries of one date.
+- A page with very many `supersessions` no longer blocks a sync for seconds. Nothing signs them, so
+  `ItemStore` keeps the newest 1,000 that no verified correction confirms, where it kept every one.
+- `validateFeed` and `flowSeriesProblems` fail a correction that gives its series another unit or kind
+  than the item it replaces (S9). VERIFY S9 now states this, and `vectors/flows.json` has a case.
+- A methodology document is checked once for all the items that cite it, not once per item.
+
+Added:
+
+- `SyncResult.ok`, `blocked`, `pending`, `rejected`, `conflicted`, `stale`, `recovered` and
+  `unserved`; `FollowedFeed.problems()`; `ItemStore.verified()`.
+- Items the feed's pages leave out are found through the log, taken from the archive and listed in
+  `recovered` and `unserved`. What the archive cannot give yet is held pending or named in `blocked`,
+  and tried again on every sync (`PollState.unresolved`). `validateFeed` with `since: "start"` fails
+  such a feed. An item the host altered in the pages, or in the pages and in the archive, or one that
+  fails under the keys discovery lists later, is read again in the same way, also when its methodology
+  is down by then or the host shows an older log beside those keys; one the publisher itself signed
+  with a mistake is `rejected`, and holds back nothing.
+- A sync that receives nothing sets `stale` when the recorded log lists a snapshot the pages have not
+  served. It also looks up the recorded head when `ledger` reads archived declarations, and sets
+  `stale` when the feed moved on (`checkIdleHead`; off by default for the disclosure check).
+- `expect: { partyId, network }` on `followFeed` and `validateFeed`. `followFeed` keeps the
+  publisher of its first sync in the state (`FollowState.publisher`) and refuses another.
+- Retries: `retries`, `maxRetryDelayMs`, `ConsumerError.retryAfterMs` and `cause`; `maxBodyBytes`,
+  `maxLogPages`, `concurrency`. `fetchHttpClient` takes `fetch`, `signal`, `retries`,
+  `maxRetryDelayMs`, `maxBodyBytes` and `redirect`.
+- `validateFeed` takes `signal` (it throws, and records nothing), `fetch` and `maxLogPages`; the
+  JSON API and disclosure fetchers take `signal`, and `DeclarationContext` carries it.
+- `ValidationReport.coverage`, `reachable`, `version` and `spec_version`. The result line says what
+  was checked: `RESULT: PASS (1 of 60 snapshots checked; use --since start for all)`.
+- `advanceRecordedHead`.
+- Clearer errors: the cause of a failed request, a web page answered instead of JSON, a base URL
+  with no scheme, and the feeds discovery lists when the one asked for is not there.
+
+Changed:
+
+- Archives are read 6 at a time, and a long read is accepted 24 dates at a time: a failure holds
+  back its batch and the later ones, not the dates before.
+- `SyncResult.heads` and `ValidationReport.heads` keep one head per feed, the newest verified one,
+  and the consistency route is asked once per run.
+
+### Command line
+
+Fixed:
+
+- `cadf` runs through a link of any name to `dist/cli.js`, and no longer runs when another program
+  named `cli.js` imports it.
+- A closed pipe (`cadf validate ... | head`) ends the command quietly with exit code 141, and a full
+  disk with a message, not with a stack trace.
+- `cadf validate --state` follows a link and writes the file it names. It put a file in place of the
+  link, so heads meant for another volume were not kept there.
+- `jsonlFileSink` refuses a file that holds one line of something else without a line break. It
+  took the line for the torn end of a row and emptied the file.
+
+Added:
+
+- `cadf export <base-url>`: a feed's verified items as JSONL, CSV or a table, on stdout or in a file
+  (`--out`), with `--state`, `--latest`, `--retired`, `--party`, `--network`, `--cns`, `--ledger`
+  and limits. Only effective items are written; a run that was stopped can repeat rows on stdout and
+  never skips one. Exit codes: 0 all verified, 1 items held back or refused, 2 usage or an
+  unwritable file, 3 the feed could not be read, 141 a closed pipe. See docs/cli.md.
+- `cadf validate`: `--party`, `--network`, `--timeout`, `--max-log-pages` and `--min-items`. The
+  text report starts with the versions of `cadf` and of the specification.
+- `cadf --version` (`-V`), `cadf help [command]` and `cadf <command> --help`, which explains every
+  option, the exit codes and the environment variables.
+- docs/cli.md, the reference of every command. docs/data-platform-mapping.md starts from `cadf
+  export`, has the `cadf_item` table definition, views in standard SQL (`cadf_effective`,
+  `cadf_metric_value`, `cadf_flow_period`, `cadf_latest`), and the way in from pandas and DuckDB.
+
+Changed:
+
+- A mistake on the command line prints one message and where the help is, not the whole usage text.
+- A base URL without `http://` or `https://` is a usage error (exit 2, with a suggestion) in `cadf
+  validate`; it was a failed check (exit 1).
+- An option with an empty value (`--feed ""`, an unset variable) is a usage error.
+- `cadf validate --state` refuses the state file of `cadf export`, which it would have overwritten.
+- `csvFileSink` and `jsonlFileSink` wait until the rows, those an earlier process left and the
+  name of the file are on the disk, and refuse a path that is not a regular file.
+
+### Publisher library
+
+Fixed:
+
+- A correction request without an id never gets one that the host gave another request.
+- `cadf validate` ends at its deadline and at an abort also when a `fetch` of your own ignores the signal.
+- A correction that was published when the job stopped before `CorrectionQueue.complete` is reported
+  done by the next run, also when a freeze or a new methodology file came in between. It was
+  recorded as failed.
+- An observer change whose reply was lost is recorded by the next run also when the observers were
+  set back or changed again in between. Setting them back stopped the feed for good
+  (`ledger_head_inactive`).
+- `runCorrection` throws `LogEntryHeldError` while a later day is decided and not in the log yet. That
+  day may repeat the value from before the correction, and readers refused a flow recorded in the
+  wrong order. `runJob` always finished the day first.
+- A flow is corrected only once the clock reads later than the `released_at` of the item it
+  replaces. A correction released no later (a clock that ran ahead before, or behind now) made
+  readers refuse the feed from there on. `runCorrection` throws `CorrectionTooEarlyError`
+  (`correction_too_early`) with no revision opened; the job keeps the request and tries it again,
+  and the days and other requests go on (so `CorrectionQueue.running` can return several).
+- A correction anchored but not published is finished before any later day, also when its request is
+  lost, and is never reported to the queue as failed. Readers listed it as left out by the host. If
+  it cannot be finished, the days wait, unless a later one is published already.
+- Each signature is checked with the signer's own public key before it is saved or archived
+  (`SignatureInvalidError`, `signature_invalid`). A faulty signer broke the feed for good. A signer
+  whose `publicKey()` fails is not checked.
+- A flow's item is no longer corrected once a new methodology made its metric a point: readers
+  refuse a correction with another period.
+- A day is finished also when the base URL changed after its archive object was written and before
+  the step was saved. The archive's `methodology_url` is the one the signed items name; a rebuilt
+  object with the new URL was refused on every run (`archive_conflict`).
+- `parseSigningKeys` refuses a `valid_from` or `valid_until` that no calendar has
+  (`2026-11-31T00:00:00Z`). Readers refuse every item under such a key.
+
+Added:
+
+- `CADF_ERROR_CODES` and `CadfErrorCode`: every error the publisher, the runtime and the Canton
+  ledger client make carries a stable `code` that holds no value. `errorContext(error)` also gives
+  the `step`, `source` and `series` where a run failed; an error a source throws keeps its class and
+  message. docs/operating.md, "Error codes", says what to do about each. A ledger outage is
+  `ledger_unavailable`.
+- `logAlertSink` logs a failure's code, step, source and series beside its class name.
+  `logAlertSink(log, { errorDetail: true })` also logs messages, causes and waiting reasons
+  (restricted output). `errorLogFields(error, options)` is the same for your own sink.
+  `AlertSink.warning` (optional) receives a published snapshot's problems, and `AlertSink.waiting`
+  gets the error as a third argument.
+- `PublisherConfig.sourceTimeoutMs` (off by default) fails a day whose source does not answer.
+  `ComputeRequest.signal` tells the source to stop.
+- `JobDeps.signal` and `PublisherContext.signal` stop a run between days and before each step, never
+  during a ledger write (`JobResult.stopped`).
+- `ComputeRequest.dimensions` and `.asset`: which series a source is asked for. `fixtureSource` and
+  `dailySumSource` pass them to the lookup as an additional last argument.
+- `effectiveMethodologyAt(store, base, { includeCurrent: true })`: a freeze made after a day's
+  cutoff can unblock that day. `methodologyWithHash(store, base, earlier)` also resolves earlier
+  methodology files.
+- `assertMethodologyName`, `archiveMethodologyKey`, and `checkMethodologyProfiles`, which checks a
+  methodology against its profiles' rules and returns `{ errors, warnings }`.
+- `MemoryCorrectionQueue`, a `CorrectionQueue` in memory. `MemoryFreezeStore` takes the records of
+  an earlier one.
+- `storeContract` and `archiveContract` in `@fairmint/cadf/testing`: the cases a `Store` and an
+  `ArchiveWriter` must pass, for any test runner.
+- `LedgerClient.now` and `DeclarationLedgerApi.now` (optional): the ledger's time, for the clock
+  check below.
+
+Changed:
+
+- The methodology is archived just before the first decision under it is saved. A file edited in
+  place under its old name is refused (`methodology_name_reused`) before anything is decided, and
+  `methodologyText` serves the published text of such a name.
+- The `log` step saves the publication mode and the signing key id, and a resumed run uses them. A
+  resume with another signing key is refused with the id of the key to restore.
+- A run is refused (`store_behind_ledger`) when the feed's active declaration commits to more log
+  entries than the store holds: a restored old copy, or an empty store.
+- When the ledger client reports its time, a local clock more than 2 seconds ahead stops a day
+  before its sources are asked, and again before it is decided (`clock_skew`). A `released_at` after the record time is alerted
+  (`released_after_record`).
+- `published_at` never goes before the newest published snapshot's; a move of more than a minute is
+  alerted (`published_at_moved`).
+- A source's malformed answer is refused in words that name the source and the series.
+- A correction already decided finishes under the methodology it was decided with, as a day does.
+
+### Publisher service
+
+Fixed:
+
+- `cadf serve` answers 405 to `TRACE` and other methods and 400 to `*`, where it logged a failure
+  and answered 500; `/healthz` takes a query; a `HEAD` answer has no body framing of its own.
+- An empty archive file is an interrupted write, not a conflict, and a conflict names the file.
+- `cadf serve` refuses a `CADF_FEED_START` that no calendar has (`2027-02-30`); every run failed.
+- A log line that cannot be written (a full disk) no longer ends `cadf serve`. It says so on stderr
+  and logs again when it can.
+
+Added:
+
+- `@fairmint/cadf/service`: `startService`, `serviceConfigFromEnv`, `FileStore`, `FileArchive`,
+  `FileFreezeStore`, `FileCorrectionQueue`, `StoreChangedError`, `SERVICE_ENV`,
+  `DEFAULT_SOURCE_TIMEOUT_SECONDS` and their types. `startService` takes a `signer`, `storage` (a
+  store with its reader), `archive`, `ledger`, `sources`, `alerts`, `corrections`, `freezes`,
+  `configuredKeys` and a `clock` of the host's.
+- `jsonApiLedger` and `JsonApiLedgerError` in `@fairmint/cadf/canton`. It tells the ledger's time
+  from the `Date` header, so a local clock that runs ahead stops a day before it is decided.
+- `cadf check`: checks a methodology against its profile, its sources (`--sources`) and the version
+  it replaces (`--previous`) before anything is published.
+- `cadf correct`, `cadf freeze`, `cadf unfreeze` and `cadf requests` for a running `cadf serve`.
+  They leave a request in the state directory, which the service takes up at its next sweep.
+- `GET /status`: when the last run was and how it ended, the newest published date, the days behind.
+- `CADF_PROFILES`, `CADF_RETIRED_KEYS`, `CADF_SOURCE_TIMEOUT_SECONDS`, `CADF_LOG_ERROR_DETAIL`.
+- The sources module may export an async factory, and `close`, which is also called when the start
+  fails.
+- `SnapshotLister.version()` (optional) and `MemoryStore.version()`: a reader over a lister that has
+  it reads the snapshots once per write.
+- `examples/kms-signer.ts` (tested with a stand-in client, not against a live KMS) and
+  `examples/monthly.ts`.
+- The Docker image checks `/healthz` and has `cadf` on its path.
+
+Changed:
+
+- The feed server reads the store once per write and keeps the log's subtree hashes: a first sync of
+  180 days went from 17.5 s to 2.4 s, and of 365 days from 70 s to 6 s; requests no longer slow down
+  with every day kept.
+- `FileStore` keeps one file per snapshot and a small index, synced to the disk, in place of one
+  `store.json` rewritten at every step. It refuses a write when another process changed the files.
+- `cadf serve` checks more at its start and refuses to serve: a methodology that breaks its profile,
+  a name already published with other content, a signing key that published items, or signed ones
+  not published yet, still need, and a listed key that is not the one that signed them, is listed
+  twice, has a time no calendar has, or contradicts the signer (also with a `valid_from` still to
+  come), and a key no reader accepts, listed or the signer's own.
+- A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
+  finishes under it: the service keeps every text it was started with.
+- On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources
+  module's `close`.
+- The example publishes a commodity under a profile of its own, not widgets under `equity/0.1`.
+
+### Demo site and docs
+
+Fixed:
+
+- The demo says "No items yet" for a feed that has published nothing, in place of a green "0 items
+  verified".
+- On a small screen every option of the demo's Code tab can be reached; the metric cards show
+  keyboard focus.
+- A change of the packaged example service alone (`examples/publisher-service/`) is released at once;
+  it waited for the next release.
+
+Added:
+
+- The demo site opens on a built-in "Sample feed (synthetic)", published and signed in the browser
+  by `createTestFeed`. The live DevNet example (`?feed=example`) and any URL are one click away; the
+  page never switches between them on its own.
+- On the sample feed, "Tamper with an item" shows a failed check that leaves the value as it was,
+  and "Publish a correction" shows a corrected value that leads back to the item it replaced.
+- A notice says when a sync holds values back, and why, or when a feed's pages left items out.
+- A shorter README whose first example runs, and three new pages: `docs/library.md` (publishing from your own code),
+  `docs/compatibility.md` (which versions work together) and `docs/cli.md`.
+- `docs/concepts.md`: what CADF is for, how one number travels, what verification proves and does
+  not prove, and a glossary.
+
 ## 0.14.1
 
 - `CantonDeclarationLedger.advanceDeclaration` accepts only a canonical history size (`"2"`, not

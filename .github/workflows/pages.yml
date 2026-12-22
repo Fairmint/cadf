@@ -1,5 +1,5 @@
-# The public demo site (demo/): what a CADF consumer does, run live in the browser against a public
-# feed. Built from this repository's source (vite aliases @fairmint/cadf to src), so it needs no npm
+# The public demo site (demo/): what a CADF consumer does, run live in the browser on a synthetic
+# feed it publishes itself, or against any public one. Built from this repository's source (vite aliases @fairmint/cadf to src), so it needs no npm
 # login, and deployed to GitHub Pages on every push to main once its typecheck and tests pass: the
 # tests run the copy-paste code the site shows.
 #

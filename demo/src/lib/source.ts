@@ -3,26 +3,29 @@
  * id it follows) and nothing else: every other URL comes from the discovery
  * document under that base URL.
  */
+import { SAMPLE_BASE_URL } from "./sample";
 
-export type SourceKind = "example" | "custom";
+export type SourceKind = "sample" | "example" | "custom";
 
 /**
- * The live feed the page opens on, so a first visit shows real values. It is
- * one publisher among any: "Custom URL" reads any other.
+ * A live feed, one click away. It is one publisher among any: "Any URL" reads
+ * any other. Its publisher may restart it, so it can be empty: the page then
+ * says so, and never shows the sample in its place.
  */
 export const EXAMPLE_FEED = {
-  label: "Example feed: Fairmint (Canton DevNet)",
   baseUrl: "https://apiv2.dev.fairmint.co/cadf",
 } as const;
 
-/** The source the page reads: the example feed, or any publisher's base URL. */
+/** The source the page reads: the sample, the live example, or any publisher's base URL. */
 export interface Source {
   readonly kind: SourceKind;
   /** Empty for a custom source with no valid URL. */
   readonly baseUrl: string;
 }
 
-export const DEFAULT_SOURCE: Source = { kind: "example", baseUrl: EXAMPLE_FEED.baseUrl };
+/** What a first visit opens on: the sample feed, which needs no server and always has values. */
+export const SAMPLE_SOURCE: Source = { kind: "sample", baseUrl: SAMPLE_BASE_URL };
+export const EXAMPLE_SOURCE: Source = { kind: "example", baseUrl: EXAMPLE_FEED.baseUrl };
 
 /** Trims and drops trailing slashes. */
 export function normalizeBaseUrl(value: string): string {
@@ -51,17 +54,23 @@ export function baseUrlProblem(value: string): string | null {
 }
 
 /**
- * The source a `?feed=` value selects: the example feed (none, `example`, or
- * `devnet`, which older links carry), or a base URL. The example feed's URL
- * selects the example; an invalid URL selects a custom source with no base
- * URL, so nothing is fetched until the reader fixes it.
+ * The source a `?feed=` value selects: the sample (none, or `sample`), the live
+ * example (`example`, or `devnet`, which older links carry), or a base URL.
+ * The example's URL selects the example; an invalid URL selects a custom
+ * source with no base URL, so nothing is fetched until the reader fixes it.
+ * A `feedId` with no `feed` is a link from when the example was the default,
+ * so it still opens the example.
  */
-export function sourceFromParam(param: string | null): Source & { readonly draft: string } {
+export function sourceFromParam(
+  param: string | null,
+  feedId: string | null = null,
+): Source & { readonly draft: string } {
   const value = param?.trim() ?? "";
-  if (value === "" || value === "example" || value === "devnet")
-    return { ...DEFAULT_SOURCE, draft: "" };
+  if (value === "sample" || (value === "" && feedId === null))
+    return { ...SAMPLE_SOURCE, draft: "" };
   const normalized = normalizeBaseUrl(value);
-  if (normalized === EXAMPLE_FEED.baseUrl) return { ...DEFAULT_SOURCE, draft: "" };
+  if (["", "example", "devnet", EXAMPLE_FEED.baseUrl].includes(normalized))
+    return { ...EXAMPLE_SOURCE, draft: "" };
   return {
     kind: "custom",
     baseUrl: baseUrlProblem(normalized) === null ? normalized : "",
@@ -69,11 +78,13 @@ export function sourceFromParam(param: string | null): Source & { readonly draft
   };
 }
 
-/** The `?feed=` value for a source; null for the default. */
+/** The `?feed=` value for a source; null for the default, the sample. */
 export function sourceToParam(source: Source, draft: string): string | null {
   switch (source.kind) {
-    case "example":
+    case "sample":
       return null;
+    case "example":
+      return "example";
     case "custom": {
       const value = source.baseUrl || normalizeBaseUrl(draft);
       return value === "" ? null : value;
@@ -89,7 +100,8 @@ export function searchFor(
   feedId: string | null,
 ): string {
   const params = new URLSearchParams(current);
-  const feed = sourceToParam(source, draft);
+  // With a feed id and no `feed`, `sourceFromParam` opens the example.
+  const feed = sourceToParam(source, draft) ?? (feedId === null ? null : "sample");
   if (feed === null) params.delete("feed");
   else params.set("feed", feed);
   if (feedId === null) params.delete("feed_id");

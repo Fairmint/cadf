@@ -42,8 +42,10 @@ Node 22 and 24), checks the generated files, and installs the packed tarball int
   defines it. The library API is `camelCase` (options, adapters, results: `feedId`, `timeoutMs`).
   A TypeScript type that mirrors a document keeps the document's names.
 - **Comments** explain why, not what.
-- **Tests.** Every behaviour change has a test. Every TypeScript sample in `README.md` and `docs/`
-  compiles (`test/doc-snippets.test.ts`); a sample that relies on values it does not define
+- **Tests.** Every behaviour change has a test. The first example of the README and the publisher
+  quickstart run (`test/quickstart.test.ts`), every link in the docs leads somewhere
+  (`test/docs.test.ts`), and every TypeScript sample in `README.md` and `docs/` compiles
+  (`test/doc-snippets.test.ts`); a sample that relies on values it does not define
   declares them in a hidden `<!-- prelude ... -->` comment just above the block.
 - **Public surface.** `test/__snapshots__/exports.test.ts.snap` pins what each entry point exports.
   A deliberate change updates it (`bunx vitest run test/exports.test.ts -u`) and the changelog.
@@ -113,16 +115,24 @@ vector and test updates in the same pull request, and `spec/VERIFY.md` stays in 
 Maintainers release; contributors do not need to do anything.
 
 - **npm package.** Every merge to `main` that changes what ships is a release
-  ([`publish.yml`](.github/workflows/publish.yml)). A pull request that bumps `version` in
-  `package.json` releases that version and moves the changelog's "Unreleased" entries under it; any
-  other merge that changes what ships releases the next patch. A merge of docs, the demo, tests or
-  CI alone releases nothing. The workflow runs the CI checks, publishes to npm through
-  [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token) and tags the commit
-  `ts-v<version>`. The package is public and the repository is public, so
-  releases carry npm provenance. Publishing with `--access public` makes the package public; a check
-  after the tag fails the run if it is still not publicly readable, and then an `@fairmint` owner
-  runs `npm access set status=public @fairmint/cadf` once. If a publish succeeded but its tag push failed, push the
-  missing tag on the commit that published it.
+  ([`publish.yml`](.github/workflows/publish.yml)). The version is:
+  - `package.json`'s, when it is newer than every `ts-v` tag. For a minor or major release, bump it in the pull
+    request, with `PACKAGE_VERSION` in `src/internal/version.ts`, the versions the docs pin and the table in
+    [`docs/compatibility.md`](docs/compatibility.md) (a test compares them), and move the changelog's "Unreleased"
+    entries under it.
+  - Otherwise the next patch after the newest tag, when `src/`, `daml-js/`, `spec/`, `vectors/`,
+    `examples/publisher-service/`, `LICENSE`, `package.json` or `tsconfig.json` changed since that tag. The
+    workflow sets the version in its own checkout only, so `package.json` on `main` keeps the last version a pull
+    request chose.
+  - Otherwise nothing: a merge of docs, the demo, tests, scripts or CI alone ships with the next release.
+
+  The workflow runs the CI checks, publishes to npm through
+  [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token, with provenance), tags the commit
+  `ts-v<version>` and creates a GitHub release from the changelog. Re-running it on a commit that has a `ts-v`
+  tag publishes nothing. If a publish succeeded but its tag push failed, the next run picks the same version
+  and npm refuses it: push the missing tag on the commit that published it. A check after the tag fails the
+  run when the version is not publicly readable; then an `@fairmint` owner runs
+  `npm access set status=public @fairmint/cadf` once.
 - **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
   "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
   CI attaches the DAR to the GitHub release.

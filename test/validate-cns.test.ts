@@ -1,6 +1,7 @@
 /** `cadf validate --cns`: the CNS entry from a fake Scan, then the usual checks. */
 import { beforeAll, describe, expect, it } from "vitest";
-import { type CliOutput, main } from "../src/cli.js";
+import type { CliOutput } from "../src/cli/command.js";
+import { main } from "../src/cli.js";
 import type { HttpClient } from "../src/validate/index.js";
 import { validateFeed } from "../src/validate/index.js";
 import {
@@ -107,6 +108,6 @@ describe("cadf validate --cns usage", () => {
   ])("exits 2 for %s", async (_, argv) => {
     const { code, stderr } = await usage(argv);
     expect(code).toBe(2);
-    expect(stderr).toMatch(/usage/);
+    expect(stderr).toMatch(/^[^\n]*(--cns|--scan-url)[^\n]*\nrun cadf validate --help\n$/);
   });
 });

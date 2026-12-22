@@ -31,7 +31,8 @@
  * 4. `ItemStore`: deduplicates on `item_id`, keeps each copy's status, flags
  *    conflicts between verified copies and applies corrections.
  *
- * `syncFeed` does steps 2 to 4 in one call. `ItemSink` and the CSV and JSONL
+ * `syncFeed` does steps 2 to 4 in one call, and says in its result what held
+ * items back (`ok`, `blocked`). `ItemSink` and the CSV and JSONL
  * formats say how a verified item is written to a file or a warehouse load;
  * `@fairmint/cadf/sinks` appends them to files.
  */
@@ -48,8 +49,10 @@ export type {
 } from "../core/types.js";
 export { START_CURSOR } from "../internal/protocol.js";
 export type { Methodology, MethodologyMetric } from "../publisher/types.js";
+export type { ExpectedPublisher } from "../validate/expect.js";
 export type { HeadCheck } from "../validate/head.js";
 export {
+  advanceRecordedHead,
   type FeedLog,
   logConsistencyErrors,
   logConsistencyUrl,

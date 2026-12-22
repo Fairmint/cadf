@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { fromBase64, toBase64 } from "../../src/core/bytes.js";
+import { fromBase64, sha256Hex, toBase64, utf8 } from "../../src/core/bytes.js";
 import { canonicalize, parseStrictJson } from "../../src/core/canonical-json.js";
 import {
   ed25519PublicKeyFromSeed,
@@ -96,6 +96,7 @@ describe("configured keys", () => {
         key,
         { ...key, alg: "ml-dsa-65" },
         { ...key, public_key: "AAAA" },
+        { ...key, valid_from: "2026-11-31T00:00:00Z", valid_until: "2026-12-32T00:00:00Z" },
       ]),
       "EXAMPLE_KEYS",
     );
@@ -110,6 +111,8 @@ describe("configured keys", () => {
       "EXAMPLE_KEYS[2].valid_until must be an RFC 3339 UTC time or null",
       "EXAMPLE_KEYS[4].public_key must be padded base64 of 1952 bytes",
       "EXAMPLE_KEYS[5].public_key must be padded base64 of 32 bytes",
+      "EXAMPLE_KEYS[6].valid_from must be an RFC 3339 UTC time",
+      "EXAMPLE_KEYS[6].valid_until must be an RFC 3339 UTC time or null",
     ]);
     expect(parseSigningKeys("[1]", "K").problems).toEqual(["K[0] is not an object"]);
   });
@@ -173,7 +176,6 @@ describe("methodology versions", () => {
   });
 
   it("serve an archived version only when a published snapshot hashed it", async () => {
-    const { sha256Hex, utf8 } = await import("../../src/core/bytes.js");
     expect(await text("example-v2", [])).toBe(current.text);
     expect(await text("example-v1", [])).toBeNull();
     expect(await text("example-v1", [sha256Hex(utf8(archived))])).toBe(archived);
@@ -187,6 +189,30 @@ describe("methodology versions", () => {
         publishedHashes: async () => new Set([sha256Hex(utf8(archived))]),
       }),
     ).toBeNull();
+  });
+});
+
+describe("methodologyText for a bundled file edited in place", () => {
+  it("serves the text the published hash names, not the edited one", async () => {
+    const bundled = bundledMethodologyFrom({
+      feed_id: "f",
+      name: "v1",
+      metrics: [{ profile: "a/1" }],
+    });
+    const published = '{"feed_id":"f","metrics":[],"name":"v1"}';
+    const text = (hashed: string[], archived: string | null) =>
+      methodologyText({
+        name: "v1",
+        feedId: "f",
+        bundled,
+        archive: { get: async () => archived },
+        publishedHashes: async () => new Set(hashed.map((t) => sha256Hex(utf8(t)))),
+      });
+    expect(await text([published], published)).toBe(published);
+    // Nothing published yet, or the bundled file is the published one: as before.
+    expect(await text([], published)).toBe(bundled.text);
+    expect(await text([], null)).toBe(bundled.text);
+    expect(await text([bundled.text, published], published)).toBe(bundled.text);
   });
 });
 

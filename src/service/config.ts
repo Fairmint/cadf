@@ -9,7 +9,8 @@ import {
   SIGNATURE_ALGORITHMS,
   type SignatureAlgorithm,
 } from "../core/algorithms.js";
-import { DATE_RE, type Network, type PublicationMode } from "../core/types.js";
+import type { Network, PublicationMode } from "../core/types.js";
+import { isCalendarDate } from "../internal/time.js";
 import { DEFAULT_SETTLE_SECONDS } from "../server/config.js";
 
 export const SERVICE_ENV = {
@@ -31,7 +32,14 @@ export const SERVICE_ENV = {
   sweepMinutes: "CADF_SWEEP_MINUTES",
   settleSeconds: "CADF_SETTLE_SECONDS",
   cors: "CADF_CORS",
+  profiles: "CADF_PROFILES",
+  retiredKeys: "CADF_RETIRED_KEYS",
+  sourceTimeoutSeconds: "CADF_SOURCE_TIMEOUT_SECONDS",
+  logErrorDetail: "CADF_LOG_ERROR_DETAIL",
 } as const;
+
+/** What a source gets to answer in, unless configured: long for a query, short for a hung one. */
+export const DEFAULT_SOURCE_TIMEOUT_SECONDS = 300;
 
 const NETWORKS: readonly Network[] = ["mainnet", "devnet", "testnet", "localnet"];
 
@@ -63,14 +71,43 @@ export interface ServiceConfig {
   cors: boolean;
   /** True when no Canton ledger is configured: nothing is anchored, nothing survives a restart. */
   demo: boolean;
+  /** Files of profiles the package does not ship, to check the methodology against. */
+  profileFiles?: string[];
+  /** File with a JSON array of `signingKey` objects: the keys that signed earlier items. */
+  retiredKeysFile?: string | null;
+  /** How long a source may take, in seconds; 0 for no limit. Default `DEFAULT_SOURCE_TIMEOUT_SECONDS`. */
+  sourceTimeoutSeconds?: number;
+  /** Log error messages and waiting reasons too. RESTRICTED: they can quote source data. */
+  logErrorDetail?: boolean;
+}
+
+/** What a host gives `startService` itself, so its variables are not needed (`StartOptions`). */
+export interface ProvidedParts {
+  signer?: unknown;
+  ledger?: unknown;
+  sources?: unknown;
 }
 
 const HEX_SEED = /^[0-9a-fA-F]{64}$/;
 
-/** Reads the configuration, or throws one `Error` that lists every problem. */
+/** setInterval treats a delay above 2^31 - 1 ms (about 24.8 days) as 1 ms. */
 const MAX_SWEEP_MINUTES = Math.floor(2_147_483_647 / 60_000);
 
-export function serviceConfigFromEnv(env: Env): ServiceConfig {
+function listOf(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+}
+
+/**
+ * Reads the configuration, or throws one `Error` that lists every problem.
+ * Pass what you give `startService` yourself as `provided`: with your own
+ * `signer`, `CADF_SIGNING_SEED` is not needed; with your own `ledger`,
+ * `CADF_LEDGER_JSON_API_URL` is not, and the service is no demo; with your own
+ * `sources`, `CADF_SOURCES` is not.
+ */
+export function serviceConfigFromEnv(env: Env, provided: ProvidedParts = {}): ServiceConfig {
   const problems: string[] = [];
   const text = (name: string): string | undefined => env[name]?.trim() || undefined;
   const required = (name: string): string => {
@@ -80,13 +117,15 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
   };
 
   const methodologyFile = required(SERVICE_ENV.methodology);
-  const sourcesModule = required(SERVICE_ENV.sources);
+  const sourcesModule = provided.sources
+    ? (text(SERVICE_ENV.sources) ?? "")
+    : required(SERVICE_ENV.sources);
   const baseUrl = required(SERVICE_ENV.baseUrl).replace(/\/+$/, "");
   if (baseUrl !== "" && !/^https?:\/\/[^/\s]/.test(baseUrl))
     problems.push(`${SERVICE_ENV.baseUrl} must be an http(s) URL`);
   const feedStart = required(SERVICE_ENV.feedStart);
-  if (feedStart !== "" && !DATE_RE.test(feedStart))
-    problems.push(`${SERVICE_ENV.feedStart} must be YYYY-MM-DD`);
+  if (feedStart !== "" && !isCalendarDate(feedStart))
+    problems.push(`${SERVICE_ENV.feedStart} must be a calendar date, YYYY-MM-DD`);
 
   const network = (text(SERVICE_ENV.network) ?? "devnet") as Network;
   if (!NETWORKS.includes(network))
@@ -98,7 +137,6 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
   if (!Number.isInteger(port) || port < 0 || port > 65535)
     problems.push(`${SERVICE_ENV.port} must be a port number`);
   const sweepMinutes = Number(text(SERVICE_ENV.sweepMinutes) ?? "60");
-  // setInterval treats a delay above 2^31 - 1 ms (about 24.8 days) as 1 ms.
   if (!Number.isFinite(sweepMinutes) || sweepMinutes < 1 || sweepMinutes > MAX_SWEEP_MINUTES)
     problems.push(
       `${SERVICE_ENV.sweepMinutes} must be a number of minutes from 1 to ${MAX_SWEEP_MINUTES}`,
@@ -108,7 +146,16 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
   if (!Number.isFinite(settleSeconds) || settleSeconds < 0)
     problems.push(`${SERVICE_ENV.settleSeconds} must be a number of seconds, 0 or more`);
 
-  const demo = text(LEDGER_ENV.url) === undefined;
+  const sourceTimeoutSeconds = Number(
+    text(SERVICE_ENV.sourceTimeoutSeconds) ?? String(DEFAULT_SOURCE_TIMEOUT_SECONDS),
+  );
+  // As for the sweep, a longer timer would fire at once.
+  if (!(sourceTimeoutSeconds >= 0 && sourceTimeoutSeconds <= MAX_SWEEP_MINUTES * 60))
+    problems.push(
+      `${SERVICE_ENV.sourceTimeoutSeconds} must be a number of seconds from 0 (no limit) to ${MAX_SWEEP_MINUTES * 60}`,
+    );
+
+  const demo = text(LEDGER_ENV.url) === undefined && !provided.ledger;
   if (demo && network === "mainnet")
     problems.push(`${LEDGER_ENV.url} is required on mainnet: a demo run anchors nothing`);
   const publisherParty = text(SERVICE_ENV.publisherParty) ?? null;
@@ -120,15 +167,12 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
   const seedText = text(SERVICE_ENV.signingSeed);
   if (seedText !== undefined && !HEX_SEED.test(seedText))
     problems.push(`${SERVICE_ENV.signingSeed} must be 64 hex characters (a 32-byte seed)`);
-  if (seedText === undefined && !demo)
+  if (seedText === undefined && !demo && !provided.signer)
     problems.push(
       `${SERVICE_ENV.signingSeed} is required: a new key at each start would break the feed`,
     );
 
-  const observers = (text(SERVICE_ENV.observers) ?? "")
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
+  const observers = listOf(text(SERVICE_ENV.observers));
   if (publisherParty !== null && observers.includes(publisherParty)) {
     problems.push(
       `${SERVICE_ENV.observers} must not name the publisher party ${SERVICE_ENV.publisherParty}`,
@@ -156,5 +200,9 @@ export function serviceConfigFromEnv(env: Env): ServiceConfig {
     settleSeconds,
     cors: text(SERVICE_ENV.cors) === "1",
     demo,
+    profileFiles: listOf(text(SERVICE_ENV.profiles)),
+    retiredKeysFile: text(SERVICE_ENV.retiredKeys) ?? null,
+    sourceTimeoutSeconds,
+    logErrorDetail: text(SERVICE_ENV.logErrorDetail) === "1",
   };
 }

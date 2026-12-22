@@ -213,13 +213,13 @@ function capitalize(text: string): string {
 }
 
 /**
- * A metric key in words, for a metric whose methodology gives no name of its
- * own: `example.com/companies_onboarded_count` as `Companies onboarded`.
+ * A metric key in words, without the unit its value already shows, for a
+ * metric whose methodology gives no name of its own: `example.com/companies_onboarded_count` as `Companies onboarded`.
  */
 export function humanizeKey(metric: string): string {
   const name = metric
     .slice(metric.indexOf("/") + 1)
-    .replace(/_count$/, "")
+    .replace(/_(count|usd)$/, "")
     .replace(/_/g, " ");
   return capitalize(name);
 }

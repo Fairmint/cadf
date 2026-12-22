@@ -239,6 +239,32 @@ describe("methodologyWithHash", () => {
     expect(methodologyHash(tagged)).not.toBe(methodologyHash(both));
     expect(await find("00".repeat(32))).toBeNull();
   });
+
+  it("combines no freezes of two times when those of one time are the ones", async () => {
+    const base = exampleMethodology();
+    let at = 0;
+    const kept = new MemoryFreezeStore(() => new Date(Date.UTC(2026, 0, 1 + at++)));
+    for (let n = 0; n < 40; n++) await kept.record(change({ target: `tag-${n}` }));
+    await kept.record(change());
+    let reads = 0;
+    const counted = (records: FreezeRecord[]) =>
+      records.map((r) => ({
+        ...r,
+        get target() {
+          reads++;
+          return r.target;
+        },
+      }));
+    const store = {
+      history: (feedId: string) => kept.history(feedId),
+      load: async (...args: Parameters<MemoryFreezeStore["load"]>) =>
+        counted(await kept.load(...args)),
+    };
+    const wanted = effectiveMethodology(base, await kept.load(FEED));
+    expect(await methodologyWithHash(store, base)(methodologyHash(wanted))).toEqual(wanted);
+    // Each of 41 states has 41 records at most; the pairs of them read over 50,000.
+    expect(reads).toBeLessThan(5_000);
+  });
 });
 
 describe("job replay under a freeze", () => {

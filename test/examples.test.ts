@@ -11,18 +11,25 @@ it("examples/publish-and-serve.ts publishes, serves and verifies a week of a poi
   const table = vi.spyOn(console, "table").mockImplementation(() => {});
   try {
     await import("../examples/publish-and-serve.js");
-    expect(log).toHaveBeenCalledWith("14 of 14 items verified");
+    expect(log).toHaveBeenCalledWith("21 of 21 items verified");
     expect(log).toHaveBeenCalledWith("history log: 7 snapshots, verified");
-    const rows = table.mock.calls[0]?.[0] as { metric: string; value: string; period: string }[];
-    expect(rows.map((r) => r.metric).sort()).toEqual([
-      "example.com/widgets_count",
-      "example.com/widgets_shipped",
+    const rows = table.mock.calls[0]?.[0] as {
+      metric: string;
+      grade: string;
+      value: string;
+      period: string;
+    }[];
+    expect(rows.map((r) => `${r.metric} ${r.grade}`.trim()).sort()).toEqual([
+      "example-warehouse/shipped",
+      "example-warehouse/stock premium",
+      "example-warehouse/stock standard",
     ]);
-    const stock = rows.find((r) => r.metric === "example.com/widgets_count");
-    expect(stock?.value).toMatch(/^10\d\d$/);
-    expect(stock?.period).toBe("");
+    const stock = (grade: string) => rows.find((r) => r.grade === grade);
+    expect(stock("standard")?.value).toMatch(/^10\d\d$/);
+    expect(stock("premium")?.value).toMatch(/^2\d\d$/);
+    expect(stock("premium")?.period).toBe("");
     // The flow's latest item is yesterday's amount: one daily period, ending at today's start.
-    const shipped = rows.find((r) => r.metric === "example.com/widgets_shipped");
+    const shipped = rows.find((r) => r.metric === "example-warehouse/shipped");
     const today = new Date().toISOString().slice(0, 10);
     expect(shipped?.value).toBe("40");
     expect(shipped?.period).toMatch(new RegExp(`T00:00:00Z/${today}T00:00:00Z$`));

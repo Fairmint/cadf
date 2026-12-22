@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  errorContext,
   MemoryStore,
   type Methodology,
   methodologyHash,
@@ -8,7 +9,7 @@ import {
   runSnapshot,
 } from "../../src/publisher/index.js";
 import { SourceNotReadyError } from "../../src/publisher/source-helpers.js";
-import type { DecisionReport, ReleasePreview } from "../../src/rules/index.js";
+import { addDays, type DecisionReport, type ReleasePreview } from "../../src/rules/index.js";
 import {
   type AlertSink,
   type CorrectionQueue,
@@ -17,6 +18,7 @@ import {
   type JobDeps,
   lastFullDay,
   logAlertSink,
+  MemoryCorrectionQueue,
   MemoryFreezeStore,
   MemoryPreviewLog,
   methodologyWithHash,
@@ -812,6 +814,192 @@ describe("feed job: a correction that holds the log entry", () => {
   }, 60_000);
 });
 
+describe("feed job: a correction anchored but not published", () => {
+  const POINT = "example.com/companies_onboarded_count";
+  const now = new Date("2026-06-06T00:30:00Z");
+  const later = new Date("2026-06-08T00:30:00Z");
+  const file = () => ({
+    feedId: "example-equity",
+    date: "2026-06-03",
+    series: [POINT],
+    reason: "wrong count",
+    requestedBy: "ops@example.com",
+  });
+
+  /** Fails every write of a day's archive, which follows its anchor, with `down.error`. */
+  function archiveDown(h: ReturnType<typeof harness>): { error: Error | null } {
+    const down: { error: Error | null } = { error: null };
+    const archive = h.env.archive;
+    h.env.ctx.adapters.archive = {
+      put: async (key, body, type) => {
+        if (down.error && !key.includes("methodology")) throw down.error;
+        return archive.put(key, body, type);
+      },
+    };
+    return down;
+  }
+
+  const published = (h: ReturnType<typeof harness>) =>
+    h.store
+      .list("example-equity")
+      .filter((s) => s.publish)
+      .map((s) => `${s.key.date} r${s.key.revision}`);
+
+  it("is finished before the days, and its request completed", async () => {
+    const corrections = new MemoryCorrectionQueue(exampleMethodology());
+    const h = harness({ corrections });
+    await runJob(h.deps, now);
+    await corrections.request(file());
+    const down = archiveDown(h);
+    // A refusal by the archive: readers find the entry in the log, so it is not failed.
+    down.error = new PublisherError("the archive holds other bytes");
+    expect((await runJob(h.deps, now)).correction).toMatchObject({ status: "retrying" });
+    expect((await corrections.list())[0]?.status).toBe("running");
+
+    const blocked = await runJob(h.deps, later);
+    expect(blocked).toMatchObject({ snapshots: [], correction: { status: "retrying" } });
+    expect(blocked.waiting?.reason).toMatch(/2026-06-03 r2 is anchored and not published/);
+
+    down.error = null;
+    const done = await runJob(h.deps, later);
+    expect(done.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(done.snapshots.map((x) => x.date)).toEqual(["2026-06-06", "2026-06-07"]);
+    expect((await corrections.list())[0]?.status).toBe("done");
+  }, 60_000);
+
+  it.each([
+    1, 9,
+  ])("is finished with no request left, also after %i days published past it", async (days) => {
+    const h = harness();
+    await runJob(h.deps, now);
+    const down = archiveDown(h);
+    down.error = new Error("archive unavailable");
+    const ctx = h.deps.context(h.deps.methodology);
+    await expect(runCorrection(ctx, "2026-06-03", [POINT])).rejects.toThrow("archive unavailable");
+    down.error = null;
+    for (let n = 0; n < days; n++) await runSnapshot(ctx, addDays("2026-06-06", n));
+    expect(published(h)).not.toContain("2026-06-03 r2");
+
+    const next = addDays("2026-06-06", days);
+    const done = await runJob(h.deps, new Date(`${addDays(next, 1)}T00:30:00Z`));
+    expect(done.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(done.snapshots.map((x) => x.date)).toEqual([next]);
+    expect(published(h)).toContain("2026-06-03 r2");
+  }, 60_000);
+
+  it("does not stop the days when it cannot be finished and a later day is published already", async () => {
+    const h = harness();
+    await runJob(h.deps, now);
+    const down = archiveDown(h);
+    const ctx = h.deps.context(h.deps.methodology);
+    down.error = new PublisherError("the archive holds other bytes");
+    await expect(runCorrection(ctx, "2026-06-03", [POINT])).rejects.toThrow("other bytes");
+    down.error = null;
+    await runSnapshot(ctx, "2026-06-06");
+    const { archive } = h.env.ctx.adapters;
+    h.env.ctx.adapters.archive = {
+      put: async (key, body, type) => {
+        if (key.includes("2026-06-03")) throw new PublisherError("the archive holds other bytes");
+        return archive.put(key, body, type);
+      },
+    };
+
+    const result = await runJob(h.deps, later);
+    expect(result.waiting).toBeNull();
+    expect(result.snapshots.map((s) => s.date)).toEqual(["2026-06-07"]);
+    expect(h.alerts.flatMap((a) => (a.kind === "failed" ? [a.what] : []))).toEqual([
+      "correction 2026-06-03 r2",
+    ]);
+  }, 60_000);
+
+  it("a request is refused when a direct call published its revision with other series", async () => {
+    const corrections = new MemoryCorrectionQueue(exampleMethodology());
+    const h = harness({ corrections });
+    await runJob(h.deps, now);
+    const { id } = await corrections.request(file());
+    await corrections.claim();
+    await corrections.assign(id, 2);
+    const ctx = h.deps.context(h.deps.methodology);
+    await runCorrection(ctx, "2026-06-03", ["example.com/cap_tables_count"]);
+    // Kept, it would be refused on every run and hold back every other request.
+    expect((await runJob(h.deps, now)).correction).toEqual({ id, status: "failed" });
+    expect((await corrections.list())[0]?.status).toBe("failed");
+  }, 60_000);
+});
+
+describe("feed job: a flow's correction asked for too early", () => {
+  const FLOW = "equity/shares_issued";
+  const POINT = "example.com/companies_onboarded_count";
+
+  it("waits in the queue, and holds back neither the days nor the next request", async () => {
+    const corrections = new MemoryCorrectionQueue(exampleMethodology());
+    const h = harness({ corrections });
+    // The clock reads an hour ahead on the day that first releases the flow.
+    h.env.ctx.config = { ...h.env.ctx.config, feedStart: "2026-12-30" };
+    h.env.clock.set("2027-01-01T01:31:00Z");
+    await runJob(h.deps, new Date("2027-01-01T00:31:00Z"));
+    const ask = (date: string, series: string) =>
+      corrections.request({
+        feedId: "example-equity",
+        date,
+        series: [series],
+        reason: "wrong",
+        requestedBy: "ops@example.com",
+      });
+    await ask("2026-12-31", FLOW);
+    await ask("2026-12-30", POINT);
+    const statuses = async () =>
+      (await corrections.list()).map((r) => `${r.date} ${r.status}`).sort();
+    const failures = () =>
+      h.alerts.flatMap((a) =>
+        a.kind === "failed" && a.what === "correction correction-1 of 2026-12-31"
+          ? [errorContext(a.error).code]
+          : [],
+      );
+
+    h.env.clock.set("2027-01-01T00:40:00Z");
+    const first = await runJob(h.deps, new Date("2027-01-01T00:40:00Z"));
+    expect(first.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(await statuses()).toEqual(["2026-12-30 done", "2026-12-31 running"]);
+    expect(failures()).toEqual(["correction_too_early"]);
+
+    // The next day is published although the correction still waits.
+    const second = await runJob(h.deps, new Date("2027-01-02T00:00:00Z"));
+    expect(second.snapshots.map((x) => x.date)).toEqual(["2027-01-01"]);
+    expect(second.correction).toMatchObject({ status: "retrying" });
+    expect(failures()).toEqual(["correction_too_early", "correction_too_early"]);
+
+    h.env.clock.set("2027-01-01T01:31:01Z");
+    const third = await runJob(h.deps, new Date("2027-01-02T00:00:00Z"));
+    expect(third.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(await statuses()).toEqual(["2026-12-30 done", "2026-12-31 done"]);
+  }, 60_000);
+
+  it("ends the run when the queue gives out the waiting request again", async () => {
+    let claims = 0;
+    const h = harness({
+      corrections: {
+        running: async () => [],
+        claim: async () => {
+          if (++claims > 10) throw new Error("the run does not end");
+          const requestedAt = new Date("2027-01-01T00:35:00Z");
+          return { id: "c1", date: "2026-12-31", series: [FLOW], requestedAt, revision: 2 };
+        },
+        assign: async () => {},
+        complete: async () => {},
+        fail: async () => {},
+      },
+    });
+    h.env.ctx.config = { ...h.env.ctx.config, feedStart: "2026-12-31" };
+    h.env.clock.set("2027-01-01T01:31:00Z");
+    await runSnapshot(h.deps.context(h.deps.methodology), "2026-12-31");
+    h.env.clock.set("2027-01-01T00:40:00Z");
+    const result = await runJob(h.deps, new Date("2027-01-01T00:40:00Z"));
+    expect(result.correction).toEqual({ id: "c1", status: "retrying" });
+    expect(claims).toBe(2);
+  }, 60_000);
+});
+
 describe("feed job: a day decided but not anchored", () => {
   const DAY = "2026-06-04";
   const first = new Date("2026-06-04T00:30:00Z");
@@ -957,8 +1145,8 @@ describe("feed job over a store without incompleteDates", () => {
       return load(k);
     };
     await runJob(h.deps, new Date("2026-06-25T00:30:00Z"));
-    // The two days, then 06-23 again as the head 06-24 follows.
-    expect(read).toEqual(["2026-06-23", "2026-06-24", "2026-06-23"]);
+    // The two days, then 06-23 again as the head 06-24 follows: its observers, its published_at.
+    expect(read).toEqual(["2026-06-23", "2026-06-24", "2026-06-23", "2026-06-23"]);
   }, 60_000);
 });
 

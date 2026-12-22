@@ -5,7 +5,8 @@ const BASE_URL = "https://feed.example.com";
 const FEED_ID = "example-equity";
 
 const feed = followFeed(BASE_URL, { feedId: FEED_ID });
-while (!(await feed.sync()).complete);
+let result = await feed.sync();
+while (!result.complete) result = await feed.sync();
 // A flow is an amount over its period. A hold repeats a period under a new item_id, so never
 // add a flow by as_of: read each distinct period once, at its latest revision (SPEC 9.6).
 for (const items of seriesOf(feed.items()).values()) {
@@ -24,4 +25,9 @@ for (const items of seriesOf(feed.items()).values()) {
     total = `unavailable: ${e instanceof Error ? e.message : e}`;
   }
   console.log(items[0].metric, `${from}/${to}`, "total", total);
+}
+// A period whose items are held back is a gap here: say why.
+if (!result.ok) {
+  console.error(result.blocked);
+  process.exitCode = 1;
 }

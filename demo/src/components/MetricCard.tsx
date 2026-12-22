@@ -1,7 +1,8 @@
 import { Sparkline } from "@mantine/charts";
 import { Box, Card, Text } from "@mantine/core";
-import { formatValue, valueDate } from "../lib/format";
+import { formatValue, plural, valueDate } from "../lib/format";
 import { heldLine, type Series, sparklineValues } from "../lib/series";
+import { PROBLEM_COLOR } from "../theme";
 
 /**
  * One metric at a glance: its latest usable value and its history. Click for the details.
@@ -25,13 +26,23 @@ export function MetricCard({
       : failed.length > 1
         ? `${failed.length} ${series.kind === "flow" ? "periods" : "dates"} not verified`
         : null;
-  const line = [dateLine, notVerified].filter(Boolean);
+  // A usable value with another copy beside it: that copy failed, and is not used.
+  const altered = series.points.filter((p) => p.effective && p.copies.length > 1).length;
+  const problem =
+    [
+      notVerified,
+      altered > 0 ? `${plural(altered, "altered copy", "altered copies")} rejected` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || null;
+  const line = [dateLine, problem].filter(Boolean);
   const spark = sparklineValues(series);
   return (
     <Card
       withBorder
       padding="lg"
       component="button"
+      className="mantine-focus-auto"
       onClick={onOpen}
       style={{ textAlign: "left", cursor: "pointer" }}
     >
@@ -42,11 +53,12 @@ export function MetricCard({
         {latest ? formatValue(latest.value, latest.unit) : "–"}
       </Text>
       {line.length > 0 ? (
-        <Text size="xs" c={notVerified ? "red" : "dimmed"}>
+        <Text size="xs" c={problem ? PROBLEM_COLOR : "dimmed"}>
           {line.join(" · ")}
         </Text>
       ) : null}
-      <Box mt="auto" pt="md">
+      {/* Inert: the chart is a picture of the card, not a second thing to tab to. */}
+      <Box mt="auto" pt="md" inert>
         {spark.length > 1 ? (
           <Sparkline h={48} color="indigo.5" connectNulls={false} data={spark} />
         ) : (

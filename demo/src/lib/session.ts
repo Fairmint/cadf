@@ -44,13 +44,13 @@ export type StepId = "discovery" | "keys" | "poll" | "verify" | "archive" | "sto
 export type StepStatus = "pending" | "running" | "ok" | "warn" | "fail" | "skipped";
 
 export const STEP_TITLES: Readonly<Record<StepId, string>> = {
-  discovery: "Read the discovery document",
+  discovery: "Read what the publisher serves (its discovery document)",
   keys: "Pick the feed and load its signing keys",
-  poll: "Poll the feed from its cursor (start, the first time)",
+  poll: "Download the items added since the last visit",
   verify: "Verify every item",
-  archive: "Verify the history log and each archive date",
-  store: "Store items, deduplicated on item_id",
-  cursor: "Store the cursor for the next poll",
+  archive: "Check the feed's history log and each day's archive",
+  store: "Store the items, each one once",
+  cursor: "Remember where to go on next time (the cursor)",
 };
 
 const STEP_ORDER: readonly StepId[] = [
@@ -217,6 +217,8 @@ interface SyncLog {
   /** The feed's history log, once read. */
   logCheck: LogVerification | null;
   readonly stored: { readonly item: SyncedItem; readonly recheck: boolean }[];
+  /** Items taken from an archive: verified, or held until a check that can still pass does. */
+  readonly recovered: SyncedItem[];
 }
 
 export class ConsumerSession {
@@ -233,6 +235,10 @@ export class ConsumerSession {
   heads: readonly RecordedHead[] = [];
   /** Items the store could not take (no string item_id), by their JSON: never records, kept across polls. */
   readonly rejected = new Map<string, ItemVerification>();
+  /** What the last sync held back, and why, and whether the pages lag; null before the first. */
+  sync: Pick<SyncResult, "ok" | "blocked" | "pending" | "stale"> | null = null;
+  /** Ids the feed's pages left out although its log lists them, kept across polls. */
+  readonly unserved = new Set<string>();
   private readonly methodologies: ShownMethodologies;
   private readonly fetchImpl: FetchLike;
   private requests: RequestLog[] = [];
@@ -367,6 +373,7 @@ export class ConsumerSession {
       archives: [],
       logCheck: null,
       stored: [],
+      recovered: [],
     };
     let at: SyncStep = "poll";
     const endSync = (id: SyncStep) => {
@@ -409,10 +416,10 @@ export class ConsumerSession {
             log.archives.push(event.archive);
             this.archives.set(event.archive.date, event.archive);
           } else if (event.type === "stored") {
-            // First, so the archive step sees whether the head was recorded.
+            // They come together at the end: the archive step reads them all, to
+            // say whether the log's head was recorded.
             log.stored.push(event);
-            advance("store");
-          }
+          } else if (event.type === "recovered") log.recovered.push(event.item);
         },
       });
     } catch (e) {
@@ -427,6 +434,8 @@ export class ConsumerSession {
     }
     advance("store");
     this.heads = result.heads;
+    this.sync = result;
+    for (const id of result.unserved) this.unserved.add(id);
 
     const counts = this.keep(log, result, pendingBefore, runNumber);
     const store = storeStep(log, result, counts, this.store);
@@ -479,22 +488,14 @@ export class ConsumerSession {
         this.rejected.set(JSON.stringify(raw), verification);
         continue;
       }
-      // The store took it, so it is an object with an item_id.
-      if (!isJsonObject(raw)) continue;
+      if (!this.addRecord(item, result.outcome, run)) continue;
       if (result.outcome === "added") added++;
       else conflicts++;
-      const id = result.itemId ?? "(no item_id)";
-      const copies = this.records.filter((r) => r.raw.item_id === id).length;
-      this.records.push({
-        key: copies === 0 ? id : `${id}#${copies + 1}`,
-        raw,
-        verification,
-        archiveProblems,
-        archiveChecked,
-        outcome: result.outcome,
-        run,
-      });
     }
+    // Items the pages left out, taken from the archive: shown, and not counted as received.
+    for (const item of log.recovered)
+      if (item.added.outcome === "added" || item.added.outcome === "conflict")
+        this.addRecord(item, item.added.outcome, run);
     return {
       received: log.poll?.items.length ?? 0,
       added,
@@ -505,6 +506,24 @@ export class ConsumerSession {
       rechecked,
       upgraded: result.upgraded.length,
     };
+  }
+
+  /** Adds the record the page renders for a copy the store took; false when it is no object. */
+  private addRecord(item: SyncedItem, outcome: "added" | "conflict", run: number): boolean {
+    const { raw, verification, archiveProblems, archiveChecked, added } = item;
+    if (!isJsonObject(raw)) return false;
+    const id = added.itemId ?? "(no item_id)";
+    const copies = this.records.filter((r) => r.raw.item_id === id).length;
+    this.records.push({
+      key: copies === 0 ? id : `${id}#${copies + 1}`,
+      raw,
+      verification,
+      archiveProblems,
+      archiveChecked,
+      outcome,
+      run,
+    });
+    return true;
   }
 
   /**
@@ -723,6 +742,13 @@ function storeStep(
           `re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified${stillUnverified > 0 ? `, ${stillUnverified} still unverified (checked again on the next run)` : ""}`,
         ]
       : []),
+    ...(result.recovered.length > 0
+      ? [
+          `${plural(result.recovered.length, "item")} the feed's pages did not serve, taken from the archive (verified)`,
+        ]
+      : []),
+    ...result.unserved.map((id) => `LEFT OUT: the feed's pages should have served ${id}`),
+    ...result.blocked.map((reason) => `Held back: ${reason}`),
     `${plural(store.size, "id")} held, ${store.effective().length} effective (verified, not conflicted, not replaced by a correction)`,
     "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.1).",
     // Page supersessions are not signed: they retire nothing on their own. Only a
@@ -734,7 +760,13 @@ function storeStep(
     ),
     ...result.newlyConflicted.map((id) => `CONFLICT: ${id} was served with other bytes`),
   ];
-  const warn = conflicts > 0 || failed > 0 || unconfirmed > 0 || stillUnverified > 0;
+  const warn =
+    conflicts > 0 ||
+    failed > 0 ||
+    unconfirmed > 0 ||
+    stillUnverified > 0 ||
+    result.unserved.length > 0 ||
+    !result.ok;
   return {
     status: warn ? "warn" : "ok",
     summary: `${added} added, ${replays} replays skipped, ${conflicts} conflicts${rechecked > 0 ? `; re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified` : ""}${unconfirmed > 0 ? `, ${plural(unconfirmed, "unconfirmed supersession")}` : ""}`,

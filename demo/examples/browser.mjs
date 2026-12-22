@@ -11,14 +11,24 @@ const feed = followFeed(BASE_URL, {
   feedId: FEED_ID,
   state: JSON.parse(localStorage.getItem(KEY) ?? "null"),
 });
+// A page has about 5 million characters of localStorage, an item takes about 1,700 (6,000 with
+// ML-DSA-65 signatures). Without the save, the next load reads the feed again from the last one.
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(feed.toJSON()));
+  } catch (e) {
+    console.error("the state was not saved; use IndexedDB for a feed this long", e);
+  }
+}
+
 // One sync reads at most 1,000 pages: repeat until complete, saving after each.
 let added = 0;
-for (let done = false; !done; ) {
-  const { complete, newlyEffective } = await feed.sync();
-  localStorage.setItem(KEY, JSON.stringify(feed.toJSON()));
-  added += newlyEffective.length;
-  done = complete;
-}
+let result;
+do {
+  result = await feed.sync();
+  save();
+  added += result.newlyEffective.length;
+} while (!result.complete);
 
 console.log(`${added} newly verified items`);
 // A flow's value is the amount over its period, which a held flow repeats: print the period.
@@ -31,3 +41,5 @@ console.table(
     as_of: i.as_of,
   })),
 );
+// An item held back is not shown above: say why. The next load checks it again.
+if (!result.ok) console.error(result.blocked);

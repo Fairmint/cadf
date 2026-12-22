@@ -1,0 +1,25 @@
+# Keeps the pinned GitHub Actions, the base image and the npm dependencies moving. Monthly and
+# grouped, so each ecosystem is one pull request to review. A merge that changes package.json
+# releases a patch (publish.yml), so read a runtime dependency's changes before merging.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ['*'] }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+  - package-ecosystem: bun
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      # The signature and hash libraries get a pull request of their own.
+      noble: { patterns: ['@noble/*'] }
+      tooling: { patterns: ['*'], exclude-patterns: ['@noble/*'] }
+  - package-ecosystem: bun
+    directory: /demo
+    schedule: { interval: monthly }
+    groups:
+      demo: { patterns: ['*'] }

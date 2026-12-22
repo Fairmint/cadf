@@ -13,6 +13,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Some tests replay a feed at every point it can stop at: seconds alone, longer on a busy machine.
+    testTimeout: 30_000,
     include: ["test/**/*.test.ts"],
     exclude: ["dist/**", "daml/**", "node_modules/**"],
   },

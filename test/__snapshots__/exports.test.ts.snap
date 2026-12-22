@@ -10,6 +10,7 @@ exports[`package entries > . exports its documented names 1`] = `
   "MethodologyCache",
   "START_CURSOR",
   "UNKNOWN_KEY_GRACE_MS",
+  "advanceRecordedHead",
   "archiveUrl",
   "discover",
   "discoverByCns",
@@ -43,7 +44,9 @@ exports[`package entries > ./canton exports its documented names 1`] = `
   "CADF_DECLARATION_PACKAGE_ID",
   "CADF_DECLARATION_TEMPLATE_ID",
   "CantonDeclarationLedger",
+  "JsonApiLedgerError",
   "LedgerAnchorError",
+  "jsonApiLedger",
 ]
 `;
 
@@ -57,6 +60,7 @@ exports[`package entries > ./consumer exports its documented names 1`] = `
   "MethodologyCache",
   "START_CURSOR",
   "UNKNOWN_KEY_GRACE_MS",
+  "advanceRecordedHead",
   "archiveUrl",
   "discover",
   "discoverByCns",
@@ -154,8 +158,13 @@ exports[`package entries > ./core exports its documented names 1`] = `
 
 exports[`package entries > ./publisher exports its documented names 1`] = `
 [
+  "ArchiveConflictError",
+  "CADF_ERROR_CODES",
+  "ClockSkewError",
+  "CorrectionTooEarlyError",
   "InactiveDeclarationError",
   "LogConflictError",
+  "LogEntryHeldError",
   "METHODOLOGY_FORMAT",
   "ManualClock",
   "MemoryArchive",
@@ -163,19 +172,28 @@ exports[`package entries > ./publisher exports its documented names 1`] = `
   "MemoryStore",
   "MethodologyError",
   "PublisherError",
+  "RunStoppedError",
   "STEPS",
+  "SignatureInvalidError",
+  "SnapshotWarning",
   "SourceInputMissingError",
   "SourceNotReadyError",
+  "SourceTimeoutError",
   "StepConflictError",
+  "StoreBehindLedgerError",
   "archiveCommandId",
+  "archiveMethodologyKey",
   "archiveSnapshotKey",
+  "assertMethodologyName",
   "boundedIntParam",
   "checkMethodology",
+  "checkMethodologyProfiles",
   "checkSources",
   "cutoffIso",
   "dailySumSource",
   "datedListSource",
   "enumParam",
+  "errorContext",
   "fixtureSource",
   "hashInput",
   "isSnapshotComplete",
@@ -236,6 +254,7 @@ exports[`package entries > ./runtime exports its documented names 1`] = `
 [
   "CorrectionRequestError",
   "FreezeConflictError",
+  "MemoryCorrectionQueue",
   "MemoryFreezeStore",
   "MemoryPreviewLog",
   "assertFreezeChange",
@@ -243,6 +262,7 @@ exports[`package entries > ./runtime exports its documented names 1`] = `
   "checkFreezeTarget",
   "effectiveMethodology",
   "effectiveMethodologyAt",
+  "errorLogFields",
   "freezeStatus",
   "lastFullDay",
   "logAlertSink",
@@ -318,6 +338,20 @@ exports[`package entries > ./server exports its documented names 1`] = `
 ]
 `;
 
+exports[`package entries > ./service exports its documented names 1`] = `
+[
+  "DEFAULT_SOURCE_TIMEOUT_SECONDS",
+  "FileArchive",
+  "FileCorrectionQueue",
+  "FileFreezeStore",
+  "FileStore",
+  "SERVICE_ENV",
+  "StoreChangedError",
+  "serviceConfigFromEnv",
+  "startService",
+]
+`;
+
 exports[`package entries > ./sinks exports its documented names 1`] = `
 [
   "csvFileSink",
@@ -327,8 +361,10 @@ exports[`package entries > ./sinks exports its documented names 1`] = `
 
 exports[`package entries > ./testing exports its documented names 1`] = `
 [
+  "archiveContract",
   "createTestFeed",
   "exampleMethodology",
+  "storeContract",
 ]
 `;
 
@@ -341,6 +377,7 @@ exports[`package entries > ./validate exports its documented names 1`] = `
   "FeedLog",
   "KNOWN_DECLARATION_PACKAGES",
   "LedgerError",
+  "advanceRecordedHead",
   "bundledProfiles",
   "checkItemProfile",
   "clientCredentialsToken",

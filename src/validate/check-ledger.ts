@@ -7,10 +7,11 @@
  * log and the archive while the participant still holds them. The head is
  * the feed's one active declaration: any other found active fails.
  */
-import { archiveUrl } from "../consumer/discovery.js";
-import type { DiscoveryDocument, DiscoveryFeed } from "../core/types.js";
+import type { DiscoveryDocument } from "../core/types.js";
 import { errorText } from "../internal/util.js";
-import { readLog } from "./check-log.js";
+import { recheckMovedDates } from "./check-archive.js";
+import { checkItems } from "./check-item.js";
+import { refreshLog } from "./check-log.js";
 import {
   confirmHead,
   forkErrors,
@@ -24,12 +25,7 @@ import {
   type DeclarationLookup,
   declarationMatchErrors,
 } from "./ledger.js";
-import {
-  type FeedLog,
-  newestDeclarationOf,
-  recordedHeadErrors,
-  unservedEntryErrors,
-} from "./log.js";
+import { type FeedLog, newestDeclarationOf } from "./log.js";
 import type { DeclarationEntry, Session } from "./session.js";
 
 export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Promise<void> {
@@ -60,48 +56,67 @@ export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Prom
 }
 
 /**
- * Confirms the feed's head. A head archived or refused since the log was read
- * (the publisher advanced during a long run; route B cannot tell the two
- * apart) has the log read again once: when the
- * new log extends the old one, its head is confirmed instead, and every
- * archive date already checked must serve each of its entries of that date.
+ * Reads the feed's log again when the ledger shows it moved on (the publisher
+ * advanced during the run), and checks again every archive date that gained a
+ * snapshot. True when there is a new head to confirm instead.
  */
-async function confirmLatestHead(
+async function moved(s: Session, feedId: string): Promise<boolean> {
+  const feed = s.discovery?.feeds.find((f) => f.feed_id === feedId);
+  if (!feed || !(await refreshLog(s, feed))) return false;
+  await recheckMovedDates(s, feed);
+  await checkItems(s, feed);
+  return true;
+}
+
+/** The feed's active declarations that are not the head, or null when the fetcher does not list. */
+async function listForks(
   s: Session,
   fetcher: DeclarationFetcher,
-  feedId: string,
+  log: FeedLog,
   d: DiscoveryDocument,
-): Promise<{ log: FeedLog; head: HeadCheck }> {
-  const log = s.logs.get(feedId) as FeedLog;
-  const head = await confirmHead(fetcher, log, d);
-  const feed = d.feeds.find((f) => f.feed_id === feedId);
-  if (head.status !== "failed" || !head.maybeMoved || !feed) return { log, head };
-  const again = await readLog(s, feed, false);
-  if (!again || again.head.contract_id === log.head.contract_id) return { log, head };
-  const before = log.recorded(new Date().toISOString());
-  if (!s.r.expect("log", feed.log_url, recordedHeadErrors(again, [before]), reread(feed)))
-    return { log, head };
-  s.logs.set(feedId, again);
-  // VERIFY "Check the log" step 3 again, for the log whose head may be recorded.
-  for (const [date, snapshots] of s.archives.get(feedId) ?? []) {
-    // A failure here withholds the head as a failure of the ledger check (`checkLedger`).
-    for (const e of unservedEntryErrors(again, date, snapshots))
-      s.r.fail("log", archiveUrl(feed, date), e);
+): Promise<{ errors: string[]; failed: string | null } | null> {
+  if (!fetcher.listActiveDeclarations) return null;
+  try {
+    const listed = await fetcher.listActiveDeclarations({
+      publisher_party: d.publisher.party_id,
+      feed_id: log.feedId,
+      ...signalOf(s),
+    });
+    return { errors: forkErrors(log, listed), failed: null };
+  } catch (e) {
+    s.throwIfAborted();
+    return { errors: [], failed: errorText(e) };
   }
-  return { log: again, head: await confirmHead(fetcher, again, d) };
 }
 
-function reread(feed: DiscoveryFeed): string {
-  return `read again after its head moved, the log of ${feed.feed_id} extends the one read first`;
+function signalOf(s: Session): { signal?: AbortSignal } {
+  return s.opts.signal ? { signal: s.opts.signal } : {};
 }
 
+/**
+ * Confirms the feed's head and, when the fetcher lists, that nothing else is
+ * active. A head archived or refused since the log was read (route B cannot
+ * tell the two apart), or another active declaration, has the log read again
+ * (`moved`), and the new head is confirmed instead.
+ */
 async function checkHead(
   s: Session,
   fetcher: DeclarationFetcher,
   feedId: string,
   d: DiscoveryDocument,
 ): Promise<HeadCheck> {
-  const { log, head } = await confirmLatestHead(s, fetcher, feedId, d);
+  let log: FeedLog;
+  let head: HeadCheck;
+  let forks: Awaited<ReturnType<typeof listForks>>;
+  for (;;) {
+    log = s.logs.get(feedId) as FeedLog;
+    head = await confirmHead(fetcher, log, d, s.opts.signal);
+    s.throwIfAborted();
+    if (head.status === "failed" && head.maybeMoved && (await moved(s, feedId))) continue;
+    forks = await listForks(s, fetcher, log, d);
+    if (forks && forks.errors.length > 0 && (await moved(s, feedId))) continue;
+    break;
+  }
   const cid = log.head.contract_id;
   if (head.status === "confirmed") {
     for (const w of head.warnings) s.r.warn("ledger", cid, w);
@@ -112,24 +127,11 @@ async function checkHead(
   } else {
     s.r.skip("ledger", cid, `the head of ${feedId}: ${head.reason}`);
   }
-  if (!fetcher.listActiveDeclarations) {
+  if (!forks)
     s.r.skip("ledger", feedId, "fork check not run: it lists active declarations (route A)");
-    return head;
-  }
-  try {
-    const listed = await fetcher.listActiveDeclarations({
-      publisher_party: d.publisher.party_id,
-      feed_id: feedId,
-    });
-    s.r.expect(
-      "ledger",
-      feedId,
-      forkErrors(log, listed),
-      "the head is the feed's one active declaration",
-    );
-  } catch (e) {
-    s.r.fail("ledger", feedId, `listing the active declarations failed: ${errorText(e)}`);
-  }
+  else if (forks.failed !== null)
+    s.r.fail("ledger", feedId, `listing the active declarations failed: ${forks.failed}`);
+  else s.r.expect("ledger", feedId, forks.errors, "the head is the feed's one active declaration");
   return head;
 }
 
@@ -148,7 +150,8 @@ async function checkPrevious(
   const previous = log.head.history.previous;
   if (previous === null || s.declaration(log.feedId, previous) !== undefined) return;
   const name = `the head's previous declaration ${previous}`;
-  const { problems, skipped } = await previousCheck(fetcher, log, d);
+  const { problems, skipped } = await previousCheck(fetcher, log, d, s.opts.signal);
+  s.throwIfAborted();
   if (skipped !== undefined) s.r.skip("ledger", previous, `${name} is not confirmable: ${skipped}`);
   else if (fetcher.readsArchived)
     s.r.expect("ledger", previous, problems, `${name} holds a prefix of the head's log`);
@@ -165,8 +168,10 @@ async function lookUp(
     return await fetcher.fetchDeclaration(cid, {
       publisher_party: d.publisher.party_id,
       ...(entry ? { declaration: entry.snapshot.declaration } : {}),
+      ...signalOf(s),
     });
   } catch (e) {
+    s.throwIfAborted();
     s.r.fail("ledger", cid, `ledger lookup failed: ${errorText(e)}`);
     return null;
   }

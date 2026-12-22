@@ -1,5 +1,5 @@
 /**
- * The ledger configuration of `cadf validate --ledger` and `cadf serve`: builds
+ * The ledger configuration of the commands' `--ledger` and of `cadf serve`: builds
  * a ledger fetcher, or a token source, from the CADF_LEDGER_* environment
  * variables. A library caller passes options to `jsonApiDeclarationFetcher` or
  * `disclosureDeclarationFetcher` instead.
@@ -24,6 +24,19 @@ export const LEDGER_ENV = {
   actAs: "CADF_LEDGER_ACT_AS",
   userId: "CADF_LEDGER_USER_ID",
 } as const;
+
+/** The variables `--ledger` reads, one per line, for a command's `--help`. */
+export const LEDGER_ENV_HELP = `  ${LEDGER_ENV.url}         Ledger JSON API v2 base URL (required)
+  ${LEDGER_ENV.token}                a bearer token; or, instead, OAuth 2.0 client credentials:
+  ${LEDGER_ENV.tokenUrl}      the token endpoint
+  ${LEDGER_ENV.clientId}      the client id (required with the token endpoint)
+  ${LEDGER_ENV.clientSecret}  the client secret (required with the token endpoint)
+  ${LEDGER_ENV.audience}       optional token request parameter
+  ${LEDGER_ENV.scope}          optional token request parameter
+  ${LEDGER_ENV.readAs}              parties to read as, comma-separated, or * for any
+                                   (default: the publisher party from discovery)
+  ${LEDGER_ENV.actAs}               with --disclosure (required): the checking party
+  ${LEDGER_ENV.userId}              with --disclosure: the participant user to submit as`;
 
 /**
  * Builds the JSON API fetcher from the environment:

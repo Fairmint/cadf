@@ -10,6 +10,7 @@ import {
   Select,
   SimpleGrid,
   Skeleton,
+  Spoiler,
   Stack,
   Tabs,
   Text,
@@ -23,25 +24,38 @@ import { type CodeOption, CodePanel } from "./components/CodePanel";
 import { InfoTip } from "./components/InfoTip";
 import { MetricCard } from "./components/MetricCard";
 import { MetricDetail } from "./components/MetricDetail";
+import { SamplePanel } from "./components/SamplePanel";
 import { VerifyDrawer } from "./components/VerifyDrawer";
 import { declarationsOf, runFinishedLine } from "./lib/canton";
 import { formatDate, plural } from "./lib/format";
-import { buildSeries } from "./lib/series";
+import { SAMPLE_METRIC } from "./lib/sample";
+import { buildSeries, heldNow } from "./lib/series";
 import { EXAMPLE_BASE_URL } from "./lib/snippets";
 import {
   baseUrlProblem,
-  EXAMPLE_FEED,
+  EXAMPLE_SOURCE,
   normalizeBaseUrl,
+  SAMPLE_SOURCE,
   type Source,
   type SourceKind,
   searchFor,
   sourceFromParam,
 } from "./lib/source";
-import { failureAdvice, type StoreStatus, storeStatus } from "./lib/status";
+import { failureAdvice, type StoreStatus, storeStatus, syncNotice } from "./lib/status";
 import { type TabId, tabFromHash } from "./lib/tabs";
 import { useConsumer } from "./lib/useConsumer";
+import { PROBLEM_COLOR } from "./theme";
 
 const REPO = "https://github.com/Fairmint/cadf";
+
+const SAMPLE_LABEL = "Sample feed (synthetic)";
+
+/** What the reader is looking at, for the two sources the page names itself. */
+const SOURCE_NOTE: Partial<Record<SourceKind, string>> = {
+  sample:
+    "Made-up numbers and dates about company shares, signed inside your browser. A real feed can carry numbers about any asset.",
+  example: "Read live from Fairmint, a publisher on Canton DevNet, which is a test network.",
+};
 
 interface Selection {
   readonly source: Source;
@@ -52,8 +66,9 @@ interface Selection {
 
 function initialSelection(): Selection {
   const params = new URLSearchParams(window.location.search);
-  const { draft, ...source } = sourceFromParam(params.get("feed"));
-  return { source, draft, feedId: params.get("feed_id") };
+  const feedId = params.get("feed_id");
+  const { draft, ...source } = sourceFromParam(params.get("feed"), feedId);
+  return { source, draft, feedId };
 }
 
 export function App() {
@@ -64,7 +79,10 @@ export function App() {
   const [drawerOpened, drawer] = useDisclosure(false);
   const [openSeries, setOpenSeries] = useState<string | null>(null);
   const [codeOption, setCodeOption] = useState<CodeOption>("quickstart");
-  const { session, steps, busy, run, restart } = useConsumer(source.baseUrl, feedId);
+  const { session, steps, busy, outcome, run, restart, tamper, correct } = useConsumer(
+    source,
+    feedId,
+  );
 
   // Keep the publisher and feed in the URL, so a link opens the same view.
   useEffect(() => {
@@ -100,9 +118,10 @@ export function App() {
 
   const pick = (kind: SourceKind) => {
     const url = normalizeBaseUrl(draft);
-    const baseUrl =
-      kind === "example" ? EXAMPLE_FEED.baseUrl : baseUrlProblem(url) === null ? url : "";
-    setSelection({ source: { kind, baseUrl }, draft, feedId: null });
+    const custom: Source = { kind: "custom", baseUrl: baseUrlProblem(url) === null ? url : "" };
+    const next = { sample: SAMPLE_SOURCE, example: EXAMPLE_SOURCE, custom }[kind];
+    setSelection({ source: next, draft, feedId: null });
+    setOpenSeries(null);
   };
 
   const load = (event: FormEvent) => {
@@ -150,17 +169,22 @@ export function App() {
   // Once a poll has succeeded, its steps stay one click away, even for an empty feed.
   const showStatus = busy || Boolean(session?.state);
   const status = session && !busy ? storeStatus(session) : null;
+  const notice = session && !busy && !outcome ? syncNotice(session) : null;
+  const sampleSeries =
+    source.kind === "sample"
+      ? series.find((s) => s.points.some((p) => p.item.metric === SAMPLE_METRIC))
+      : undefined;
   const empty = unknownFeed
     ? `No feed named "${feedId}". Pick one above.`
     : lastRun?.outcome === "pick-feed"
       ? "Pick a feed above."
       : lastRun && lastRun.outcome !== "fail"
-        ? "No values yet."
+        ? "This feed has not published any items yet."
         : null;
 
   return (
     <Container size="lg" py="xl">
-      <Group component="header" justify="space-between" mb={40}>
+      <Group component="header" justify="space-between" mb="xl">
         <Text fw={600}>
           CADF{" "}
           <Text span c="dimmed" fw={400}>
@@ -169,16 +193,28 @@ export function App() {
         </Text>
         <SegmentedControl
           size="xs"
+          aria-label="Feed to read"
           value={source.kind}
           onChange={(value) => pick(value as SourceKind)}
           data={[
-            { value: "example", label: EXAMPLE_FEED.label },
-            { value: "custom", label: "Custom URL" },
+            { value: "sample", label: SAMPLE_LABEL },
+            { value: "example", label: "Live example" },
+            { value: "custom", label: "Any URL" },
           ]}
         />
       </Group>
 
       <Box component="main">
+        <Title order={1} fz={{ base: "h2", sm: "h1" }}>
+          Numbers you can check yourself
+        </Title>
+        <Text mt="xs" mb={40} maw={680}>
+          A publisher signs numbers about its assets every day and records a fingerprint of them on
+          the Canton ledger. This page downloads such a feed, checks every number in your browser
+          and shows only those that pass.{" "}
+          <Anchor href={`${REPO}/blob/main/docs/concepts.md`}>How it works</Anchor>
+        </Text>
+
         {source.kind === "custom" ? (
           <form onSubmit={load} noValidate>
             <Group align="flex-start" mb="xl">
@@ -203,11 +239,11 @@ export function App() {
               {feed ? (
                 <Group gap={4} wrap="nowrap">
                   <Title order={2} fz={{ base: "h3", sm: "h2" }}>
-                    {feed.title}
+                    {source.kind === "sample" ? SAMPLE_LABEL : feed.title}
                   </Title>
-                  <InfoTip>
-                    Signed daily metrics, anchored on Canton. Your browser checks every value
-                    against what the publisher serves before showing it. It does not read the
+                  <InfoTip label="What is checked">
+                    Your browser checks each number's signature, its place in the day's published
+                    set and the feed's history before showing it. It does not read the Canton
                     ledger.
                   </InfoTip>
                 </Group>
@@ -215,6 +251,11 @@ export function App() {
               {byline ? (
                 <Text c="dimmed" size="sm" mt={4}>
                   {byline}
+                </Text>
+              ) : null}
+              {SOURCE_NOTE[source.kind] ? (
+                <Text c="dimmed" size="sm" maw={560}>
+                  {SOURCE_NOTE[source.kind]}
                 </Text>
               ) : null}
             </div>
@@ -237,14 +278,17 @@ export function App() {
 
         {failedStep && !unknownFeed ? (
           <Alert color="red" title="Could not read this feed" mb="lg">
-            {failureAdvice(failedStep, source.kind === "custom")}
+            {failureAdvice(failedStep, source.kind)}
             <Group gap="xs" mt="sm">
               <Button
                 size="xs"
                 variant="default"
                 aria-disabled={busy}
                 onClick={() => {
-                  if (!busy) run("again");
+                  if (busy) return;
+                  // A sample feed that could not run is started anew.
+                  if (source.kind === "sample") restart();
+                  else run("again");
                 }}
               >
                 {busy ? "Trying…" : "Try again"}
@@ -256,6 +300,37 @@ export function App() {
           </Alert>
         ) : null}
 
+        {notice ? (
+          <Alert
+            color="yellow"
+            title={notice.title}
+            // Yellow text on light yellow is too faint to read.
+            styles={{ title: { color: "var(--mantine-color-text)" } }}
+            mb="lg"
+          >
+            {notice.text}
+            <Spoiler
+              maxHeight={34}
+              showLabel="Show all reasons"
+              hideLabel="Hide"
+              mt="xs"
+              styles={{
+                control: {
+                  color: "inherit",
+                  fontSize: "var(--mantine-font-size-xs)",
+                  textDecoration: "underline",
+                },
+              }}
+            >
+              {notice.reasons.map((reason) => (
+                <Text key={reason} size="xs" style={{ overflowWrap: "anywhere" }}>
+                  {reason}
+                </Text>
+              ))}
+            </Spoiler>
+          </Alert>
+        ) : null}
+
         <Tabs value={tab} onChange={selectTab}>
           <Tabs.List>
             <Tabs.Tab value="metrics">Metrics</Tabs.Tab>
@@ -263,6 +338,18 @@ export function App() {
           </Tabs.List>
 
           <Tabs.Panel value="metrics" pt="lg">
+            {sampleSeries ? (
+              <SamplePanel
+                busy={busy}
+                outcome={outcome}
+                name={sampleSeries.name}
+                onTamper={tamper}
+                onCorrect={correct}
+                onReset={restart}
+                onShowSteps={drawer.open}
+                onShowItem={() => setOpenSeries(sampleSeries.key)}
+              />
+            ) : null}
             {series.length > 0 ? (
               <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
                 {series.map((s) => (
@@ -281,14 +368,31 @@ export function App() {
                 ))}
               </SimpleGrid>
             ) : empty ? (
-              <Text c="dimmed" ta="center" py="xl">
-                {empty}
+              <Stack align="center" gap="sm" py="xl">
+                <Text c="dimmed" ta="center">
+                  {empty}
+                </Text>
+                {status?.tone === "empty" && lastRun?.outcome !== "pick-feed" && !unknownFeed ? (
+                  <Button size="xs" variant="default" onClick={() => pick("sample")}>
+                    Open the sample feed
+                  </Button>
+                ) : null}
+              </Stack>
+            ) : null}
+            {series.some((s) => heldNow(s)) ? (
+              <Text size="sm" c="dimmed" mt="md">
+                Held: the publisher repeats the last released value until it releases a new one.
               </Text>
             ) : null}
             {unreadable.length > 0 ? (
               <Stack gap={4} mt="md">
                 {unreadable.map((r) => (
-                  <Text key={r.key} size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+                  <Text
+                    key={r.key}
+                    size="sm"
+                    c={PROBLEM_COLOR}
+                    style={{ overflowWrap: "anywhere" }}
+                  >
                     Could not read {r.name}: {r.verification.checks.schema.problems[0] ?? "invalid"}
                   </Text>
                 ))}
@@ -298,7 +402,8 @@ export function App() {
 
           <Tabs.Panel value="code" pt="lg">
             <CodePanel
-              baseUrl={source.baseUrl || EXAMPLE_BASE_URL}
+              sample={source.kind === "sample"}
+              baseUrl={(source.kind !== "sample" && source.baseUrl) || EXAMPLE_BASE_URL}
               feedId={feed?.feed_id ?? feedId}
               option={codeOption}
               onOptionChange={setCodeOption}
@@ -309,10 +414,13 @@ export function App() {
 
       <Stack component="footer" gap={4} mt={64}>
         <Text size="xs" c="dimmed" ta="center">
-          Runs a CADF consumer in your browser. It checks what the publisher serves and does not
-          query a Canton node; the Code tab's Canton ledger option shows the on-ledger check.
+          This page checks what the publisher serves and does not ask a Canton node. The Code tab
+          shows how to check a feed on the ledger too.
         </Text>
         <Group gap="md" justify="center">
+          <Anchor size="xs" href={`${REPO}/blob/main/docs/concepts.md`}>
+            Concepts
+          </Anchor>
           <Anchor size="xs" href={`${REPO}/blob/main/spec/SPEC.md`}>
             Specification
           </Anchor>
@@ -330,7 +438,7 @@ export function App() {
         {busy
           ? (steps.find((s) => s.status === "running")?.title ?? "Verifying")
           : lastRun
-            ? runFinishedLine(lastRun.run, lastRun.outcome)
+            ? runFinishedLine(lastRun.run, lastRun.outcome, status?.tone === "empty")
             : ""}
       </VisuallyHidden>
       <MetricDetail
@@ -353,7 +461,7 @@ export function App() {
   );
 }
 
-const STATUS_COLOR = { ok: "teal", warn: "yellow", fail: "red" } as const;
+const STATUS_COLOR = { ok: "teal", warn: "yellow", fail: "red", empty: "gray" } as const;
 
 /** The one status on the page: what the store holds, coloured by state. Opens the steps. */
 function StatusButton({ status, onClick }: { status: StoreStatus | null; onClick: () => void }) {
@@ -364,11 +472,14 @@ function StatusButton({ status, onClick }: { status: StoreStatus | null; onClick
         ? `${plural(status.count, "item")} not verified`
         : status.tone === "warn"
           ? "Verified with warnings"
-          : `${plural(status.count, "item")} verified`;
+          : status.tone === "empty"
+            ? "No items yet"
+            : `${plural(status.count, "item")} verified`;
   return (
     <Button
       variant="light"
       color={status ? STATUS_COLOR[status.tone] : "gray"}
+      {...(status?.tone === "warn" ? { c: "var(--mantine-color-text)" } : {})}
       onClick={onClick}
       leftSection={status ? null : <Loader size={14} color="gray" />}
     >

@@ -5,6 +5,24 @@
  * clock), with in-memory adapters for tests and the methodology document.
  */
 export {
+  ArchiveConflictError,
+  CADF_ERROR_CODES,
+  type CadfErrorCode,
+  ClockSkewError,
+  CorrectionTooEarlyError,
+  type ErrorContext,
+  errorContext,
+  LogEntryHeldError,
+  PublisherError,
+  type PublisherErrorOptions,
+  RunStoppedError,
+  SignatureInvalidError,
+  SnapshotWarning,
+  SourceTimeoutError,
+  StoreBehindLedgerError,
+} from "./errors.js";
+export { assertMethodologyName } from "./guards.js";
+export {
   archiveCommandId,
   logEntryOf,
   newestDeclaration,
@@ -23,8 +41,11 @@ export {
   StepConflictError,
 } from "./memory.js";
 export {
+  archiveMethodologyKey,
   checkMethodology,
+  checkMethodologyProfiles,
   MethodologyError,
+  type MethodologyProfileCheck,
   methodologyHash,
   parseMethodology,
 } from "./methodology.js";
@@ -35,7 +56,6 @@ export {
   isSnapshotComplete,
   nextCorrectionRevision,
   type PublisherContext,
-  PublisherError,
   previewNextReleases,
   runCorrection,
   runSnapshot,
@@ -63,6 +83,7 @@ export {
   datedListSource,
   type FixtureValue,
   fixtureSource,
+  type LookupSeries,
 } from "./sources.js";
 export {
   type ActiveDeclaration,
@@ -73,6 +94,7 @@ export {
   type CommitOutput,
   type ComputeOutput,
   type ComputeRequest,
+  type ComputeRequestSeries,
   type Contribution,
   type DecideOutput,
   type DecisionOutcome,

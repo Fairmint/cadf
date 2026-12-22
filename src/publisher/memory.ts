@@ -13,6 +13,7 @@ import { canonicalize } from "../core/canonical-json.js";
 import type { DeclarationHistory } from "../core/types.js";
 import { addDays } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
+import { ArchiveConflictError, type CadfErrorCode } from "./errors.js";
 import { isSnapshotComplete } from "./run.js";
 import {
   type ActiveDeclaration,
@@ -42,7 +43,10 @@ function same(a: unknown, b: unknown): boolean {
   return canonicalize(a, { numbers: "allow" }) === canonicalize(b, { numbers: "allow" });
 }
 
+/** A saved step was saved again with different content (see `Store.saveStep`). */
 export class StepConflictError extends Error {
+  readonly code: CadfErrorCode = "step_conflict";
+
   constructor(key: SnapshotKey, step: StepName) {
     super(
       `step ${step} of ${key.feed_id} ${key.date} r${key.revision} is already saved with different content`,
@@ -53,6 +57,8 @@ export class StepConflictError extends Error {
 
 /** A second writer tried to append to a feed's log (see `Store.appendLog`). */
 export class LogConflictError extends Error {
+  readonly code: CadfErrorCode = "log_conflict";
+
   constructor(feedId: string, from: number, size: number) {
     super(`log of ${feedId} has ${size} entries, not ${from}: another writer appended first`);
     this.name = "LogConflictError";
@@ -68,13 +74,55 @@ export interface MemoryStoreState {
   observer_changes?: Record<string, ObserverChange[]>;
 }
 
+/** What one write leaves in the store: each member replaces what is there, `archived` adds to it. */
+export interface StoreChange {
+  snapshot?: SnapshotState;
+  /** A feed's log: its snapshot ids in order. */
+  log?: { feed_id: string; ids: string[] };
+  archived?: string[];
+  /** The observer changes of the log entry of the snapshot `id`. */
+  observer_changes?: { id: string; changes: ObserverChange[] };
+}
+
 export class MemoryStore implements Store {
   private readonly snapshots = new Map<string, SnapshotState>();
   /** Per feed, the snapshot ids of its log in order. */
   private readonly logs = new Map<string, string[]>();
+  /** The log position of each snapshot id that has one. */
+  private readonly positions = new Map<string, number>();
   private readonly archived = new Set<string>();
   /** Per snapshot id, the observer changes of its log entry. */
   private readonly observerChanges = new Map<string, ObserverChange[]>();
+  private writes = 0;
+
+  /**
+   * A number that grows with every write and every `restore`: what was read
+   * at a version is still right while the version is the same, so a reader
+   * can keep it (`MemoryFeedReader.fromStore` does).
+   */
+  version(): number {
+    return this.writes;
+  }
+
+  /**
+   * Makes one write, already checked against the store. A store that persists
+   * its state overrides this to save the change first and call it once the
+   * change is safe, so nothing is read here that a crash could take back; it
+   * must then run its writes one at a time.
+   */
+  protected write(change: StoreChange): void | Promise<void> {
+    this.writes++;
+    const { snapshot, log, archived, observer_changes: observers } = change;
+    if (snapshot) this.snapshots.set(snapshotId(snapshot.key), snapshot);
+    if (log) this.setLog(log.feed_id, log.ids);
+    for (const id of archived ?? []) this.archived.add(id);
+    if (observers) this.observerChanges.set(observers.id, observers.changes);
+  }
+
+  private setLog(feedId: string, ids: string[]): void {
+    this.logs.set(feedId, ids);
+    for (const [i, id] of ids.entries()) this.positions.set(id, i);
+  }
 
   /** The store's state, for an adapter that persists it after every write. */
   export(): MemoryStoreState {
@@ -88,21 +136,23 @@ export class MemoryStore implements Store {
 
   /** Replaces the store's state with one `export` returned. */
   restore(state: MemoryStoreState): void {
+    this.writes++;
     this.snapshots.clear();
     this.logs.clear();
+    this.positions.clear();
     this.archived.clear();
     this.observerChanges.clear();
     for (const s of state.snapshots) this.snapshots.set(snapshotId(s.key), structuredClone(s));
-    for (const [feed, ids] of Object.entries(state.logs)) this.logs.set(feed, [...ids]);
+    for (const [feed, ids] of Object.entries(state.logs)) this.setLog(feed, [...ids]);
     for (const id of state.archived) this.archived.add(id);
     for (const [id, changes] of Object.entries(state.observer_changes ?? {}))
       this.observerChanges.set(id, structuredClone(changes));
   }
 
   private withLogIndex(state: SnapshotState): SnapshotState {
-    const index = this.logs.get(state.key.feed_id)?.indexOf(snapshotId(state.key)) ?? -1;
+    const index = this.positions.get(snapshotId(state.key));
     const copy = structuredClone(state);
-    if (index >= 0) copy.log_index = index;
+    if (index !== undefined) copy.log_index = index;
     return copy;
   }
 
@@ -116,7 +166,7 @@ export class MemoryStore implements Store {
       return this.withLogIndex(existing);
     }
     const state: SnapshotState = { key: { ...key }, supersedes };
-    this.snapshots.set(id, state);
+    await this.write({ snapshot: state });
     return structuredClone(state);
   }
 
@@ -142,7 +192,7 @@ export class MemoryStore implements Store {
       if (!same(existing, output)) throw new StepConflictError(key, step);
       return;
     }
-    (state as Partial<StepOutputs>)[step] = structuredClone(output);
+    await this.write({ snapshot: { ...state, [step]: structuredClone(output) } });
   }
 
   async discardCompute(key: SnapshotKey): Promise<void> {
@@ -151,7 +201,9 @@ export class MemoryStore implements Store {
     if (state.decide !== undefined) {
       throw new Error(`snapshot ${snapshotId(key)} is decided; its compute step is kept`);
     }
-    delete state.compute;
+    if (state.compute === undefined) return;
+    const { compute: _dropped, ...open } = state;
+    await this.write({ snapshot: open });
   }
 
   async incompleteDates(feedId: string, from: string, through: string): Promise<string[]> {
@@ -177,11 +229,11 @@ export class MemoryStore implements Store {
       const key = keys[i] as SnapshotKey;
       if (key.feed_id !== feedId) throw new Error(`snapshot ${id} is not of feed ${feedId}`);
       if (!this.snapshots.get(id)?.commit) throw new Error(`snapshot ${id} is not committed`);
-      if (log.includes(id) || ids.indexOf(id) !== i) {
+      if (this.positions.has(id) || ids.indexOf(id) !== i) {
         throw new Error(`snapshot ${id} already holds a log position`);
       }
     }
-    this.logs.set(feedId, [...log, ...ids]);
+    if (ids.length > 0) await this.write({ log: { feed_id: feedId, ids: [...log, ...ids] } });
   }
 
   async loadLog(feedId: string): Promise<LogRecord[]> {
@@ -206,7 +258,10 @@ export class MemoryStore implements Store {
   }
 
   async markArchived(feedId: string, contractIds: readonly string[]): Promise<void> {
-    for (const id of contractIds) this.archived.add(`${feedId}|${id}`);
+    const archived = contractIds
+      .map((id) => `${feedId}|${id}`)
+      .filter((id) => !this.archived.has(id));
+    if (archived.length > 0) await this.write({ archived });
   }
 
   async saveObserverChange(
@@ -228,7 +283,9 @@ export class MemoryStore implements Store {
     const newest = changes.at(-1)?.contract_id ?? anchored;
     if (newest !== replaced)
       throw new Error(`log entry ${logIndex} of ${feedId} is now ${newest}, not ${replaced}`);
-    this.observerChanges.set(id, [...changes, structuredClone(change)]);
+    await this.write({
+      observer_changes: { id, changes: [...changes, structuredClone(change)] },
+    });
   }
 
   private sorted(feedId: string): SnapshotState[] {
@@ -338,6 +395,8 @@ export interface MemoryLedgerOptions {
 
 /** The ledger's rejection of a command on a declaration that is not active. */
 export class InactiveDeclarationError extends Error {
+  readonly code: CadfErrorCode = "ledger_head_inactive";
+
   constructor(contractId: string) {
     super(`CONTRACT_NOT_FOUND: declaration ${contractId} is not active`);
     this.name = "InactiveDeclarationError";
@@ -530,8 +589,7 @@ export class MemoryArchive implements ArchiveWriter {
     const existing = this.objects.get(key);
     const digest = sha256Hex(body);
     if (existing) {
-      if (sha256Hex(existing.body) !== digest)
-        throw new Error(`archive object ${key} already exists`);
+      if (sha256Hex(existing.body) !== digest) throw new ArchiveConflictError(key);
       return { versionId: existing.versionId };
     }
     const versionId = digest.slice(0, 32);

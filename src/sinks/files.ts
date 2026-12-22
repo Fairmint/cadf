@@ -1,4 +1,5 @@
-import { appendFile, readFile, truncate } from "node:fs/promises";
+import { open, readFile, realpath, stat, truncate } from "node:fs/promises";
+import { dirname } from "node:path";
 import {
   ITEM_CSV_COLUMNS,
   type ItemSink,
@@ -8,6 +9,7 @@ import {
 } from "../consumer/sink.js";
 import { parseStrictJson } from "../core/canonical-json.js";
 import type { CadfItem } from "../core/types.js";
+import { syncDirectory } from "../internal/sync-dir.js";
 import { parseDocument } from "../validate/schemas.js";
 
 /** A CSV text as records, and the offset just past the last record that ends in a line break. */
@@ -43,6 +45,8 @@ function parseCsv(text: string): { records: string[][]; end: number } {
 
 async function readIfExists(path: string): Promise<string> {
   try {
+    // A pipe or a device would never end, and holds no ids to skip.
+    if (!(await stat(path)).isFile()) throw new Error(`${path}: not a regular file`);
     return await readFile(path, "utf8");
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") return "";
@@ -50,9 +54,29 @@ async function readIfExists(path: string): Promise<string> {
   }
 }
 
+/** How every line of `itemJsonlLine` starts: `as_of` is required, and the first key in canonical order. */
+const ITEM_LINE_START = '{"as_of":"';
+
 /** Cuts `path` back to the first `end` characters of `text` when a torn last record follows. */
 async function dropTornTail(path: string, text: string, end: number): Promise<void> {
   if (end < text.length) await truncate(path, Buffer.byteLength(text.slice(0, end)));
+}
+
+/**
+ * Appends `text` and waits until all of the file is on the disk, so a state
+ * saved next never claims lost rows. The name of a new file is in its
+ * directory, which is written on its own: `first` asks for that too. Behind a link it is
+ * the directory of the file, not of the link.
+ */
+async function appendDurably(path: string, text: string, first: boolean): Promise<void> {
+  const file = await open(path, "a");
+  try {
+    await file.appendFile(text);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  if (first) syncDirectory(dirname(await realpath(path)));
 }
 
 /**
@@ -68,6 +92,8 @@ function appender(
 ): ItemSink {
   let prefixed = prefix === "";
   let failed = false;
+  /** False until a write synced the file: a process that was killed may have left rows in the cache only. */
+  let settled = false;
   let queue: Promise<unknown> = Promise.resolve();
   const write = async (items: readonly CadfItem[]): Promise<number> => {
     // A failed append may have left part of a record. Appending after it would
@@ -76,15 +102,17 @@ function appender(
     if (failed) throw new Error(`${path}: an earlier write failed; open a new sink to resume`);
     const fresh = new Map<string, CadfItem>();
     for (const item of items) if (!ids.has(item.item_id)) fresh.set(item.item_id, item);
-    if (fresh.size === 0) return 0;
+    // Rows that are in the file already count as written, so they must be on the disk too.
+    if (fresh.size === 0 && (settled || ids.size === 0)) return 0;
     const text = [...fresh.values()].map(format).join("");
     try {
-      await appendFile(path, prefixed ? text : prefix + text);
+      await appendDurably(path, prefixed ? text : prefix + text, !settled);
     } catch (e) {
       failed = true;
       throw e;
     }
     prefixed = true;
+    settled = true;
     for (const id of fresh.keys()) ids.add(id);
     return fresh.size;
   };
@@ -103,7 +131,8 @@ function appender(
  * skipped, so a sync repeated after a crash adds no duplicate; a correction
  * is a new line carrying `replaces`, and the line it corrects stays. A last
  * line without its line break, left by a write that crashed, is cut off.
- * It throws on a file with a line that is not a served-schema-valid CADF item. After a write fails,
+ * It throws on a file with a line that is not a served-schema-valid CADF item,
+ * and on one that holds only a text no item starts with. After a write fails,
  * the sink refuses further writes: open a new one to resume. The ids are held
  * in memory, and only one sink at a time may write a file.
  */
@@ -123,6 +152,11 @@ export async function jsonlFileSink(path: string): Promise<ItemSink> {
     if (!item) throw new Error(`${path}: line ${n + 1} is not a CADF item`);
     ids.add(item.item_id);
   }
+  // With no item before it, the tail is a torn one of ours only when it starts like an item:
+  // anything else is another file, and cutting it would empty that file.
+  const tail = text.slice(end);
+  if (ids.size === 0 && !tail.startsWith(ITEM_LINE_START) && !ITEM_LINE_START.startsWith(tail))
+    throw new Error(`${path}: line ${text.split("\n").length} is not a CADF item`);
   await dropTornTail(path, text, end);
   return appender(path, ids, "", itemJsonlLine);
 }

@@ -133,11 +133,12 @@ export function VerifyDrawer({
   return (
     <Drawer opened={opened} onClose={onClose} position="right" size="lg" title="Verification">
       <Text size="sm" c="dimmed">
-        What every consumer does, run in your browser with <Code>@fairmint/cadf/consumer</Code>.
+        What any reader of a feed does, step by step, run in your browser with{" "}
+        <Code>@fairmint/cadf/consumer</Code>.
       </Text>
       <Group gap="xs" mt="md">
         <Button size="xs" onClick={onPollAgain} disabled={busy || !canPollAgain}>
-          Poll again
+          Check for new items
         </Button>
         <Button size="xs" variant="default" onClick={onRestart} disabled={busy}>
           Start over

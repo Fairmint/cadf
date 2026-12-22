@@ -12,6 +12,7 @@ import {
 } from "../core/algorithms.js";
 import { fromBase64 } from "../core/bytes.js";
 import type { Network, PublicationMode, SigningKey } from "../core/types.js";
+import { isUtcTimestamp } from "../internal/time.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
 export const MAX_PAGE_SIZE = 1000;
@@ -58,8 +59,6 @@ export interface ServingConfig {
   serveDisclosureReference?: boolean;
 }
 
-const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-
 /** True for canonical padded base64 of a raw public key of `alg`'s size. */
 function isPublicKey(alg: SignatureAlgorithm, value: unknown): boolean {
   if (typeof value !== "string") return false;
@@ -70,7 +69,8 @@ function isPublicKey(alg: SignatureAlgorithm, value: unknown): boolean {
   }
 }
 
-function checkKey(value: unknown, at: string, problems: string[]): SigningKey | null {
+/** The key when it is one readers accept, or null, with what is wrong added to `problems`. */
+export function checkKey(value: unknown, at: string, problems: string[]): SigningKey | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     problems.push(`${at} is not an object`);
     return null;
@@ -92,12 +92,12 @@ function checkKey(value: unknown, at: string, problems: string[]): SigningKey | 
   if (k.status !== "active" && k.status !== "retired") {
     problems.push(`${at}.status must be active or retired`);
   }
-  if (typeof k.valid_from !== "string" || !TIMESTAMP_RE.test(k.valid_from)) {
+  if (typeof k.valid_from !== "string" || !isUtcTimestamp(k.valid_from)) {
     problems.push(`${at}.valid_from must be an RFC 3339 UTC time`);
   }
   if (
     k.valid_until !== null &&
-    (typeof k.valid_until !== "string" || !TIMESTAMP_RE.test(k.valid_until))
+    (typeof k.valid_until !== "string" || !isUtcTimestamp(k.valid_until))
   ) {
     problems.push(`${at}.valid_until must be an RFC 3339 UTC time or null`);
   }

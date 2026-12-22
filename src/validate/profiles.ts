@@ -8,7 +8,7 @@
  */
 
 import { parseStrictJson } from "../core/canonical-json.js";
-import { type CadfItem, isExtensionKey, metricNamespace } from "../core/types.js";
+import { type Asset, type CadfItem, isExtensionKey, metricNamespace } from "../core/types.js";
 import { validateDocument } from "./schemas.js";
 import { PROFILES } from "./spec.generated.js";
 
@@ -95,8 +95,57 @@ export interface ProfileCheck {
   warnings: string[];
 }
 
+/**
+ * What the profile rules read of an item, or of the methodology entry that
+ * will produce it. The members an entry cannot have yet are optional, and
+ * their rules are skipped without them.
+ */
+export interface ProfileSubject {
+  profile: string;
+  asset: Asset;
+  metric: string;
+  unit: string;
+  dimensions: Record<string, string>;
+  aggregation: string;
+  /** What is wrong with the subject's kind for a key the profile declares as `declared`, or null. */
+  kindError(declared: "point" | "flow"): string | null;
+  as_of?: string;
+  visibility?: string;
+  suppression?: string;
+}
+
+/** The profile rules (SPEC.md section 11) on one item. */
 export function checkItemProfile(
   item: CadfItem,
+  profiles: ReadonlyMap<string, ProfileDefinition>,
+): ProfileCheck {
+  const flow = item.period_start !== undefined || item.period_end !== undefined;
+  return checkProfileSubject(
+    {
+      profile: item.profile,
+      asset: item.asset,
+      metric: item.metric,
+      unit: item.unit,
+      dimensions: item.dimensions,
+      aggregation: item.privacy.aggregation,
+      kindError: (declared) => {
+        if (declared === "flow" && !flow)
+          return `${item.metric} is a flow and needs period_start and period_end`;
+        if (declared === "point" && flow)
+          return `${item.metric} is a point and must not carry a period`;
+        return null;
+      },
+      as_of: item.as_of,
+      visibility: item.privacy.visibility,
+      suppression: item.privacy.suppression,
+    },
+    profiles,
+  );
+}
+
+/** The profile rules on anything with the members they read (`ProfileSubject`). */
+export function checkProfileSubject(
+  item: ProfileSubject,
   profiles: ReadonlyMap<string, ProfileDefinition>,
 ): ProfileCheck {
   const profile = profiles.get(item.profile);
@@ -146,12 +195,9 @@ export function checkItemProfile(
     if (item.unit !== declared.unit) {
       errors.push(`unit ${item.unit} is not the profile's ${declared.unit} for ${item.metric}`);
     }
-    const flow = item.period_start !== undefined || item.period_end !== undefined;
-    if (declared.kind === "flow" && !flow)
-      errors.push(`${item.metric} is a flow and needs period_start and period_end`);
-    if (declared.kind === "point" && flow)
-      errors.push(`${item.metric} is a point and must not carry a period`);
-    if (declared.sunset !== undefined && item.as_of.slice(0, 10) > declared.sunset) {
+    const kindError = item.kindError(declared.kind);
+    if (kindError !== null) errors.push(kindError);
+    if (declared.sunset !== undefined && (item.as_of?.slice(0, 10) ?? "") > declared.sunset) {
       warnings.push(`${item.metric} was sunset on ${declared.sunset}`);
     }
   }
@@ -180,14 +226,14 @@ export function checkItemProfile(
   }
 
   if (aggregate) {
-    if (item.privacy.visibility !== "public") {
-      errors.push(`visibility ${item.privacy.visibility}: profile ${ref} is a public aggregate`);
+    if (item.visibility !== undefined && item.visibility !== "public") {
+      errors.push(`visibility ${item.visibility}: profile ${ref} is a public aggregate`);
     }
     // SPEC 11: a public aggregate requires `publisher` aggregation. profile.json
     // has no field for the level, so the kind implies it.
-    if (item.privacy.aggregation !== "publisher") {
+    if (item.aggregation !== "publisher") {
       errors.push(
-        `company-level item: aggregation '${item.privacy.aggregation}' is below the publisher level that profile ${ref} requires`,
+        `company-level item: aggregation '${item.aggregation}' is below the publisher level that profile ${ref} requires`,
       );
     }
     if (SINGLE_SECURITY_SCHEMES.has(item.asset.id_scheme)) {
@@ -195,7 +241,7 @@ export function checkItemProfile(
         `company-level item: asset ${item.asset.id_scheme}:${item.asset.id} names a single security; profile ${ref} publishes aggregates only`,
       );
     }
-    if (item.privacy.suppression.trim() === "") {
+    if (item.suppression?.trim() === "") {
       errors.push(`profile ${ref} requires a release rule in privacy.suppression`);
     }
   }

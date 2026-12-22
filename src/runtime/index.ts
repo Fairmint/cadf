@@ -3,17 +3,26 @@
  * (`runJob`), with corrections, freezes, release previews and alerts behind
  * store and sink interfaces.
  */
-export { type AlertLog, type AlertSink, logAlertSink, previewLines } from "./alerts.js";
+export {
+  type AlertLog,
+  type AlertSink,
+  type ErrorDetailOptions,
+  errorLogFields,
+  logAlertSink,
+  previewLines,
+} from "./alerts.js";
 export {
   type CorrectionRequest,
   CorrectionRequestError,
   type CorrectionStatus,
   checkCorrectionRequest,
+  MemoryCorrectionQueue,
   type NewCorrectionRequest,
 } from "./corrections.js";
 export {
   assertFreezeChange,
   checkFreezeTarget,
+  type EffectiveMethodologyOptions,
   effectiveMethodology,
   effectiveMethodologyAt,
   type FreezeChange,

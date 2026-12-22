@@ -97,13 +97,13 @@ jobs:
           ')
           [[ -n "$version" ]] || { echo "::error::could not work out the version"; exit 1; }
           # A patch release only when something that ships changed since the newest release: the
-          # library source, its Daml bindings, the spec and vectors, the license, package.json or the
-          # build config. Docs (README, CHANGELOG, docs/), the demo site, tests, scripts and CI alone
+          # library source, its Daml bindings, the spec and vectors, the example service (the quickstart
+          # runs it from the package), the license, package.json or the build config. Docs (README, CHANGELOG, docs/), the demo site, tests, scripts and CI alone
           # publish nothing; they ship with the next release. A version bump always publishes.
           if [[ "$bumped" != "true" ]]; then
             # --no-renames: a file moved out of a shipped path counts as a deletion there.
             changed="$(git diff --name-only --no-renames "$newest_commit" HEAD)"
-            shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
+            shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|examples/publisher-service/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
             if [[ -z "$shipped" ]]; then
               echo "Nothing that ships changed since $newest_commit (docs, demo, tests or CI only); nothing to publish."
               echo "check_version=$newest_version" >> "$GITHUB_OUTPUT"
@@ -145,7 +145,11 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+        # The version is also a constant in the source, for reports (a test compares the two).
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          sed -i -E "s/(PACKAGE_VERSION = \")[^\"]+/\1$VERSION/" src/internal/version.ts
+          grep -qF "PACKAGE_VERSION = \"$VERSION\"" src/internal/version.ts
 
       # Trusted publishing (OIDC): do not set NODE_AUTH_TOKEN. prepack rebuilds dist from a clean state.
       - name: Publish to npm
@@ -161,6 +165,33 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "ts-v$VERSION" -m "@fairmint/cadf $VERSION"
           git push origin "ts-v$VERSION"
+
+      # So that people watching the repository's releases hear of npm versions and their migrations. The
+      # notes are the version's CHANGELOG section, or "Unreleased" for an automatic patch. The version is
+      # published and tagged by now, so a failure here is a warning, never a failed release.
+      - name: GitHub release with the changelog notes
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          section() { awk -v h="## $1" '$0 == h { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md; }
+          notes="$(section "$VERSION")"
+          [[ -n "${notes//[[:space:]]/}" ]] || notes="$(section Unreleased)"
+          [[ -n "${notes//[[:space:]]/}" ]] || notes="See CHANGELOG.md."
+          gh release create "ts-v$VERSION" --verify-tag --title "@fairmint/cadf $VERSION" --notes "$notes" ||
+            echo "::warning::@fairmint/cadf $VERSION is published and tagged, but its GitHub release was not created"
+
+      # A publisher and its observers vet the DAR this SDK creates declarations with, and download it from
+      # its GitHub release. An npm fix does not wait for that release, so its absence is a warning.
+      - name: The DAR this version uses is released
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dar="$(awk '$1 == "version:" { print $2 }' daml/daml.yaml)"
+          gh release view "daml-v$dar" --json tagName > /dev/null 2>&1 ||
+            echo "::warning file=daml/daml.yaml::cadf-declaration $dar has no GitHub release: push the tag daml-v$dar so publishers can download it"
 
       # Publishing with access=public sets the package public, like `npm access set status=public`.
       # This check is a safety net, after the tag so a failure cannot leave a published version untagged.

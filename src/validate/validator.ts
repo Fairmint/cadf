@@ -22,17 +22,27 @@
  * Every problem is reported; nothing stops at the first failure.
  */
 import type { DiscoveryFeed } from "../core/types.js";
-import { checkArchive } from "./check-archive.js";
-import { checkCnsBinding, checkDiscovery, loadMethodology, resolveCns } from "./check-discovery.js";
+import { SPEC_VERSION } from "../core/types.js";
+import { PACKAGE_VERSION } from "../internal/version.js";
+import { checkArchive, recheckMovedDates } from "./check-archive.js";
+import {
+  checkCnsBinding,
+  checkDiscovery,
+  checkExpected,
+  loadMethodology,
+  resolveCns,
+} from "./check-discovery.js";
 import { checkAtom, walkFeed } from "./check-feed.js";
-import { checkItem } from "./check-item.js";
+import { checkItems } from "./check-item.js";
 import { checkLedger } from "./check-ledger.js";
-import { checkLog, recordVerifiedHeads } from "./check-log.js";
-import type { HttpClient } from "./http.js";
+import { checkLog, recordVerifiedHeads, reportNoLog } from "./check-log.js";
+import { checkUnserved, unservedDates } from "./check-unserved.js";
+import type { ExpectedPublisher } from "./expect.js";
+import type { HttpClient, ValidateFetch } from "./http.js";
 import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
-import type { ValidationReport } from "./report.js";
+import type { FeedCoverage, ValidationReport } from "./report.js";
 import { flowSeriesProblems } from "./series.js";
 import { Session } from "./session.js";
 
@@ -45,7 +55,24 @@ export interface ValidateOptions {
    * document must name the entry's owner as its publisher.
    */
   cns?: { name: string; scanUrl: string };
+  /**
+   * The HTTP client. Default `fetchHttpClient()`, which tries a request that
+   * got no answer again; pass one for other limits (`retries`, `timeoutMs`).
+   */
   http?: HttpClient;
+  /** The `fetch` the default client uses. Default `globalThis.fetch`; not used with `http`. */
+  fetch?: ValidateFetch;
+  /**
+   * Stops the run: `validateFeed` then throws the signal's reason instead of
+   * returning a report, so nothing is recorded from a run cut short.
+   */
+  signal?: AbortSignal;
+  /**
+   * The publisher's party and network, when you know them: a discovery
+   * document that names others fails, and none of its heads are recorded. It
+   * proves the publisher only together with `ledger`.
+   */
+  expect?: ExpectedPublisher;
   /** Enables the on-ledger check. */
   ledger?: DeclarationFetcher;
   /** Also walk the feed with `?since=` from this cursor (for example a stored one), to the end. */
@@ -56,6 +83,8 @@ export interface ValidateOptions {
   feedId?: string;
   /** Upper bound on pages walked per feed. Default 1000. */
   maxPages?: number;
+  /** Upper bound on log pages read per feed; a longer log fails. Default 1000 (10 million entries). */
+  maxLogPages?: number;
   /** Extra profiles beyond the bundled ones. */
   profiles?: readonly ProfileDefinition[];
   /** Also list every passed check. */
@@ -63,8 +92,8 @@ export interface ValidateOptions {
   /**
    * Heads recorded on earlier runs (the report's `heads`). Each feed's log
    * must extend every one of them, and a feed with one must still keep a log.
-   * The report adds a feed's head only when that feed passed VERIFY "Check
-   * the log" step 4 (`ValidationReport.heads`).
+   * In the report, a feed's new head takes the place of its earlier ones once
+   * the feed passed VERIFY "Check the log" step 4 (`ValidationReport.heads`).
    */
   recordedHeads?: readonly RecordedHead[];
 }
@@ -74,10 +103,12 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
   if ((options.baseUrl === undefined) === (options.cns === undefined))
     throw new TypeError("validateFeed takes exactly one of baseUrl and cns");
   const s = new Session(options);
+  const coverage: FeedCoverage[] = [];
   const entry = options.cns ? await resolveCns(s, options.cns) : null;
   const d = options.cns && !entry ? null : await checkDiscovery(s);
   if (d) {
     if (entry) checkCnsBinding(s, entry, d);
+    if (options.expect) checkExpected(s, options.expect, d);
     // A feed listed twice is checked once, as first listed (`checkDiscovery` withholds its head).
     const feeds = d.feeds.filter(
       (f, i) =>
@@ -85,13 +116,22 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
         d.feeds.findIndex((g) => g.feed_id === f.feed_id) === i,
     );
     if (feeds.length === 0)
-      s.r.fail("discovery", options.feedId ?? "", "no such feed in discovery");
+      s.r.fail(
+        "discovery",
+        options.feedId ?? "",
+        `no such feed in discovery, which lists ${d.feeds.map((f) => f.feed_id).join(", ") || "none"}`,
+      );
     if (options.feedId === undefined) checkDroppedFeeds(s, d.feeds);
     for (const feed of feeds) await checkFeed(s, feed);
     if (options.ledger) await checkLedger(s, options.ledger);
     else s.r.skip("ledger", s.baseUrl, "not requested (--ledger)");
+    // After the ledger check, which may read archives again.
+    for (const feed of feeds) checkSeries(s, feed);
+    s.throwIfAborted();
     recordVerifiedHeads(s);
+    for (const feed of feeds) coverage.push(coverageOf(s, feed));
   }
+  s.throwIfAborted();
   s.stats.items = s.items.size;
   s.stats.declarations = s.declarations.size;
   const notChecked = options.ledger
@@ -105,6 +145,22 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     snapshots: s.snapshotAnchors(notChecked),
     stats: s.stats,
     heads: s.heads,
+    coverage,
+    reachable: s.reachable,
+    version: PACKAGE_VERSION,
+    spec_version: SPEC_VERSION,
+  };
+}
+
+/** How much of the feed this run read. */
+function coverageOf(s: Session, feed: DiscoveryFeed): FeedCoverage {
+  const { feed_id } = feed;
+  return {
+    feed_id,
+    snapshots_checked: [...s.declarations.values()].filter((e) => e.feedId === feed_id).length,
+    snapshots_total: s.logs.get(feed_id)?.size ?? null,
+    items: s.feedItems(feed_id).length,
+    walked_from: s.opts.since ?? null,
   };
 }
 
@@ -127,12 +183,21 @@ function checkDroppedFeeds(s: Session, listed: readonly DiscoveryFeed[]): void {
 
 async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   await loadMethodology(s, feed.methodology_url, feed.feed_id);
-  await checkLog(s, feed);
-  const { newest, newestIds, walkOrder } = await walkFeed(s, feed);
+  const noLog = await checkLog(s, feed);
+  const walked = await walkFeed(s, feed);
+  const { newest, newestIds, walkOrder } = walked;
+  if (noLog) {
+    const nothingServed = newest !== null && s.feedItems(feed.feed_id).length === 0;
+    // Items without a log may be the feed's first snapshot, published since: ask once more.
+    if (nothingServed || (await checkLog(s, feed))) reportNoLog(s, feed, nothingServed);
+  }
   await checkAtom(s, feed, newestIds);
   const dates = new Set<string>(s.opts.dates ?? []);
   for (const seen of s.feedItems(feed.feed_id)) dates.add(seen.item.as_of.slice(0, 10));
+  for (const date of unservedDates(s, feed, walked)) dates.add(date);
   for (const date of [...dates].sort()) await checkArchive(s, feed, date);
+  await recheckMovedDates(s, feed);
+  checkUnserved(s, feed, walked);
 
   // The newest page carries at least every item of the latest snapshot.
   const last = newest?.items[newest.items.length - 1]?.evidence.anchor?.contract_id;
@@ -149,15 +214,15 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
     );
   }
   // A correction is published after the snapshot it corrects.
+  const placed = new Map(walkOrder.map((cid, i) => [cid, i]));
   for (const [i, cid] of walkOrder.entries()) {
     const sup = s.declaration(feed.feed_id, cid)?.snapshot.declaration.supersedes;
-    const j = sup ? walkOrder.indexOf(sup) : -1;
+    const j = (sup ? placed.get(sup) : undefined) ?? -1;
     if (j > i)
       s.r.fail("feed.paging", cid, "a correction is served before the snapshot it corrects");
   }
   // Archives add items too: check every copy this feed's walk and archives served.
-  for (const seen of s.feedItems(feed.feed_id)) await checkItem(s, seen, feed);
-  checkSeries(s, feed);
+  await checkItems(s, feed);
 }
 
 /**

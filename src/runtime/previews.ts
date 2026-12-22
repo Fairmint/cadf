@@ -12,6 +12,7 @@
  * snapshots); `MemoryPreviewLog` serves tests and single-process publishers.
  */
 
+/** Remembers which release previews were sent, so each is sent at least once and rarely twice. */
 export interface PreviewLog {
   /** Whether the preview of the release on `quarterEnd` was sent. */
   sent(feedId: string, quarterEnd: string): Promise<boolean>;

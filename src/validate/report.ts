@@ -82,8 +82,8 @@ export interface ValidationReport {
     archive_dates: number;
   };
   /**
-   * Every head recorded so far: `ValidateOptions.recordedHeads` plus the
-   * head of each feed that passed VERIFY "Check the log" step 4 this run (its
+   * The heads to keep: `ValidateOptions.recordedHeads`, with the head this run
+   * read in place of the earlier ones of each feed that passed VERIFY "Check the log" step 4 this run (its
    * log, ledger and fork checks, the ledger and prefix check of each
    * declaration looked up, every archive and snapshot checked, and the
    * binding of every copy of an item the feed served whose own checks
@@ -93,6 +93,29 @@ export interface ValidationReport {
    * `recordedHeads` on the next run (`cadf validate --state` does).
    */
   heads: RecordedHead[];
+  /** How much of each feed was read; every report `validateFeed` returns has it. */
+  coverage?: FeedCoverage[];
+  /**
+   * False when a request got no answer, or 429, 502, 503 or 504, after its
+   * retries: the failures may be an outage and not an invalid feed.
+   */
+  reachable?: boolean;
+  /** The version of `@fairmint/cadf` that made the report, and the specification version it checks. */
+  version?: string;
+  spec_version?: string;
+}
+
+/** How much of one feed a run read. A report without `--since start` samples the feed. */
+export interface FeedCoverage {
+  feed_id: string;
+  /** The snapshots whose archive entry was read and checked. */
+  snapshots_checked: number;
+  /** The snapshots the feed's log lists; null when no log was read. */
+  snapshots_total: number | null;
+  /** The distinct items checked. */
+  items: number;
+  /** The cursor the feed was walked from (`ValidateOptions.since`); null for the newest page only. */
+  walked_from: string | null;
 }
 
 export class Reporter {
@@ -152,6 +175,33 @@ const ANCHOR_LABEL: Record<AnchorStatus, string> = {
   unchecked: "COULDN'T CHECK",
 };
 
+/** What a pass covers, for the result line: a pass over one snapshot says nothing of the others. */
+function coverageText(coverage: readonly FeedCoverage[]): string {
+  const checked = coverage.reduce((n, c) => n + c.snapshots_checked, 0);
+  const total = coverage.some((c) => c.snapshots_total === null && c.items > 0)
+    ? null
+    : coverage.reduce((n, c) => n + (c.snapshots_total ?? 0), 0);
+  const empty = coverage.filter((c) => c.items === 0);
+  if (coverage.length > 0 && empty.length === coverage.length) {
+    const feeds = coverage.length === 1 ? "the feed has" : "the feeds have";
+    return total === 0 || total === null
+      ? ` (${feeds} no items yet)`
+      : ` (${feeds} no items yet; ${total} snapshot(s) published and not served yet)`;
+  }
+  if (total === null) return ` (${checked} snapshot(s) checked)`;
+  if (coverage.length === 0) return "";
+  if (checked >= total) return ` (all ${total} snapshot(s) checked)`;
+  const hint = coverage.some((c) => c.walked_from !== "start") ? "; use --since start for all" : "";
+  return ` (${checked} of ${total} snapshots checked${hint})`;
+}
+
+function resultLine(report: ValidationReport): string {
+  if (report.ok) return `RESULT: PASS${coverageText(report.coverage ?? [])}`;
+  return report.reachable === false
+    ? "RESULT: FAIL (the host did not answer every request: this may be an outage, not an invalid feed)"
+    : "RESULT: FAIL";
+}
+
 /** Plain-text rendering for a terminal: problems first, then a table of counts. */
 export function formatReport(report: ValidationReport): string {
   const lines: string[] = [`cadf validate ${report.target}`, ""];
@@ -186,7 +236,7 @@ export function formatReport(report: ValidationReport): string {
   lines.push(
     "",
     `${s.pages} feed page(s), ${s.items} item(s), ${s.snapshots} snapshot(s), ${s.declarations} declaration(s), ${s.archive_dates} archive date(s)`,
-    report.ok ? "RESULT: PASS" : "RESULT: FAIL",
+    resultLine(report),
   );
   return lines.join("\n");
 }

@@ -1,9 +1,10 @@
 /**
  * Publish a feed, serve it and read it back, all in one process: a
- * methodology with two metrics (a point, the stock at the end of each day, and
- * a flow, the widgets shipped during it), the `MetricSource`s behind them, a
- * week of daily snapshots over the in-memory adapters, the feed served on
- * `node:http`, and the consumer verifying every item over HTTP.
+ * profile of its own (a commodity in a warehouse), a methodology with a point
+ * (the stock at the end of each day, one series per grade) and a flow (what
+ * was shipped during it), the `MetricSource`s behind them, a week of daily
+ * snapshots over the in-memory adapters, the feed served on `node:http`, and
+ * the consumer verifying every item over HTTP.
  *
  *     npm install @fairmint/cadf
  *     bun publish-and-serve.ts   (or Node.js 24: save it as .mts, then node publish-and-serve.mts)
@@ -16,6 +17,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { followFeed } from "@fairmint/cadf";
 import { ed25519SeedSigner, signingKeyIdFor } from "@fairmint/cadf/core";
 import {
+  checkMethodologyProfiles,
   cutoffIso,
   hashInput,
   MemoryArchive,
@@ -36,80 +38,117 @@ import {
   feedUrls,
   MemoryFeedReader,
 } from "@fairmint/cadf/server";
+import { parseProfile } from "@fairmint/cadf/validate";
 
 // The feed publishes the past week, through yesterday (the last full day).
 const today = new Date().toISOString().slice(0, 10);
 const feedStart = addDays(today, -7);
 
-// 1. The methodology: which metrics the feed publishes, and their release rules.
-const rule = {
-  schedule: "daily",
-  lag_days: "0",
-  round_down: null,
-  never_decrease: false,
-  large_change_holdout: null,
-  max_share: null,
-  min_contributors: null,
-  freeze: false,
-};
-const methodology = parseMethodology(
+// 1. The profile: the vocabulary of this asset class, with its units and dimensions. A reader needs
+// it to check the items, so publish the file beside your documentation. (For equity, use the
+// profile the package ships, equity/0.1.)
+const profile = parseProfile(
   JSON.stringify({
-    cadf_methodology: "0.2",
-    name: "widgets-0.1",
-    feed_id: "widgets",
-    spec_version: "0.3",
-    description: "Widgets in stock at the end of each day, and widgets shipped during it.",
-    asset: { id_scheme: "registry-scoped", id: "example:widgets", asset_class: "equity" },
-    freeze_tags: [],
+    profile: "example-warehouse",
+    version: "0.1",
+    status: "draft",
+    kind: "public_aggregate",
+    asset_class: "commodity",
     metrics: [
       {
-        key: "example.com/widgets_count",
+        key: "example-warehouse/stock",
+        unit: "tonnes",
         kind: "point",
-        unit: "count",
-        profile: "equity/0.1",
-        source_key: "warehouse",
-        source_params: { site: "north" },
-        description: "Widgets in stock at the north site.",
-        dimensions: {},
-        trust: "declared",
-        aggregation: "publisher",
-        tags: [],
-        rule,
+        dimensions: { grade: ["standard", "premium"] },
+        description: "Coffee held at as_of, over every warehouse, one item per grade.",
       },
       {
-        key: "example.com/widgets_shipped",
+        key: "example-warehouse/shipped",
+        unit: "tonnes",
         kind: "flow",
-        unit: "count",
-        profile: "equity/0.1",
-        source_key: "shipments",
-        source_params: { site: "north" },
-        description: "Widgets shipped from the north site, by shipping time, in the item's period.",
         dimensions: {},
-        trust: "declared",
-        aggregation: "publisher",
-        tags: [],
-        // A flow's first period starts here; each later one starts where the last ended.
-        series_start: feedStart,
-        rule,
+        description: "Coffee that left a warehouse in [period_start, period_end).",
       },
     ],
   }),
 );
 
-// 2. The metric sources. A point source returns the level at the cutoff; a flow source returns
+// 2. The methodology: which metrics the feed publishes, and their release rules.
+const common = {
+  unit: "tonnes",
+  profile: "example-warehouse/0.1",
+  source_params: { commodity: "coffee" },
+  trust: "declared",
+  aggregation: "publisher",
+  tags: [],
+  rule: {
+    schedule: "daily",
+    lag_days: "0",
+    round_down: null,
+    never_decrease: false,
+    large_change_holdout: null,
+    max_share: null,
+    min_contributors: null,
+    freeze: false,
+  },
+};
+const stockOf = (grade: string) => ({
+  ...common,
+  key: "example-warehouse/stock",
+  kind: "point",
+  source_key: "stock",
+  description: `Coffee of ${grade} grade in our warehouses at the end of the day.`,
+  dimensions: { grade },
+});
+const methodology = parseMethodology(
+  JSON.stringify({
+    cadf_methodology: "0.2",
+    name: "coffee-0.1",
+    feed_id: "coffee",
+    spec_version: "0.3",
+    description: "Coffee in our warehouses at the end of each day, and coffee shipped during it.",
+    asset: { id_scheme: "registry-scoped", id: "example:coffee", asset_class: "commodity" },
+    freeze_tags: [],
+    metrics: [
+      stockOf("standard"),
+      stockOf("premium"),
+      {
+        ...common,
+        key: "example-warehouse/shipped",
+        kind: "flow",
+        source_key: "shipments",
+        description: "Coffee shipped from our warehouses, by departure time, in the item's period.",
+        dimensions: {},
+        // A flow's first period starts here; each later one starts where the last ended.
+        series_start: feedStart,
+      },
+    ],
+  }),
+);
+// Items cannot be changed once published, so check the methodology against its profile first.
+const { errors } = checkMethodologyProfiles(
+  methodology,
+  new Map([["example-warehouse/0.1", profile]]),
+);
+if (errors.length > 0) throw new Error(errors.join("\n"));
+
+// 3. The metric sources. A point source returns the level at the cutoff; a flow source returns
 // the amount over the period [start, end), never a running total. Both hash what they read.
-const warehouse: MetricSource = {
+const stock: MetricSource = {
   kinds: ["point"],
   async compute(request) {
-    if (request.kind !== "point") throw new Error("warehouse computes points");
-    onlyParams(request.params, ["site"], "warehouse");
-    const site = requiredParam(request.params, "site", "warehouse");
-    const stock = { site, count: String(1000 + request.cutoff.getUTCDate()) }; // your query here
+    if (request.kind !== "point") throw new Error("stock computes points");
+    onlyParams(request.params, ["commodity"], "stock");
+    const commodity = requiredParam(request.params, "commodity", "stock");
+    // One source serves every grade: the series asked for names its dimensions.
+    const grade = request.dimensions?.grade ?? "";
+    const base = grade === "premium" ? 200 : 1000; // your query here
+    const held = { commodity, grade, tonnes: String(base + request.cutoff.getUTCDate()) };
     return {
       metric_key: request.metric_key,
       cutoff: cutoffIso(request.cutoff),
-      value: stock.count,
-      input_hashes: [hashInput("warehouse stock", stock)],
+      value: held.tonnes,
+      input_hashes: [hashInput("warehouse stock", held)],
     };
   },
 };
@@ -118,30 +157,30 @@ const shipments: MetricSource = {
   kinds: ["flow"],
   async compute(request) {
     if (request.kind !== "flow") throw new Error("shipments computes flows");
-    onlyParams(request.params, ["site"], "shipments");
-    const site = requiredParam(request.params, "site", "shipments");
+    onlyParams(request.params, ["commodity"], "shipments");
+    const commodity = requiredParam(request.params, "commodity", "shipments");
     const { start, end } = request.period;
-    // Your query here: shipped_at >= start and shipped_at < end.
+    // Your query here: departed_at >= start and departed_at < end.
     const days = (end.getTime() - start.getTime()) / 86_400_000;
-    const shipped = { site, count: String(40 * days) };
+    const shipped = { commodity, tonnes: String(40 * days) };
     return {
       metric_key: request.metric_key,
       cutoff: cutoffIso(end),
       period_start: cutoffIso(start),
-      value: shipped.count,
+      value: shipped.tonnes,
       input_hashes: [hashInput(`shipments@${periodLabel(request.period)}`, shipped)],
     };
   },
 };
 
-// 3. The feed's public address (items name it, so it comes first): a free local port here.
+// 4. The feed's public address (items name it, so it comes first): a free local port here.
 const server = createServer();
 server.listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
 const address = server.address();
 const baseUrl = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
 
-// 4. Publish every day of the past week.
+// 5. Publish every day of the past week.
 const seed = crypto.getRandomValues(new Uint8Array(32)); // keep a real one secret
 const publicKey = await ed25519SeedSigner("", seed).publicKey();
 const signer = ed25519SeedSigner(signingKeyIdFor(methodology.feed_id, publicKey), seed);
@@ -160,7 +199,7 @@ await runThrough(
       feedStart,
     },
     adapters: {
-      sources: { warehouse, shipments },
+      sources: { stock, shipments },
       store,
       ledger: new MemoryLedger(clock),
       signer,
@@ -171,12 +210,12 @@ await runThrough(
   addDays(today, -1),
 );
 
-// 5. Serve it: createFeedHandler answers every route of the spec.
+// 6. Serve it: createFeedHandler answers every route of the spec.
 const handle = createFeedHandler({
   config: {
     network: "devnet",
     publisher: { partyId: "example-publisher::1220abcd", displayName: "Example", cnsName: null },
-    feedTitle: "Widgets",
+    feedTitle: "Coffee",
     mode: "root",
     observers: [],
     configuredKeys: [],
@@ -194,10 +233,10 @@ const handle = createFeedHandler({
 });
 server.on("request", nodeListener(handle, baseUrl));
 
-// 6. Read it back as any consumer would: every item is verified. By default a feed keeps a
-// history log: each snapshot's declaration advances the one before, so one declaration stays
+// 7. Read it back as any consumer would: every item is verified, and the profile is
+// passed so its rules are checked too. By default a feed keeps a history log: each snapshot's declaration advances the one before, so one declaration stays
 // active, and its log commits to every snapshot.
-const feed = followFeed(baseUrl);
+const feed = followFeed(baseUrl, { profiles: [profile] });
 const { items, log } = await feed.sync();
 console.log(`${items.filter((i) => i.ok).length} of ${items.length} items verified`);
 console.log(
@@ -206,6 +245,7 @@ console.log(
 console.table(
   feed.latest().map((i) => ({
     metric: i.metric,
+    grade: i.dimensions.grade ?? "",
     value: i.value,
     as_of: i.as_of,
     period: i.period_start ? `${i.period_start}/${i.period_end}` : "",

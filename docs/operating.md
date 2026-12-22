@@ -12,7 +12,7 @@ The examples use the illustrative methodology
 extension keys under `example.com/`.
 
 To run a feed, see [Run a publisher](publishing.md): `cadf serve` wires the pieces below from the
-environment.
+environment. For an introduction, see [CADF in one page](concepts.md).
 
 ## Routes
 
@@ -160,7 +160,7 @@ edge rule, so adjacent periods still add up.
 ### The job
 
 In the reference library the job is `runJob(deps, now)` from `@fairmint/cadf/runtime` (README,
-["Run the feed job"](../README.md#run-the-feed-job)). `deps.context(methodology)` supplies the
+["Run the feed job"](library.md#run-the-feed-job)). `deps.context(methodology)` supplies the
 adapters and the configuration, including the store and `config.feedStart`. A publisher schedules
 it once a day after the cutoff and as an hourly sweep; both calls do the same thing:
 
@@ -175,14 +175,40 @@ it once a day after the cutoff and as an hourly sweep; both calls do the same th
    values, contributors and values not yet released, so a sink forwards only its safe lines
    (`previewLines`: metric, release date, action and outcomes, no value), as it does
    `report.summary` for a snapshot.
-4. Run at most one queued correction.
+4. Run at most one queued correction. One that must wait for its time ([Clocks](#clocks)) does not
+   count: the next one runs.
 
-`logAlertSink(log)` is a ready-made `AlertSink` over a structured logger (`console` works): it
-logs `report.summary`, `previewLines` and the name of a failure's error, never the restricted
-objects. Error messages and waiting reasons can quote private inputs (a contributor id, a source's
-answer), so it leaves them out too. To see them, or a preview's values
-(`previews[i].decision.published_value`), write a sink for a restricted channel that wraps
-`logAlertSink` and logs them there.
+A correction left unfinished with its log entry reserved comes before all of these
+([History log](#history-log)).
+
+**Sources.** A source is asked for one series at a time. Besides the metric key and the cutoff or
+period, the request names the series' `dimensions` and `asset`, so one source can serve a metric
+split by currency or venue; `fixtureSource` and `dailySumSource` pass both to their lookup as its
+last argument. A source that never answers would stop the feed without an alert:
+`PublisherConfig.sourceTimeoutMs` (off by default; `cadf serve` sets 5 minutes) fails the day after
+that time instead
+(`source_timeout`), and the next sweep asks again. The request then carries an `AbortSignal`, which
+a source should hand to its query or `fetch` so the work ends too. A source answering for something
+else, or in another shape, is refused with a sentence that names the source and the series
+(`source_answer_invalid`).
+
+**Alerts.** `logAlertSink(log)` is a ready-made `AlertSink` over a structured logger (`console`
+works). It logs `report.summary`, `previewLines` and, for a failure, `errorLogFields(error)`: the
+error's class name, its [code](#error-codes), and the step, source and series it happened at. It
+never logs the restricted objects. Error messages and waiting reasons can quote private inputs (a
+contributor id, a source's answer), so it leaves them out too. `logAlertSink(log, { errorDetail:
+true })` adds the message, the chain of causes and the waiting reason. That output is restricted:
+use it only where the log is as protected as the source data, for example on your own machine. To
+see a preview's values (`previews[i].decision.published_value`), write a sink for a restricted
+channel.
+
+A snapshot can be published and still need a person. The job calls the sink's optional `warning`
+(or `failed` when it has none) for these ([Clocks](#clocks)).
+
+**Stopping.** `JobDeps.signal` ends a run early, for example on SIGTERM. It is read between days and
+before each step, and a source being waited for is abandoned; a write to the ledger is always waited
+for. The run returns with `stopped: true` and alerts nothing, and the next run goes on from the last
+saved step.
 
 Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`. A
 durable `Store` must also make each `saveStep` an atomic insert-if-absent followed by a compare (one
@@ -204,8 +230,116 @@ A store should also implement the optional `Store.incompleteDates(feedId, from, 
 example as one indexed query on the step each snapshot reached. With it, a run reads only the days
 that are not complete (and the preview days) instead of every day since the feed's start.
 
+To keep a feed in your own database, implement `Store` for the job and `PublicFeedReader` for the
+server (`MemoryStore` and `MemoryFeedReader` model them); objects go to an `ArchiveWriter`.
+`MemoryFeedReader` over a lister of your own reads every snapshot for each request, unless the lister
+has `version()`, a value that changes with every write: then it reads them once per version. Then run
+the package's contract cases against each. They are plain functions, for any test runner:
+
+<!-- prelude
+import type { ArchiveWriter, Store } from "@fairmint/cadf/publisher";
+declare function it(name: string, run: () => Promise<void>): void;
+declare function emptyStore(): Promise<Store>;
+declare function emptyArchive(): Promise<ArchiveWriter>;
+-->
+```ts
+import { archiveContract, storeContract } from "@fairmint/cadf/testing";
+
+for (const { name, run } of storeContract(emptyStore)) it(name, run);
+for (const { name, run } of archiveContract(emptyArchive)) it(name, run);
+```
+
+`emptyStore` returns a store with nothing in it, for each case. A minor version may add cases.
+
 Nothing in the job names a metric. What the reference publisher stores for review at each step is
 in [VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value).
+
+### Clocks
+
+The publisher's clock writes two times that readers rely on, so keep it synchronized (NTP).
+
+- `released_at` must not be after the declaration's record time
+  ([SPEC 4.1](../spec/SPEC.md#41-the-release-block)), and an item is never changed. A ledger client
+  that can tell the time (`LedgerClient.now`; `CantonDeclarationLedger` has it when its API client
+  implements `DeclarationLedgerApi.now`, as `jsonApiLedger` does) is asked before a day is
+  computed and again before it is decided. A local clock more than 2 seconds ahead stops the day
+  (`clock_skew`), and no value is kept: the sources may have been asked before the day was over. Without it, or when the
+  call fails, the check is skipped, and a `released_at` after the record time is alerted once the
+  snapshot is out (`released_after_record`). Those items fail validation for good; fix the clock,
+  then publish a correction of that date so readers have valid ones.
+- A flow's correction must be released after the item it replaces
+  ([SPEC 8](../spec/SPEC.md#8-corrections)); readers refuse one that is not, and all that follows
+  it, for good. So while the clock does not read later than the replaced item's `released_at`,
+  `runCorrection` throws `CorrectionTooEarlyError` (`correction_too_early`) before it opens a
+  revision. In the job the request stays in the queue, is alerted and is tried again on every run,
+  and the days and other requests go on. After a clock that ran an hour fast is corrected, a flow of
+  that date can be corrected once the hour has passed.
+- `published_at` orders the feed, and readers poll from the last position they read. The publisher
+  never writes one before the newest published snapshot's: it repeats that time, or adds a second
+  where the two would sort the wrong way round. A move of more than a minute is alerted
+  (`published_at_moved`). After a clock that ran an hour fast is corrected, the next snapshots carry
+  that later time, and pages list them once it has passed.
+
+### Restoring the store
+
+The store is the only copy of the salts, the true values and the log's saved steps. Back it up after
+each run. A copy that misses the last snapshot cannot continue: the day would be computed again with
+new salts and another release time, which never match the declaration already on the ledger. So
+before it computes a day, and again before it reserves a log entry, the publisher compares the size
+of the log in the feed's active declaration with the store's. When the ledger is ahead it stops with
+`store_behind_ledger`. An interrupted run is not that case: its entry is reserved in the store before
+anything is submitted, so a lost reply is recovered as before.
+
+1. Stop the publisher, so nothing else writes.
+2. Restore the newest copy of the store, and start again. For `cadf serve` that is the whole state
+   directory ([Backup and recovery](publishing.md#backup-and-recovery)).
+3. With no copy that holds every entry, start a new log: archive the feed's active declaration
+   (`CantonDeclarationLedger.archiveDeclaration`), and start with an empty store and archive and
+   `feedStart` after every date the old log anchored. Readers must be told, as in
+   [Retiring a release that is not an upgrade](#retiring-a-release-that-is-not-an-upgrade).
+
+An empty store is refused while the feed has an active declaration with a log. A declaration made
+outside the log does not stop a store whose own newest declaration is still active, also when that
+is a copy with other observers from a change whose reply was lost. The error names the declaration
+that is ahead. The check needs
+`LedgerClient.activeDeclarations`; a client without it is not checked.
+
+### Error codes
+
+Every error the publisher, the runtime and the Canton ledger client make while a feed runs carries a
+`code` from `CADF_ERROR_CODES` (type `CadfErrorCode`). A code never holds a value and is never
+renamed; a minor version may add one. `errorContext(error)` reads it, with the `step`, `source` and
+`series` where a run failed. An error thrown by your source keeps its class and message; its code is
+`source_failed`, or the two source codes below. An error of your own store, archive, signer or
+ledger client has no code, unless it sets one of these: its class name and the step say what failed.
+
+| Code | What it means | What to do |
+| --- | --- | --- |
+| `source_not_ready` | The day's inputs are not there yet | Nothing: the next sweep retries |
+| `source_input_missing` | A source will never have the day's inputs | Load them, or freeze the series ([Unblocking a stuck day](#unblocking-a-stuck-day)) |
+| `source_failed`, `source_timeout` | A source threw, or did not answer in time | Fix the source; the next sweep retries |
+| `source_answer_invalid`, `source_not_registered` | The answer is malformed or for something else; no source for a metric | Fix the source or its registration |
+| `methodology_invalid` | The file breaks a rule | Fix the file; the error lists every problem |
+| `methodology_name_reused` | The file changed and kept its name | Rename it, or restore it ([Methodology changes](#methodology-changes)) |
+| `methodology_mismatch` | A decided day belongs to another version | Bring that file back, or pass it to `methodologyWithHash` as an earlier one |
+| `signing_key_mismatch` | A submitted snapshot belongs to another key | Restore the key the message names until that snapshot is finished ([Rotate the signing key](publishing.md#rotate-the-signing-key)) |
+| `signature_invalid` | The signer returned a signature its own public key does not verify; nothing was saved or archived | Fix the signer: its key and its public key must belong together. The next sweep signs again |
+| `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
+| `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
+| `log_entry_held` | Another snapshot must be finished first; the message names it | Fix what stops that one |
+| `ledger_unavailable` | The ledger's JSON API could not be reached, gave no answer in time, or refused a request (from `jsonApiLedger`) | Nothing at first: the next sweep retries. If it goes on, check the participant, its URL and the token, and read the message: it holds the ledger's answer, for example that an observer's participant has not vetted the package |
+| `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, a declaration or an observer change made by hand, or an old copy of the store |
+| `ledger_command_invalid`, `ledger_answer_invalid` | A declaration cannot be written, or the answer cannot be read | Check the configuration and the API client |
+| `archive_conflict` | The archive holds other bytes at a key; with `cadf serve` the message names the file | Look for a second writer; nothing is overwritten |
+| `step_conflict`, `log_conflict`, `runs_overlapped` | Two runs wrote at once, or another process changed the files of a `FileStore` (`StoreChangedError`) | Run one at a time, and one process per state directory |
+| `store_invalid` | The store returned what its contract rules out | Run `storeContract` against it |
+| `date_order` | A later date is already decided | Correct past dates; do not lower `feedStart` |
+| `config_invalid` | The configuration cannot work | Fix what the message names |
+| `correction_too_early` | A flow's correction would not be released after the item it replaces | Check the clock ([Clocks](#clocks)); the job retries until that time has passed |
+| `correction_refused`, `freeze_conflict` | An operator's request cannot be recorded or run | Read the message, and file it again |
+| `run_stopped` | `signal` ended the run | Nothing |
+| `released_after_record`, `published_at_moved` | Warnings, not failures | See [Clocks](#clocks) |
+| `refused` | Any other refusal | Read the message |
 
 ## Freezes
 
@@ -226,19 +360,43 @@ Clearing a freeze returns the metric to the file's rule. It never loosens the fi
 methodology file itself freezes (its `rule.freeze`, or one of its tags in the file's `freeze_tags`)
 stays frozen. To release it, publish a new methodology file.
 
-In the reference library, freezes are versioned records in a `FreezeStore` (`MemoryFreezeStore` in
-memory). Each change needs an author and a reason, and names the version it was based on, so two
+With `cadf serve`, an operator uses `cadf freeze` and `cadf unfreeze`
+([Corrections and freezes](publishing.md#corrections-and-freezes)). In the reference library, freezes
+are versioned records in a `FreezeStore` (`MemoryFreezeStore` in memory, `FileFreezeStore` in a file). Each change needs an author and a reason, and names the version it was based on, so two
 operators cannot overwrite each other (`FreezeConflictError`). `checkFreezeTarget` returns the
 problems with a target (an unknown series or tag) as a list; it does not throw, and neither the
 store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
 list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
-freezes in force at a snapshot's cutoff on top of the file, and `freezeStatus` lists what holds each
-series. `methodologyWithHash` (the job's required `methodologyFor`) finds the file plus the freezes
+freezes in force at a snapshot's cutoff on top of the file (see
+[Unblocking a stuck day](#unblocking-a-stuck-day) for those made later), and `freezeStatus` lists
+what holds each series. `methodologyWithHash` (the job's required `methodologyFor`) finds the file plus the freezes
 of some past time by its hash: a correction that reserved its log entry with no request left in the
 queue finishes under the methodology it was decided with, even after the freezes changed, and so
 does a day decided but not finished (its anchor failed, say). When no past freezes reproduce that
 hash, the run alerts the correction or day as failed, naming the hash, and every later snapshot
 waits for it. A day computed but not decided is computed again under the freezes in force.
+
+### Unblocking a stuck day
+
+A source that fails stops its day, and every later day waits behind it. Freezing the series lets
+the feed go on without it: the publisher does not call the source of a frozen series, unless another
+metric reads it as its holdout's `threshold_by`. But a failure is noticed after the day's cutoff, so
+a freeze made in response is too late for that day by the rule above, and the feed stays stuck. A
+publisher that wants freezes to unblock it asks for it, as `cadf serve` does:
+
+<!-- prelude
+import type { Methodology } from "@fairmint/cadf/publisher";
+import { effectiveMethodologyAt, type FreezeStore } from "@fairmint/cadf/runtime";
+declare const freezes: FreezeStore;
+declare const methodology: Methodology;
+-->
+```ts
+const effectiveMethodology = effectiveMethodologyAt(freezes, methodology, { includeCurrent: true });
+```
+
+Every day not yet decided then runs under the freezes in force at its cutoff and those in force now.
+Clearing a freeze never reaches back: one in force at a day's cutoff still holds that day.
+`methodologyWithHash` finds such a day's methodology again if it is decided and not finished.
 
 ## Corrections
 
@@ -258,7 +416,9 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
   ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)).
 
 In the reference library a person files a correction request naming a date and the series to
-correct, with a reason. `checkCorrectionRequest` checks it before the publisher's store records it.
+correct, with a reason (`cadf correct`, for `cadf serve`). `checkCorrectionRequest` checks it before the publisher's store records it.
+`MemoryCorrectionQueue` is a `CorrectionQueue` in memory, for tests and as the model for your own;
+`FileCorrectionQueue` keeps it in a file.
 The person never computes, decides or publishes a value: the job claims the request from its
 `CorrectionQueue`, records the revision it will publish (`assign`), and runs `runCorrection`,
 which recomputes those series from the sources under the freezes in force when the request was
@@ -273,12 +433,16 @@ revision. A held flow item is never corrected: correct the release of its period
 
 Only a refusal by the publisher (`PublisherError`: an unknown series, nothing to correct, a wrong
 revision) fails the request (`CorrectionQueue.fail`); a person files a new one after fixing the
-cause. Any other error (the ledger, the archive, the store) leaves the request running, and the next
-run resumes the same revision (`JobResult.correction.status` is `retrying`). Once a correction is
-decided, its decision already counts for the release rules of later days, so it is finished rather
-than abandoned. An unfinished correction resumes only with the same series.
+cause. Any other error (the ledger, the archive, the store, a time that has not come) leaves the
+request running, and the next run resumes the same revision (`JobResult.correction.status` is
+`retrying`). Once a correction is anchored, it counts for the release rules of later days and
+readers find it in the log, so from its log entry on it is finished whatever stopped it, never
+failed. An unfinished correction resumes only with the same series.
 
 ### Anchoring on Canton
+
+`jsonApiLedger({ url, token })` (`@fairmint/cadf/canton`) is a `DeclarationLedgerApi` over a
+participant's Ledger JSON API v2; a client of your own works as well.
 
 `CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication period:
 before every write it lists the publisher's active declarations
@@ -313,7 +477,17 @@ were anchored.
   later one adds the new ones (`CadfDeclaration_AddObservers`), so a dropped observer sees nothing
   after its removal. Each change has a command id fixed by the declaration it replaces
   (`cadf-<feed_id>-observers-<remove|add>-<contract id prefix>`) and is saved with
-  `Store.saveObserverChange`, so an interrupted run resumes it. The copy adds no log entry; the log
+  `Store.saveObserverChange`, so an interrupted run resumes it. That holds when the observers were
+  set back or changed again in between: before it plans the snapshot, the publisher looks for an
+  active declaration that holds the head's log entry while the head it knows is gone
+  (`LedgerClient.activeDeclarations`), records the change that made it, and goes on from there to
+  the observers configured now. A client without that method resumes a change only while the
+  observers stay as the interrupted run had them. A copy that no change of the publisher made stops
+  the run (`ledger_conflict`) before the snapshot is planned. One case no run can see: a change
+  that was submitted and has not committed yet. After a run stops or times out in an observer
+  change, keep the observers as they are until a run succeeds, or wait a few minutes before you set
+  them back. A snapshot planned while such a change is under way can never be anchored
+  (`ledger_head_inactive`), and the feed must start a new log. A copy adds no log entry; the log
   document lists it in the entry's `observer_changes`. As the contract does, the publisher refuses an
   observer configured twice and the ledger client refuses the publisher as an observer.
 - Once a snapshot is anchored, the publisher archives any earlier declaration of its own log still
@@ -323,11 +497,20 @@ were anchored.
   `CantonDeclarationLedger.archiveDeclaration`, which archives under the package that created it.
 
 The snapshot's log position is reserved in the store and saved as its `log` step before anything
-is submitted, so a resumed run sends the same command; a saved plan with an action other than a
+is submitted, with the publication mode and the signing key's id, so a resumed run sends the same
+command even if the configuration changed in between. A run that resumes with another signing key is
+refused with the id of the key to restore (`signing_key_mismatch`), because the declaration on the
+ledger may already name it. A saved plan with an action other than a
 create or an advance is refused, never anchored. The log has one writer per feed:
 `Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
-an earlier one holds a position it has not anchored. A correction left unfinished with its position
-reserved therefore runs before any later day.
+an earlier one holds a position it has not anchored. Nor may a later snapshot be published while an
+earlier one is anchored and not published: readers would take the earlier one for a snapshot the
+host left out (`SyncResult.unserved`). So `runJob` finishes a correction that has its position,
+anchored or not, before any later day, also when the queue lost its request. While it cannot be
+finished, the days wait. They go on when a later snapshot is published already (by 0.14, or by a host
+that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
+ten newest log entries. The publisher does not check the second case itself: a host that calls
+`runCorrection` and `runSnapshot` directly finishes the correction first.
 
 The server lists `history` `log` and `log_url` for every feed in discovery and serves
 `/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`
@@ -364,12 +547,25 @@ readers.
 ## Methodology changes
 
 A new list of metrics or a retuned rule is a new methodology file with a new `name`. A file is never
-edited once a snapshot has used it, and a name is never reused for different content. Every version
+edited once a snapshot has used it, and a name is never reused for different content. The publisher
+archives the file just before it saves the first decision under it, so an edited file that kept its
+name is refused (`methodology_name_reused`) with nothing decided or anchored: rename it, or restore
+the published content, and the day runs. `assertMethodologyName(archive, methodology)` is the same
+check for a service to make at start, before it serves the file. `checkMethodologyProfiles`
+checks a new file against its profiles' rules (keys, dimensions, aggregation level, asset), which an
+item would otherwise fail only once it is anchored.
+
+A day decided under the earlier file and not finished needs that file once more: pass the earlier
+files to `methodologyWithHash(freezes, methodology, [earlier])`, newest first. Without them the run
+stops with `methodology_mismatch`.
+
+Every version
 a snapshot used, freeze versions included, is served at `/methodology/<name>` for the life of the
 feed ([SPEC 10](../spec/SPEC.md#10-methodology)), so anyone can check an old item against the rule
 that applied to it. A key keeps its kind across versions (a new meaning is a new key), and a flow's
 periods stay contiguous across a change: the first release under the new version starts where the
 last one ended. A version that raises a flow's `lag_days` holds it until the new rule's period would
 end after the last one, so it never publishes an empty period. In the reference server, the current version is served from the bundled file as soon as it is
-deployed, even before a snapshot uses it. Older versions come from the publisher's archive, each
+deployed, even before a snapshot uses it. When that file was edited in place and the archive holds the
+published content of its name, the archived text is served. Older versions come from the publisher's archive, each
 only while its hash is that of a published snapshot.
