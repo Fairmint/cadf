@@ -4,6 +4,7 @@
  * is; this adds only what they share and what must not clash.
  */
 import { resolve } from "node:path";
+import { Pending } from "../internal/pending.js";
 import { errorText } from "../internal/util.js";
 import { datesToFinish } from "../publisher/guards.js";
 import {
@@ -34,6 +35,7 @@ import {
   type RunningService,
   run,
   statusReader,
+  warnOfMissed,
 } from "./process.js";
 import {
   assertSources,
@@ -55,11 +57,8 @@ export interface RunningFeeds extends Omit<RunningService, "sweep"> {
 /** How long a start waits for a sources factory, at most; then the feed is served, and its first run waits on. */
 const SOURCES_START_WAIT_MS = 10_000;
 
-/**
- * How long a start waits for a feed's storage and signer, at most, each time
- * it asks them. Longer than reading years of days from files takes.
- */
-const START_WAIT_MS = 60_000;
+/** How often a start that waits for a feed's storage or signer says so. */
+const START_WAITS_MS = 60_000;
 
 /** How long a call of a sources factory that failed waits for the `close` after it, at most; then the run fails. */
 const FAILED_SOURCES_CLOSE_MS = 5_000;
@@ -93,17 +92,26 @@ async function forEachFeed<F extends { feedId: string }, T>(
   return results.map((r) => (r as PromiseFulfilledResult<T>).value);
 }
 
-/** `asked`, or an error when it does not end: nothing is served before it, so it would look like a slow start. */
-async function answered<T>(asked: Promise<T>): Promise<T> {
-  if (await endsWithin(asked, START_WAIT_MS)) return asked;
-  throw new Error(
-    `its storage or its signer did not answer within ${START_WAIT_MS / 1000} seconds`,
-  );
+/**
+ * `asked`, and every minute that it takes an error in the log: nothing is
+ * served before it ends. The start does not fail, because a long history, a
+ * slow database and one that never answers look the same from here, and a feed
+ * that needs that long would then never start.
+ */
+async function answered<T>(asked: Promise<T>, log: AlertLog): Promise<T> {
+  let seconds = 0;
+  while (!(await endsWithin(asked, START_WAITS_MS))) {
+    seconds += START_WAITS_MS / 1000;
+    log.error("cadf start still waits for the storage or the signer of a feed", { seconds });
+  }
+  return asked;
 }
 
 /** The sources of one feed, which may not be there yet. */
-class FeedSources {
+export class FeedSources {
   private registry: MetricSourceRegistry | null = null;
+  /** The attempt that runs. Every run waits for this one: a factory that never ends gathers none. */
+  private opening: Pending<MetricSourceRegistry> | null = null;
 
   constructor(
     private readonly methodology: Methodology,
@@ -115,10 +123,15 @@ class FeedSources {
   /** Opens them, unless that was done. */
   async ready(waitMs = this.timeoutMs): Promise<void> {
     if (this.registry) return;
-    const opened = this.module.open();
-    if (waitMs > 0 && !(await endsWithin(opened, waitMs)))
+    this.opening ??= new Pending(
+      this.module.open().finally(() => {
+        this.opening = null;
+      }),
+    );
+    const opened = this.opening;
+    if (waitMs > 0 && !(await opened.endsWithin(waitMs)))
       throw new SourcesUnavailableError(this.from);
-    this.registry = assertSources(this.methodology, await opened, this.from);
+    this.registry = assertSources(this.methodology, await opened.promise, this.from);
   }
 
   current(): MetricSourceRegistry {
@@ -213,7 +226,7 @@ async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
   if (feeds.length < 2) return [];
   const cited: Set<string>[] = [];
   // In turn, so that the bound on the reads holds for all of them: they may share a database.
-  for (const feed of feeds) cited.push(await citedNames(feed));
+  for (const feed of feeds) cited.push(await answered(citedNames(feed), feed.options.log));
   const problems: FeedProblem[] = [];
   for (const [i, feed] of feeds.entries())
     for (const [j, other] of feeds.entries()) {
@@ -270,25 +283,30 @@ function keyProblems(feeds: readonly Feed[]): FeedProblem[] {
 }
 
 /**
- * Throws when a feed's storage does not answer: it has said nothing yet that
- * discovery could repeat, so every request would wait for it. What else is
- * wrong with an answer, the check of all feeds together finds.
+ * Waits until the storage of every feed has told what discovery says of it, so
+ * that the log names the one that does not. What is wrong with an answer, the
+ * check of all feeds together finds.
  */
-async function assertStoragesAnswer(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
-  const contexts = host.feeds.map((context, i) => ({
-    context,
-    feedId: (feeds[i] as Feed).methodology.feed_id,
-  }));
-  await forEachFeed(contexts, ({ context }) =>
-    answered(discoveryResponse({ feeds: [context] }).catch(() => null)),
+async function storagesAnswer(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
+  await Promise.all(
+    host.feeds.map((context, i) =>
+      answered(
+        discoveryResponse({ feeds: [context] }).catch(() => null),
+        (feeds[i] as Feed).options.log,
+      ),
+    ),
   );
 }
 
 /** Throws when the routes would answer 503 for these feeds together, now or later. */
-async function assertServedTogether(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
-  await assertStoragesAnswer(host, feeds);
+async function assertServedTogether(
+  host: FeedHost,
+  feeds: readonly Feed[],
+  log: AlertLog,
+): Promise<void> {
+  await storagesAnswer(host, feeds);
   throwFeedProblems([...keyProblems(feeds), ...(await nameProblems(feeds))]);
-  await discoveryResponse(host);
+  await answered(discoveryResponse(host), log);
 }
 
 /**
@@ -375,21 +393,23 @@ export async function startFeeds(
       });
       const feed = await answered(
         prepareFeed(e.config, e.options, clock, methodology, () => sources.current()),
+        e.options.log,
       );
       return { feedId: e.feedId, feed, sources };
     });
     const host: FeedHost = {
       feeds: prepared.map(({ feed }) => ({
         ...serverContextOf(feed),
-        onRepeated: (error) =>
-          feed.options.log.warn("cadf discovery repeats what the storage said last", {
-            ...errorLogFields(error),
-          }),
+        onRepeated: warnOfMissed(
+          feed.options.log,
+          "cadf discovery repeats what the storage said last",
+        ),
       })),
     };
     await assertServedTogether(
       host,
       prepared.map(({ feed }) => feed),
+      log,
     );
     const stop = new AbortController();
     const jobs = new Map(

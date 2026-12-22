@@ -586,9 +586,9 @@ describe("a directory inside another feed's", () => {
     expect(() => dirsOf(join(root, "own"), { coffee: ".." })).not.toThrow();
   });
 
-  it("is not what two feeds have whose archives, keys or methodologies are links to one place", () => {
+  it("is not what two feeds have whose archives or methodologies are links to one place", () => {
     const root = emptyDir();
-    for (const part of ["archive", "keys", "methodologies"]) {
+    for (const part of ["archive", "methodologies"]) {
       mkdirSync(join(root, "shared", part), { recursive: true });
       for (const feed of ["coffee", "tea"]) {
         mkdirSync(join(root, feed), { recursive: true });
@@ -617,7 +617,7 @@ describe("a part of a state directory that is a link", () => {
 
   it("is refused where two feeds would have one store, request queue or state file", async () => {
     const files = ["service.json", "freezes.json", "corrections.json", "service-feeds.json"];
-    for (const part of ["store", "requests", "store.json", ...files]) {
+    for (const part of ["store", "requests", "keys", "store.json", ...files]) {
       const root = linked(part, "shared", part, "shared");
       expect(() => dirsOf(root, both), part).toThrow(clash);
       if (part.endsWith(".json")) continue;
@@ -633,8 +633,8 @@ describe("a part of a state directory that is a link", () => {
     for (const [one, to, two, at] of [
       ["archive", "a", "archive", "a/coffee%2Fmethodology%2Fcoffee-0.1.json"],
       ["archive", "a/x", "archive", "a"],
-      ["keys", "a/x", "archive", "a"],
-      ["keys", "a", "archive", "a"],
+      ["methodologies", "a/x", "archive", "a"],
+      ["methodologies", "a", "archive", "a"],
     ] as const)
       expect(() => dirsOf(linked(one, to, two, at), both), `${one} ${two}`).toThrow(clash);
   });
@@ -662,6 +662,9 @@ describe("two spellings of one name", () => {
     ["data", "DATA"],
     ["caf\u00e9", "cafe\u0301"],
     ["CAF\u00c9/x", "cafe\u0301/X"],
+    // Windows leaves these off.
+    ["data", "data."],
+    ["data/x", "Data. ./x"],
     ["\u03bf\u03b4\u03bf\u03c2", "\u039f\u0394\u039f\u03a3"],
   ] as const;
 
