@@ -449,7 +449,7 @@ sources module's `close`, and exits; the next start goes on from the last saved 
 | `CADF_MODE` | The publication mode, `root` or `full` ([SPEC 5.6](../spec/SPEC.md#56-modes)). Unset, this service publishes in `root` mode; the standard names no default |
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
-| `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](cli.md#on-canton); neither for an open local ledger |
+| `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](cli.md#on-canton); neither for an open local ledger, which needs `CADF_LEDGER_USER_ID` instead (any name) |
 | `CADF_SIGNING_ALG` | `ed25519` (default) or `ml-dsa-65` ([SPEC 7](../spec/SPEC.md#7-signatures) recommends it for a new feed). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
 | `CADF_SIGNING_SEED` | Seed of the signing key, 64 hex characters (required with a ledger). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
 | `CADF_RETIRED_KEYS` | File with a JSON array of the keys that signed earlier items ([Rotate the signing key](#rotate-the-signing-key)) |

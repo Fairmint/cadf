@@ -142,6 +142,7 @@
     "build": "rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.browser.json",
     "test": "vitest run",
+    "test:ledger": "bun scripts/test-ledger.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
     "format:check": "biome format .",

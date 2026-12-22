@@ -107,7 +107,7 @@ head that was never recorded protects nothing.
 | `CADF_LEDGER_OAUTH_AUDIENCE`, `CADF_LEDGER_OAUTH_SCOPE` | Optional token request parameters |
 | `CADF_LEDGER_READ_AS` | Parties to read as, comma-separated, or `*` for any party; default the publisher party from discovery |
 | `CADF_LEDGER_ACT_AS` | With `--disclosure` (required): the checking party, any party the token can act as |
-| `CADF_LEDGER_USER_ID` | With `--disclosure`: the participant user to submit as, when the token names none |
+| `CADF_LEDGER_USER_ID` | With `--disclosure`, and for `cadf serve`: the participant user to submit as, when no token names one. An open local ledger refuses a command without it, and takes any name |
 
 ### Checking by disclosure
 

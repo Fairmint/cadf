@@ -30,6 +30,19 @@ bun run test        # vitest
 bun run build       # dist/
 ```
 
+`test/live` runs the package against a real Canton ledger, and is skipped when there is none. To run
+it, install Java 17 or later and `dpm` with the SDK version of `daml/daml.yaml`
+([`daml/README.md`](daml/README.md#build-and-test)), then:
+
+```sh
+bun run test:ledger   # builds the DAR, starts a local sandbox, runs test/live and stops the sandbox
+```
+
+Run it after a change to what talks to a ledger; CI does
+([`.github/workflows/ledger.yml`](.github/workflows/ledger.yml)). To run the tests again and again on a
+sandbox you keep (`dpm sandbox --json-api-port 7575 --dar <the DAR>`), set
+`CADF_TEST_LEDGER_URL=http://localhost:7575` and run `bunx vitest run test/live`.
+
 The demo site has its own checks: `cd demo && bun install && bun run typecheck && bun run test &&
 bun run build` (see [`demo/README.md`](demo/README.md)).
 
