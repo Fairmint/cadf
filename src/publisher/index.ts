@@ -15,13 +15,14 @@ export {
   LogEntryHeldError,
   PublisherError,
   type PublisherErrorOptions,
+  ReleaseTooEarlyError,
   RunStoppedError,
   SignatureInvalidError,
   SnapshotWarning,
   SourceTimeoutError,
   StoreBehindLedgerError,
 } from "./errors.js";
-export { assertMethodologyName } from "./guards.js";
+export { assertMethodologyName, assertSeriesKept } from "./guards.js";
 export {
   archiveCommandId,
   logEntryOf,

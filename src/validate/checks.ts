@@ -80,7 +80,9 @@ export function correctionErrors(item: CadfItem): string[] | null {
     errors.push("a revision 1 item replaces nothing");
   if (item.replaces !== undefined) {
     const r = parseRevision(item.replaces);
-    if (!r || r.base !== rev.base || r.revision >= rev.revision) {
+    // `:r1` and `:r02` are no item's id, so they name none.
+    const written = r && (r.revision < 2 ? null : String(r.revision)) === r.suffix;
+    if (!written || r.base !== rev.base || r.revision >= rev.revision) {
       errors.push(
         `replaces ${item.replaces}, which is not an earlier revision of the same metric and date`,
       );

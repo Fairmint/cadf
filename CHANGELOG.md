@@ -48,12 +48,45 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- The publisher refuses more that readers would refuse for good, before anything is decided or anchored:
+  - A day whose clock is behind a flow's last release, or behind the release time a held item repeats
+    (`ReleaseTooEarlyError`, new code `release_too_early`; retried). A snapshot decided while the clock ran
+    ahead is not anchored before its time. `docs/operating.md`, "A release time far ahead", says what to do
+    when that time is far off. The job still runs queued corrections when a day is refused for this.
+  - A methodology that changes the unit, kind or `series_start` of a released series, at every run and at
+    the start of `cadf serve`. New export `assertSeriesKept` for your own start.
+  - A methodology that breaks its schema or rules, also one built in code, and an item that fails a
+    reader's check of a single item (for example a methodology URL that is not one).
+  - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules.
+  - A flow's correction that version 0.14 or earlier decided too early and did not submit.
+  - A flow's correction that would have to wait more than a day for a release time that is itself wrong
+    (`correction_refused`; it waited before, and no other series of its date could be corrected).
+  - A correction while a later day is decided and not published, and any snapshot while another one
+    holds a log entry it has not anchored (`LogEntryHeldError`; retried).
+- `runJob` finishes a day that is anchored and not published before any correction, also when the clock was
+  set back over midnight.
+- A correction that waits for its own release time no longer holds back the other requests.
+- `methodologyWithHash` also finds the freezes of a day decided before the clock was set back, when a freeze
+  was changed after that; the day could never be finished.
+- `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
+  one ending in `:r1`, as VERIFY says. New vector in `items.json`.
 
 ### Migrating
 
 Nothing to do. No document that was valid is refused, and none that was refused is accepted. A feed
 whose points break their rule now shows warnings; a monitor that alerts on any warning, not on
 `ok`, will see them.
+
+For a publisher:
+
+- An alert on `release_too_early` means a wrong clock. A feed that holds items with a release time still
+  to come stops at the next day until that time is corrected; those items failed validation before too.
+- A feed that already changed the unit of a series it holds stops at the next day until the file has the
+  unit of the last release, or a new key; readers refuse that series already (VERIFY S9).
+- A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
+  `cadf check` lists what is wrong.
+- A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not
+  `correction_refused`.
 
 ## 0.15.0
 

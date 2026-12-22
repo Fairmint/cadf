@@ -276,6 +276,11 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       }),
     },
     {
+      name: "a correction that names revision 1 with a suffix, which no item has",
+      steps: ["2"],
+      item: await committed(common, { ...id(":r2"), replaces: `${common.item_id}:r1` }),
+    },
+    {
       name: "a value changed after signing",
       steps: ["4", "6"],
       item: { ...good, value: "801" },

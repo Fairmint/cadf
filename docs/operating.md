@@ -179,7 +179,11 @@ it once a day after the cutoff and as an hourly sweep; both calls do the same th
    (`previewLines`: metric, release date, action and outcomes, no value), as it does
    `report.summary` for a snapshot.
 4. Run at most one queued correction. One that must wait for its time ([Clocks](#clocks)) does not
-   count: the next one runs.
+   count: the next one runs. When a day was refused with `release_too_early`, the correction still
+   runs, since it may be what puts the time right, and the run then fails with the day's error.
+
+A day that has its log entry and is not published is finished first, also when the clock was set
+back over midnight and the day is no longer over by it.
 
 A correction left unfinished with its log entry reserved comes before all of these
 ([History log](#history-log)).
@@ -269,18 +273,57 @@ The publisher's clock writes two times that readers rely on, so keep it synchron
   call fails, the check is skipped, and a `released_at` after the record time is alerted once the
   snapshot is out (`released_after_record`). Those items fail validation for good; fix the clock,
   then publish a correction of that date so readers have valid ones.
+- A flow's release must not be earlier than its last one, and an item that repeats a release (a held
+  point or flow) must not be recorded before the `released_at` it repeats. So while the clock is
+  behind that time, the day stops with `release_too_early` (`ReleaseTooEarlyError`) and nothing
+  decided, and the next sweep tries again. A held item is compared with the ledger's time when the
+  client tells it. A point's own release has no such rule. See
+  [A release time far ahead](#a-release-time-far-ahead) when the wait would be long.
 - A flow's correction must be released after the item it replaces
   ([SPEC 8](../spec/SPEC.md#8-corrections)); readers refuse one that is not, and all that follows
   it, for good. So while the clock does not read later than the replaced item's `released_at`,
   `runCorrection` throws `CorrectionTooEarlyError` (`correction_too_early`) before it opens a
   revision. In the job the request stays in the queue, is alerted and is tried again on every run,
   and the days and other requests go on. After a clock that ran an hour fast is corrected, a flow of
-  that date can be corrected once the hour has passed.
+  that date can be corrected once the hour has passed. When that time is wrong and more than a day
+  off, the request is refused instead (`correction_refused`), so that the date's other series can be
+  corrected.
 - `published_at` orders the feed, and readers poll from the last position they read. The publisher
   never writes one before the newest published snapshot's: it repeats that time, or adds a second
   where the two would sort the wrong way round. A move of more than a minute is alerted
   (`published_at_moved`). After a clock that ran an hour fast is corrected, the next snapshots carry
   that later time, and pages list them once it has passed.
+
+### A release time far ahead
+
+A clock that ran ahead by more than a day, with a ledger client that could not tell the time, leaves
+a `released_at` that is not reached for long. The items that state it fail validation for good.
+What to do depends on what follows them:
+
+- **A point, held:** every day that would repeat the wrong time is refused. File a correction of the
+  date the message names, for its points only: a flow released then cannot be corrected yet. Lift a
+  freeze of the series first. The job runs corrections although the day is refused, and the next
+  sweep goes on: the held items then repeat the correction's time.
+- **A flow, released:** nothing to do. When the last release's time is later than its own
+  declaration's record time and more than a day away, the next release goes on at the true time.
+  Its items are valid. `cadf validate` reports the one step back in time, beside the wrong item. A
+  wait of up to a day is waited for.
+- **A flow, held:** its correction would have to wait as long as the release. Publish a methodology
+  (with a new name) that does not list the flow, and list it again, under the same key and
+  `series_start`, for a day its schedule releases on. That release covers the days between.
+- **Decided, and not anchored:** a snapshot whose own time has not come is not anchored before it.
+  When that is too long and the message says to remove it, nothing of it was submitted: stop the
+  publisher, delete that one snapshot from the store (with `cadf serve`, its file in
+  `store/snapshots/`), and start again; the date is computed and decided anew. Never delete a
+  snapshot that has a log entry. One with an entry may have been submitted: it is anchored when its
+  time is up to a day away, and at once when it is further off, with `released_after_record`.
+
+`published_at` was as far ahead if those snapshots were also published, so the feed's pages list
+later ones only once that time has passed; the archive and the log list them at once.
+
+A flow's correction that version 0.14 or earlier decided too early is refused in the same way while it
+has no log entry (`correction_refused`): remove that revision from the store and file the request again.
+With a log entry it is finished, since every later snapshot waits for it.
 
 ### Restoring the store
 
@@ -321,7 +364,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `source_input_missing` | A source will never have the day's inputs | Load them, or freeze the series ([Unblocking a stuck day](#unblocking-a-stuck-day)) |
 | `source_failed`, `source_timeout` | A source threw, or did not answer in time | Fix the source; the next sweep retries |
 | `source_answer_invalid`, `source_not_registered` | The answer is malformed or for something else; no source for a metric | Fix the source or its registration |
-| `methodology_invalid` | The file breaks a rule | Fix the file; the error lists every problem |
+| `methodology_invalid` | The file breaks a rule, or changes the unit, kind or `series_start` of a released series | Fix the file; the error lists every problem ([Methodology changes](#methodology-changes)) |
 | `methodology_name_reused` | The file changed and kept its name | Rename it, or restore it ([Methodology changes](#methodology-changes)) |
 | `methodology_mismatch` | A decided day belongs to another version | Bring that file back, or pass it to `methodologyWithHash` as an earlier one |
 | `signing_key_mismatch` | A submitted snapshot belongs to another key | Restore the key the message names until that snapshot is finished ([Rotate the signing key](publishing.md#rotate-the-signing-key)) |
@@ -337,6 +380,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `store_invalid` | The store returned what its contract rules out | Run `storeContract` against it |
 | `date_order` | A later date is already decided | Correct past dates; do not lower `feedStart` |
 | `config_invalid` | The configuration cannot work | Fix what the message names |
+| `release_too_early` | A release time an item would follow or repeat has not come | Check the clock; the next sweep retries ([Clocks](#clocks), [A release time far ahead](#a-release-time-far-ahead)) |
 | `correction_too_early` | A flow's correction would not be released after the item it replaces | Check the clock ([Clocks](#clocks)); the job retries until that time has passed |
 | `correction_refused`, `freeze_conflict` | An operator's request cannot be recorded or run | Read the message, and file it again |
 | `run_stopped` | `signal` ended the run | Nothing |
@@ -511,8 +555,11 @@ host left out (`SyncResult.unserved`). So `runJob` finishes a correction that ha
 anchored or not, before any later day, also when the queue lost its request. While it cannot be
 finished, the days wait. They go on when a later snapshot is published already (by 0.14, or by a host
 that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
-five newest log entries. The publisher does not check the second case itself: a host that calls
-`runCorrection` and `runSnapshot` directly finishes the correction first.
+five newest log entries. The publisher does not check that itself: a host that calls
+`runCorrection` and `runSnapshot` directly finishes the correction first. It does check two cases, and
+throws `LogEntryHeldError` with nothing decided: a correction is not started while a later day is
+decided and not published, and no snapshot is decided while another holds a position it has not
+anchored. A held item could otherwise repeat a value that was corrected before it.
 
 The server lists `history` `log` and `log_url` for every feed in discovery and serves
 `/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`
@@ -553,9 +600,22 @@ edited once a snapshot has used it, and a name is never reused for different con
 archives the file just before it saves the first decision under it, so an edited file that kept its
 name is refused (`methodology_name_reused`) with nothing decided or anchored: rename it, or restore
 the published content, and the day runs. `assertMethodologyName(archive, methodology)` is the same
-check for a service to make at start, before it serves the file. `checkMethodologyProfiles`
-checks a new file against its profiles' rules (keys, dimensions, aggregation level, asset), which an
-item would otherwise fail only once it is anchored.
+check for a service to make at start, before it serves the file.
+
+A series keeps its kind and unit for good, and a released flow its `series_start`; publish anything
+else under a new key. The publisher compares the file with each series' last release before it
+computes a day or a correction, and refuses a change (`methodology_invalid`).
+`assertSeriesKept(store, methodology)` is the same check for a service's start.
+
+`checkMethodologyProfiles` checks a new file against its profiles' rules (keys, dimensions,
+aggregation level, asset), which an item would otherwise fail only once it is anchored. Set
+`PublisherConfig.profiles` (for example to `bundledProfiles()` from `@fairmint/cadf/validate`), and
+the publisher makes the check itself. It also refuses a methodology that breaks its schema or its
+own rules, and items that would fail a reader's check of a single item.
+
+Two things only the host can check. Every key that signed must stay listed with a validity that covers the
+record time of what it signed (`cadf serve` checks its keys at start). And the feed's log has one writer: a
+declaration made by hand is outside it.
 
 A day decided under the earlier file and not finished needs that file once more: pass the earlier
 files to `methodologyWithHash(freezes, methodology, [earlier])`, newest first. Without them the run

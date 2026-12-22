@@ -545,7 +545,7 @@ describe("publishing a flow", () => {
     await runSnapshot(env.ctx, "2027-04-02");
     env.amounts.set("2027-03-31", "25");
     await expect(runCorrection(env.ctx, "2027-03-31", [FLOW])).rejects.toThrow(
-      "snapshot 2027-04-01 is decided and not anchored",
+      "snapshot 2027-04-01 r1 is decided and not published",
     );
     await runSnapshot(env.ctx, "2027-04-01");
     expect((await runCorrection(env.ctx, "2027-03-31", [FLOW])).status).toBe("published");
@@ -610,7 +610,7 @@ describe("publishing a flow", () => {
     delete flow.series_start;
     const ctx = { ...env.ctx, methodology: parseMethodology(JSON.stringify(file)) };
     await expect(runCorrection(ctx, key.date, [FLOW])).rejects.toMatchObject({
-      code: "correction_refused",
+      code: "methodology_invalid",
     });
     expect((await env.store.loadSnapshot({ ...key, revision: 2 }))?.anchor).toBeUndefined();
   });
