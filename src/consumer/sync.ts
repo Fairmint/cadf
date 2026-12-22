@@ -39,6 +39,7 @@ import {
   type ArchivedItems,
   comparedOf,
   compareWithLog,
+  isDoubted,
   itemsNotReceived,
   type LogComparison,
   nextComparison,
@@ -209,8 +210,8 @@ export interface SyncResult {
   /**
    * Why items are held back, each reason once: the log's problems, archives
    * that could not be read, snapshots that failed, items that did not bind,
-   * items the archive holds only in a copy whose signature fails, and the
-   * checks a pending item still fails.
+   * items the archive holds only in a copy whose signature fails, snapshots
+   * left for the next sync to read, and the checks a pending item still fails.
    */
   readonly blocked: readonly string[];
   /** Copies in the store after this sync that are not verified yet and are checked again on the next. */
@@ -653,7 +654,11 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     problems: readonly string[],
     archiveWasChecked: boolean,
   ): SyncedItem => {
-    const status = statusOf(verification, problems, heldCopy(store, verification), now);
+    // With no log to keep its entry unresolved, a copy in doubt waits for one.
+    const status =
+      checked && !checked.comparison && isDoubted(verification, store)
+        ? "pending"
+        : statusOf(verification, problems, heldCopy(store, verification), now);
     const added = store.add(raw, {
       status,
       signed: verification.checks.signature.status === "pass",
@@ -704,16 +709,20 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
     .flatMap((x) => problemsOf(x.verification));
-  const blocked = [
-    ...new Set([
-      ...(checked?.blocked ?? []),
-      ...(archived?.refused ?? []),
-      ...(idle?.problems ?? []),
-      ...ownReasons,
-    ]),
-  ];
   const pending = store.pending().length;
   const state = nextState(options, poll.state, checked, archived);
+  const reasons = new Set([
+    ...(checked?.blocked ?? []),
+    ...(archived?.refused ?? []),
+    ...(idle?.problems ?? []),
+    ...ownReasons,
+  ]);
+  // One sync reads a limited number of the archives missing: the rest are not read yet, and none failed.
+  if (reasons.size === 0 && pending === 0 && checked && poll.complete && state.unresolved?.length)
+    reasons.add(
+      `log: ${state.unresolved.length} snapshot(s) are still missing, and the next sync reads their archives`,
+    );
+  const blocked = [...reasons];
   const heads = checked?.heads ?? idleHeads(options.heads ?? [], idle?.log ?? null, recorded);
   // With an item pending, `blocked` says why: it may be of the very entry missing.
   const withheld =

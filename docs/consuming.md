@@ -143,8 +143,9 @@ sync after an upgrade may list items an earlier version of this library dropped 
 long first read, and a publisher that ran 0.14 may have published a day before a correction it had
 already anchored.) What the archive cannot give yet is not forgotten: an item whose methodology cannot
 be read is held pending and listed in `unserved`, and one whose archive cannot be read, or holds an
-altered copy, is named in `blocked`, also when the pages served the same altered copy. Every sync
-tries again, also when the pages have nothing new. An item whose signature is valid and whose own
+altered copy, is named in `blocked`, also when the pages served the same altered copy. So is a held
+item whose signature fails later, because discovery then lists other keys. Every sync tries again,
+also when the pages have nothing new. An item whose signature is valid and whose own
 bytes fail a check is as the publisher signed it: it counts in `rejected`, and is not read again.
 While the snapshot left out is the newest one, a sync that receives nothing sets `stale`: the log whose
 head it recorded lists more than the pages have served. That takes no request and no ledger.

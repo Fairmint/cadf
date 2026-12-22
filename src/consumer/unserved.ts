@@ -31,7 +31,7 @@ export interface LogComparison {
   readonly upTo: number;
   /** The newest entry received in this sync, or -1. */
   readonly newest: number;
-  /** Earlier entries still unresolved (`PollState.unresolved`), compared again. */
+  /** Earlier entries still unresolved (`PollState.unresolved`), or again (`isDoubted`), compared again. */
   readonly unresolved: ReadonlySet<number>;
   /** The oldest entry this reader follows: nothing older is taken from an archive. */
   readonly floor: number;
@@ -67,6 +67,22 @@ function entriesNamed(log: FeedLog, anchors: Iterable<Named | undefined>): Set<n
 }
 
 /**
+ * True for a copy held pending whose signature fails now. Its bytes did not
+ * change, so the keys that discovery lists did, and nothing signs those: the
+ * copy may be the publisher's own. Rejecting it must not make its log entry
+ * forgotten. False when the item is held verified too.
+ */
+export function isDoubted(verification: ItemVerification, store: ItemStore): boolean {
+  const { itemId, canonical, checks } = verification;
+  if (itemId === null || checks.signature.status === "pass") return false;
+  const copies = store.copiesOf(itemId);
+  return (
+    copies.some((c) => c.status === "pending" && c.canonical === canonical) &&
+    !copies.some((c) => c.status === "verified")
+  );
+}
+
+/**
  * Compares `log` with the items received now (`verifications`) and held.
  * The range starts where the last comparison ended (`state.compared`), at the
  * log's first entry for a reader that started from it, or else at the oldest
@@ -76,7 +92,8 @@ function entriesNamed(log: FeedLog, anchors: Iterable<Named | undefined>): Set<n
  * for two snapshots published in the same second, so an unfinished walk
  * (`complete` false) compares nothing. An item counts as received when its
  * snapshot's root includes it, even when another check of it fails: the pages
- * did serve the snapshot.
+ * did serve the snapshot. The entry of a held copy that is in doubt
+ * (`isDoubted`) is unresolved again.
  */
 export function compareWithLog(
   log: FeedLog,
@@ -85,12 +102,13 @@ export function compareWithLog(
   state: PollState | null,
   complete: boolean,
 ): LogComparison {
-  const received = entriesNamed(
-    log,
-    verifications
-      .filter((v) => v.checks.inclusion.status === "pass")
-      .map((v) => v.item?.evidence.anchor),
-  );
+  const included = verifications.filter((v) => v.checks.inclusion.status === "pass");
+  const named = (list: readonly ItemVerification[]) =>
+    entriesNamed(
+      log,
+      list.map((v) => v.item?.evidence.anchor),
+    );
+  const received = named(included);
   const held = entriesNamed(
     log,
     [...store.verified(), ...store.pending().filter((c) => c.signed)].map(anchorOf),
@@ -105,7 +123,10 @@ export function compareWithLog(
   const before = comparedOf(state);
   const from = before ?? oldest;
   // One past the end of this log stays too: an older copy of the log must not make it forgotten.
-  const unresolved = new Set((state?.unresolved ?? []).map(Number));
+  const unresolved = new Set([
+    ...(state?.unresolved ?? []).map(Number),
+    ...named(included.filter((v) => isDoubted(v, store))),
+  ]);
   // The pages had moved past these when an earlier sync compared them.
   const upTo = complete ? Math.max(newest, (before ?? 0) - 1, ...unresolved) : -1;
   const missing = new Set([...unresolved].filter((i) => i <= upTo));

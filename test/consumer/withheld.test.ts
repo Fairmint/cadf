@@ -306,6 +306,37 @@ describe("an item left out of the pages that cannot be checked yet", () => {
       expect(healed.ok).toBe(rejected === 1);
     });
 
+  for (const [how, edit, log] of [
+    ["the wrong public key", { public_key: btoa("x".repeat(32)) }, 200],
+    ["a validity that ended before", { valid_until: `${START}T00:00:00Z` }, 200],
+    ["the wrong public key, and the log is down", { public_key: btoa("x".repeat(32)) }, 503],
+  ] as [string, Record<string, string>, number][])
+    it(`is not forgotten when it is pending and discovery once lists ${how}`, async () => {
+      const test = await createTestFeed({ days: 2 });
+      const host = hostOf(test);
+      const methodology = newMethodology(test);
+      let down = false;
+      host.answer = (path) =>
+        down && path.includes("/log") ? new Response("", { status: log }) : methodology.serve(path);
+      let feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0 });
+      await feed.sync();
+      methodology.down.add("new");
+      await test.correct(START, METRIC, "99");
+      expect(await feed.sync()).toMatchObject({ ok: false, pending: 1, rejected: 0 });
+      down = log !== 200;
+      host.edit = (_path, doc) => {
+        for (const key of (doc.signing_keys ?? []) as object[]) Object.assign(key, edit);
+      };
+      expect((await feed.sync()).ok).toBe(false);
+      down = false;
+      host.edit = () => {};
+      methodology.down.clear();
+      feed = followFeed(host.baseUrl, { fetch: host.fetch, state: saved(feed) });
+      expect(await feed.sync()).toMatchObject({ ok: true, blocked: [], pending: 0 });
+      expect(countOf(feed)).toBe("99");
+      expect(feed.toJSON().poll?.unresolved).toBeUndefined();
+    });
+
   it("is not passed over while the items of its snapshot that were served are pending", async () => {
     const test = await createTestFeed({ days: 1 });
     const host = hostOf(test);
@@ -357,6 +388,25 @@ describe("an item left out of the pages that cannot be checked yet", () => {
     expect(healed.ok).toBe(true);
     expect(new Set(healed.unserved)).toEqual(hidden);
     expect(feed.items()).toHaveLength(40 * 6);
+  });
+
+  it("keeps ok false until every one is back, when one sync does not read them all", async () => {
+    const test = await createTestFeed({ days: 2 });
+    const host = hostOf(test);
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    await feed.sync();
+    for (let i = 0; i < 40; i++) await test.publishDay();
+    host.edit = editSnapshots(({ as_of, signature }) => {
+      if (as_of >= "2027-01-02") signature.sig = `A${signature.sig.slice(1)}`;
+    });
+    expect((await feed.sync()).ok).toBe(false);
+    host.edit = () => {};
+    const some = await feed.sync();
+    expect(feed.items().length).toBeLessThan(test.items().length);
+    expect(some).toMatchObject({ ok: false, pending: 0 });
+    expect(some.blocked.join("\n")).toMatch(/snapshot\(s\) are still missing/);
+    expect(await feed.sync()).toMatchObject({ ok: true, blocked: [] });
+    expect(feed.items()).toHaveLength(test.items().length);
   });
 
   it("keeps the state and an idle sync small when a host left out all of a long feed", async () => {
