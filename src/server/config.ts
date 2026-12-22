@@ -69,7 +69,8 @@ function isPublicKey(alg: SignatureAlgorithm, value: unknown): boolean {
   }
 }
 
-function checkKey(value: unknown, at: string, problems: string[]): SigningKey | null {
+/** The key when it is one readers accept, or null, with what is wrong added to `problems`. */
+export function checkKey(value: unknown, at: string, problems: string[]): SigningKey | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     problems.push(`${at} is not an object`);
     return null;
