@@ -2,6 +2,7 @@
  * Findings of `cadf validate`. Every check has a stable id; failures and
  * warnings are listed one by one, passes are counted.
  */
+import { printable } from "../internal/printable.js";
 import type { RecordedHead } from "./log.js";
 
 export const CHECKS = [
@@ -238,5 +239,5 @@ export function formatReport(report: ValidationReport): string {
     `${s.pages} feed page(s), ${s.items} item(s), ${s.snapshots} snapshot(s), ${s.declarations} declaration(s), ${s.archive_dates} archive date(s)`,
     resultLine(report),
   );
-  return lines.join("\n");
+  return lines.map(printable).join("\n");
 }

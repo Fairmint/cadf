@@ -113,17 +113,21 @@ A reader reads the `release` block
 
 - `release.value_as_of` is the day whose data the number describes;
 - `release.released_at` is when that number was released;
-- `release.next_release_not_before` is the earliest day a different number may appear, or `null`
-  while the metric is frozen.
+- `release.next_release_not_before` is the earliest day the next scheduled release can appear, or `null`
+  while the metric is frozen. A correction, or a new methodology with another schedule, can change
+  the number sooner.
 
 A flat line with an old `value_as_of` means "not released since", not "no activity".
 `privacy.suppression` on each item names the rule parts that apply to it
 ([SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression)), for example `daily` for a
 daily count, or
 `quarter_start; round_down-100000000; never_decrease; large_change_holdout; max_share-0.3` for a
-quarterly total. The parameters behind each part are in the methodology. Which of these a reader
+quarterly total. The parameters behind each part are in the methodology. How the parts turn
+the true value into the published one is in
+[SPEC 4.5](../spec/SPEC.md#45-applying-the-rule-parts-to-a-point). Which of these a reader
 can check from the public feed alone is in
-[VERIFY, "Check the release rules"](../spec/VERIFY.md#check-the-release-rules).
+[VERIFY, "Check the release rules"](../spec/VERIFY.md#check-the-release-rules): `cadf validate`
+warns about a point that breaks one (P1 to P6), without failing the feed.
 
 A metric appears from its first release on. Before that it is absent from the feed, not zero
 ([SPEC 4](../spec/SPEC.md#4-release-and-held-values)). A metric whose methodology entry has a

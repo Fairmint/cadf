@@ -1,7 +1,8 @@
 # Canton Asset Data Feed (CADF) 0.3
 
 Status: **draft**. Version 0.x may change incompatibly between minor
-versions. 1.0 freezes the envelope.
+versions. 1.0 freezes the envelope. Text revised 2026-12-22:
+[Changes to the standard](#17-changes-to-the-standard).
 
 A CADF feed is a set of signed metric observations that one publisher (a
 Canton party) serves over HTTPS. Each daily snapshot of a feed is committed
@@ -32,6 +33,11 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
   (RFC 4648 section 4), in canonical form (RFC 4648 section 3.5): unused
   padding bits are zero. A verifier MUST reject any other encoding, so each
   signature and key has exactly one valid text.
+- **Patterns** in this text and in the schemas are ECMA-262 regular
+  expressions, as JSON Schema has them, and describe the whole string: `$`
+  matches only at its end. In some languages `$` also matches before a final
+  newline (Python's `re`, for one), so an implementation there uses the form
+  that does not, and rejects `12\n` as a decimal string.
 - **Times** are RFC 3339 UTC with a `Z` suffix (`2026-12-31T23:59:59Z`).
   **Dates** are `YYYY-MM-DD` in UTC.
 
@@ -63,7 +69,7 @@ An item as served:
 | `item_id` | yes | Unique, immutable id (section 3.1). Consumers dedupe on it |
 | `feed_id` | yes | The feed |
 | `profile` | yes | Profile and version, for example `equity/0.1` |
-| `asset` | yes | `id_scheme` (`cip0056-instrument`, `registry-scoped`, `isin`, `cusip`), `id`, `asset_class`, optional `name`, `symbol` |
+| `asset` | yes | `id_scheme` (`cip0056-instrument`, `registry-scoped`, `isin`, `cusip`) and `id` (section 3.4), `asset_class`, optional `name`, `symbol` |
 | `metric` | yes | Metric key: `<profile>/<name>` for a profile key, or `<dns-name>/<name>` for an extension key (section 3.2) |
 | `value` | yes | Decimal string |
 | `unit` | yes | Unit from the profile (`count`, `usd`, `shares`, ...), or from the methodology for an extension key |
@@ -105,6 +111,10 @@ Example: `example-equity:equity/valuation_usd:all:2026-12-31`, corrected as
 
 Consumers SHOULD treat `item_id` as opaque; the grammar only guarantees
 uniqueness. A publisher MUST NOT serve two different items with the same id.
+
+A **series** is the items of one feed with one `metric` and the same
+`dimensions`. The id does not hold the asset, so the asset does not tell two
+series of a feed apart (section 3.4).
 
 ### 3.2 Metric keys and extensions
 
@@ -180,6 +190,14 @@ snapshot's cutoff, and its `period_start` MUST NOT be before its methodology
 entry's `series_start` at `T00:00:00Z`. Its `release.value_as_of` is the last
 day the period covers: the date of `period_end` minus one day.
 
+**Cadence.** CADF 0.x has at most one snapshot per feed and UTC day: an
+item id and an archive name a date, never a time, and another snapshot of
+the same date is a correction (section 8). A day MAY have no snapshot. The
+log lists the dates that have one, and two snapshots are consecutive when
+the log has none between them, however many days apart they are. A rule that
+releases on certain days (`quarter_start`, section 4.3) releases nothing for
+a day that has no snapshot.
+
 **Edges.** A flow's value MUST be the amount for exactly its period, so that
 the values of adjacent periods add up to the value of their union. For this
 reason a flow is never rounded (section 4.3). When the
@@ -188,13 +206,39 @@ hour), the methodology entry's `description` MUST state the edge rule, and
 the rule MUST measure each boundary the same way whether it ends one period
 or starts the next, so the values still add up.
 
+### 3.4 Asset ids
+
+`asset.id_scheme` says how `asset.id` is read. The four schemes are all that
+CADF 0.3 has; the schema refuses any other. The schema accepts any text of 1
+to 1,024 characters as the id, so the forms below are recommendations: a
+validator MAY warn about an id of another form, and MUST NOT fail it.
+
+| `id_scheme` | `id` SHOULD be |
+| --- | --- |
+| `isin` | The ISIN (ISO 6166): 12 characters, upper case, check digit included, no spaces |
+| `cusip` | The CUSIP: 9 characters, upper case, check digit included, no spaces |
+| `registry-scoped` | `<prefix>:<local id>`: a prefix the publisher chooses, such as its name or a DNS name it controls, then the id in its own register. It is unique only among that publisher's ids: a consumer joins on the publisher and the id, never on the id alone |
+| `cip0056-instrument` | The CIP-0056 instrument, which an admin party and an instrument id identify together. How the two are written as one text is not fixed yet; a proposal will fix it. Until then a reader MUST treat the id as opaque: it compares the whole text, and never splits it |
+
+An id of another standard uses `registry-scoped` with the standard's name as
+the prefix (`figi:<FIGI>`, `lei:<LEI>`) until the standard has a scheme.
+
+**Many assets.** A feed that publishes one metric for several assets needs
+several series, and the asset alone does not make one (section 3.1). A
+publisher either serves one feed per asset under one base URL (section 9),
+which SHOULD be the choice when each asset stands on its own, or tells the
+assets apart by a dimension, when they are parts of one whole. A dimension
+value is lowercase (section 3.1), so it is a short name for the asset and not
+its ISIN. Neither changes what a profile allows: a public aggregate profile
+refuses an asset that names one security (section 11).
+
 ## 4. Release and held values
 
 Every snapshot carries one item for every metric that has been released at
 least once and that its methodology still lists, points and flows alike. A
 metric appears from its first release on; before that it is absent, not
-zero. Sections 4.2 and 4.3 state the rules
-for points; section 4.4 states them for flows.
+zero. Sections 4.2, 4.3 and 4.5 state the rules
+for points; sections 4.3 and 4.4 state them for flows.
 
 ### 4.1 The `release` block
 
@@ -212,22 +256,66 @@ for points; section 4.4 states them for flows.
 | `schedule` | The rule's schedule (section 4.3) |
 | `value_as_of` | The date whose data the value was taken from. Equal to the snapshot date, or earlier with `lag_days` or when held. For a flow, the last day its period covers (section 3.3) |
 | `released_at` | When the publisher released this value (its release decision; earlier than the anchor's `record_time`) |
-| `next_release_not_before` | The earliest UTC date on which a snapshot carrying a different value may be published, or `null` when unknown (a frozen metric). For `daily` on a snapshot for day D published on D+1 it is D+2; for `quarter_start` it is the first day of the next quarter |
+| `next_release_not_before` | The earliest UTC date on which the snapshot of the next scheduled release may be published, or `null` while the metric is frozen |
+
+`next_release_not_before` follows from the schedule and the item's own
+snapshot date D alone. Let N be the first date after D whose snapshot the
+schedule releases on. The snapshot for N is published on the day after it at
+the earliest, so the member is **N plus one day**:
+
+| `schedule` | D | N | `next_release_not_before` |
+| --- | --- | --- | --- |
+| `daily` | 2026-12-31 | 2027-01-01 | 2027-01-02 |
+| `quarter_start` | 2026-12-30 | 2026-12-31 | 2027-01-01 |
+| `quarter_start` | 2026-12-31 | 2027-03-31 | 2027-04-01 |
+
+A release and a hold use the same formula. So does a correction, with the
+date it corrects: the correction of an item of 2026-12-31 under `daily`,
+released on 2027-01-05, still carries 2027-01-02
+(`vectors/correction.json`). The date announces no value and no
+change, and another release can wait longer, for example after a freeze.
+Nor does it promise that nothing comes before it: a correction may be
+published on any day, and a later methodology may change the schedule. A
+reader keeps polling (section 9.2).
 
 ### 4.2 Held values
 
 This section is about points. Flows are held as section 4.4 says.
 
-On a day the rule does not release, a point item **repeats** the last
-released `value`, `release.value_as_of` and `release.released_at` unchanged;
-only `item_id`, `as_of` and the anchor are new. A flat line with an old
-`value_as_of` therefore means "not released since", never "no change".
+A point that was released before is **held** on a snapshot when, and only
+when, one of these applies:
 
-A release happens on every snapshot the schedule allows unless the metric is
-frozen. On a release day `value_as_of` advances even when a rule part (for
-example `never_decrease`) kept the published number unchanged. This keeps
-`value_as_of` from revealing that a rule fired. Between releases the item is
-held.
+- the schedule does not release on this snapshot;
+- the metric is frozen;
+- there is no value to release: the value for the value date (D minus
+  `lag_days`) could not be computed, or the rule needs each contributor's
+  value (section 4.5) and the source gave its value without a list of
+  contributors. An empty list is an answer: no contributor has a value.
+
+On every other snapshot the item is a **release**. The third case is the
+exception: the reference publisher waits, and does not publish the snapshot
+until every source has given a value. It does not wait for a missing list of
+contributors: the point is held. On a release `value_as_of` is the value
+date, even when a rule part (for example `never_decrease`) kept the
+published number unchanged. This keeps `value_as_of` from revealing that a
+rule fired.
+
+A held point **repeats** `value`, `release.value_as_of` and
+`release.released_at` of the series' last release, as they stand when it is
+published: the latest revision of that release whose declaration's
+`record_time` is not after the held item's own (section 8). So a hold
+published before a correction keeps the earlier value and is not changed
+afterwards, and one published after it repeats the corrected value. A
+release recorded only after a hold is not one the hold can repeat. A
+publisher therefore records its snapshots in the order of their dates, and
+a snapshot it has decided before it records a later correction. The
+item's other members are this snapshot's, as for any item. A flat line with
+an old `value_as_of` therefore means "not released since", never "no
+change".
+
+There is no item before the first release. A methodology entry of a point
+MAY set `series_start`: the point is not computed, and so not released, for
+a value date before it.
 
 ### 4.3 Rule names in `privacy.suppression`
 
@@ -246,6 +334,9 @@ that is off is omitted (and `lag_days-0` is never written).
 | concentration | `max_share-F` | Points only, invalid on a flow. A contributor above share F of the total is held out the same way |
 | minimum | `min_contributors-N` | On a point, a value moves only once changes from at least N distinct contributors have built up. On a flow, a gate on the whole item: the period is released only when at least N distinct contributors have a non-zero amount in it |
 | freeze | `freeze` | An operator holds the metric at its last released value |
+
+Section 4.5 states how the parts of a point apply and in which order.
+`daily` and `quarter_start` are the only schedules of 0.3.
 
 Example: `quarter_start; round_down-100000000; never_decrease; large_change_holdout; max_share-0.3`.
 The exact parameters (thresholds per step, exemptions) are in the
@@ -303,6 +394,92 @@ of the period.
 old period. A methodology that must not reveal that a gate held a value
 SHOULD use a coarse schedule (`quarter_start`), under which each period
 covers enough activity that a gate rarely holds it.
+
+### 4.5 Applying the rule parts to a point
+
+What one point publishes on the snapshot for day D, from its **true value**
+(what the source computed for the value date V, D minus `lag_days`) and its
+rule. The methodology hash commits to the rule's parameters; this section
+says what they do. The arithmetic is exact: nothing is rounded but in step 6.
+`vectors/rules.json` has cases for these steps.
+
+The **last release** is the series' newest release on a date before D, in its
+latest revision when D's snapshot, or the correction of D, is decided. A
+correction made afterwards does not change what was decided. A release keeps, besides its value, the
+**counted value** of each contributor: what that contributor added to the
+published total. These are restricted data and are never published.
+
+1. **Release or hold.** The point is held (section 4.2) when it is frozen,
+   when the schedule does not release on D, when it has no true value, or
+   when one of `large_change_holdout`, `max_share` and `min_contributors` is
+   on and the source gave no list of contributors (an empty list is one). It
+   is absent instead when it was never released. Otherwise it is released with `value_as_of` V, and the
+   steps below give its value.
+2. **Contributors.** When none of those three parts is on, the total is the
+   true value: go to step 6. Otherwise take every contributor the source
+   gave, each once, and every contributor of the last release's counted
+   values. For contributor i:
+   - `v[i]` is its value now, 0 when the source no longer gives it;
+   - `c[i]` is its counted value in the last release, 0 when it has none;
+   - `n[i]`, the value to count now, starts as `v[i]`;
+   - it is **exempt** when the source gives its disclosure (`public` or
+     `agreed`) and `large_change_holdout.exempt` lists that disclosure. When
+     `large_change_holdout` is off, no contributor is exempt.
+3. **`large_change_holdout`.** Choose the threshold T from `steps`:
+   - `threshold_by` is `null`: the first step's `threshold`;
+   - otherwise let W be the true value of the metric `threshold_by` names, in
+     the same snapshot. T is the `threshold` of the last step whose
+     `at_least` is not more than W, and of the first step when there is none;
+   - W is not known: the smallest `threshold` of any step.
+
+   For each contributor that is not exempt, when `v[i] - c[i] > T`, set
+   `n[i] = c[i]`: this part **holds out** the contributor. The change is
+   signed and the comparison is strict: a rise of exactly T counts, and a
+   fall counts whatever its size.
+4. **`max_share` F.** Repeat: let S be the sum of all `n[i]`, and stop when S
+   is 0 or less. Take every contributor that is not exempt with
+   `n[i] != c[i]` and `n[i] > F * S`, and stop when there is none. Set
+   `n[i] = c[i]` for all of them: this part holds them out. Then repeat.
+5. **`min_contributors` N.** When fewer than N contributors have
+   `n[i] != c[i]`, nothing moves: the item is a release with the last
+   release's value, the last release's counted values are kept, no
+   contributor counts as held out, and steps 6 and 7 do not run. A point
+   that was never released stays absent.
+6. **Sum and `round_down` S.** The total is the sum of all `n[i]`, or the
+   true value when step 2 came straight here. With `round_down`, it becomes
+   the largest multiple of S that is not more than it, so -12.5 becomes -20
+   when S is 10.
+7. **`never_decrease`.** When the result is less than the last release's
+   value, the last release's value is published instead.
+
+Unless step 5 kept the last release's, the counted values of this release
+are the `n[i]`, whatever steps 6 and 7 did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped. A
+release under a rule with none of the three parts of step 2 keeps no counted
+values, even when the source gave contributors, so every `c[i]` of the next
+release is 0. The
+publisher also keeps which part held out each contributor that step 3 or 4
+held out. A held item has the counted values of the last release, and holds
+out no one.
+
+What follows from these steps:
+
+- On a first release every `c[i]` is 0. A holdout then leaves out every
+  contributor above T that is not exempt, and `max_share` can leave out all
+  of them, one round after another, and publish 0.
+- A contributor whose value did not change is never held out, so it can stay
+  above the share F.
+- A contributor the source no longer gives has the value 0 (step 2), which is
+  a change like any other. When its counted value was positive that is a
+  fall, which no part holds out; when it was negative it is a rise, which step
+  3 can hold out. A departure that is not held out shows in the total unless
+  `min_contributors` stops the release, which keeps the contributor's counted
+  value, or `never_decrease` keeps the last value.
+- A correction of D applies the same steps, with the last release before D.
+
+A `large_change_holdout` also has these limits, which the reference publisher
+checks before it runs a methodology: the first step's `at_least` is `0`, each
+step's `at_least` is more than the one before, and `threshold_by`, when it is
+not null, names a point that the methodology lists once, with no dimensions.
 
 ## 5. Commitment
 
@@ -654,7 +831,13 @@ revision** for the same date:
   verifying: against their own declaration while it is on the ledger, and
   through the head.
 - A correction passes the same release rule as any other change of the
-  metric.
+  metric: it is always a release, under the methodology it cites, never a
+  hold.
+- It leaves earlier holds as they are: a held item, point or flow, published
+  before the correction keeps the earlier value, and one published after it
+  that repeats this release has the corrected value and its `released_at`
+  (sections 4.2 and 4.4). When the series was released again on a later date,
+  a hold repeats that release, not this one.
 - Feed pages list supersessions at document level (`supersessions`).
 
 A flow correction (section 4.4):
@@ -663,10 +846,7 @@ A flow correction (section 4.4):
   flow item MUST NOT be corrected;
 - carries the period of the item it replaces, unchanged, and its value is
   recomputed over that period. A correction never moves a period boundary;
-- has a `release.released_at` after that of the item it replaces;
-- leaves earlier holds as they are: holds published before the correction
-  keep the earlier value, and holds published after it repeat the
-  corrected value and its `released_at`.
+- has a `release.released_at` after that of the item it replaces.
 
 A reader takes, for each period, its latest revision (section 9.6).
 
@@ -705,6 +885,11 @@ and the discovery document then says where. The discovery document is
 always at `/.well-known/canton-asset-feed.json` under the base URL, and the
 signing keys at `/keys/<key_id>` under it. A methodology version is at the
 URL that items name in `evidence.methodology`.
+
+**Before the first declaration** a feed is already in discovery, and its
+methodology and the signing keys are served. Its feed page has no items, with
+`next` `start` and `has_more` `false`, its Atom feed has no entries, and its
+archive, log and consistency routes answer 404.
 
 ### 9.1 Discovery
 
@@ -898,8 +1083,13 @@ description, dimensions, trust, aggregation, tags, series start date
 `never_decrease`, `large_change_holdout`, `max_share`, `min_contributors`,
 `freeze`; every part is present, `null` or `false` turns it off).
 
+An entry MAY carry its own `asset`, which its items then carry instead of the
+file's default asset.
+
 An entry MUST also satisfy these rules, which a validator checks:
 
+- No two entries share a key and dimensions, whatever their assets: an item
+  could not say which of them it follows (section 3.1).
 - For a profile key, `kind` and `unit` equal the profile's (section 11).
 - A flow sets `series_start`, sets `never_decrease` to `false`, and sets
   `round_down`, `large_change_holdout` and `max_share` to `null` (section
@@ -947,7 +1137,13 @@ A profile has two kinds of rules:
   items included. A public aggregate profile requires `public` visibility,
   `publisher` aggregation and a `privacy.suppression` rule, and forbids
   identifiers of companies, registers, holders or positions (as dimensions or
-  as a single-security asset id).
+  as a single-security asset id). A profile of kind `restricted` has no
+  disclosure rules that a validator checks.
+
+An item names its profile by name and version, and the version's definition
+never changes once published. A validator that does not have the definition
+warns that it did not check the profile's rules; it does not fail the item,
+and does not report that the item passed them.
 
 See [`profiles/TEMPLATE.md`](profiles/TEMPLATE.md).
 
@@ -991,9 +1187,10 @@ cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--state <f
 
 It exits 0 when every check passes, 1 when one fails and 2 on a usage
 error. `--since start` walks the whole history. `--state` names a file of
-recorded heads: each run checks every feed's log against them, then adds
-the head of every feed that passed
-[VERIFY, Check the log, step 4](VERIFY.md#check-the-log): an archive that
+recorded heads: each run checks every feed's log against them. The head of
+a feed that passed [VERIFY, Check the log, step 4](VERIFY.md#check-the-log)
+then takes the place of its earlier ones, and a feed that did not pass keeps
+its earlier heads. An archive that
 cannot be read holds a head back when it was asked for with `--date` or the
 log has an entry of its date. `--ledger` adds step 7 as a reader of the
 declarations; `--ledger --disclosure` adds it as any party, through
@@ -1010,7 +1207,10 @@ access to the publisher's records recomputes a value.
 | --- | --- |
 | Leaf order | `item_id` ascending by UTF-8 bytes; padding last (5.3) |
 | Odd leaves | RFC 6962 split at the largest power of two below n; never duplicated (5.4) |
-| Held values | Repeat value, `value_as_of` and `released_at` of the last release (4.2); a held flow also repeats its period (4.4) |
+| Held values | Repeat value, `value_as_of` and `released_at` of the last release, in its latest revision recorded before the hold (4.2); a held flow also repeats its period (4.4) |
+| Next release | `next_release_not_before` is the next date the schedule releases on, plus one day; `null` while frozen (4.1) |
+| Point rule parts | Hold out large changes, then shares, then the contributor gate, then sum, round down, then never decrease (4.5) |
+| Cadence | At most one snapshot per UTC day; days may have none (3.3) |
 | Points and flows | The methodology entry's `kind` decides; a profile key's kind is the profile's; a flow item carries `[period_start, period_end)`, a point item no period (3.3) |
 | Period grid | Both boundaries at UTC midnight, start before end, end not after the snapshot cutoff; one-day grid in 0.x (3.3) |
 | Cutoff | `as_of` stays `D T23:59:59Z` for points and flows; the cutoff is `D+1 T00:00:00Z` (3.3) |
@@ -1033,18 +1233,19 @@ access to the publisher's records recomputes a value.
 
 ## 14. Test vectors
 
-[`../vectors/`](../vectors/) holds canonical JSON cases, Merkle trees of 0
-to 9 leaves with every inclusion path, a padded root-mode snapshot with
-signed items under a published test key, points and a held flow among them
-(and non-canonical base64 encodings of its signature and key, to reject), one
-of those items signed with ML-DSA-65 (with signatures and a key to reject), a
-correction, history logs (entry bytes and leaves, the root and every
-inclusion path at each size, every consistency proof between sizes, and logs
-and proofs to reject), and flow checks: methodology entries, items and series
-of snapshots across methodology versions, valid and invalid, each with the
-exact problems [VERIFY](VERIFY.md) reports, and the amounts a reader takes
-per period and over ranges (section 9.6) (`flows.json`). A conforming
-implementation reproduces all of them.
+[`../vectors/`](../vectors/) holds the test vectors, and
+[its README](../vectors/README.md) describes each file: canonical JSON,
+Merkle trees and paths, signed snapshots in both modes with both signature
+algorithms, a correction, history logs and their proofs, item ids and leaf
+order with dimensions, flow and point series, and the values a point's rule
+publishes. A conforming implementation reproduces all of them that concern
+what it does: a reader needs no publisher's rule engine.
+
+A case that breaks a rule of [VERIFY](VERIFY.md) names the check or the step
+that reports it (`checks`, `steps`), and `checks` come with the reference
+validator's text. The checks and steps, and the item or series each
+is about, are normative. The texts are informative: another implementation
+may word its messages differently.
 
 ## 15. Reference contract
 
@@ -1171,8 +1372,9 @@ A guarantee marked publisher trust has no check that can fail.
 | A declaration created through `CadfDeclaration_Advance` has the same publisher, feed and observers as the one it follows, and a history one entry longer naming that one as `previous`. The choice archives the declaration it follows, so it has one successor through the choices; `CadfDeclaration_AddObservers` and `CadfDeclaration_RemoveObservers` keep the snapshot and history and only add or only remove observers. A declaration the publisher creates directly passes no such check | Ledger (consuming choices) | Section 15 |
 | The head's log root is the root of the feed's snapshot roots in order, and every served snapshot has its entry in it | Validator, rebuilt from the log document and the archive | [VERIFY, Check the log](VERIFY.md#check-the-log), steps 1 to 3 |
 | An item is unaltered, in its snapshot root, in the log, signed by a key valid at its anchor time, and under the methodology it names | Validator, from the public routes | Section 12, [VERIFY, Check an item](VERIFY.md#check-an-item) |
-| Each item's id (section 3.1), its profile's vocabulary and disclosure rules (section 11), its kind and period against its methodology entry (section 3.3), its release block (section 4.1: `value_as_of` not after the snapshot date, `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |
-| The public release rule parts (`daily`, `quarter_start`, `lag_days`, `round_down`, `never_decrease`, `freeze`, held values) hold across consecutive snapshots, a released series stays in every later snapshot, and a flow series' periods are contiguous, it is held only for a reason its rule allows, and each hold repeats the latest revision of its period recorded before it | Validator, over a series, for the consecutive snapshots it read | [VERIFY, Check the release rules](VERIFY.md#check-the-release-rules) |
+| Each item's id (section 3.1), its metric, dimensions, unit, trust, aggregation, schedule, `privacy.suppression` and asset against its methodology entry (section 10), its profile's vocabulary and disclosure rules (section 11), its kind and period against its methodology entry (section 3.3), its release block (section 4.1: `value_as_of` not after the snapshot date, `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |
+| A released series, point or flow, stays in every later snapshot its methodology lists it in, and keeps its kind and unit. A flow series' periods are contiguous, it is released and held only as its rule allows, and each hold repeats the latest revision of its period recorded before it | Validator, over a series, for the consecutive snapshots it read | [VERIFY, Check the release rules](VERIFY.md#check-the-release-rules), S1 to S9 |
+| The public release rule parts of a point (`daily`, `quarter_start`, `lag_days`, `round_down`, `never_decrease`, `freeze`, held values) hold across consecutive snapshots | Validator, over a series, for the consecutive snapshots it read. The reference validator reports a point that breaks one as a warning, which does not fail the feed | [VERIFY, Check the release rules](VERIFY.md#check-the-release-rules), P1 to P6 |
 | No active declaration of the feed other than the head exists (any one fails) | Reader only: only a party that sees the declarations can list the active ones | [VERIFY, route A](VERIFY.md#route-a-as-the-publisher-or-an-observer), step 4 |
 | No snapshot was dropped or changed since an earlier read | Whoever recorded an earlier head and still checks it; Canton alone after pruning does not | [VERIFY, Check the log](VERIFY.md#check-the-log), step 4 |
 | The per-contributor rule parts (`large_change_holdout`, `max_share`, `min_contributors`, on points and on flows) were applied | A reviewer with the publisher's restricted record, and only against that record | [VERIFY, Recompute a value](VERIFY.md#recompute-a-value) |
@@ -1213,3 +1415,17 @@ for it:
   (section 4), and a feed that stops publishing is not a failed check.
 - **The reason for a correction.** A revision passes the same checks as any other snapshot
   whatever the cause (section 8).
+
+## 17. Changes to the standard
+
+Every change so far kept `spec_version` `0.3`, including three that change
+what a validator accepts (0.12.0, 0.13.0 and 0.14.0). "Package" is the
+version of `@fairmint/cadf` that carried the change.
+
+| Date | Package | Change | Who is affected |
+| --- | --- | --- | --- |
+| 2026-12-10 | 0.11.0 | First public text of 0.3 | |
+| 2026-12-11 | 0.12.0 | The list of released declaration packages holds only `cadf-declaration` 0.5.0: 0.1.0 to 0.4.0 are dropped (section 15). The rest is editorial | A feed with a declaration created under 0.1.0 to 0.4.0. A validator accepts only the listed packages and the one discovery pins, so its check of that declaration on Canton now fails. The checks of the public routes are unchanged, and so is a feed anchored only under 0.5.0 |
+| 2026-12-17 | 0.13.0 | Every feed keeps a history log: discovery's `history` is always `log` and `log_url` is required, and every archived snapshot carries `log_index`, `history`, `log_proof` and `consistency_proof` (sections 6, 9.1 and 9.4). `keep-active` is gone. New declaration package `cadf-declaration` 0.6.0, not an upgrade of 0.5.0 (section 15) | A feed that kept every declaration active is no longer valid. A feed anchored under 0.5.0 starts a new log under 0.6.0, and its readers drop the heads they recorded |
+| 2026-12-21 | 0.14.0 | A second signature algorithm, `ml-dsa-65`, for items and published keys (section 7) | A reader of an earlier text refuses a discovery document that lists an `ml-dsa-65` key. A feed with only Ed25519 keys is unchanged |
+| 2026-12-22 | After 0.15.0 | Clarifications of what was already so: whole-string patterns (1), series and asset ids (3.1, 3.4, 10), cadence (3.3), `next_release_not_before` (4.1), when a point is held and what it repeats (4.2, 8), how a point's rule parts apply (4.5), what a feed serves before its first declaration (9), an unknown profile (11). More vectors, whose checks are normative and texts informative (14). The reference validator warns about points that break their release rule | None: no document changes between valid and invalid. A feed that breaks a point's rule now gets warnings |

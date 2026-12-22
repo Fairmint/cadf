@@ -15,6 +15,7 @@
  *    against the log.
  * 6. Flow series over consecutive snapshots read: each item a hold or a
  *    release, periods contiguous from `series_start` (`flowSeriesProblems`).
+ *    Point series against their rule parts, as warnings (`pointSeriesWarnings`).
  * 7. Optionally (`ledger`), on Canton: the head is active, holds the log's
  *    root and size and is the feed's one active declaration, and each
  *    archived snapshot is covered by the head.
@@ -43,7 +44,7 @@ import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { FeedCoverage, ValidationReport } from "./report.js";
-import { flowSeriesProblems } from "./series.js";
+import { flowSeriesProblems, pointSeriesWarnings, type SeriesInput } from "./series.js";
 import { Session } from "./session.js";
 
 export interface ValidateOptions {
@@ -226,27 +227,31 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
 }
 
 /**
- * VERIFY "Check the release rules" for flows, over the archives read. It
- * reads only methodologies the item checks already read, never a new URL.
+ * VERIFY "Check the release rules" over the archives read. It reads only
+ * methodologies the item checks already read, never a new URL. A point that
+ * breaks a rule is a warning, so it changes neither `ok` nor the exit code.
  */
 function checkSeries(s: Session, feed: DiscoveryFeed): void {
   const log = s.logs.get(feed.feed_id);
-  let problems: ReturnType<typeof flowSeriesProblems>;
+  const input: SeriesInput = {
+    archives: s.archives.get(feed.feed_id) ?? new Map(),
+    ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
+    methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
+  };
   try {
-    problems = flowSeriesProblems({
-      archives: s.archives.get(feed.feed_id) ?? new Map(),
-      ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
-      methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
-    });
+    const { errors, warnings, compared } = flowSeriesProblems(input);
+    for (const e of errors) s.r.fail("series", e.subject, e.message);
+    // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
+    if (errors.length === 0 && warnings.length === 0 && compared > 0)
+      s.r.pass("series", feed.feed_id, "flow series are contiguous");
+    for (const w of warnings) s.r.warn("series", w.subject, w.message);
   } catch (e) {
     // A schema-valid rule can still be out of date range (a lag of a billion days).
     s.r.fail("series", feed.feed_id, `flow series could not be checked: ${(e as Error).message}`);
-    return;
   }
-  const { errors, warnings, compared } = problems;
-  for (const e of errors) s.r.fail("series", e.subject, e.message);
-  // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
-  if (errors.length === 0 && warnings.length === 0 && compared > 0)
-    s.r.pass("series", feed.feed_id, "flow series are contiguous");
-  for (const w of warnings) s.r.warn("series", w.subject, w.message);
+  try {
+    for (const w of pointSeriesWarnings(input)) s.r.warn("series", w.subject, w.message);
+  } catch (e) {
+    s.r.warn("series", feed.feed_id, `point series could not be checked: ${(e as Error).message}`);
+  }
 }

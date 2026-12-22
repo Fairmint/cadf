@@ -58,7 +58,7 @@ and lets you tamper with an item to see the check fail. It also reads any publis
 | Publish about another kind of asset | [Publish your own asset class](docs/publishing.md#publish-your-own-asset-class) |
 | Build a publisher into your own service | [Publish from your own code](docs/library.md) |
 | Operate a feed: corrections, freezes, errors | [Operating a feed](docs/operating.md) |
-| Implement CADF in another language | [SPEC](spec/SPEC.md), [VERIFY](spec/VERIFY.md) and the [test vectors](vectors/) |
+| Implement CADF in another language | [SPEC](spec/SPEC.md), [VERIFY](spec/VERIFY.md) and the [test vectors](vectors/README.md) |
 | Know which versions work together | [Compatibility](docs/compatibility.md) |
 
 ## Read a feed
@@ -147,7 +147,7 @@ runs in `@noble/post-quantum`.
 | Path | What |
 | --- | --- |
 | [`spec/`](spec/) | The [specification](spec/SPEC.md) (0.x draft), [how to check a feed](spec/VERIFY.md), the [JSON Schemas](spec/schema/), [examples](spec/examples/) and [profiles](spec/profiles/). Each schema's `$id` resolves on the demo site, under `https://fairmint.github.io/cadf/schema/0.3/` |
-| [`vectors/`](vectors/) | Test vectors, for an implementation in any language |
+| [`vectors/`](vectors/) | Test vectors, for an implementation in any language ([what each file holds](vectors/README.md)) |
 | [`docs/`](docs/) | The guides (informative) |
 | [`src/`](src/), [`examples/`](examples/) | The SDK and the command, and runnable examples |
 | [`daml/`](daml/), [`daml-js/`](daml-js/) | The `CadfDeclaration` contract with its tests, and its generated JavaScript bindings |

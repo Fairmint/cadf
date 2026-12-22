@@ -1221,6 +1221,45 @@ const readingCases: {
   },
 ];
 
+/** The check of VERIFY that reports each problem text, first match wins. */
+const CHECKS: readonly (readonly [RegExp, string])[] = [
+  [/needs series_start$|must be off on a flow$/, "M2"],
+  [/threshold_by names/, "M3"],
+  [/kind must be point or flow$|is not the profile's/, "M1"],
+  [/must not carry a period$|needs period_start and period_end$/, "I1"],
+  [/^period .* is (not on the UTC-midnight grid|empty or reversed)$/, "I2"],
+  [/^period_end .* is after|^period_start .* is before/, "I3"],
+  [/^value_as_of .* is not the last day/, "I4"],
+  [/^correction .* (changed the period of|was released at) /, "I5"],
+  [/^correction /, "S8"],
+  [/first released .*, not from its series_start/, "S1"],
+  [/^held flow |but the previous period ended|before the previous release at/, "S2"],
+  [/but its rule ends that period at/, "S3"],
+  [/ while frozen$|does not release on$/, "S4"],
+  [/but its rule releases a period ending/, "S5"],
+  [/is missing from the snapshot of/, "S6"],
+  [/changed its series_start/, "S7"],
+  [/changed its (kind|unit) from/, "S9"],
+];
+
+/**
+ * The case with `checks`: the code of each error, in order. A code the case's
+ * name does not start with would mean the table above reads a text wrongly.
+ */
+function withChecks<T extends { name: string; errors: readonly (string | SeriesFinding)[] }>(
+  c: T,
+): T & { checks: string[] } {
+  const checks = c.errors.map((e) => {
+    const text = typeof e === "string" ? e : e.message;
+    const found = CHECKS.find(([re]) => re.test(text))?.[1];
+    if (!found) throw new Error(`${c.name}: no check reports "${text}"`);
+    return found;
+  });
+  if (checks[0] !== undefined && !c.name.startsWith(`${checks[0]}: `))
+    throw new Error(`${c.name}: its first problem comes from ${checks[0]}`);
+  return { ...c, checks };
+}
+
 function sumOrNull(items: HashedItem[], from: string, to: string): string | null {
   try {
     return sumFlow(items as CadfItem[], from, to);
@@ -1277,19 +1316,19 @@ export function flowVectors(): unknown {
   }
   return {
     description:
-      "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S9 find over consecutive snapshots read, by item id (by series for a missing series and for warnings). Items in `series_checks` may cite a later methodology version of `methodology_versions` instead. `reading_checks`: the items of one flow series a reader holds, the amount per period SPEC 9.6 gives (`periods`), and the sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time not released). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY.",
+      "Flow checks (SPEC 3.3, 4.4 and 8; VERIFY 'Check an item' steps 7 and 8, and 'Check the release rules'). Every item cites `methodology` at `methodology_url`. `methodology_checks`: methodology documents and the problems M1 to M3 find (a conforming validator also refuses an invalid one by its schema). `item_checks`: items without signature or anchor, the replaced item for a correction, and the problems I1 to I5 find. `series_checks`: the archives a validator read, by date (each snapshot's revision, its declaration's record_time and its items), every snapshot date of the feed when its log is known (`snapshot_dates`), and the problems S1 to S9 find over consecutive snapshots read, by item id (by series for a missing series and for warnings). Items in `series_checks` may cite a later methodology version of `methodology_versions` instead. `reading_checks`: the items of one flow series a reader holds, the amount per period SPEC 9.6 gives (`periods`), and the sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time not released). Problems are listed in the order the reference validator reports them; the texts are those of VERIFY. `checks` names the check of each of `errors`, in the same order; a validator with other texts can compare `checks` instead (SPEC 14).",
     feed_id: FEED,
     methodology_url: METHODOLOGY_URL,
     methodology,
     methodology_sha256: mSha,
-    methodology_checks: methodologyCases,
-    item_checks: itemCases,
+    methodology_checks: methodologyCases.map(withChecks),
+    item_checks: itemCases.map(withChecks),
     methodology_versions: VERSIONS.map((v) => ({
       url: v.url,
       methodology: v.methodology,
       methodology_sha256: methodologyHash(v.methodology),
     })),
-    series_checks: seriesCases,
+    series_checks: seriesCases.map(withChecks),
     reading_checks: readingCases,
   };
 }

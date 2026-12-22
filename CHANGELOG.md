@@ -11,6 +11,51 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+### Specification (text revised 2026-12-22, `spec_version` stays 0.3)
+
+- **Clarifications, no change to what is valid.** SPEC now states how a point's release rule parts
+  apply, step by step (4.5), when a point is held and what it repeats after a correction (4.2, 8),
+  the `next_release_not_before` formula with examples (4.1), what a series is and how asset ids are
+  written (3.1, 3.4, 10), that a feed has at most one snapshot per UTC day and may skip days (3.3),
+  that patterns match the whole string (1), what a feed serves before its first declaration (9) and
+  what a validator does with a profile it does not know (11). A dated table lists the changes made
+  under 0.3 (17).
+- VERIFY states every check of an item that the reference validator makes: which items have `replaces`
+  (step 2), the comparison with its methodology entry (step 7), with its archived snapshot (step 9), the
+  release block (step 10) and the profile (step 11).
+- VERIFY "Check the log" says what the reference tools do when a head changes while they read, which
+  snapshots the feed's pages may leave out, that only the newest recorded head needs keeping, and that a
+  long read may be accepted in batches of dates.
+- VERIFY "Check a snapshot" says two more things the reference validator refuses: an archived snapshot that
+  lists an item id twice, and a full-mode created-event blob served for a snapshot with a restricted item.
+- VERIFY "Check the release rules" says how to tell a point's release from a hold, after a new
+  methodology raised `lag_days` too, and what is checked when the last release was not read.
+- VERIFY route A says that a `previous` declaration still active is a failure also for a reader that cannot
+  list the active declarations.
+- `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
+  not collide, and how to publish about many assets.
+- New vectors: `points.json` (series that break or respect P1 to P6), `rules.json` (what a rule
+  publishes from contributors) and `items.json` (ids with dimensions, leaf order, a full-mode
+  snapshot, items to refuse by step). Cases in `flows.json` name the check that reports each problem
+  (`checks`), and `vectors/README.md` describes every file.
+
+### SDK
+
+- `cadf validate` and `validateFeed` compare points with their release rule over consecutive
+  snapshots (VERIFY P1 to P6): rounding, value date, release day, `never_decrease`, held values and
+  `next_release_not_before`. New **warnings**; `ok`, the exit code and recorded heads do not change.
+- New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
+  another shape.
+- New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- `formatReport`, `cadf validate` and `cadf export` show control characters in a feed's text as `?`, so it
+  cannot steer your terminal. `--json` and the exported rows are unchanged.
+
+### Migrating
+
+Nothing to do. No document that was valid is refused, and none that was refused is accepted. A feed
+whose points break their rule now shows warnings; a monitor that alerts on any warning, not on
+`ok`, will see them.
+
 ## 0.15.0
 
 This release makes the package safer to run and easier to start with. No document changes: `spec_version`

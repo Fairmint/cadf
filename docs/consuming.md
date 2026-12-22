@@ -209,7 +209,7 @@ and corrections are applied. Each is a typed `CadfItem` ([SPEC 3](../spec/SPEC.m
 | `as_of` | The snapshot instant |
 | `period_start`, `period_end` | A flow only: the value is the amount over `[period_start, period_end)`, UTC midnights, start included and end excluded ([SPEC 3.3](../spec/SPEC.md#33-points-and-flows)). A point has neither |
 | `release.value_as_of` | The date of the data. It can be earlier than `as_of` when the value has a lag or is held under its release rule. For a flow, the last day of its period |
-| `release.next_release_not_before` | The earliest date the value can change, or null when it is frozen |
+| `release.next_release_not_before` | The earliest date the next scheduled release can appear, or null when it is frozen. A correction or a new schedule can come sooner, so keep polling |
 | `replaces` | Set on a correction: the item it replaces, which is no longer effective |
 
 A **series** is one asset's metric with one set of dimensions in one unit, where the asset is its

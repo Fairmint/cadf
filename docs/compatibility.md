@@ -40,7 +40,7 @@ ledger, the publisher's participant and every observer's vet a new contract pack
 | Node.js | 22 and later | 22 and 24, on Linux |
 | Browsers and workers | Current ones, for the modules marked browser-safe in the [README](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
 | macOS, Windows | Expected to work; report it when something does not | No |
-| Other languages | Write a reader from [SPEC](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md), and check it with the [test vectors](../vectors/); or read the output of [`cadf export`](cli.md#cadf-export) | |
+| Other languages | Write a reader from [SPEC](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md), and check it with the [test vectors](../vectors/README.md); or read the output of [`cadf export`](cli.md#cadf-export) | |
 
 ## What counts as the public interface
 

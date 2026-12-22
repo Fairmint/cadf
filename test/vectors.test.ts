@@ -3,7 +3,7 @@
  * independent implementation written from SPEC.md, not the library.
  */
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { flowPeriods, sumFlow } from "../src/consumer/series.js";
 import {
@@ -13,6 +13,7 @@ import {
   hashedForm,
   type LogEntry,
   logEntryBytes,
+  makeItemId,
   mlDsa65RawFromSpki,
   mlDsa65SeedSigner,
   parseStrictJson,
@@ -25,13 +26,21 @@ import {
   verifyLogInclusion,
 } from "../src/core/index.js";
 import { checkMethodology, methodologyHash } from "../src/publisher/methodology.js";
-import type { Methodology } from "../src/publisher/types.js";
+import type { Contribution, Methodology, ReleaseRule } from "../src/publisher/types.js";
+import { decideMetric } from "../src/rules/engine.js";
 import {
+  bundledProfiles,
+  checkItemProfile,
+  correctionErrors,
   correctionPeriodErrors,
   flowSeriesProblems,
+  itemIdErrors,
   itemPeriodErrors,
   itemSignatureErrors,
   methodologyDocumentErrors,
+  methodologyErrors,
+  pointSeriesWarnings,
+  releaseProblems,
   type SeriesFinding,
   type SeriesSnapshot,
 } from "../src/validate/index.js";
@@ -386,6 +395,12 @@ describe("log vectors", () => {
   }
 });
 
+/** `checks` names one check per problem, and the case's name starts with the first. */
+function expectChecks(c: { name: string; errors: unknown[]; checks: string[] }): void {
+  expect(c.checks).toHaveLength(c.errors.length);
+  if (c.checks[0]) expect(c.name).toMatch(new RegExp(`^${c.checks[0]}: `));
+}
+
 describe("flow vectors", () => {
   const v = read("vectors/flows.json");
   const methodology: Methodology = v.methodology;
@@ -413,8 +428,10 @@ describe("flow vectors", () => {
     name: string;
     methodology: Methodology;
     errors: string[];
+    checks: string[];
   }[])
     it(`methodology: ${c.name}`, () => {
+      expectChecks(c);
       expect(methodologyDocumentErrors(c.methodology)).toEqual(c.errors);
       if (c.errors.length > 0) expect(checkMethodology(c.methodology)).not.toEqual([]);
     });
@@ -424,8 +441,10 @@ describe("flow vectors", () => {
     item: CadfItem;
     replaced?: CadfItem;
     errors: string[];
+    checks: string[];
   }[])
     it(`item: ${c.name}`, () => {
+      expectChecks(c);
       expect(c.item.evidence.methodology).toBe(v.methodology_url);
       expect([
         ...itemPeriodErrors(c.item, methodology),
@@ -439,8 +458,10 @@ describe("flow vectors", () => {
     archives: { date: string; snapshots: SeriesSnapshot[] }[];
     errors: SeriesFinding[];
     warnings: SeriesFinding[];
+    checks: string[];
   }[])
     it(`series: ${c.name}`, () => {
+      expectChecks(c);
       const got = flowSeriesProblems({
         archives: new Map(c.archives.map((d) => [d.date, d.snapshots])),
         ...(c.snapshot_dates ? { snapshotDates: c.snapshot_dates } : {}),
@@ -466,4 +487,282 @@ describe("flow vectors", () => {
         else expect(sumFlow(c.items, r.from, r.to)).toBe(r.value);
       }
     });
+});
+
+describe("point vectors", () => {
+  const v = read("vectors/points.json");
+  const methodologies = new Map<string, Methodology>();
+
+  it("cite valid methodologies by their hash", () => {
+    for (const m of v.methodologies) {
+      expect(validateDocument("methodology", m.methodology)).toEqual([]);
+      expect(methodologyHash(m.methodology)).toBe(m.methodology_sha256);
+    }
+  });
+  for (const m of v.methodologies) methodologies.set(m.url, m.methodology);
+
+  for (const c of v.series_checks as {
+    name: string;
+    snapshot_dates: string[];
+    archives: { date: string; snapshots: SeriesSnapshot[] }[];
+    warnings: SeriesFinding[];
+    checks: string[];
+  }[])
+    it(`series: ${c.name}`, () => {
+      expectChecks({ ...c, errors: c.warnings });
+      const input = {
+        archives: new Map(c.archives.map((d) => [d.date, d.snapshots])),
+        snapshotDates: c.snapshot_dates,
+        methodology: (url: string) => methodologies.get(url) ?? null,
+      };
+      expect(pointSeriesWarnings(input)).toEqual(c.warnings);
+      // Points stay out of the flow checks, whose problems can fail a feed.
+      expect(flowSeriesProblems(input)).toEqual({ errors: [], warnings: [], compared: 0 });
+    });
+
+  it("cover P1 to P6", () => {
+    const codes = new Set(v.series_checks.flatMap((c: { checks: string[] }) => c.checks));
+    expect([...codes].sort()).toEqual(["P1", "P2", "P3", "P4", "P5", "P6"]);
+  });
+});
+
+interface RuleVector {
+  name: string;
+  date: string;
+  rule: ReleaseRule;
+  true_value: string | null;
+  contributors: Contribution[] | null;
+  threshold_by_value: string | null;
+  previous: {
+    value: string;
+    value_as_of: string;
+    released_at: string;
+    counted: { contributor_id: string; value: string }[] | null;
+  } | null;
+  expected: Record<string, unknown> & {
+    action: string;
+    value: string | null;
+    counted: { contributor_id: string; value: string }[] | null;
+    held_out: { contributor_id: string; rule: string }[];
+  };
+}
+
+/**
+ * Steps 2 to 6 of SPEC 4.5, written from the text and not from the engine.
+ * The vectors' numbers are small, so plain numbers are exact enough here.
+ */
+function applyRule(c: RuleVector) {
+  const { rule } = c;
+  const before = new Map((c.previous?.counted ?? []).map((x) => [x.contributor_id, +x.value]));
+  let published = Number(c.true_value);
+  let counted: { contributor_id: string; value: string }[] | null = null;
+  let heldOut: { contributor_id: string; rule: string }[] = [];
+  if (rule.large_change_holdout || rule.max_share || rule.min_contributors) {
+    const given = new Map((c.contributors ?? []).map((x) => [x.contributor_id, x]));
+    const rows = [...new Set([...given.keys(), ...before.keys()])].sort().map((id) => {
+      const value = Number(given.get(id)?.value ?? 0);
+      const disclosure = given.get(id)?.disclosure;
+      const exempt = !!disclosure && !!rule.large_change_holdout?.exempt.includes(disclosure);
+      return { id, value, c: before.get(id) ?? 0, counted: value, exempt, held: "" };
+    });
+    const hold = (r: (typeof rows)[number], by: string) => {
+      r.counted = r.c;
+      r.held = by;
+    };
+    if (rule.large_change_holdout) {
+      const { steps, threshold_by } = rule.large_change_holdout;
+      const reached = steps.filter((s) => Number(c.threshold_by_value) >= +s.at_least);
+      const t =
+        threshold_by === null
+          ? Number(steps[0]?.threshold)
+          : c.threshold_by_value === null
+            ? Math.min(...steps.map((s) => +s.threshold))
+            : Number((reached.at(-1) ?? steps[0])?.threshold);
+      for (const r of rows) if (!r.exempt && r.value - r.c > t) hold(r, "large_change_holdout");
+    }
+    const total = () => rows.reduce((sum, r) => sum + r.counted, 0);
+    if (rule.max_share) {
+      for (;;) {
+        const limit = +rule.max_share * total();
+        const over = rows.filter((r) => !r.exempt && r.counted !== r.c && r.counted > limit);
+        if (total() <= 0 || over.length === 0) break;
+        for (const r of over) hold(r, "max_share");
+      }
+    }
+    const changed = rows.filter((r) => r.counted !== r.c).length;
+    if (rule.min_contributors !== null && changed < +rule.min_contributors)
+      return c.previous
+        ? { value: c.previous.value, counted: c.previous.counted, held_out: [] }
+        : { value: null, counted: null, held_out: [] };
+    published = total();
+    counted = rows
+      .filter((r) => r.counted !== 0 || r.value !== 0)
+      .map((r) => ({ contributor_id: r.id, value: String(r.counted) }));
+    heldOut = rows
+      .filter((r) => r.held !== "")
+      .map((r) => ({ contributor_id: r.id, rule: r.held }));
+  }
+  if (rule.round_down) published = Math.floor(published / +rule.round_down) * +rule.round_down;
+  if (rule.never_decrease && c.previous) published = Math.max(published, +c.previous.value);
+  return { value: String(published), counted, held_out: heldOut };
+}
+
+describe("rule vectors", () => {
+  const v = read("vectors/rules.json");
+  for (const c of v.cases as RuleVector[]) {
+    it(`the engine: ${c.name}`, () => {
+      const p = c.previous;
+      const { decision, release } = decideMetric({
+        metric: {
+          key: "example.com/widgets_in_stock",
+          kind: "point",
+          unit: "count",
+          profile: "equity/0.1",
+          source_key: "example.widgets",
+          source_params: {},
+          description: "The rule vectors' point.",
+          dimensions: {},
+          trust: "declared",
+          aggregation: "publisher",
+          tags: [],
+          rule: c.rule,
+        },
+        frozen: c.rule.freeze,
+        date: c.date,
+        value:
+          c.true_value === null
+            ? null
+            : {
+                metric_key: "example.com/widgets_in_stock",
+                cutoff: `${c.date}T00:00:00Z`,
+                value: c.true_value,
+                ...(c.contributors ? { contributions: c.contributors } : {}),
+                input_hashes: [],
+              },
+        thresholdByValue: c.threshold_by_value,
+        previous: p && {
+          metric_key: "example.com/widgets_in_stock",
+          date: p.value_as_of,
+          published_value: p.value,
+          value_as_of: p.value_as_of,
+          released_at: p.released_at,
+          ...(p.counted ? { counted: p.counted.map((x) => ({ ...x, disclosure: null })) } : {}),
+        },
+        releasedAt: v.released_at,
+      });
+      expect({
+        action: release ? decision.action : "absent",
+        value: decision.published_value,
+        value_as_of: release?.value_as_of ?? null,
+        released_at: release?.released_at ?? null,
+        next_release_not_before: release?.next_release_not_before ?? null,
+        counted:
+          decision.counted?.map(({ contributor_id, value }) => ({ contributor_id, value })) ?? null,
+        held_out: decision.held_out ?? [],
+      }).toEqual(c.expected);
+    });
+
+    if (c.expected.action === "release")
+      it(`SPEC 4.5 as written: ${c.name}`, () => {
+        const { value, counted, held_out } = c.expected;
+        expect(applyRule(c)).toEqual({ value, counted, held_out });
+      });
+  }
+});
+
+describe("item vectors", () => {
+  const v = read("vectors/items.json");
+  const methodology: Methodology = v.methodology;
+  const pub = Buffer.from(v.key.public_key, "base64");
+  const sorted = (ids: string[]) =>
+    [...ids].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+
+  it("item ids (SPEC 3.1)", () => {
+    for (const c of v.item_ids) {
+      const dims = Object.keys(c.dimensions)
+        .sort()
+        .map((k) => `${k}=${c.dimensions[k]}`);
+      const id = [c.feed_id, c.metric, dims.join(",") || "all", c.date].join(":");
+      expect(c.revision === "1" ? id : `${id}:r${c.revision}`).toBe(c.item_id);
+      const { feed_id: feedId, metric, dimensions, date } = c;
+      const revision = Number(c.revision);
+      expect(makeItemId({ feedId, metric, dimensions, date, revision })).toBe(c.item_id);
+    }
+  });
+
+  it("the key id is SPEC 7's for the feed and key", () => {
+    expect(v.key.key_id).toBe(`${v.feed_id}-ed25519-${h(pub).slice(0, 16)}`);
+  });
+
+  it("full mode: the entries give every leaf, in order, and the root", () => {
+    const { snapshot } = v;
+    const leaves = snapshot.entries.map((entry: string) => {
+      const colon = entry.indexOf(":");
+      return leaf(entry.slice(0, colon), Buffer.from(entry.slice(colon + 1), "utf8"));
+    });
+    expect(leaves).toEqual(snapshot.leaf_hashes);
+    expect(mth(leaves)).toBe(snapshot.root);
+    expect(String(leaves.length)).toBe(snapshot.tree_size);
+    const items: CadfItem[] = snapshot.served_items.map((s: { item: CadfItem }) => s.item);
+    const ids = items.map((i) => i.item_id);
+    expect(ids).toEqual(sorted(ids));
+    // The order is by bytes: a collation that skips punctuation gives another.
+    expect(ids).not.toEqual([...ids].sort((a, b) => a.localeCompare(b, "en")));
+    items.forEach((item, i) => {
+      const anchor = item.evidence.anchor;
+      expect(anchor).toMatchObject({ mode: "full", leaf_index: String(i) });
+      expect(anchor?.inclusion_path).toEqual(path(leaves, i));
+      expect(snapshot.entries[i]).toBe(`${anchor?.leaf_salt}:${canonicalize(hashedForm(item))}`);
+    });
+  });
+
+  it("the served items pass", () => {
+    expect(methodologyHash(methodology)).toBe(v.methodology_sha256);
+    expect(methodologyDocumentErrors(methodology, { feedId: v.feed_id })).toEqual([]);
+    for (const s of v.snapshot.served_items) {
+      expect(failedSteps(s.item)).toEqual([]);
+      expect(h(signingInput(s.item))).toBe(s.signing_input_sha256);
+    }
+  });
+
+  /** The steps of VERIFY "Check an item" an item fails; step 9 needs the archive. */
+  function failedSteps(item: CadfItem): string[] {
+    if (validateDocument("servedItem", item).length > 0) return ["1"];
+    const anchor = item.evidence.anchor as NonNullable<CadfItem["evidence"]["anchor"]>;
+    const bytes = Buffer.from(canonicalize(hashedForm(item)), "utf8");
+    const root = anchor.inclusion_path.reduce(
+      (at, s) => (s.side === "right" ? node(at, s.hash) : node(s.hash, at)),
+      leaf(anchor.leaf_salt, bytes),
+    );
+    const folds = root === anchor.merkle_root;
+    const keys = new Map([[v.key.key_id, { ...v.key, status: "active" } as SigningKey]]);
+    const steps: [string, boolean][] = [
+      ["2", itemIdErrors(item, v.feed_id).length + (correctionErrors(item)?.length ?? 0) > 0],
+      ["4", !folds],
+      ["5", folds && !verifyItemAnchor(item).ok],
+      ["6", itemSignatureErrors(item, keys).length > 0],
+      ["7", methodologyErrors(item, methodology).length > 0],
+      ["8", itemPeriodErrors(item, methodology).length > 0],
+      ["10", releaseProblems(item).errors.length > 0],
+      ["11", checkItemProfile(item, bundledProfiles()).errors.length > 0],
+    ];
+    return steps.flatMap(([step, failed]) => (failed ? [step] : []));
+  }
+
+  for (const c of v.rejects as { name: string; steps: string[]; item: CadfItem }[])
+    it(`rejects: ${c.name}`, () => {
+      expect(c.steps).not.toEqual([]);
+      expect(failedSteps(c.item)).toEqual(c.steps);
+    });
+});
+
+describe("vectors/README.md", () => {
+  it("describes every file", () => {
+    const text = readFileSync(new URL("../vectors/README.md", import.meta.url), "utf8");
+    const files = readdirSync(new URL("../vectors/", import.meta.url)).filter((f) =>
+      f.endsWith(".json"),
+    );
+    expect(files.length).toBeGreaterThan(8);
+    for (const f of files) expect(text).toContain(`## \`${f}\``);
+  });
 });

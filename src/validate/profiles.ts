@@ -88,6 +88,20 @@ const ENTITY_DIMENSIONS: ReadonlyArray<[RegExp, string]> = [
 /** Asset id schemes that name one security, and so one company. */
 const SINGLE_SECURITY_SCHEMES = new Set(["isin", "cusip", "cip0056-instrument"]);
 
+/** SPEC 3.4: how an id of a standard scheme is written, checked by shape only. */
+const ASSET_ID_SHAPES: ReadonlyMap<string, readonly [RegExp, string]> = new Map([
+  ["isin", [/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/, "an ISIN (12 characters, upper case)"]],
+  ["cusip", [/^[A-Z0-9*@#]{8}[0-9]$/, "a CUSIP (9 characters, upper case)"]],
+]);
+
+/** A warning, not an error: SPEC 3.4 says SHOULD, and the schema accepts any string. */
+function assetIdWarnings(item: Pick<ProfileSubject, "asset">): string[] {
+  const shape = ASSET_ID_SHAPES.get(item.asset.id_scheme);
+  return !shape || shape[0].test(item.asset.id)
+    ? []
+    : [`asset id ${item.asset.id} is not ${shape[1]}`];
+}
+
 export interface ProfileCheck {
   /** False when the item's profile is not known to the validator. */
   known: boolean;
@@ -150,13 +164,14 @@ export function checkProfileSubject(
 ): ProfileCheck {
   const profile = profiles.get(item.profile);
   const errors: string[] = [];
-  const warnings: string[] = [];
+  const warnings = assetIdWarnings(item);
   if (!profile) {
     return {
       known: false,
       errors,
       warnings: [
         `profile ${item.profile} is not known to this validator; its rules were not checked`,
+        ...warnings,
       ],
     };
   }

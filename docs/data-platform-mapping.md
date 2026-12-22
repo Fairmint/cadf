@@ -271,8 +271,8 @@ select * from (
 ) ranked where day_of_release = 1;
 ```
 
-`next_release_not_before` is the earliest date the value can change (`NULL` for a frozen metric).
-Use it to decide that a flat series is on schedule, not to flag it stale.
+`next_release_not_before` is the earliest date the next scheduled release can appear (`NULL` for a frozen
+metric). A correction or a new schedule can change the value sooner. Use it to decide that a flat series is on schedule, not to flag it stale.
 
 ## Points and flows
 
@@ -409,7 +409,8 @@ The feed does not decide these; a platform integration does:
 - The warehouse dialect, the schema and table names, and the column types for dates and timestamps.
 - Which feeds and metrics to expose, their display names, descriptions and units of presentation
   (the metric key and `unit` are the stable identity).
-- The mapping from `asset_id` (a registry-scoped or standard id) to the platform's own entity
+- The mapping from `asset_id` (a registry-scoped or standard id,
+  [SPEC 3.4](../spec/SPEC.md#34-asset-ids)) to the platform's own entity
   identifier, and which `asset_class` values become which product categories.
 - Whether a chart of a point shows every day (`as_of`) or only releases (`value_as_of`), and how it
   labels a held value and a rounded value.
