@@ -41,7 +41,7 @@ import type { StartOptions } from "./options.js";
 import { defaultAlerts, ledgerFromEnv, seedSignerOf } from "./parts.js";
 import { claimRequests } from "./requests.js";
 import { assertKeysKnown, readRetiredKeys, saveKey } from "./signing-keys.js";
-import { type LoadedSources, loadSources, sourceProblems } from "./sources-module.js";
+import { importSources, type SourcesModule, sourceProblems } from "./sources-module.js";
 import { checkProfiles, logTimes, profilesWith, warnUnknownFreezes } from "./start-checks.js";
 import { fileState, memoryState, type ServiceState } from "./state.js";
 import { type ServiceFile, writeServiceFile } from "./state-dir.js";
@@ -227,7 +227,7 @@ async function listen(prepared: Prepared, tracker: StatusTracker): Promise<Serve
  * the module does, everything of the service's own is done by now.
  */
 async function closeSources(
-  loaded: LoadedSources,
+  loaded: SourcesModule,
   { logErrorDetail }: ServiceConfig,
   { log, shutdownWaitMs = DEFAULT_SHUTDOWN_WAIT_MS }: StartOptions,
   ms = shutdownWaitMs,
@@ -260,14 +260,16 @@ export async function startService(
   if (file === null) throw new Error(`${config.methodologyFile} does not exist`);
   const methodology = parseMethodology(new TextDecoder().decode(file));
   checkProfiles(methodology, profilesWith(nodeFiles, config.profileFiles ?? []), options.log);
-  const loaded: LoadedSources = options.sources
-    ? { sources: options.sources, close: async () => {} }
-    : await loadSources(config.sourcesModule, options.env);
+  const given = options.sources;
+  const loaded: SourcesModule = given
+    ? { build: async () => given, close: async () => {} }
+    : await importSources(config.sourcesModule, options.env);
   try {
-    const from = options.sources ? "the given sources" : config.sourcesModule;
-    const problems = sourceProblems(methodology, loaded.sources, from);
+    const sources = await loaded.build();
+    const from = given ? "the given sources" : config.sourcesModule;
+    const problems = sourceProblems(methodology, sources, from);
     if (problems.length > 0) throw new Error(problems.join("; "));
-    const prepared = await prepare(config, options, clock, methodology, loaded.sources);
+    const prepared = await prepare(config, options, clock, methodology, sources);
     return await run(prepared, loaded);
   } catch (error) {
     // Neither its own error nor its wait may hide why the start failed.
@@ -276,7 +278,7 @@ export async function startService(
   }
 }
 
-async function run(prepared: Prepared, loaded: LoadedSources): Promise<RunningService> {
+async function run(prepared: Prepared, loaded: SourcesModule): Promise<RunningService> {
   const { config, options, clock, methodology, state } = prepared;
   const stop = new AbortController();
   const deps = jobDepsOf(prepared, stop.signal);

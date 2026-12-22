@@ -17,7 +17,7 @@ import {
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
 import { nodeFiles } from "../service/files.js";
-import { loadSources, sourceProblems } from "../service/sources-module.js";
+import { importSources, type SourcesModule, sourceProblems } from "../service/sources-module.js";
 import { profilesWith } from "../service/start-checks.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
 import { type Command, UsageError } from "./command.js";
@@ -77,16 +77,17 @@ async function checkSourcesModule(
   methodology: Methodology,
   { errors, warnings }: Findings,
 ): Promise<void> {
+  let module: SourcesModule | undefined;
   try {
-    const { sources, close } = await loadSources(file, env);
-    errors.push(...sourceProblems(methodology, sources, file));
-    // The service only logs this when it stops.
-    await close().catch((e: unknown) => {
-      warnings.push(`the sources module does not close: ${errorText(e)}`);
-    });
+    module = await importSources(file, env);
+    errors.push(...sourceProblems(methodology, await module.build(), file));
   } catch (e) {
     errors.push(`the sources module does not load: ${errorText(e)}`);
   }
+  // The service only logs this when it stops.
+  await module?.close().catch((e: unknown) => {
+    warnings.push(`the sources module does not close: ${errorText(e)}`);
+  });
 }
 
 function compareSeries(

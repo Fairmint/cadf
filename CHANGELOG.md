@@ -258,7 +258,8 @@ Added:
   They leave a request in the state directory, which the service takes up at its next sweep.
 - `GET /status`: when the last run was and how it ended, the newest published date, the days behind.
 - `CADF_PROFILES`, `CADF_RETIRED_KEYS`, `CADF_SOURCE_TIMEOUT_SECONDS`, `CADF_LOG_ERROR_DETAIL`.
-- The sources module may export an async factory, and `close`.
+- The sources module may export an async factory, and `close`, which is also called when the start
+  fails.
 - `SnapshotLister.version()` (optional) and `MemoryStore.version()`: a reader over a lister that has
   it reads the snapshots once per write.
 - `examples/kms-signer.ts` (tested with a stand-in client, not against a live KMS) and
@@ -273,8 +274,9 @@ Changed:
 - `FileStore` keeps one file per snapshot and a small index, synced to the disk, in place of one
   `store.json` rewritten at every step. It refuses a write when another process changed the files.
 - `cadf serve` checks more at its start and refuses to serve: a methodology that breaks its profile,
-  a name already published with other content, a signing key that published items still need, and a
-  listed key that is not the one that signed them, is listed twice or contradicts the signer.
+  a name already published with other content, a signing key that published items, or signed ones
+  not published yet, still need, and a listed key that is not the one that signed them, is listed
+  twice or contradicts the signer.
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
 - On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources

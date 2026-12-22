@@ -12,6 +12,7 @@ import {
 import { followFeed } from "../../src/index.js";
 import type { LedgerClient } from "../../src/publisher/index.js";
 import type { ServiceConfig } from "../../src/service/config.js";
+import { FileArchive } from "../../src/service/file-adapters.js";
 import { FileFreezeStore } from "../../src/service/file-freezes.js";
 import { validateFeed } from "../../src/validate/index.js";
 import { parseProfile } from "../../src/validate/profiles.js";
@@ -128,7 +129,7 @@ describe("the signing key", () => {
 
     s.config.signingAlg = "ml-dsa-65";
     const message = await refusal(s);
-    expect(message).toMatch(/published items are signed with .*CADF_RETIRED_KEYS/);
+    expect(message).toMatch(/items of this feed are signed with .*CADF_RETIRED_KEYS/);
     const entries = retiredIn(message);
     expect(entries).toEqual([
       expect.objectContaining({ alg: "ed25519", status: "retired", key_id: expect.any(String) }),
@@ -167,6 +168,40 @@ describe("the signing key", () => {
     expect((await (await s.start()).sweep())?.snapshots).toHaveLength(3);
   });
 
+  it("counts a snapshot that is signed and not published yet as signed with the old key", async () => {
+    const s = service();
+    const archive = new FileArchive(join(s.config.stateDir, "archive"));
+    let left = Infinity;
+    const failing = {
+      get: (key: string) => archive.get(key),
+      put: async (...args: Parameters<FileArchive["put"]>) => {
+        if (args[0].includes("2026-12") && left-- <= 0) throw new Error("the disk is full");
+        return archive.put(...args);
+      },
+    };
+    // The first day of all is signed and not published: no published item names the key.
+    left = 0;
+    expect(await (await s.start({ archive: failing })).sweep()).toBeNull();
+    await s.stop();
+    s.config.signingSeed = new Uint8Array(32).fill(2);
+    const [entry] = retiredIn(await refusal(s));
+    if (!entry) throw new Error("no entry printed");
+    const early = { ...entry, valid_from: "2025-01-01T00:00:00Z", valid_until: entry.valid_from };
+    const late = { ...entry, valid_from: "2026-12-10T00:00:00Z", valid_until: null };
+    await expect(s.start({ configuredKeys: [late] })).rejects.toThrow(/when it first signed/);
+    const other = toBase64(await ed25519SeedSigner("", new Uint8Array(32).fill(3)).publicKey());
+    await expect(s.start({ configuredKeys: [{ ...early, public_key: other }] })).rejects.toThrow(
+      /is not the one/,
+    );
+    // The new key finishes the day without the old signer, and readers can verify it.
+    const next = await s.start({ configuredKeys: [entry] });
+    expect((await next.sweep())?.snapshots).toHaveLength(3);
+    const { items } = await followFeed("http://feed.test", { fetch: fetchAt(next.url) }).sync();
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => i.ok)).toBe(true);
+    expect(new Set(items.map((i) => i.verification.item?.signature?.key_id)).size).toBe(2);
+  });
+
   it("is refused when a listed key does not cover what it signed, or is the active one", async () => {
     const s = service();
     await (await s.start()).sweep();
@@ -195,7 +230,7 @@ describe("the signing key", () => {
     if (!entry) throw new Error("no entry printed");
     const other = toBase64(await ed25519SeedSigner("", new Uint8Array(32).fill(3)).publicKey());
     await expect(s.start({ configuredKeys: [{ ...entry, public_key: other }] })).rejects.toThrow(
-      /is not the one published items were signed with/,
+      /is not the one its items were signed with/,
     );
     s.config.retiredKeysFile = join(s.dir, "retired.json");
     writeFileSync(s.config.retiredKeysFile, JSON.stringify([entry]));

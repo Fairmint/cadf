@@ -314,8 +314,8 @@ request the service has not taken up yet, delete its file, `<state-dir>/requests
 ## Rotate the signing key
 
 Readers verify an old item with the key that signed it, so the feed must serve that key for as long
-as it serves the item. The service refuses to start when published items were signed with a key it
-would no longer list. To change the key, also from Ed25519 to ML-DSA-65:
+as it serves the item. The service refuses to start when published items, or signed ones that the next run
+publishes, were signed with a key it would no longer list. To change the key, also from Ed25519 to ML-DSA-65:
 
 1. Wait until nothing is unfinished: `/status` shows `days_behind` 0 and the last run `ok`. A
    snapshot that is anchored and not yet signed needs the old key, and the service refuses a new one
@@ -441,7 +441,7 @@ sources module's `close`, and exits; the next start goes on from the last saved 
 | Variable | Meaning |
 | --- | --- |
 | `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
-| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up; if it fails, that is only logged |
+| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged |
 | `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |

@@ -256,6 +256,24 @@ export async function close() { globalThis[${JSON.stringify(marker)}] = "closed"
     await expect(s.start({ env: { MARKER: marker } })).rejects.toThrow("corrections.json");
     expect(state[marker]).toBe("closed");
   });
+
+  it.each([
+    ["throws", 'throw new Error("no such table");', "no such table"],
+    ["returns no sources", "return { stock: {} };", "must export `sources`"],
+  ])("closes the module when its factory opened a pool and then %s", async (_name, end, why) => {
+    const s = service();
+    s.config.sourcesModule = join(s.dir, "sources.mjs");
+    writeFileSync(
+      s.config.sourcesModule,
+      `export async function sources(env) { env.POOL = "open"; pool = env; ${end} }
+let pool;
+export async function close() { pool.POOL = "closed"; throw new Error("not closed well"); }
+`,
+    );
+    const env: Record<string, string> = {};
+    await expect(s.start({ env })).rejects.toThrow(why);
+    expect(env.POOL).toBe("closed");
+  });
 });
 
 describe("/status", () => {

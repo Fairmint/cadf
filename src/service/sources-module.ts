@@ -11,8 +11,9 @@ type SourcesExport =
   | MetricSourceRegistry
   | ((env: Env) => MetricSourceRegistry | Promise<MetricSourceRegistry>);
 
-export interface LoadedSources {
-  sources: MetricSourceRegistry;
+export interface SourcesModule {
+  /** The registry the module exports, checked. A factory is called with the environment and may be async. */
+  build(): Promise<MetricSourceRegistry>;
   /** Lets go of what the module holds open (a connection pool): its `close` export, if any. */
   close(): Promise<void>;
 }
@@ -43,20 +44,19 @@ function registryOf(file: string, value: unknown): MetricSourceRegistry {
 }
 
 /**
- * Imports `file`, which runs its code, and builds its registry. A factory is
- * called with `env` and may be async; an optional `close` export is called
- * when the service stops.
+ * Imports `file`, which runs its code. Call `close` also when `build` fails: a
+ * factory may have opened a connection before it threw.
  */
-export async function loadSources(file: string, env: Env): Promise<LoadedSources> {
+export async function importSources(file: string, env: Env): Promise<SourcesModule> {
   const mod: unknown = await import(pathToFileURL(resolve(file)).href);
   const exports = isRecord(mod) ? mod : {};
   const { close } = exports;
   if (close !== undefined && typeof close !== "function")
     throw new Error(`${file} exports \`close\`, which must be a function`);
   const exported = (exports.sources ?? exports.default) as SourcesExport | undefined;
-  const sources = registryOf(file, typeof exported === "function" ? await exported(env) : exported);
   return {
-    sources,
+    build: async () =>
+      registryOf(file, typeof exported === "function" ? await exported(env) : exported),
     close: async () => {
       await (close as (() => unknown) | undefined)?.();
     },
