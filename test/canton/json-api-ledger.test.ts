@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import {
+  CantonDeclarationLedger,
+  JsonApiLedgerError,
+  jsonApiLedger,
+} from "../../src/canton/index.js";
 import { isInactiveContractError, isReplayError } from "../../src/canton/ledger.js";
-import { jsonApiLedger } from "../../src/service/json-api-ledger.js";
 
 function client(answer: (url: string, init: RequestInit) => Response) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -92,5 +96,29 @@ describe("jsonApiLedger", () => {
           .catch((e: unknown) => e),
       ),
     ).toBe(true);
+  });
+
+  it("names the status of a refusal, and an answer that is no JSON", async () => {
+    const now = (body: string, status: number) =>
+      client(() => new Response(body, { status }))
+        .api.now?.()
+        .catch((e: unknown) => e);
+    const refused = await now("no", 503);
+    expect(refused).toBeInstanceOf(JsonApiLedgerError);
+    expect(refused).toMatchObject({ status: 503, message: expect.stringContaining("HTTP 503") });
+    expect(await now("<html>", 200)).toMatchObject({ status: 200 });
+  });
+
+  it("reads the participant's time from the Date header, for the publisher's clock check", async () => {
+    const at = (headers: Record<string, string>) =>
+      new CantonDeclarationLedger({
+        api: client(() => Response.json({ offset: 7 }, { headers })).api,
+        publisherParty: "p::1220ab",
+      }).now();
+    expect(await at({ date: "Tue, 05 Jan 2027 00:31:07 GMT" })).toEqual(
+      new Date("2027-01-05T00:31:07Z"),
+    );
+    expect(await at({})).toBeNull();
+    expect(await at({ date: "soon" })).toBeNull();
   });
 });

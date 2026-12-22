@@ -113,9 +113,7 @@ export class FileStore extends MemoryStore {
     }
   }
 
-  /** Reads the whole state from the files. Leaves the memory as it was when that fails. */
-  private load(): void {
-    const known = new Map<string, string>();
+  private readSnapshots(known: Map<string, string>): SnapshotState[] {
     const snapshots: SnapshotState[] = [];
     for (const name of this.ops.list(this.snapshotDir)) {
       if (isTemporary(name) || !name.endsWith(".json")) continue;
@@ -128,10 +126,18 @@ export class FileStore extends MemoryStore {
       known.set(file, sha256Hex(body));
       snapshots.push(state);
     }
+    return snapshots;
+  }
+
+  /** Reads the whole state from the files. Leaves the memory as it was when that fails. */
+  private load(): void {
+    const known = new Map<string, string>();
+    // The index first: a snapshot is written before the index names it, so a command that
+    // reads while the service writes finds every snapshot the index has.
     const body = this.ops.read(this.index);
     if (body !== null) known.set(this.index, sha256Hex(body));
-    const state = body === null ? this.withoutIndex(snapshots) : this.withIndex(snapshots, body);
-    this.restore(state);
+    const snapshots = this.readSnapshots(known);
+    this.restore(body === null ? this.withoutIndex(snapshots) : this.withIndex(snapshots, body));
     this.known.clear();
     for (const [file, hash] of known) this.known.set(file, hash);
     this.ready = body !== null;

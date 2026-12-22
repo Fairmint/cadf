@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { serviceConfigFromEnv } from "../../src/service/config.js";
+
+const base = {
+  CADF_METHODOLOGY: "m.json",
+  CADF_SOURCES: "s.mjs",
+  CADF_BASE_URL: "https://feed.example.com/",
+  CADF_FEED_START: "2027-01-01",
+};
+
+describe("serviceConfigFromEnv", () => {
+  it("reads the profiles, the retired keys, the source timeout and the error detail", () => {
+    expect(serviceConfigFromEnv(base)).toMatchObject({
+      profileFiles: [],
+      retiredKeysFile: null,
+      sourceTimeoutSeconds: 300,
+      logErrorDetail: false,
+    });
+    expect(
+      serviceConfigFromEnv({
+        ...base,
+        CADF_PROFILES: "a.json, b.json",
+        CADF_RETIRED_KEYS: "keys.json",
+        CADF_SOURCE_TIMEOUT_SECONDS: "0",
+        CADF_LOG_ERROR_DETAIL: "1",
+      }),
+    ).toMatchObject({
+      profileFiles: ["a.json", "b.json"],
+      retiredKeysFile: "keys.json",
+      sourceTimeoutSeconds: 0,
+      logErrorDetail: true,
+    });
+    for (const bad of ["-1", "x", "99999999"])
+      expect(() => serviceConfigFromEnv({ ...base, CADF_SOURCE_TIMEOUT_SECONDS: bad })).toThrow(
+        "CADF_SOURCE_TIMEOUT_SECONDS must be a number of seconds from 0 (no limit) to",
+      );
+  });
+
+  it("does not ask for the variables of parts the host gives", () => {
+    const { CADF_SOURCES: _, ...env } = { ...base, CADF_PUBLISHER_PARTY: "p::1220ab" };
+    const config = serviceConfigFromEnv(env, { sources: {}, ledger: {}, signer: {} });
+    expect(config).toMatchObject({ demo: false, signingSeed: null });
+    expect(() => serviceConfigFromEnv(env, { ledger: {} })).toThrow(
+      /CADF_SOURCES is required[\s\S]*CADF_SIGNING_SEED is required/,
+    );
+  });
+});

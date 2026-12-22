@@ -44,7 +44,9 @@ exports[`package entries > ./canton exports its documented names 1`] = `
   "CADF_DECLARATION_PACKAGE_ID",
   "CADF_DECLARATION_TEMPLATE_ID",
   "CantonDeclarationLedger",
+  "JsonApiLedgerError",
   "LedgerAnchorError",
+  "jsonApiLedger",
 ]
 `;
 
@@ -331,6 +333,20 @@ exports[`package entries > ./server exports its documented names 1`] = `
   "signingKeys",
   "strongEtag",
   "toJsonText",
+]
+`;
+
+exports[`package entries > ./service exports its documented names 1`] = `
+[
+  "DEFAULT_SOURCE_TIMEOUT_SECONDS",
+  "FileArchive",
+  "FileCorrectionQueue",
+  "FileFreezeStore",
+  "FileStore",
+  "SERVICE_ENV",
+  "StoreChangedError",
+  "serviceConfigFromEnv",
+  "startService",
 ]
 `;
 

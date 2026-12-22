@@ -34,6 +34,7 @@ async function fixture(demo: boolean) {
   const config: ServiceConfig = {
     methodologyFile: join(EXAMPLE, "methodology.json"),
     sourcesModule: join(EXAMPLE, "sources.mjs"),
+    profileFiles: [join(EXAMPLE, "profile.json")],
     stateDir: join(dir, "state"),
     baseUrl: `http://127.0.0.1:${port}`,
     host: "127.0.0.1",
@@ -70,15 +71,15 @@ describe("startService", () => {
     const result = await service.sweep();
     expect(result?.snapshots.map((s) => s.status)).toEqual(["published", "published", "published"]);
 
-    // Three days of a point and a flow.
+    // Three days of a point in two grades and a flow.
     const { verified, total, log, feed } = await syncedValues(config.baseUrl);
-    expect(total).toBe(6);
-    expect(verified).toBe(6);
+    expect(total).toBe(9);
+    expect(verified).toBe(9);
     expect(log?.ok).toBe(true);
     // The flow's first release starts at its series_start; each later one where the last ended.
     const shipped = feed
       .items()
-      .filter((i) => i.metric === "example.com/widgets_shipped")
+      .filter((i) => i.metric === "example-warehouse/shipped")
       .sort((a, b) => (a.as_of < b.as_of ? -1 : 1));
     expect(shipped.map((i) => i.period_start)).toEqual([
       "2026-12-01T00:00:00Z",
@@ -95,7 +96,7 @@ describe("startService", () => {
     running.push(service);
     await service.sweep();
     const { verified, total, feed } = await syncedValues(config.baseUrl);
-    expect([verified, total]).toEqual([6, 6]);
+    expect([verified, total]).toEqual([9, 9]);
     expect(new Set(feed.items().map((i) => i.signature?.alg))).toEqual(new Set(["ml-dsa-65"]));
   });
 
@@ -112,7 +113,7 @@ describe("startService", () => {
     const again = await second.sweep();
     expect(again?.snapshots).toEqual([]);
     expect(ledger.declarations.length).toBe(3);
-    expect((await syncedValues(config.baseUrl)).verified).toBe(6);
+    expect((await syncedValues(config.baseUrl)).verified).toBe(9);
   });
 
   it("gives a sweep asked for during a run that run's result, and runs nothing twice", async () => {
@@ -135,7 +136,7 @@ describe("startService", () => {
     writeFileSync(empty, "export const sources = {};\n");
     await expect(
       startService({ ...config, sourcesModule: empty }, { env: {}, log: quiet, autoSweep: false }),
-    ).rejects.toThrow("no source for source_key warehouse");
+    ).rejects.toThrow("no source for source_key stock");
   });
 
   it("refuses a source that does not state its kinds", async () => {
@@ -143,7 +144,7 @@ describe("startService", () => {
     const file = join(dirname(config.stateDir), "kindless-sources.mjs");
     writeFileSync(
       file,
-      "export const sources = { warehouse: { kinds: ['point'], compute() {} }, shipments: { compute() {} } };\n",
+      "export const sources = { stock: { kinds: ['point'], compute() {} }, shipments: { compute() {} } };\n",
     );
     await expect(
       startService({ ...config, sourcesModule: file }, { env: {}, log: quiet, autoSweep: false }),
@@ -155,11 +156,11 @@ describe("startService", () => {
     const file = join(dirname(config.stateDir), "point-sources.mjs");
     writeFileSync(
       file,
-      "export const sources = { warehouse: { kinds: ['point'], compute() {} }, shipments: { kinds: ['point'], compute() {} } };\n",
+      "export const sources = { stock: { kinds: ['point'], compute() {} }, shipments: { kinds: ['point'], compute() {} } };\n",
     );
     await expect(
       startService({ ...config, sourcesModule: file }, { env: {}, log: quiet, autoSweep: false }),
-    ).rejects.toThrow("example.com/widgets_shipped is a flow, and source shipments computes point");
+    ).rejects.toThrow("example-warehouse/shipped is a flow, and source shipments computes point");
   });
 });
 

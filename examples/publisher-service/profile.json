@@ -1,0 +1,23 @@
+{
+  "profile": "example-warehouse",
+  "version": "0.1",
+  "status": "draft",
+  "kind": "public_aggregate",
+  "asset_class": "commodity",
+  "metrics": [
+    {
+      "key": "example-warehouse/stock",
+      "unit": "tonnes",
+      "kind": "point",
+      "dimensions": { "grade": ["standard", "premium"] },
+      "description": "Coffee held at as_of, over every warehouse the publisher operates, one item per grade."
+    },
+    {
+      "key": "example-warehouse/shipped",
+      "unit": "tonnes",
+      "kind": "flow",
+      "dimensions": {},
+      "description": "Coffee that left a warehouse in [period_start, period_end), every grade together, by departure time."
+    }
+  ]
+}
