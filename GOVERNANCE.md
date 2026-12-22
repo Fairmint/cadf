@@ -71,9 +71,8 @@ retirement of the old one.
 Before 1.0 a key MAY be retired in a minor version, with no deprecation period: readers of an older
 spec version already refuse the new one. From 1.0 a key is first deprecated, with a sunset date at
 least one minor version later and a validator warning, and is retired at the sunset; it is never a
-hard break inside a major version. A retired key moves to the **Retired keys** table of its profile
-page or registry file ([`extensions/README.md`](extensions/README.md#retired-keys)), and is never
-used again, with any meaning.
+hard break inside a major version. A retired key's row is removed from its profile page or
+registry file, and the key is never used again, with any meaning.
 
 ## Ownership
 
