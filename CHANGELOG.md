@@ -75,6 +75,8 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
 
 Fixed:
 
+- The head check reports a previous declaration that is still active when the ledger client cannot
+  list active declarations. A client that can reports it through the fork check, as before.
 - `ItemStore`: signed pending items no longer count towards the store-wide limit of 1,000 unverified
   copies, so a long first read that was held back does not lose items. Only rejected and unsigned
   copies are limited in all.
@@ -157,6 +159,9 @@ Changed:
 
 Fixed:
 
+- `CantonDeclarationLedger.advanceDeclaration` accepts only a canonical history size (`"2"`, not
+  `"02"`, `"2.0"` or `"2e0"`). Another spelling passed the check, consumed the head and then failed
+  to find the successor it had just created.
 - A correction that was published when the job stopped before `CorrectionQueue.complete` is reported
   done by the next run, also when a freeze or a new methodology file came in between. It was
   recorded as failed.
