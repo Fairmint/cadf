@@ -72,7 +72,10 @@ One `cadf serve` can publish several feeds.
   publication, and discovery serves one for a key id. A key that both feeds only list is fine, with
   the same entry in both.
 - A start with several feeds that waits for a feed's storage or signer logs an error every minute that names
-  the feed. Nothing is served before each has answered.
+  the feed. Nothing is served before each has answered. A feed that cannot start is logged at once, before the
+  others have answered.
+- `cadf serve` ends on SIGTERM or SIGINT during its start too, with exit code 0. As the first process of a
+  container it did not hear the signal before it served.
 - `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
   takes longer than two seconds (null when it knew none), and logs a warning, once a minute at most for one kind of error.
 - A start is refused when a feed would have the state directory of another, or when a feed's directory or

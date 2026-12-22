@@ -374,7 +374,7 @@ export async function startFeeds(
   };
 
   try {
-    const prepared = await forEachFeed(entries, async (e) => {
+    const prepare = async (e: (typeof entries)[number]) => {
       const methodology = methodologies[entries.indexOf(e)] as Methodology;
       const given = e.options.sources;
       const module = given
@@ -396,7 +396,17 @@ export async function startFeeds(
         e.options.log,
       );
       return { feedId: e.feedId, feed, sources };
-    });
+    };
+    const prepared = await forEachFeed(entries, (e) =>
+      prepare(e).catch((error: unknown) => {
+        // The start says why once every feed was asked, and one of the others may take long.
+        const errorDetail = e.config.logErrorDetail === true;
+        e.options.log.error("cadf feed cannot start, so none will", {
+          ...errorLogFields(error, { errorDetail }),
+        });
+        throw error;
+      }),
+    );
     const host: FeedHost = {
       feeds: prepared.map(({ feed }) => ({
         ...serverContextOf(feed),

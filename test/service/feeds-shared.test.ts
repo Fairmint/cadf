@@ -493,6 +493,31 @@ describe("a storage that does not answer at a start", () => {
   });
 });
 
+it("tells at once that a feed cannot start while the storage of another does not answer", async () => {
+  const f = feeds();
+  f.set("keys.json", "{");
+  Object.assign(f.feeds.coffee ?? {}, { retired_keys: "keys.json" });
+  const store = new MemoryStore();
+  const reader = MemoryFeedReader.fromStore(store, "tea");
+  let answer = (_: Map<string, string>): void => {};
+  vi.spyOn(reader, "keyFirstUse").mockReturnValue(
+    new Promise((done) => {
+      answer = done;
+    }),
+  );
+  const start = f.start({ parts: (id) => (id === "tea" ? { storage: { store, reader } } : {}) });
+  const refused = expect(start).rejects.toThrow(/^feed coffee: .*keys\.json/);
+  await vi.waitFor(() =>
+    expect(f.log.lines).toContainEqual({
+      level: "error",
+      message: "cadf feed cannot start, so none will",
+      data: { feedId: "coffee", error: "Error" },
+    }),
+  );
+  answer(new Map());
+  await refused;
+});
+
 describe("the snapshots read at a start", () => {
   /** The storage of `feedId`, which counts what is read of it. */
   function counted(feedId: string) {

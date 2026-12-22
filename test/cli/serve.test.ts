@@ -1,5 +1,5 @@
 /** `cadf serve` in process: what its log lines hold, and how it stops. */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -14,8 +14,12 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Runs a demo over a sources module with this code until its log has `until`, then stops it. */
-async function serve(sources: string, until: string, env: Record<string, string> = {}) {
+/** Runs a demo over a sources module with this code until its log has `until`, or that ends, then stops it. */
+async function serve(
+  sources: string,
+  until: string | Promise<unknown>,
+  env: Record<string, string> = {},
+) {
   const lines: Record<string, unknown>[] = [];
   const other = { stdout: "", stderr: "" };
   const out: CliOutput = {
@@ -44,7 +48,11 @@ async function serve(sources: string, until: string, env: Record<string, string>
     },
     out,
   );
-  await vi.waitFor(() => expect(lines.map((l) => l.message)).toContain(until), { timeout: 20_000 });
+  if (typeof until === "string")
+    await vi.waitFor(() => expect(lines.map((l) => l.message)).toContain(until), {
+      timeout: 20_000,
+    });
+  else await until;
   // Only what the command listens with: the test runner may listen too.
   for (const listener of process.listeners("SIGTERM"))
     if (!stopped.includes(listener)) listener("SIGTERM");
@@ -122,4 +130,25 @@ it("keeps each line's own message with CADF_LOG_ERROR_DETAIL", async () => {
     expect(lines).toContainEqual(
       expect.objectContaining({ message, errorMessage: expect.stringContaining("Acme") }),
     );
+});
+
+it("exits 0 when it is stopped before the sources module has loaded, and serves nothing", async () => {
+  const closed = join(dir, "closed");
+  const slow = `
+import { writeFileSync } from "node:fs";
+export const sources = async () => {
+  process.emit("cadf-test-opening");
+  await new Promise((done) => process.once("cadf-test-open", done));
+  const source = (kind) => ({ kinds: [kind], compute() { throw new Error("Acme"); } });
+  return { stock: source("point"), shipments: source("flow") };
+};
+export const close = () => writeFileSync(${JSON.stringify(closed)}, "");
+`;
+  const opening = new Promise((done) => process.once("cadf-test-opening" as "exit", done));
+  const { code, lines, stderr } = await serve(slow, opening);
+  expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+  expect(lines.map((l) => l.message)).not.toContain("serving");
+  // For a caller that goes on: what was opened late is closed.
+  process.emit("cadf-test-open" as "exit", 0);
+  await vi.waitFor(() => expect(existsSync(closed)).toBe(true));
 });

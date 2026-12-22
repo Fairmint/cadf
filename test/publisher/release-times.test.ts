@@ -3,7 +3,7 @@
  * anchored, because readers would refuse it for good, and what goes on after
  * a clock that ran far ahead. Each story ends in the checks readers make.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CorrectionTooEarlyError,
   errorContext,
@@ -210,6 +210,26 @@ function releasedLongAgo(state: SnapshotState | null, date: string): SnapshotSta
   }));
   return { ...state, decide: { ...state.decide, items } };
 }
+
+it("reads the store as often for many flows as for one", async () => {
+  const reads = async (flows: number) => {
+    const small = smallMethodology();
+    const metrics = small.metrics.flatMap((m) =>
+      m.kind === "flow"
+        ? Array.from({ length: flows }, (_, i) => ({ ...m, dimensions: { part: `p${i}` } }))
+        : [m],
+    );
+    const env = await setup({ ...small, metrics });
+    env.at("2026-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-03T00:31:00Z");
+    const load = vi.spyOn(env.store, "loadSnapshot");
+    const log = vi.spyOn(env.store, "loadLog");
+    await runSnapshot(env.ctx, "2026-12-02");
+    return [load.mock.calls.length, log.mock.calls.length];
+  };
+  expect(await reads(20)).toEqual(await reads(1));
+});
 
 describe("a flow's release after releases an earlier version dated back", () => {
   /** Corrects the flow of `date` with the clocks at `at`, as a version before 0.15: without a comparison. */
