@@ -25,6 +25,7 @@ import {
 import type { JsonValue } from "../../src/core/canonical-json.js";
 import { itemLeafHash } from "../../src/core/item.js";
 import type { CadfItem } from "../../src/core/types.js";
+import { bundledProfiles } from "../../src/validate/index.js";
 import {
   BASE,
   copy,
@@ -331,6 +332,41 @@ describe("verifyItem", () => {
     expect((await verifyItem(raw, context)).checks.methodology.status).toBe("fail");
     publisher.model.raw.delete("/methodology/example-equity-0.1");
     expect((await verifyItem(raw, context)).ok).toBe(true);
+  });
+
+  it("checks the methodology document once for all its items, and again for another feed or other profiles", async () => {
+    const { context } = await setup();
+    const raw = item(exampleItems(), 0);
+    const read = await context.methodologies.get(evidence(raw).methodology as string);
+    if (!read.ok) throw new Error(read.problem);
+    // An entry of no item: only the check of the whole document reads its rule.
+    let checks = 0;
+    const [entry] = read.methodology.metrics;
+    if (!entry) throw new Error("no metrics");
+    const { rule } = entry;
+    const other = {
+      ...entry,
+      key: "example.com/other_count",
+      get rule() {
+        checks++;
+        return rule;
+      },
+    };
+    (read.methodology.metrics as unknown[]).push(other);
+    expect((await verifyItem(raw, context)).ok).toBe(true);
+    const once = checks;
+    expect(once).toBeGreaterThan(0);
+    for (const x of exampleItems()) expect((await verifyItem(x, context)).ok).toBe(true);
+    expect(checks).toBe(once);
+    const feed = { ...context.feed, feed_id: "other-feed" };
+    const v = await verifyItem(raw, { ...context, feed });
+    expect(v.checks.methodology.problems.join()).toMatch(
+      /feed_id example-equity is not other-feed/,
+    );
+    expect(checks).toBe(2 * once);
+    const profiles = [...bundledProfiles().values()];
+    for (const x of exampleItems()) await verifyItem(x, { ...context, feed, profiles });
+    expect(checks).toBe(3 * once);
   });
 
   it("fails the schema for a __proto__ member, an unknown member and a JSON number", async () => {

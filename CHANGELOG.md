@@ -93,6 +93,7 @@ Fixed:
   `ItemStore` keeps the newest 1,000 that no verified correction confirms, where it kept every one.
 - `validateFeed` and `flowSeriesProblems` fail a correction that gives its series another unit or kind
   than the item it replaces (S9). VERIFY S9 now states this, and `vectors/flows.json` has a case.
+- A methodology document is checked once for all the items that cite it, not once per item.
 
 Added:
 
