@@ -22,8 +22,9 @@
  * | `/<feed id>/log/consistency?from=` | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
  *
  * A feed-scoped handler answers 404 `feed_not_found` for a feed id the host
- * does not serve. Every input a reader sees is checked here: 400
- * `invalid_date`, `invalid_cursor` or `invalid_limit`.
+ * does not serve, and 400 `invalid_date`, `invalid_cursor`, `invalid_limit`,
+ * `invalid_start` or `invalid_from` for a bad input. A log page's `start` and
+ * `limit` are fully checked only by `parseLogQuery` (router.ts).
  */
 import type { FeedDocument, SigningKey } from "../core/types.js";
 import {
