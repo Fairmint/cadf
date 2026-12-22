@@ -272,8 +272,8 @@ describe("a held item whose release time has not come", () => {
       },
     });
     await runSnapshot(env.ctx, "2027-01-01");
-    // Once for the local clock, once for the held items.
-    expect(asked).toBe(2);
+    // For the local clock before the sources are asked and before the decision, and once for the held items.
+    expect(asked).toBe(3);
   });
 });
 

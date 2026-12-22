@@ -50,9 +50,12 @@ One `cadf serve` can publish several feeds.
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
   take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 
+- A `cadf serve` of one feed refuses a `CADF_STATE_DIR` that holds the state of another feed.
+
 ### Migrating
 
-Nothing to do.
+Nothing to do, unless you changed the `feed_id` of a service and kept its `CADF_STATE_DIR`: the next change
+of that kind needs a directory of its own.
 
 ## 0.16.0
 
@@ -399,7 +402,7 @@ Changed:
 - A run is refused (`store_behind_ledger`) when the feed's active declaration commits to more log
   entries than the store holds: a restored old copy, or an empty store.
 - When the ledger client reports its time, a local clock more than 2 seconds ahead stops a day
-  before it is decided (`clock_skew`). A `released_at` after the record time is alerted
+  before its sources are asked, and again before it is decided (`clock_skew`). A `released_at` after the record time is alerted
   (`released_after_record`).
 - `published_at` never goes before the newest published snapshot's; a move of more than a minute is
   alerted (`published_at_moved`).
@@ -451,7 +454,7 @@ Changed:
   a name already published with other content, a signing key that published items, or signed ones
   not published yet, still need, and a listed key that is not the one that signed them, is listed
   twice, has a time no calendar has, or contradicts the signer (also with a `valid_from` still to
-  come).
+  come), and a key no reader accepts, listed or the signer's own.
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
 - On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources

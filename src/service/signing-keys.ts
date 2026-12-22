@@ -7,10 +7,10 @@ import { dirname, join } from "node:path";
 import { fromBase64 } from "../core/bytes.js";
 import { verifyItemSignature } from "../core/item.js";
 import type { CadfItem, SigningKey } from "../core/types.js";
-import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
+import { compareUtcTimestamps } from "../internal/time.js";
 import { RECENT_ENTRIES } from "../publisher/guards.js";
 import type { SnapshotState, Store } from "../publisher/types.js";
-import { parseSigningKeys } from "../server/config.js";
+import { checkKey, parseSigningKeys } from "../server/config.js";
 import type { PublicFeedReader } from "../server/reader.js";
 import type { ActiveKey } from "../server/sources.js";
 import { SERVICE_ENV } from "./config.js";
@@ -165,16 +165,23 @@ function keyProblem(key: SigningKey, first: string, use: LastUse | undefined): s
   return null;
 }
 
-/** What is wrong with the list itself: a key id twice, no real time, or another key under the active key's id. */
+/** What no reader accepts in a key: one such entry makes it refuse the whole discovery document. */
+function shapeProblems({ active, configured, now }: KeyCheck): string[] {
+  const problems: string[] = [];
+  const { keyId: key_id, alg, publicKey: public_key } = active;
+  const own = { key_id, alg, public_key, status: "active", valid_from: now, valid_until: null };
+  checkKey(own, "the signer's key", problems);
+  for (const [i, key] of configured.entries()) checkKey(key, `configured key ${i}`, problems);
+  return problems;
+}
+
+/** What is wrong with the list itself: a key id twice, or another key under the active key's id. */
 function listProblems({ active, configured }: KeyCheck): string[] {
   const ids = configured.map((k) => k.key_id);
   const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
   const problems = [...new Set(twice)].map((id) => `${id} is listed twice`);
   for (const key of configured) {
-    const { key_id, valid_from, valid_until } = key;
-    if (!isUtcTimestamp(valid_from) || (valid_until !== null && !isUtcTimestamp(valid_until)))
-      problems.push(`${key_id}: valid_from or valid_until is not an RFC 3339 UTC time`);
-    if (key_id !== active.keyId) continue;
+    if (key.key_id !== active.keyId) continue;
     if (key.status === "retired")
       problems.push(
         `${key.key_id} is listed as retired and is still the key the service signs with; set the new key, or take the entry out`,
@@ -198,7 +205,8 @@ function listProblems({ active, configured }: KeyCheck): string[] {
  */
 export async function assertKeysKnown(check: KeyCheck): Promise<void> {
   const { active, configured, saved, now } = check;
-  const wrong = listProblems(check);
+  const shape = shapeProblems(check);
+  const wrong = shape.length > 0 ? shape : listProblems(check);
   if (wrong.length > 0) throw new Error(`signing keys: ${wrong.join("; ")}`);
   const states = await unfinished(check);
   const firstUse = await firstUses(check, states);

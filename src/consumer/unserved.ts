@@ -306,7 +306,7 @@ export function itemsNotReceived(
         }
       }
       const whole = !missing && found.every((x) => x.verification.ok);
-      if (at <= upTo || whole) items.push(...found);
+      if (at <= upTo || whole) for (const item of found) items.push(item);
       inFull.set(at, at <= upTo ? !missing : whole);
     }
   return { items, refused, inFull };

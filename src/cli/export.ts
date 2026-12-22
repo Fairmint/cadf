@@ -311,7 +311,8 @@ class Notes {
 
   addSync(result: SyncResult): void {
     this.last = result;
-    this.unserved.push(...result.unserved);
+    // Not spread into the call: after a long gap there can be more than a call takes.
+    for (const id of result.unserved) this.unserved.push(id);
     const refused = result.items.filter(
       (i) => i.status === "rejected" && i.added.outcome !== "replay",
     );

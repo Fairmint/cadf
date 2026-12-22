@@ -1,6 +1,16 @@
 /** Several feeds in one service, through its public routes, its state directory and its operator commands. */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ed25519SeedSigner } from "../../src/core/index.js";
 import type { DiscoveryDocument } from "../../src/core/types.js";
@@ -351,6 +361,69 @@ describe("a second feed for a service that has one", () => {
     f.feeds = { coffee, tea };
     await f.start();
     expect(readdirSync(join(f.stateDir, "feeds"))).toEqual(["tea"]);
+  });
+
+  it("takes every state_dir from CADF_STATE_DIR, the first feed's too", async () => {
+    for (const own of [".", "own", join(mkdtempSync(join(tmpdir(), "cadf-own-")), "coffee")]) {
+      const f = feeds();
+      const { coffee = {}, tea = {} } = f.feeds;
+      for (const order of ["first", "last"]) {
+        const listed = { ...coffee, state_dir: own };
+        f.feeds = order === "first" ? { coffee: listed, tea } : { tea, coffee: listed };
+        await f.start();
+        await f.stop();
+        const given = () => ({ ledger: f.ledger });
+        const { feeds: configs, stateDir } = feedsConfigFromEnv(f.env, given);
+        expect(stateDir).toBe(f.stateDir);
+        expect(configs.get("coffee")?.stateDir).toBe(resolve(f.stateDir, own));
+        expect(configs.get("tea")?.stateDir).toBe(join(f.stateDir, "feeds/tea"));
+        const env = { CADF_STATE_DIR: f.stateDir };
+        for (const feed of ["coffee", "tea"])
+          expect((await cadf(["requests", "--feed", feed], undefined, env)).code).toBe(0);
+      }
+      if (isAbsolute(own)) rmSync(dirname(own), { recursive: true });
+    }
+  });
+
+  it("finds a feed's own state_dir again after starts without it", async () => {
+    const f = feeds();
+    const { coffee = {}, tea = {} } = f.feeds;
+    f.feeds = { coffee: { ...coffee, state_dir: "." }, tea: { ...tea, state_dir: "own-tea" } };
+    await (await f.start()).sweep("tea");
+    await f.stop();
+    const all = f.feeds;
+    const refusal = () => f.start().then(String, (e: Error) => e.message);
+    const lost = /feed tea: its state is in .*own-tea, and .*feeds.tea holds none/;
+    f.feeds = { coffee };
+    await f.start();
+    await f.stop();
+    f.feeds = { coffee, tea };
+    expect(await refusal()).toMatch(lost);
+    // A service of the first feed alone does not forget it either, and is one of one feed to the commands.
+    const one = testService({ stateDir: f.stateDir, sourcesModule: join(f.dir, "coffee.mjs") });
+    stops.push(one);
+    await one.start({ ledger: f.ledger, clock: f.clock });
+    await one.stop();
+    expect((await cadf(["requests"], undefined, { CADF_STATE_DIR: f.stateDir })).code).toBe(0);
+    expect(await refusal()).toMatch(lost);
+    f.feeds = all;
+    expect((await (await f.start()).sweep("tea"))?.snapshots).toEqual([]);
+  });
+
+  it("does not take over the directory of another feed for a service of one", async () => {
+    const f = feeds();
+    f.feeds = { coffee: { ...f.feeds.coffee, state_dir: "." }, tea: f.feeds.tea ?? {} };
+    await f.start();
+    await f.stop();
+    const before = filesIn(f.stateDir);
+    const methodologyFile = join(f.dir, "milk.json");
+    const milk = JSON.parse(readFileSync(String(f.feeds.coffee?.methodology), "utf8"));
+    writeFileSync(methodologyFile, JSON.stringify({ ...milk, feed_id: "milk", name: "milk-0.1" }));
+    const sourcesModule = join(f.dir, "coffee.mjs");
+    const one = testService({ stateDir: f.stateDir, sourcesModule, methodologyFile });
+    stops.push(one);
+    await expect(one.start()).rejects.toThrow(/holds the state of feed coffee: set CADF_STATE_DIR/);
+    expect(filesIn(f.stateDir)).toEqual(before);
   });
 
   it("lets one of several feeds go on alone, but only from its own directory", async () => {
