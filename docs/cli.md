@@ -312,12 +312,13 @@ cadf requests [--state-dir <dir>] [--json]
   sources and publishes them as a new revision. Put the source right first; the value is never given here.
 - **`cadf freeze`** holds a series at its last released value, and **`cadf unfreeze`** lifts that. The items
   name a methodology version that states the freeze, so it is public.
-- **`cadf requests`** shows the requests that wait, those refused and why, every correction, and the freezes in
-  force. Its output is restricted: it prints people's reasons, and a refusal can quote source data.
+- **`cadf requests`** shows the requests that wait, the files among them it cannot read, those refused and why,
+  every correction, and the freezes in force. Its output is restricted: it prints people's reasons, and a refusal
+  can quote source data.
 
 The first three write one request file into the state directory and change nothing else. The running service
-takes it up at its next sweep. Run them where that directory is: in the container, or on the machine that
-holds the volume.
+takes the requests up at its next sweep, oldest first. Run them where that directory is, in the container or on
+the machine that holds the volume, as the user the service runs as: it must be able to read the file.
 
 | Option | Effect |
 | --- | --- |
@@ -332,7 +333,7 @@ holds the volume.
 | --- | --- |
 | 0 | The request is filed, or the list is printed |
 | 1 | The request is refused, with the reason; nothing was filed |
-| 2 | A usage error, or the directory is not a service's |
+| 2 | A usage error, or the directory is not a service's, or cannot be read or written |
 
 [`publishing.md`](publishing.md) says when to use each, and [`operating.md`](operating.md) what they do to the
 feed.

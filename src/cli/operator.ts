@@ -27,10 +27,12 @@ import {
   type OperatorRequest,
   type RefusedRequest,
   refusedRequests,
+  type UnreadableRequest,
+  unreadableRequests,
   waitingRequests,
 } from "../service/requests.js";
 import { readServiceFile, type ServiceFile, stateFiles } from "../service/state-dir.js";
-import { type CliOutput, type Command, UsageError } from "./command.js";
+import { type CliOutput, type Command, OutputError, UsageError } from "./command.js";
 import { parseOptions } from "./options.js";
 
 const STATE_OPTION = { "state-dir": { type: "string" } } as const;
@@ -46,7 +48,7 @@ sweep. Run it where the state directory is (in the container, or on the machine 
 Exit codes:
   0  the request is filed
   1  refused, with why; nothing was filed
-  2  not called as above, or the directory is not a service's`;
+  2  not called as above, or the directory is not a service's or cannot be read or written`;
 
 interface Service extends ServiceFile {
   stateDir: string;
@@ -59,6 +61,15 @@ function serviceOf(values: { "state-dir"?: string | undefined }, env: Env): Serv
     return { stateDir, ...readServiceFile(stateDir) };
   } catch (e) {
     throw new UsageError(errorText(e));
+  }
+}
+
+/** What `read` finds in the state directory; a file it cannot read is the caller's to put right. */
+async function inState<T>({ stateDir }: Service, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    throw new UsageError(`the state in ${stateDir} could not be read: ${errorText(e)}`);
   }
 }
 
@@ -75,7 +86,12 @@ function refuse(out: CliOutput, problems: readonly string[]): number {
 }
 
 async function file(service: Service, request: NewOperatorRequest, out: CliOutput) {
-  const { id } = await dropRequest(service.stateDir, request);
+  const { stateDir } = service;
+  const { id } = await dropRequest(stateDir, request).catch((e: unknown) => {
+    throw new OutputError(
+      `the request was not filed: ${stateDir} could not be written: ${errorText(e)}`,
+    );
+  });
   out.stdout(
     `filed ${id}; the service takes it up at its next sweep (one every ${service.sweepMinutes} min). cadf requests shows what became of it\n`,
   );
@@ -167,7 +183,7 @@ Example:
       const known = service.methodology.metrics.map(seriesKey).join(", ");
       return refuse(out, [`${errorText(e)}; the methodology's series: ${known}`]);
     }
-    const problems = await correctionProblems(service, date, series);
+    const problems = await inState(service, () => correctionProblems(service, date, series));
     if (problems.length > 0) return refuse(out, problems);
     return file(service, { kind: "correct", feedId, date, series, reason, author }, out);
   },
@@ -239,7 +255,9 @@ Example:
       const service = serviceOf(values, env);
       if (!service.takesFreezes)
         return refuse(out, ["this service's host keeps its own freezes; change them there"]);
-      const problems = await freezeProblems(service, kind, { kind: targetKind, target });
+      const problems = await inState(service, () =>
+        freezeProblems(service, kind, { kind: targetKind, target }),
+      );
       if (problems.length > 0) return refuse(out, problems);
       const feedId = service.methodology.feed_id;
       return file(service, { kind, feedId, targetKind, target, reason, author }, out);
@@ -267,6 +285,7 @@ stays held.`,
 
 interface Listing {
   waiting: OperatorRequest[];
+  unreadable: UnreadableRequest[];
   refused: RefusedRequest[];
   corrections: CorrectionRequest[];
   freezes: { inForce: FreezeRecord[]; history: FreezeRecord[] };
@@ -278,6 +297,7 @@ async function listingOf({ stateDir, methodology }: Service): Promise<Listing> {
   const feedId = methodology.feed_id;
   return {
     waiting: waitingRequests(stateDir),
+    unreadable: unreadableRequests(stateDir),
     refused: refusedRequests(stateDir),
     corrections: readCorrections(files.corrections),
     freezes: {
@@ -290,7 +310,9 @@ async function listingOf({ stateDir, methodology }: Service): Promise<Listing> {
 function subjectOf(r: OperatorRequest | RefusedRequest): string {
   if (r.kind === undefined) return "not a request";
   if ("targetKind" in r) return `${r.kind} ${r.targetKind === "tag" ? "tag " : ""}${r.target}`;
-  return "series" in r ? `correct ${r.date} ${r.series?.join(", ")}` : r.kind;
+  // In a refused file that a person wrote, any member can have any type.
+  if (!("series" in r) || !Array.isArray(r.series)) return r.kind;
+  return `correct ${r.date} ${r.series.join(", ")}`;
 }
 
 function section(title: string, lines: readonly string[]): string {
@@ -304,12 +326,16 @@ function correctionLine(r: CorrectionRequest): string {
 }
 
 function textOf(listing: Listing, methodology: Methodology): string {
-  const { waiting, refused, corrections, freezes } = listing;
+  const { waiting, unreadable, refused, corrections, freezes } = listing;
   const holds = freezeStatus(methodology, freezes.inForce).filter((s) => s.frozenBy.length > 0);
   return [
     section(
       "Waiting for the next sweep",
       waiting.map((r) => `${r.id}  ${subjectOf(r)}  (${r.author}: ${r.reason})`),
+    ),
+    section(
+      "Request files that cannot be read",
+      unreadable.map((r) => `${r.id}  ${r.error}`),
     ),
     section(
       "Not taken up",
@@ -329,9 +355,10 @@ function textOf(listing: Listing, methodology: Methodology): string {
   ].join("");
 }
 
-function jsonOf({ waiting, refused, corrections, freezes }: Listing): string {
+function jsonOf({ waiting, unreadable, refused, corrections, freezes }: Listing): string {
   const document = {
     waiting: waiting.map(toSnake),
+    unreadable,
     refused: refused.map(toSnake),
     corrections: corrections.map(toSnake),
     freezes: {
@@ -347,17 +374,17 @@ const requests: Command = {
   summary: "show the operator requests of a service, and what became of them",
   help: `usage: cadf requests [--state-dir <dir>] [--json]
 
-Shows the requests that wait for the service, those it did not take up and why, every correction
-with its status and revision, and the freezes in force. Restricted: it prints people's reasons,
-and why a correction was refused can quote source data. To withdraw a request that still waits,
-delete its file, <state-dir>/requests/<id>.json.
+Shows the requests that wait for the service, the files among them that cannot be read, those it
+did not take up and why, every correction with its status and revision, and the freezes in force.
+Restricted: it prints people's reasons, and why a correction was refused can quote source data. To
+withdraw a request that still waits, delete its file, <state-dir>/requests/<id>.json.
 
 ${STATE_HELP}
   --json             one JSON document, with every freeze change ever made
 
 Exit codes:
   0  printed
-  2  not called as above, or the directory is not a service's`,
+  2  not called as above, or the directory is not a service's or cannot be read`,
   async run(argv, env, out) {
     const { values, positionals } = parseOptions(argv, {
       ...STATE_OPTION,
@@ -365,7 +392,7 @@ Exit codes:
     });
     if (positionals.length > 0) throw new UsageError("cadf requests takes no arguments");
     const service = serviceOf(values, env);
-    const listing = await listingOf(service);
+    const listing = await inState(service, () => listingOf(service));
     out.stdout(values.json ? jsonOf(listing) : textOf(listing, service.methodology));
     return 0;
   },

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -155,10 +155,60 @@ it("refuses what a service's host keeps itself", async () => {
 it("cadf requests shows what was not taken up, and why", async () => {
   const { s, running, dir } = await published();
   writeFileSync(join(dir, "requests", "by-hand.json"), "{}");
+  const typo = { kind: "correct", date: "2026-12-02", series: PREMIUM };
+  const why = { feed_id: "coffee", reason: "r", author: "ops", created_at: "now" };
+  writeFileSync(join(dir, "requests", "typo.json"), JSON.stringify({ ...typo, ...why }));
   await running.sweep();
   const { code, stdout } = await cadf("requests", ["--state-dir", dir]);
   expect(code).toBe(0);
   expect(stdout).toContain("by-hand  not a request\n    refused: the request has no feedId");
+  expect(stdout).toContain("typo  correct\n    refused: the correction has no date or no series");
   expect(stdout).toContain("Waiting for the next sweep: none");
   expect(s.log.lines.some((l) => l.message === "cadf operator request refused")).toBe(true);
+});
+
+describe("a state directory that cannot be used", () => {
+  it("is named, with why, when a request cannot be written", async () => {
+    const { dir } = await published();
+    const env = { CADF_STATE_DIR: dir };
+    // A file in the directory's place stops every user, root included.
+    rmSync(join(dir, "requests"), { recursive: true });
+    writeFileSync(join(dir, "requests"), "");
+    const refused = await cadf("freeze", [PREMIUM, ...person], env);
+    expect(refused).toMatchObject({ code: 2, stdout: "" });
+    expect(refused.stderr).toMatch(/^the request was not filed: .*requests/);
+    expect(refused.stderr).toContain(dir);
+    expect(refused.stderr).not.toContain("\n    at ");
+  });
+
+  it("is named, with why, when its files cannot be read", async () => {
+    const { dir } = await published();
+    const env = { CADF_STATE_DIR: dir };
+    writeFileSync(join(dir, "corrections.json"), '{"format": 9}');
+    const correct = ["2026-12-02", "--series", PREMIUM, ...person];
+    for (const [name, argv] of [
+      ["requests", []],
+      ["correct", correct],
+    ] as const) {
+      const shown = await cadf(name, [...argv], env);
+      expect(shown).toMatchObject({ code: 2, stdout: "" });
+      expect(shown.stderr).toMatch(/could not be read: .*corrections\.json has format 9/);
+    }
+  });
+
+  it("cadf requests lists the files it cannot read beside the others", async () => {
+    const { dir } = await published();
+    const env = { CADF_STATE_DIR: dir };
+    mkdirSync(join(dir, "requests", "0.json"));
+    mkdirSync(join(dir, "requests", "refused"));
+    writeFileSync(join(dir, "requests", "refused", "zz.json"), "x");
+    expect((await cadf("freeze", [PREMIUM, ...person], env)).code).toBe(0);
+    const { code, stdout } = await cadf("requests", [], env);
+    expect(code).toBe(0);
+    expect(stdout).toMatch(/Waiting for the next sweep\n {2}\S+ {2}freeze /);
+    expect(stdout).toMatch(/Request files that cannot be read\n {2}0 {2}EISDIR/);
+    expect(stdout).toMatch(/zz {2}not a request\n {4}refused: .*zz\.json is not JSON/);
+    const listing = JSON.parse((await cadf("requests", ["--json"], env)).stdout);
+    expect(listing.unreadable).toEqual([{ id: "0", error: expect.stringContaining("EISDIR") }]);
+  });
 });
