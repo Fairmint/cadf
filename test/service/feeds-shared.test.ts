@@ -1,0 +1,376 @@
+/** What the feeds of one service share, when one of them would hold back or spoil it for the others. */
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DiscoveryDocument } from "../../src/core/types.js";
+import { MemoryStore, type Methodology } from "../../src/publisher/index.js";
+import {
+  effectiveMethodology,
+  type FreezeRecord,
+  MemoryFreezeStore,
+} from "../../src/runtime/index.js";
+import { MemoryFeedReader, type PublicFeedReader } from "../../src/server/index.js";
+import { reopenedSources } from "../../src/service/sources-module.js";
+import { statusAt, type TestFeeds, testFeeds } from "../helpers/feeds.js";
+
+const stops: TestFeeds[] = [];
+afterEach(async () => {
+  for (const s of stops.splice(0)) await s.stop();
+});
+function feeds(): TestFeeds {
+  const f = testFeeds();
+  stops.push(f);
+  return f;
+}
+
+const STANDARD = "example-warehouse/stock:grade=standard";
+const until = async (reached: () => boolean) => vi.waitFor(() => expect(reached()).toBe(true));
+
+describe("the methodology names of the feeds", () => {
+  const methodologyOf = (f: TestFeeds, id: string): Methodology =>
+    JSON.parse(readFileSync(String(f.feeds[id]?.methodology), "utf8"));
+
+  /** Gives the feed `id` its methodology under another name. */
+  function rename(f: TestFeeds, id: string, name: string): void {
+    const methodology = { ...methodologyOf(f, id), name };
+    f.set(`${name}.json`, JSON.stringify(methodology));
+    Object.assign(f.feeds[id] ?? {}, { methodology: join(f.dir, `${name}.json`) });
+  }
+  async function frozen(feedId: string) {
+    const freezes = new MemoryFreezeStore(() => new Date("2026-11-01T00:00:00Z"));
+    const change = { feedId, kind: "series", target: STANDARD, frozen: true } as const;
+    const record: FreezeRecord = await freezes.record({
+      ...change,
+      reason: "late upload",
+      changedBy: "ops@example.com",
+      expectedVersion: 0,
+    });
+    return { freezes, record };
+  }
+
+  it("are not free while a day decided under them is unfinished", async () => {
+    const f = feeds();
+    const down = Object.assign(Object.create(f.ledger) as typeof f.ledger, {
+      createDeclaration: () => Promise.reject(new Error("the ledger is down")),
+    });
+    const first = await f.start({ ledger: down });
+    expect(await first.sweep("coffee")).toBeNull();
+    await f.stop();
+    rename(f, "coffee", "coffee-0.2");
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start()).rejects.toThrow(
+      "feed tea: its methodology has the name coffee-0.1, which feed coffee had before",
+    );
+    // With a name of its own the unfinished day is finished under the old file, which stays readable.
+    rename(f, "tea", "tea-0.2");
+    const next = await f.start();
+    expect((await next.sweep("coffee"))?.snapshots).toHaveLength(3);
+    expect((await fetch(`${next.url}/methodology/coffee-0.1`)).status).toBe(200);
+  });
+
+  it("are not free in a state that kept no methodology files, as before 0.15", async () => {
+    const f = feeds();
+    await (await f.start()).sweep("coffee");
+    await f.stop();
+    rmSync(join(f.stateDir, "feeds/coffee/methodologies"), { recursive: true });
+    rename(f, "coffee", "coffee-0.2");
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start()).rejects.toThrow(
+      "feed tea: its methodology has the name coffee-0.1, which feed coffee had before",
+    );
+  });
+
+  it("are not those an operator freeze gives another feed", async () => {
+    const f = feeds();
+    const { record } = await frozen("coffee");
+    const { name } = effectiveMethodology(methodologyOf(f, "coffee"), [record]);
+    rename(f, "tea", name);
+    await expect(f.start()).rejects.toThrow(
+      `feed coffee: an operator freeze can give its methodology the name ${name}, which feed tea has`,
+    );
+  });
+
+  it("are not those of which another feed only published a freeze", async () => {
+    const f = feeds();
+    const { freezes } = await frozen("coffee");
+    const parts = (id: string) => (id === "coffee" ? { freezes } : {});
+    const first = await f.start({ parts });
+    expect((await first.sweep("coffee"))?.snapshots).toHaveLength(3);
+    await f.stop();
+    rename(f, "coffee", "coffee-0.2");
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start({ parts })).rejects.toThrow(
+      /feed tea: an operator freeze can give its methodology the name coffee-0\.1\.freeze-[0-9a-f]{12}, which feed coffee has/,
+    );
+  });
+
+  it("cannot be shared by two feeds that each published under one before", async () => {
+    const f = feeds();
+    const all = f.feeds;
+    for (const id of ["coffee", "tea"]) {
+      f.feeds = { [id]: all[id] ?? {} };
+      rename(f, id, "house-0.1");
+      expect((await (await f.start()).sweep(id))?.snapshots).not.toEqual([]);
+      await f.stop();
+      rename(f, id, `${id}-0.2`);
+    }
+    f.feeds = all;
+    await expect(f.start()).rejects.toThrow(
+      "feed coffee: items of it and of feed tea both cite the methodology name house-0.1;",
+    );
+  });
+
+  it("cannot be shared by two feeds that each published only a freeze of one", async () => {
+    const f = feeds();
+    const all = f.feeds;
+    // Tea with the series of coffee, so that a freeze of it adds the same to the name.
+    const { metrics } = methodologyOf(f, "coffee");
+    f.set("tea.json", JSON.stringify({ ...methodologyOf(f, "tea"), metrics }));
+    Object.assign(all.tea ?? {}, { methodology: join(f.dir, "tea.json") });
+    const stores = {
+      coffee: (await frozen("coffee")).freezes,
+      tea: (await frozen("tea")).freezes,
+    };
+    const parts = (id: string) => ({ freezes: stores[id as keyof typeof stores] });
+    for (const id of ["coffee", "tea"]) {
+      f.feeds = { [id]: all[id] ?? {} };
+      rename(f, id, "house-0.1");
+      expect((await (await f.start({ parts })).sweep(id))?.snapshots).not.toEqual([]);
+      await f.stop();
+      rename(f, id, `${id}-0.2`);
+    }
+    f.feeds = all;
+    await expect(f.start({ parts })).rejects.toThrow(
+      /items of it and of feed tea both cite the methodology name house-0\.1\.freeze-[0-9a-f]{12};/,
+    );
+  });
+
+  it("are free when another feed had one and decided nothing under it, also after a freeze", async () => {
+    const f = feeds();
+    const all = f.feeds;
+    rename(f, "tea", "coffee-0.1");
+    f.feeds = { tea: all.tea ?? {} };
+    await f.start();
+    await f.stop();
+    rename(f, "tea", "tea-0.2");
+    f.feeds = all;
+    const { freezes } = await frozen("tea");
+    const parts = (id: string) => (id === "tea" ? { freezes } : {});
+    const service = await f.start({ parts });
+    for (const id of ["coffee", "tea"])
+      expect((await service.sweep(id))?.snapshots).not.toEqual([]);
+    await f.stop();
+    await f.start({ parts });
+  });
+
+  it("are free again after a start with a mistaken file was refused", async () => {
+    const f = feeds();
+    const right = structuredClone(f.feeds);
+    const { freezes } = await frozen("tea");
+    const parts = (id: string) => (id === "tea" ? { freezes } : {});
+    const service = await f.start({ parts });
+    for (const id of ["coffee", "tea"]) await service.sweep(id);
+    await f.stop();
+    rename(f, "coffee", "coffee-0.2");
+    rename(f, "tea", "coffee-0.1");
+    await expect(f.start({ parts })).rejects.toThrow("which feed coffee had before");
+    f.feeds = right;
+    await f.start({ parts });
+  });
+});
+
+describe("a feed whose storage fails or does not answer", () => {
+  /** Tea with a storage of the host's, whose reader answers as `mode` says. */
+  function ownStorage() {
+    const store = new MemoryStore();
+    const inner = MemoryFeedReader.fromStore(store, "tea");
+    const state: { mode: "ok" | "fails" | "hangs" } = { mode: "ok" };
+    const guarded = <A extends unknown[], T>(call: (...args: A) => Promise<T>) => {
+      return (...args: A): Promise<T> => {
+        if (state.mode === "fails") return Promise.reject(new Error("no database at Acme"));
+        return state.mode === "hangs" ? new Promise(() => {}) : call(...args);
+      };
+    };
+    const reader: PublicFeedReader = {
+      itemsAfter: guarded((...a) => inner.itemsAfter(...a)),
+      newestSnapshotStart: guarded((...a) => inner.newestSnapshotStart(...a)),
+      latestPublication: guarded((...a) => inner.latestPublication(...a)),
+      snapshotsOn: guarded((...a) => inner.snapshotsOn(...a)),
+      keyFirstUse: guarded((...a) => inner.keyFirstUse(...a)),
+      methodologyHashes: guarded((...a) => inner.methodologyHashes(...a)),
+      feedLog: guarded((...a) => inner.feedLog(...a)),
+    };
+    return { state, storage: { store, reader } };
+  }
+
+  it.each(["fails", "hangs"] as const)("which %s, stays in discovery and /status", async (mode) => {
+    const f = feeds();
+    const { state, storage } = ownStorage();
+    const service = await f.start({ parts: (id) => (id === "tea" ? { storage } : {}) });
+    const get = async (path: string) => {
+      const res = await fetch(service.url + path, { signal: AbortSignal.timeout(8_000) });
+      return { status: res.status, body: await res.text() };
+    };
+    const DISCOVERY = "/.well-known/canton-asset-feed.json";
+    for (const id of ["coffee", "tea"]) await service.sweep(id);
+    const before = await get(DISCOVERY);
+    const [, tea] = (await statusAt(service.url)).feeds;
+    expect(tea).toMatchObject({ newest_published: "2026-12-03", days_behind: 0 });
+
+    state.mode = mode;
+    const error = mode === "fails" ? "Error" : "StorageTimeoutError";
+    f.clock.set("2026-12-05T00:30:00Z");
+    await service.sweep("coffee");
+    expect(await get(DISCOVERY)).toEqual(before);
+    const { signing_keys: keys } = JSON.parse(before.body) as DiscoveryDocument;
+    expect(keys).toHaveLength(2);
+    for (const { key_id } of keys) expect((await get(`/keys/${key_id}`)).status).toBe(200);
+    const status = await get("/status");
+    expect(JSON.parse(status.body)).toMatchObject({
+      feeds: [
+        { feed_id: "coffee", newest_published: "2026-12-04", days_behind: 0 },
+        { feed_id: "tea", newest_published: "2026-12-03", days_behind: 1 },
+      ],
+    });
+    expect((await get("/methodology/coffee-0.1")).status).toBe(200);
+    for (const message of [
+      "cadf discovery repeats what the storage said last",
+      "cadf status repeats what the storage said last, if anything",
+    ])
+      expect(f.log.lines).toContainEqual({
+        level: "warn",
+        message,
+        data: { feedId: "tea", error },
+      });
+    expect(JSON.stringify(f.log.lines)).not.toContain("Acme");
+
+    // Once it answers, so does what it says now.
+    state.mode = "ok";
+    await service.sweep("tea");
+    expect((await statusAt(service.url)).feeds[1]).toMatchObject({
+      newest_published: "2026-12-04",
+      days_behind: 0,
+    });
+  });
+
+  it.each([
+    "fails",
+    "hangs",
+  ] as const)("which %s only for /status, does not hold up a start", async (mode) => {
+    const f = feeds();
+    const { storage } = ownStorage();
+    const newestSnapshotStart = (): Promise<never> =>
+      mode === "fails" ? Promise.reject(new Error("no database at Acme")) : new Promise(() => {});
+    // Frozen, as a host's reader may be.
+    const reader = Object.freeze({ ...storage.reader, newestSnapshotStart });
+    const own = { storage: { ...storage, reader } };
+    const before = performance.now();
+    const service = await f.start({ parts: (id) => (id === "tea" ? own : {}) });
+    expect(performance.now() - before).toBeLessThan(1_900);
+    await service.sweep("coffee");
+    expect((await statusAt(service.url)).feeds).toMatchObject([
+      { feed_id: "coffee", newest_published: "2026-12-03", days_behind: 0 },
+      { feed_id: "tea", newest_published: null, days_behind: 2 },
+    ]);
+    expect(f.log.lines).toContainEqual({
+      level: "warn",
+      message: "cadf status repeats what the storage said last, if anything",
+      data: { feedId: "tea", error: mode === "fails" ? "Error" : "StorageTimeoutError" },
+    });
+  });
+});
+
+describe("a sources factory", () => {
+  /** A module that counts what its factory opened, and whose `close` ends only the last one. */
+  const pools = (name: string) => `
+import { appendFileSync, existsSync } from "node:fs";
+const at = (suffix) => new URL("./${name}-" + suffix, import.meta.url);
+let pool = null;
+export const sources = async () => {
+  const id = Math.random().toString(36).slice(2);
+  appendFileSync(at("log"), "call\\n");
+  while (existsSync(at("slow"))) await new Promise((done) => setTimeout(done, 5));
+  pool = id;
+  appendFileSync(at("log"), "open " + id + "\\n");
+  if (existsSync(at("down"))) throw new Error("no database at Acme");
+  return { stock: { kinds: ["point"], compute: () => {} } };
+};
+export const close = async () => {
+  if (existsSync(at("stuck"))) await new Promise(() => {});
+  appendFileSync(at("log"), "close " + pool + "\\n");
+};
+`;
+  let made = 0;
+  async function module(...marks: string[]) {
+    const f = feeds();
+    const name = `pool${made++}`;
+    f.set(`${name}.mjs`, pools(name));
+    for (const mark of marks) f.set(`${name}-${mark}`);
+    const sources = await reopenedSources(join(f.dir, `${name}.mjs`), {}, (close) => close());
+    const log = join(f.dir, `${name}-log`);
+    return {
+      sources,
+      unset: (mark: string) => f.unset(`${name}-${mark}`),
+      /** The words of the log, each pool by its number. */
+      log(): string[] {
+        const ids: string[] = [];
+        const lines = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+        return lines.map((line) => {
+          const [word, id] = line.split(" ") as [string, string?];
+          if (id === undefined) return word;
+          if (!ids.includes(id)) ids.push(id);
+          return `${word} ${ids.indexOf(id) + 1}`;
+        });
+      },
+    };
+  }
+
+  it("that failed is cleaned up after before it is called again, once for all who asked", async () => {
+    const m = await module("down");
+    const failed = await Promise.allSettled([m.sources.open(), m.sources.open()]);
+    expect(failed.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(m.log()).toEqual(["call", "open 1", "close 1"]);
+    m.unset("down");
+    await Promise.all([m.sources.open(), m.sources.open()]);
+    await m.sources.close();
+    expect(m.log().slice(3)).toEqual(["call", "open 2", "close 2"]);
+  });
+
+  it("that still runs at the stop is waited for, and then cleaned up after", async () => {
+    const m = await module("slow");
+    const opened = m.sources.open();
+    await until(() => m.log().length > 0);
+    const closed = m.sources.close();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(m.log()).toEqual(["call"]);
+    m.unset("slow");
+    await Promise.all([opened, closed]);
+    expect(m.log()).toEqual(["call", "open 1", "close 1"]);
+    // A run that was given up at the stop may still ask.
+    await expect(m.sources.open()).rejects.toThrow("are not available");
+    expect(m.log()).toHaveLength(3);
+  });
+
+  it("is called again although the cleanup of its failed call does not end", async () => {
+    const f = feeds();
+    f.set("tea.mjs", pools("tea"));
+    f.set("tea-down");
+    f.set("tea-stuck");
+    Object.assign(f.feeds.tea ?? {}, { source_timeout_seconds: 0.05 });
+    const service = await f.start({ shutdownWaitMs: 100 });
+    const calls = () => readFileSync(join(f.dir, "tea-log"), "utf8").match(/call/g)?.length ?? 0;
+    expect(calls()).toBe(1);
+    await vi.waitFor(
+      async () => {
+        await service.sweep("tea");
+        expect(calls()).toBe(2);
+      },
+      { timeout: 10_000, interval: 100 },
+    );
+    expect(f.log.lines).toContainEqual({
+      level: "warn",
+      message: "cadf went on before the sources module had closed",
+      data: { feedId: "tea" },
+    });
+  });
+});

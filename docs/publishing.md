@@ -255,7 +255,7 @@ Each member of `feeds` is a feed id, as its methodology has it. A member of a fe
 
 | Member | Meaning |
 | --- | --- |
-| `methodology`, `sources` | Required. Two feeds may name one sources module; it is loaded and closed once |
+| `methodology`, `sources` | Required. Two feeds may name one sources module; it is loaded once, and they share what its factory returns |
 | `feed_start` | Required, here or in `CADF_FEED_START` |
 | `profiles` | A list of files |
 | `feed_title`, `mode`, `signing_alg`, `retired_keys`, `sweep_minutes`, `settle_seconds`, `source_timeout_seconds` | As the variables |
@@ -266,7 +266,9 @@ What a feed leaves out comes from the variable, so one `CADF_SIGNING_SEED` can s
 each under a key id of its own. `CADF_METHODOLOGY`, `CADF_SOURCES` and `CADF_FEED_TITLE` are refused.
 The base URL, the ledger, the publisher party, the network and the observers are the publisher's, so
 they are the same for every feed. The other paths in the file are relative to the file. Two feeds
-need methodology names of their own, because `/methodology/<name>` serves one document.
+need methodology names of their own, because `/methodology/<name>` serves one document. So the start is
+also refused for a name that another feed has decided a day under, or that an operator freeze can give it
+(`<name>.freeze-` and 12 hex digits).
 
 **One feed does not stop another.** Each has its own state directory, job and schedule. A source that
 fails, waits or hangs, or a day that is stuck, leaves the others going. So does a sources factory that
@@ -283,13 +285,16 @@ At the next start the first feed's state stays in `CADF_STATE_DIR` itself, and t
 its feed to `"."`. To bring in a feed that another service published, stop that service and give the
 feed its directory as `state_dir`; items keep naming the base URL they were published with, so keep
 that one answering. To go back to one feed, start it with `CADF_STATE_DIR` set to that feed's own
-directory. A start that would leave a feed's state behind, or give a feed another one's directory, is
-refused, also after starts that left the feed out.
+directory. A start that would leave a feed's state behind, or give a feed another one's directory or one
+inside what another keeps ([its `store/`, `archive/` and so on](#backup-and-recovery)), is refused, also
+after starts that left the feed out. Symbolic links are followed to find that out. The service
+knows whose a directory is from `service.json` in it and from `service-feeds.json` in `CADF_STATE_DIR`,
+so keep both: under another `CADF_STATE_DIR`, a directory without its `service.json` can go unnoticed.
 
 **Operate one of them.** `cadf correct`, `freeze`, `unfreeze` and `requests` take `--feed <feed_id>`,
 which is required when there are several. They find its directory from `service-feeds.json`, which the
-service writes in `CADF_STATE_DIR` (its `left_out` lists feeds with a `state_dir` that the last start did
-not publish). Log lines have a `feedId`, and `/status` a list:
+service writes in `CADF_STATE_DIR` (its `left_out` lists the feeds of earlier starts that the last one
+did not publish). Log lines have a `feedId`, and `/status` a list:
 `{ "feeds": [{ "feed_id": "coffee", ... }, { "feed_id": "tea", ... }] }`, each member as in
 [Monitoring](#monitoring). Back up `CADF_STATE_DIR` whole, and each `state_dir` outside it.
 
@@ -496,7 +501,9 @@ After a change of the key, the methodology or the state, run `cadf validate --si
 
   `result` is `ok`, `waiting` (a day's inputs are not ready), `failed` or `stopped`. `days_behind`
   counts the whole days through yesterday that are not done. Alert when it stays above 0 for longer
-  than your data normally takes, and when `finished_at` is older than a few sweeps.
+  than your data normally takes, and when `finished_at` is older than a few sweeps. With several feeds,
+  a feed whose storage fails or takes longer than two seconds repeats its last `newest_published`
+  (null when it knew none), and the log has a warning with its `feedId`.
 - **The log** is JSON lines: `cadf snapshot` for each snapshot, an error line that names a failure
   by its [code](operating.md#error-codes), step, source and series, and `cadf sweep still running`
   every ten minutes of a long run. It never holds error messages, which can quote source data. To
@@ -543,7 +550,7 @@ commit an image was built from, and how.
 | Variable | Meaning |
 | --- | --- |
 | `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
-| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged |
+| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged. With [several feeds](#several-feeds-in-one-service) it is also called after each call of the function that failed, before the next one, so the function must open anew what `close` ends: `pool = new Pool()`, not `pool ??= new Pool()`. It is not called when the function has not ended by the time the service gives up waiting |
 | `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |

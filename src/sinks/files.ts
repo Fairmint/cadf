@@ -43,13 +43,15 @@ function parseCsv(text: string): { records: string[][]; end: number } {
   return { records, end };
 }
 
-async function readIfExists(path: string): Promise<string> {
+/** A file's text and its size in bytes; empty when there is no file. */
+async function readIfExists(path: string): Promise<{ text: string; size: number }> {
   try {
     // A pipe or a device would never end, and holds no ids to skip.
     if (!(await stat(path)).isFile()) throw new Error(`${path}: not a regular file`);
-    return await readFile(path, "utf8");
+    const bytes = await readFile(path);
+    return { text: bytes.toString("utf8"), size: bytes.length };
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "ENOENT") return "";
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return { text: "", size: 0 };
     throw e;
   }
 }
@@ -57,9 +59,22 @@ async function readIfExists(path: string): Promise<string> {
 /** How every line of `itemJsonlLine` starts: `as_of` is required, and the first key in canonical order. */
 const ITEM_LINE_START = '{"as_of":"';
 
-/** Cuts `path` back to the first `end` characters of `text` when a torn last record follows. */
-async function dropTornTail(path: string, text: string, end: number): Promise<void> {
-  if (end < text.length) await truncate(path, Buffer.byteLength(text.slice(0, end)));
+/** A torn last record: the byte it starts at, and the size of the file that was read. */
+interface TornTail {
+  readonly start: number;
+  readonly size: number;
+}
+
+/** The torn record after the first `end` characters of `text`, or null when there is none. */
+function tornTail({ text, size }: { text: string; size: number }, end: number): TornTail | null {
+  return end < text.length ? { start: Buffer.byteLength(text.slice(0, end)), size } : null;
+}
+
+/** Cuts the torn record off, unless something wrote to the file since it was read. */
+async function cutTail(path: string, { start, size }: TornTail): Promise<void> {
+  if ((await stat(path)).size !== size)
+    throw new Error(`${path}: the file changed since it was opened`);
+  await truncate(path, start);
 }
 
 /**
@@ -82,6 +97,8 @@ async function appendDurably(path: string, text: string, first: boolean): Promis
 /**
  * A sink appending to `path`. `ids` are the item ids already in it, and
  * `prefix` is written before the first record of an empty file (a CSV header).
+ * `torn` is cut off by a write, not before: a program that opens the sink and
+ * then stops leaves the file as it was.
  * Calls run one after another, and after a failed append every call throws.
  */
 function appender(
@@ -89,8 +106,10 @@ function appender(
   ids: Set<string>,
   prefix: string,
   format: (item: CadfItem) => string,
+  torn: TornTail | null,
 ): ItemSink {
   let prefixed = prefix === "";
+  let tail = torn;
   let failed = false;
   /** False until a write synced the file: a process that was killed may have left rows in the cache only. */
   let settled = false;
@@ -103,9 +122,13 @@ function appender(
     const fresh = new Map<string, CadfItem>();
     for (const item of items) if (!ids.has(item.item_id)) fresh.set(item.item_id, item);
     // Rows that are in the file already count as written, so they must be on the disk too.
-    if (fresh.size === 0 && (settled || ids.size === 0)) return 0;
+    if (fresh.size === 0 && !tail && (settled || ids.size === 0)) return 0;
     const text = [...fresh.values()].map(format).join("");
     try {
+      if (tail) {
+        await cutTail(path, tail);
+        tail = null;
+      }
       await appendDurably(path, prefixed ? text : prefix + text, !settled);
     } catch (e) {
       failed = true;
@@ -130,14 +153,16 @@ function appender(
  * (`itemJsonlLine`). An item whose `item_id` is already in the file is
  * skipped, so a sync repeated after a crash adds no duplicate; a correction
  * is a new line carrying `replaces`, and the line it corrects stays. A last
- * line without its line break, left by a write that crashed, is cut off.
+ * line without its line break, left by a write that crashed, is cut off by the
+ * first write.
  * It throws on a file with a line that is not a served-schema-valid CADF item,
  * and on one that holds only a text no item starts with. After a write fails,
  * the sink refuses further writes: open a new one to resume. The ids are held
  * in memory, and only one sink at a time may write a file.
  */
 export async function jsonlFileSink(path: string): Promise<ItemSink> {
-  const text = await readIfExists(path);
+  const read = await readIfExists(path);
+  const { text } = read;
   const end = text.lastIndexOf("\n") + 1;
   const ids = new Set<string>();
   for (const [n, line] of text.slice(0, end).split("\n").entries()) {
@@ -157,8 +182,7 @@ export async function jsonlFileSink(path: string): Promise<ItemSink> {
   const tail = text.slice(end);
   if (ids.size === 0 && !tail.startsWith(ITEM_LINE_START) && !ITEM_LINE_START.startsWith(tail))
     throw new Error(`${path}: line ${text.split("\n").length} is not a CADF item`);
-  await dropTornTail(path, text, end);
-  return appender(path, ids, "", itemJsonlLine);
+  return appender(path, ids, "", itemJsonlLine, tornTail(read, end));
 }
 
 /**
@@ -168,7 +192,8 @@ export async function jsonlFileSink(path: string): Promise<ItemSink> {
  * file is never extended with rows of another layout.
  */
 export async function csvFileSink(path: string): Promise<ItemSink> {
-  const text = await readIfExists(path);
+  const read = await readIfExists(path);
+  const { text } = read;
   const { records, end } = parseCsv(text);
   const [header, ...rows] = records;
   if (header !== undefined && header.join(",") !== ITEM_CSV_COLUMNS.join(","))
@@ -181,11 +206,11 @@ export async function csvFileSink(path: string): Promise<ItemSink> {
   for (const [n, row] of rows.entries())
     if (row.length !== ITEM_CSV_COLUMNS.length || !row[0])
       throw new Error(`${path}: line ${n + 2} is not a CADF item`);
-  await dropTornTail(path, text, end);
   return appender(
     path,
     new Set(rows.map((r) => r[0] ?? "")),
     header ? "" : itemCsvHeader(),
     itemCsvRow,
+    tornTail(read, end),
   );
 }

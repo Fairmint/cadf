@@ -10,7 +10,7 @@ import { utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps, isoSeconds } from "../internal/time.js";
-import { addDays } from "../rules/dates.js";
+import { addDays, daysBetween } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
 import {
   correctionErrors,
@@ -31,8 +31,8 @@ import {
   StoreBehindLedgerError,
 } from "./errors.js";
 import { holdsEntry, newestDeclaration } from "./log.js";
-import { archiveMethodologyKey, checkMethodologyProfiles } from "./methodology.js";
-import { CLOCK_TOLERANCE_MS, latestRelease, ledgerTime } from "./release-times.js";
+import { archiveMethodologyKey, checkMethodologyProfiles, holdoutErrors } from "./methodology.js";
+import { CLOCK_TOLERANCE_MS, hasLogEntry, latestRelease, ledgerTime } from "./release-times.js";
 import type { PublisherContext } from "./run.js";
 import type {
   ActiveDeclaration,
@@ -177,8 +177,9 @@ export async function assertSeriesKept(
 /**
  * Refuses a methodology that readers would refuse, with every item decided
  * under it: its schema, its rules and, when the host gives
- * `PublisherConfig.profiles`, its profiles' rules. `parseMethodology` checks
- * the first two of a file; this covers one built in code.
+ * `PublisherConfig.profiles`, its profiles' rules. Also one whose holdout
+ * steps the rule engine would select wrongly. `parseMethodology` checks all
+ * but the profiles of a file; this covers one built in code.
  */
 export function assertMethodologyReadable(ctx: PublisherContext): void {
   const { methodology, config } = ctx;
@@ -189,11 +190,12 @@ export function assertMethodologyReadable(ctx: PublisherContext): void {
       ? schema
       : [
           ...methodologyDocumentErrors(methodology, profiles ? { profiles } : {}),
+          ...holdoutErrors(methodology),
           ...(profiles ? checkMethodologyProfiles(methodology, profiles).errors : []),
         ];
   if (problems.length === 0) return;
   throw new PublisherError(
-    `methodology ${methodology.name} is refused, since its items would fail validation: ${[...new Set(problems)].join("; ")}`,
+    `methodology ${methodology.name} is refused, since its items would be wrong or fail validation: ${[...new Set(problems)].join("; ")}`,
     { code: "methodology_invalid" },
   );
 }
@@ -225,13 +227,28 @@ export function assertItemsReadable(methodology: Methodology, items: readonly Ha
 /* ------------------------------------------------------------------ */
 
 /**
+ * The dates from `from` through `through` whose snapshot may not be complete:
+ * all of them for a store without `Store.incompleteDates`.
+ */
+export async function datesToFinish(
+  store: Store,
+  feedId: string,
+  from: string,
+  through: string,
+): Promise<string[]> {
+  if (store.incompleteDates) return store.incompleteDates(feedId, from, through);
+  return Array.from({ length: daysBetween(from, through) + 1 }, (_, i) => addDays(from, i));
+}
+
+/**
  * Refuses to start a correction while a later day is decided and not
  * published. A held item of that day repeats the release as it was when the
  * day was decided, so a correction recorded before it would make it wrong for
  * good (SPEC.md 4.2, 4.4), and a correction published before it leaves readers
- * a gap. A day decided with no items never enters the log. A correction that
- * has its log entry already is finished first instead, since the day waits
- * for it.
+ * a gap. Every later day is looked at: a host that runs days itself can publish
+ * one while the day before it is anchored and not published. A day decided
+ * with no items is never published. A correction that has its log entry already
+ * is finished first instead, since the day waits for it.
  */
 export async function assertLaterDaysPublished(
   ctx: PublisherContext,
@@ -241,13 +258,8 @@ export async function assertLaterDaysPublished(
   const { feed_id, date, revision } = key;
   const newest = await store.latestDecidedDate(feed_id);
   if (newest === null || newest <= date) return;
-  const logged = new Set(
-    (await store.loadLog(feed_id)).map((r) => `${r.key.date} r${r.key.revision}`),
-  );
-  if (logged.has(`${date} r${revision}`)) return;
-  for (let day = addDays(date, 1); day <= newest; day = addDays(day, 1)) {
-    // Only the newest day of the log can be in it and still wait to be published.
-    if (day !== newest && logged.has(`${day} r1`)) continue;
+  if (await hasLogEntry(store, key)) return;
+  for (const day of await datesToFinish(store, feed_id, addDays(date, 1), newest)) {
     const state = await store.loadSnapshot({ feed_id, date: day, revision: 1 });
     if (state?.decide?.items.length && !state.publish)
       throw new LogEntryHeldError(

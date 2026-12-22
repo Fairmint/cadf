@@ -1,7 +1,14 @@
 /** The process around the feeds: their jobs, the server, and how it all stops. */
 import { createServer, type Server } from "node:http";
 import { type AlertLog, errorLogFields, type JobResult } from "../runtime/index.js";
-import { createFeedHandler, type FeedHost, type FeedServerContext } from "../server/index.js";
+import {
+  createFeedHandler,
+  type FeedHost,
+  type FeedPosition,
+  type FeedServerContext,
+  type PublicFeedReader,
+} from "../server/index.js";
+import { LastKnown } from "../server/last-known.js";
 import type { ServiceConfig } from "./config.js";
 import { type Feed, jobDepsOf } from "./feed.js";
 import { nodeListener, setTimeouts } from "./listener.js";
@@ -30,6 +37,24 @@ export interface RunningService {
 
 export const DEFAULT_SHUTDOWN_WAIT_MS = 8_000;
 
+/**
+ * The feed's reader for the `/status` of several feeds, which must not fail
+ * with the storage of one: it repeats what that said last, null when it never
+ * said anything, and logs so.
+ */
+export function statusReader(feed: Feed): PublicFeedReader {
+  const { reader } = feed.state.storage;
+  const newest = new LastKnown<FeedPosition | null, Feed>({ value: null });
+  const missed = (error: unknown) =>
+    feed.options.log.warn("cadf status repeats what the storage said last, if anything", {
+      ...errorLogFields(error),
+    });
+  const newestSnapshotStart: PublicFeedReader["newestSnapshotStart"] = (feedId, settledBefore) =>
+    newest.read(feed, async () => reader.newestSnapshotStart(feedId, settledBefore), missed);
+  // Defined, not assigned: the reader may be a frozen object.
+  return Object.create(reader, { newestSnapshotStart: { value: newestSnapshotStart } });
+}
+
 /** One feed's job on its schedule. Runs of different feeds do not wait for each other. */
 export class FeedJob {
   readonly tracker: StatusTracker;
@@ -40,10 +65,10 @@ export class FeedJob {
     private readonly feed: Feed,
     signal: AbortSignal,
     ready?: () => Promise<unknown>,
+    reader = feed.state.storage.reader,
   ) {
     const { config, options, clock, methodology, state } = feed;
     const deps = jobDepsOf(feed, signal);
-    const { reader } = state.storage;
     this.tracker = new StatusTracker(
       { feedId: methodology.feed_id, feedStart: config.feedStart, reader },
       () => clock.now(),
@@ -122,21 +147,22 @@ async function listen({ config, options, host, status }: Process): Promise<Serve
 
 /**
  * Closes a sources module, for `ms` at most: a pool waits for its queries,
- * and Docker kills a process that takes 10 seconds. Never rejects: whatever
- * the module does, everything of the service's own is done by now.
+ * and Docker kills a process that takes 10 seconds. `late` is logged when that
+ * was not enough. Never rejects: whatever the module does, everything of the
+ * service's own is done by now.
  */
 export async function closeSources(
   loaded: Pick<SourcesModule, "close">,
   { logErrorDetail }: ServiceConfig,
   log: AlertLog,
   ms: number,
+  late = "cadf stopped before the sources module had closed",
 ): Promise<void> {
   const closed = loaded.close().catch((error: unknown) => {
     const errorDetail = logErrorDetail === true;
     log.error("cadf sources module did not close", { ...errorLogFields(error, { errorDetail }) });
   });
-  if (!(await endsWithin(closed, ms)))
-    log.warn("cadf stopped before the sources module had closed");
+  if (!(await endsWithin(closed, ms))) log.warn(late);
 }
 
 async function closeServer(server: Server): Promise<void> {

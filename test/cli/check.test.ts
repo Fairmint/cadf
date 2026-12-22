@@ -183,6 +183,71 @@ describe("cadf check --feeds", () => {
     expect(code).toBe(1);
   });
 
+  it("opens a module that feeds share once, and closes it after the last of them", async () => {
+    const log = join(dir, "shared-log");
+    const module = fileOf(
+      "shared.mjs",
+      `import { appendFileSync } from "node:fs";
+import { sources as example } from ${JSON.stringify(join(EXAMPLE, "sources.mjs"))};
+const log = (word) => appendFileSync(${JSON.stringify(log)}, word);
+let ended = false;
+export const sources = () => {
+  if (ended) throw new Error("the pool has ended");
+  log("open ");
+  return example;
+};
+export const close = () => {
+  ended = true;
+  log("close ");
+  throw new Error("pool is busy");
+};
+`,
+    );
+    const teaToo = entry(join(EXAMPLE, "tea-methodology.json"), "./shared.mjs");
+    const file = feeds({ coffee: entry(METHODOLOGY, module), tea: teaToo });
+    const { code, stdout } = await check("--feeds", file, "--json");
+    expect(readFileSync(log, "utf8")).toBe("open close ");
+    const report = JSON.parse(stdout);
+    for (const id of ["coffee", "tea"])
+      expect(report.feeds[id]).toMatchObject({
+        errors: [],
+        warnings: ["the sources module does not close: pool is busy"],
+      });
+    expect(code).toBe(0);
+  });
+
+  it("goes on after a file of one feed that cannot be read, and names the feed", async () => {
+    const bad = {
+      none: entry(join(dir, "none.json")),
+      sourceless: { ...tea, sources: "none.mjs" },
+      profileless: { ...tea, profiles: ["none.json"] },
+      misprofiled: { ...tea, profiles: [METHODOLOGY] },
+    };
+    const file = feeds({ ...bad, coffee: entry(METHODOLOGY) });
+    const { code, stdout, stderr } = await check("--feeds", file, "--json");
+    expect({ code, stderr }).toEqual({ code: 1, stderr: "" });
+    const report = JSON.parse(stdout);
+    expect(report.feeds.coffee).toMatchObject({ ok: true, errors: [] });
+    const errorsOf = (id: string) => report.feeds[id].errors;
+    expect(errorsOf("none")).toEqual([
+      expect.stringMatching(/^the methodology .*none\.json could not be read/),
+    ]);
+    expect(errorsOf("sourceless")).toEqual([
+      expect.stringMatching(/^the sources module .*none\.mjs could not be read/),
+    ]);
+    expect(errorsOf("profileless")).toEqual([
+      expect.stringMatching(/^profile file .*none\.json does not exist/),
+    ]);
+    expect(errorsOf("misprofiled")).toEqual([expect.stringContaining("methodology.json: ")]);
+    // What could be read is checked all the same.
+    expect(report.feeds.sourceless.methodology.name).toBe("tea-0.1");
+    const text = await check("--feeds", file);
+    expect(text.stdout).toMatch(
+      /^feed none, .*none\.json: not a methodology\nerror: the methodology/,
+    );
+    expect(text.stdout).not.toMatch(/--sources|--profile/);
+  });
+
   it("compares one feed with its version before", async () => {
     const file = feeds({
       coffee: entry(

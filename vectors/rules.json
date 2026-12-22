@@ -106,15 +106,15 @@
       "threshold_by_value": null,
       "previous": {
         "value": "300",
-        "value_as_of": "2027-03-30",
-        "released_at": "2027-03-31T00:31:00Z",
+        "value_as_of": "2026-12-31",
+        "released_at": "2027-01-01T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "hold",
         "value": "300",
-        "value_as_of": "2027-03-30",
-        "released_at": "2027-03-31T00:31:00Z",
+        "value_as_of": "2026-12-31",
+        "released_at": "2027-01-01T00:31:00Z",
         "next_release_not_before": "2027-04-01",
         "counted": null,
         "held_out": []

@@ -69,6 +69,16 @@ list one signing key id with different content, or configure a `pageSize` outsid
 `host_misconfigured` on every route. `feedUrls(base, feedId)` and `publisherUrls(base)` build the
 URLs, so the publisher's `methodologyUrl` and the discovery document agree.
 
+On a host of several feeds, one feed whose reader fails or takes longer than two seconds does not hold
+up `/.well-known/canton-asset-feed.json` and `/keys/<key_id>`, and is not left out of them: they repeat
+what its reader said last. The keys come from `activeKey()` and the configuration at every request, so a
+new key is listed at once, with the feed's start as its `valid_from` until the reader says when it first
+signed. The feed's context remembers what the reader said, so keep the same contexts from one request to
+the next, and give them an `onRepeated(error)` that logs the error's class: nothing else tells that an
+answer is old. A feed whose reader has not answered yet, and a host of one feed, have nothing to repeat:
+the request waits for the reader, and fails when it does. `/methodology/<name>` repeats nothing: it asks
+each feed's archive in turn, and waits for it.
+
 A consumer never builds these paths itself: it reads the discovery document and takes each feed's
 `feed_url`, `atom_url` and `archive_url_template` from it ([Consuming a CADF feed](consuming.md)).
 Adding a second feed is therefore invisible to existing consumers.
@@ -234,7 +244,8 @@ only after every earlier one, so lowering `feedStart` below a decided date makes
 the earlier dates (their flow periods would overlap). A past date changes only through a
 correction. Do not raise `feedStart` past a decided day that is not published, since the run no longer
 visits that day. While it is not anchored, every later day waits for it (`log_entry_held`); once it is,
-the later days go on and readers find it missing.
+the later days go on and readers find it missing. Corrections of earlier dates, and the requests queued after
+them, then wait until you set `feedStart` back to that day and a run publishes it.
 
 A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
 example as one indexed query on the step each snapshot reached. With it, a run reads only the days
@@ -281,8 +292,9 @@ The publisher's clock writes two times that readers rely on, so keep it synchron
   point or flow) must not be recorded before the `released_at` it repeats. So while the clock is
   behind that time, the day stops with `release_too_early` (`ReleaseTooEarlyError`) and nothing
   decided, and the next sweep tries again. A held item is compared with the ledger's time when the
-  client tells it. A point's own release has no such rule. See
-  [A release time far ahead](#a-release-time-far-ahead) when the wait would be long.
+  client tells it, and exactly: the 2 seconds above do not apply to a time already fixed. So is a
+  snapshot decided by an earlier run, before it is anchored. A point's own release has no such rule.
+  See [A release time far ahead](#a-release-time-far-ahead) when the wait would be long.
 - A flow's correction must be released after the item it replaces
   ([SPEC 8](../spec/SPEC.md#8-corrections)); readers refuse one that is not, and all that follows
   it, for good. So while the clock does not read later than the replaced item's `released_at`,
@@ -419,12 +431,13 @@ store nor `effectiveMethodologyAt` checks the target, so a caller must refuse th
 list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
 freezes in force at a snapshot's cutoff on top of the file (see
 [Unblocking a stuck day](#unblocking-a-stuck-day) for those made later), and `freezeStatus` lists
-what holds each series. `methodologyWithHash` (the job's required `methodologyFor`) finds the file plus the freezes
-of some past time by its hash: a correction that reserved its log entry with no request left in the
-queue finishes under the methodology it was decided with, even after the freezes changed, and so
-does a day decided but not finished (its anchor failed, say). When no past freezes reproduce that
-hash, the run alerts the correction or day as failed, naming the hash, and every later snapshot
-waits for it. A day computed but not decided is computed again under the freezes in force.
+what holds each series. `methodologyWithHash` (the job's required `methodologyFor`) finds by its hash
+the file plus the freezes a snapshot was decided under, which the snapshot saved with its values
+(`ComputeOutput.frozen`; for one of version 0.15 or earlier it tries the freezes of past times). A
+correction that reserved its log entry with no request left in the queue finishes under the
+methodology it was decided with, even after the freezes changed, and so does a day decided but not
+finished (its anchor failed, say). When nothing reproduces that hash, the run alerts the correction
+or day as failed, naming the hash, and every later snapshot waits for it. A day computed but not decided is computed again under the freezes in force.
 
 ### Unblocking a stuck day
 

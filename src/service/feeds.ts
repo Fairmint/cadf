@@ -7,12 +7,7 @@ import { resolve } from "node:path";
 import { errorText } from "../internal/util.js";
 import type { Methodology, MetricSourceRegistry } from "../publisher/index.js";
 import { type AlertLog, errorLogFields, type JobResult } from "../runtime/index.js";
-import {
-  discoveryResponse,
-  type FeedHost,
-  FeedHttpError,
-  methodologyResponse,
-} from "../server/index.js";
+import { discoveryResponse, type FeedHost } from "../server/index.js";
 import { DEFAULT_SOURCE_TIMEOUT_SECONDS } from "./config.js";
 import { type Feed, prepareFeed, readFeedMethodology, saveStart, serverContextOf } from "./feed.js";
 import { type FeedProblem, type FeedsConfig, feedsProblems, problemText } from "./feeds-config.js";
@@ -24,6 +19,7 @@ import {
   FeedJob,
   type RunningService,
   run,
+  statusReader,
 } from "./process.js";
 import {
   assertSources,
@@ -32,7 +28,7 @@ import {
   reopenedSources,
   SourcesUnavailableError,
 } from "./sources-module.js";
-import { writeFeedDirs } from "./state-dir.js";
+import { feedStateDirs, writeFeedDirs } from "./state-dir.js";
 import type { FeedsStatus } from "./status.js";
 import { endsWithin } from "./sweeper.js";
 
@@ -43,6 +39,9 @@ export interface RunningFeeds extends Omit<RunningService, "sweep"> {
 
 /** How long a start waits for a sources factory, at most; then the feed is served, and its first run waits on. */
 const SOURCES_START_WAIT_MS = 10_000;
+
+/** How long the next call of a sources factory waits for the `close` after one that failed, at most. */
+const FAILED_SOURCES_CLOSE_MS = 5_000;
 
 /** `log`, with the feed named in every line. */
 function logOfFeed(log: AlertLog, feedId: string): AlertLog {
@@ -99,6 +98,66 @@ class FeedSources {
   }
 }
 
+/** What an operator freeze adds to a methodology's name (`effectiveMethodology`). */
+const FREEZE_SUFFIX = /\.freeze-[0-9a-f]{12}$/;
+
+/**
+ * The methodology names that items of the feed cite, those of a day or a
+ * correction that is decided and not published included. Reads every snapshot.
+ */
+async function citedNames({ methodology, state }: Feed): Promise<Set<string>> {
+  const { feed_id } = methodology;
+  const { store } = state.storage;
+  const dates = new Set((await store.loadLog(feed_id)).map((r) => r.key.date));
+  // Decided while the ledger was down, so perhaps not in the log yet.
+  const latest = await store.latestDecidedDate(feed_id);
+  if (latest !== null) dates.add(latest);
+  const names = new Set<string>();
+  for (const date of dates)
+    for (let revision = 1; ; revision++) {
+      const snapshot = await store.loadSnapshot({ feed_id, date, revision });
+      if (!snapshot) break;
+      const url = snapshot.decide?.items[0]?.evidence.methodology;
+      if (url !== undefined) names.add(url.slice(url.lastIndexOf("/") + 1));
+    }
+  return names;
+}
+
+/**
+ * The names that `/methodology/<name>` would have to answer with the
+ * methodologies of two feeds: now, once a day that is not finished is
+ * published, or after an operator freeze. Items cite them for good, so this is
+ * told before any day is decided. A name that a feed only had, and that none of
+ * its items cite, is free.
+ */
+async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
+  const cited = await Promise.all(feeds.map(citedNames));
+  const problems: FeedProblem[] = [];
+  for (const [i, feed] of feeds.entries())
+    for (const [j, other] of feeds.entries()) {
+      if (i === j) continue;
+      const { feed_id: feedId, name } = feed.methodology;
+      const { feed_id: otherId, name: otherName } = other.methodology;
+      const [own, others] = [cited[i] as Set<string>, cited[j] as Set<string>];
+      const add = (text: string) => problems.push({ feedId, text });
+      if (others.has(name) && !own.has(name))
+        add(
+          `its methodology has the name ${name}, which feed ${otherId} had before; /methodology/<name> serves one, so give it another`,
+        );
+      for (const taken of new Set([otherName, ...others]))
+        if (FREEZE_SUFFIX.test(taken) && taken.replace(FREEZE_SUFFIX, "") === name)
+          add(
+            `an operator freeze can give its methodology the name ${taken}, which feed ${otherId} has; give one of them another`,
+          );
+      for (const both of i < j ? own : [])
+        if (others.has(both))
+          add(
+            `items of it and of feed ${otherId} both cite the methodology name ${both}; /methodology/<name> serves one, so they cannot share a base URL`,
+          );
+    }
+  return problems;
+}
+
 /** Throws when the routes would answer 503 for these feeds together, for what only their state shows. */
 async function assertServedTogether(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
   const signers = new Map<string, string>();
@@ -111,11 +170,8 @@ async function assertServedTogether(host: FeedHost, feeds: readonly Feed[]): Pro
       );
     signers.set(active.keyId, methodology.feed_id);
   }
+  throwFeedProblems(await nameProblems(feeds));
   await discoveryResponse(host);
-  for (const { name } of feeds.flatMap((f) => [f.methodology, ...f.state.earlier]))
-    await methodologyResponse(host, name).catch((error: unknown) => {
-      if (!(error instanceof FeedHttpError && error.status === 404)) throw error;
-    });
 }
 
 /**
@@ -152,11 +208,23 @@ export async function startFeeds(
     feedsProblems(new Map(entries.map((e, i) => [e.feedId, methodologies[i] as Methodology]))),
   );
 
+  // Before anything is written, and also for a host that made `config` itself.
+  const kept = entries.filter((e) => !e.config.demo);
+  feedStateDirs(config.stateDir, new Map(kept.map((e) => [e.feedId, resolve(e.config.stateDir)])));
+
   // Two feeds may name one module: it is one, and its `close` ends what both use.
   const modules = new Map<string, { module: Promise<ReopenedSources>; log: AlertLog }>();
   const moduleOf = (file: string, moduleLog: AlertLog): Promise<ReopenedSources> => {
     const path = resolve(file);
-    const module = modules.get(path)?.module ?? reopenedSources(file, options.env);
+    const closeFailed = (close: () => Promise<void>) =>
+      closeSources(
+        { close },
+        first.config,
+        moduleLog,
+        FAILED_SOURCES_CLOSE_MS,
+        "cadf went on before the sources module had closed",
+      );
+    const module = modules.get(path)?.module ?? reopenedSources(file, options.env, closeFailed);
     if (!modules.has(path)) modules.set(path, { module, log: moduleLog });
     return module;
   };
@@ -192,7 +260,15 @@ export async function startFeeds(
       );
       return { feedId: e.feedId, feed, sources };
     });
-    const host: FeedHost = { feeds: prepared.map(({ feed }) => serverContextOf(feed)) };
+    const host: FeedHost = {
+      feeds: prepared.map(({ feed }) => ({
+        ...serverContextOf(feed),
+        onRepeated: (error) =>
+          feed.options.log.warn("cadf discovery repeats what the storage said last", {
+            ...errorLogFields(error),
+          }),
+      })),
+    };
     await assertServedTogether(
       host,
       prepared.map(({ feed }) => feed),
@@ -201,9 +277,15 @@ export async function startFeeds(
     const jobs = new Map(
       prepared.map(({ feedId, feed, sources }) => [
         feedId,
-        new FeedJob(feed, stop.signal, () => sources.ready()),
+        new FeedJob(feed, stop.signal, () => sources.ready(), statusReader(feed)),
       ]),
     );
+    const status = async (): Promise<FeedsStatus> => ({
+      feeds: await Promise.all([...jobs.values()].map((job) => job.tracker.status())),
+    });
+    // Asked once now, so that later there is something to repeat for a feed whose storage fails.
+    // Not waited for: a storage that cannot tell this must not hold up or stop the start.
+    status().catch(() => {});
     const running = await run({
       config: first.config,
       options,
@@ -212,7 +294,6 @@ export async function startFeeds(
       stop,
       saveStart: async () => {
         for (const { feed } of prepared) await saveStart(feed);
-        const kept = entries.filter((e) => !e.config.demo);
         if (kept.length > 0)
           await writeFeedDirs(
             nodeFiles,
@@ -220,9 +301,7 @@ export async function startFeeds(
             new Map(kept.map((e) => [e.feedId, e.config.stateDir])),
           );
       },
-      status: async (): Promise<FeedsStatus> => ({
-        feeds: await Promise.all([...jobs.values()].map((job) => job.tracker.status())),
-      }),
+      status,
       closeSources: closeAll,
     });
     return {

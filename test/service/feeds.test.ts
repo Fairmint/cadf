@@ -504,7 +504,7 @@ describe("sources that are not there at the start", () => {
     const f = feeds();
     f.set("hangs.mjs", "export const sources = () => new Promise(() => {});");
     Object.assign(f.feeds.tea ?? {}, { sources: "hangs.mjs", source_timeout_seconds: 0.02 });
-    const service = await f.start();
+    const service = await f.start({ shutdownWaitMs: 20 });
     expect((await service.sweep("coffee"))?.snapshots).toHaveLength(3);
     expect(await service.sweep("tea")).toBeNull();
   });
@@ -602,7 +602,9 @@ export const sources = {}; export const close = () => ${close};`,
     f.set("tea.json", JSON.stringify({ ...read("tea"), name: "coffee-0.1" }));
     Object.assign(f.feeds.coffee ?? {}, { methodology: "coffee.json" });
     Object.assign(f.feeds.tea ?? {}, { methodology: "tea.json" });
-    await expect(f.start()).rejects.toThrow(/serve a methodology named coffee-0\.1/);
+    await expect(f.start()).rejects.toThrow(
+      "feed tea: its methodology has the name coffee-0.1, which feed coffee had before",
+    );
   });
 
   it("is so for a host's signers that share a key id", async () => {

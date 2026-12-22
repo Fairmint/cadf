@@ -229,10 +229,10 @@ export function feedsConfigFromEnv(
     ),
     ...problems.map(problemText),
   ]);
-  const shared = [...feeds.values()][0] as ServiceConfig;
-  const { stateDir } = shared;
-  // A demo keeps nothing, so nothing is looked for.
-  const dirs = shared.demo ? stateDirs : feedStateDirs(stateDir, stateDirs);
+  const { stateDir } = [...feeds.values()][0] as ServiceConfig;
+  // A demo keeps nothing, so nothing is looked for. A host can give only some of the feeds a ledger.
+  const kept = new Map([...stateDirs].filter(([feedId]) => feeds.get(feedId)?.demo === false));
+  const dirs = feedStateDirs(stateDir, kept);
   return {
     stateDir,
     feeds: new Map(

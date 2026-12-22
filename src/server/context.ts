@@ -21,6 +21,12 @@ export interface FeedServerContext {
   /** First snapshot date (`YYYY-MM-DD`), the `valid_from` of an active key that has signed nothing yet. */
   feedStart: string | null;
   now(): Date;
+  /**
+   * Told why the reader's last answer was repeated: on a host of several feeds
+   * its reader failed or was too slow for a publisher-wide route. Log the
+   * error's class only; its message can quote restricted data.
+   */
+  onRepeated?(error: unknown): void;
 }
 
 /**

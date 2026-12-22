@@ -109,7 +109,7 @@ export interface SyncOptions extends FetchOptions {
   /**
    * The publisher's discovery document. Read it again (`discover`) before
    * every sync: an item signed with a key added since it was read fails.
-   * One that lists another key under a key id in `store.keys()` is refused.
+   * One that lists another key under a key id in `store.keys()` for one of its feeds is refused.
    */
   discovery: Discovery;
   /** The feed of `discovery` to sync (`selectFeed`). */
@@ -366,8 +366,25 @@ function archiveReasons(archives: readonly ArchiveVerification[]): string[] {
 interface ListedKeys {
   /** Whether items were accepted under this key id before; true for all when the store holds none. */
   readonly isAccepted: (keyId: string) => boolean;
-  /** The listed keys, without those that fail the first item held under their id. */
+  /** The listed keys, without those that fail an item held under their id. */
   readonly toRecord: ReadonlyMap<string, SigningKey>;
+  /** The feeds of the discovery document: a store may hold those of other publishers too. */
+  readonly feedIds: ReadonlySet<string>;
+}
+
+/**
+ * Held items that failed a listed key. The next sync of the same store tries these
+ * first, so that it finds the failure again without verifying every item held.
+ */
+const failedItems = new WeakSet<CadfItem>();
+
+/** Whether every item verifies under `key`. */
+function allVerifyUnder(items: readonly CadfItem[], key: SigningKey): boolean {
+  const failed = [...items.filter((i) => failedItems.has(i)), ...items].find(
+    (item) => !verifiesUnder(item, key),
+  );
+  if (failed) failedItems.add(failed);
+  return failed === undefined;
 }
 
 /**
@@ -375,11 +392,17 @@ interface ListedKeys {
  * were accepted under: a host could sign a broken copy of a correction with it,
  * and the reader would settle the correction as the publisher's own mistake.
  * A state saved before keys were recorded has only the items: a key that fails
- * the first one held is not taken for the one they were accepted under. Later
- * ones prove less: this host may have signed them on the sync before.
+ * one of them is not taken for the one they were accepted under. Their order says
+ * nothing: a host may have signed the first one held on the sync before. Only the
+ * feeds of this document count: another publisher may use the same key id.
  */
-function checkListedKeys(store: ItemStore, { keys, url }: Discovery): ListedKeys {
-  const recorded = store.keys();
+function checkListedKeys(
+  store: ItemStore,
+  { document, keys, url }: Discovery,
+  feed: DiscoveryFeed,
+): ListedKeys {
+  const feedIds = new Set([feed.feed_id, ...document.feeds.map((f) => f.feed_id)]);
+  const recorded = store.keys().filter((k) => feedIds.has(k.feed_id));
   const errors = changedKeyErrors(keys, recorded);
   if (errors.length > 0)
     throw new ConsumerError(
@@ -387,19 +410,22 @@ function checkListedKeys(store: ItemStore, { keys, url }: Discovery): ListedKeys
       url,
     );
   const accepted = new Set(recorded.map((k) => k.key_id));
-  const firsts = new Map<string, CadfItem>();
+  const unrecorded = new Map<string, CadfItem[]>();
   for (const { item } of store.verified()) {
     const id = item.signature?.key_id;
-    if (id !== undefined && !accepted.has(id) && !firsts.has(id)) firsts.set(id, item);
+    if (id === undefined || accepted.has(id) || !feedIds.has(item.feed_id)) continue;
+    const items = unrecorded.get(id);
+    if (items) items.push(item);
+    else unrecorded.set(id, [item]);
   }
-  const isFirst = accepted.size === 0 && firsts.size === 0;
+  const isFirst = accepted.size === 0 && unrecorded.size === 0;
   const toRecord = new Map(keys);
-  for (const [id, item] of firsts) {
+  for (const [id, items] of unrecorded) {
     const key = keys.get(id);
-    if (!key || verifiesUnder(item, key)) accepted.add(id);
+    if (!key || allVerifyUnder(items, key)) accepted.add(id);
     else toRecord.delete(id);
   }
-  return { isAccepted: (id) => isFirst || accepted.has(id), toRecord };
+  return { isAccepted: (id) => isFirst || accepted.has(id), toRecord, feedIds };
 }
 
 /**
@@ -621,7 +647,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     fetch: options.onEvent ? observed(fetchOf(options), emit) : fetchOf(options),
   };
   const { store, feed } = options;
-  const { isAccepted, toRecord } = checkListedKeys(store, options.discovery);
+  const { isAccepted, toRecord, feedIds } = checkListedKeys(store, options.discovery, feed);
   const poll = await pollFeed(feed, options.state, {
     ...fetchOptions,
     discovery: options.discovery,
@@ -740,7 +766,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const fromArchive = (archived?.items ?? []).map(({ raw, verification }) =>
     keep(raw, verification, [], true),
   );
-  store.recordKeys(toRecord);
+  store.recordKeys(toRecord, feedIds);
   // After the items: the store limits only those no correction it holds confirms.
   store.addSupersessions(poll.supersessions);
   if (undo) {

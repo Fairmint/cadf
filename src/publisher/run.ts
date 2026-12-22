@@ -39,7 +39,6 @@ import { isoSeconds } from "../internal/time.js";
 import {
   addDays,
   dayCutoff,
-  daysBetween,
   flowPeriod,
   isReleaseDay,
   nextReleaseDate,
@@ -74,6 +73,7 @@ import {
   assertRunning,
   assertSeriesKept,
   assertStoreNotBehind,
+  datesToFinish,
   publicationTime,
   releasedAfterRecord,
 } from "./guards.js";
@@ -335,8 +335,13 @@ async function stepCompute(
         : {}),
     });
   }
+  const frozen = {
+    series: m.metrics.filter((metric) => metric.rule.freeze).map(seriesKey),
+    tags: [...m.freeze_tags],
+  };
   return {
     methodology_sha256: methodologyHash(m),
+    ...(frozen.series.length + frozen.tags.length > 0 ? { frozen } : {}),
     cutoff: `${addDays(key.date, 1)}T00:00:00Z`,
     values,
   };
@@ -846,11 +851,8 @@ export async function runThrough(
     });
   if (throughDate < start) return [];
   const { store } = ctx.adapters;
-  const dates = store.incompleteDates
-    ? await store.incompleteDates(ctx.methodology.feed_id, start, throughDate)
-    : Array.from({ length: daysBetween(start, throughDate) + 1 }, (_, i) => addDays(start, i));
   const results: SnapshotResult[] = [];
-  for (const date of dates) {
+  for (const date of await datesToFinish(store, ctx.methodology.feed_id, start, throughDate)) {
     const key = { feed_id: ctx.methodology.feed_id, date, revision: 1 };
     if (isSnapshotComplete(await store.loadSnapshot(key))) continue;
     results.push(await runKey(ctx, key, null));

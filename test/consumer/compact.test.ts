@@ -137,7 +137,8 @@ async function publisherOf(random: Random) {
     if (now_ && now_.period_end === item.period_end) last.set(item.metric, item);
     return item;
   };
-  return { all, publishDay, correct };
+  const { keys } = await discover(test.baseUrl, { fetch: test.fetch });
+  return { all, publishDay, correct, keys, feedIds: new Set([test.feedId]) };
 }
 
 describe("a compacted store decides as a full one", () => {
@@ -178,6 +179,7 @@ describe("a compacted store decides as a full one", () => {
           if (!waiting.includes(again)) add(again, "verified");
           if (random.chance(0.2)) add({ ...again, value: "0.5" }, "rejected");
           if (conflicting && random.chance(0.1)) add({ ...again, value: "0.25" }, "verified");
+          for (const s of [full, small]) s.recordKeys(publisher.keys, publisher.feedIds);
           if (random.chance(0.2)) {
             dropped += small.compact({ keepDays: 1 + random.below(10) });
             small = reload(small);
@@ -355,7 +357,7 @@ describe("compact", () => {
     expect(await read(true)).toEqual(await read(false));
   });
 
-  it("keeps the first item of each signing key that is not recorded yet", async () => {
+  it("keeps every item of a signing key that is not recorded yet, for its own feed", async () => {
     const test = await createTestFeed({ days: 8 });
     const listed = (await discover(test.baseUrl, { fetch: test.fetch })).keys;
     const [key] = listed.values();
@@ -366,14 +368,18 @@ describe("compact", () => {
       const signature = i.signature && { ...i.signature, key_id: isNew(i) ? "new" : key.key_id };
       expect(store.add({ ...i, signature }, { status: "verified" }).outcome).toBe("added");
     }
-    const first = test.items().find(isNew)?.item_id;
+    const recent = idsOf(test.items().filter(isNew));
     const held = () => store.verified().map((c) => c.itemId);
+    const record = (keyId: string, feedId: string) =>
+      store.recordKeys(new Map([[keyId, { ...key, key_id: keyId }]]), new Set([feedId]));
+    record(key.key_id, test.feedId);
+    record("new", "another-feed");
+    expect(store.compact({ keepDays: 1 })).toBeGreaterThan(0);
+    expect(held()).toEqual(expect.arrayContaining(recent));
+    // Recorded, they are old items like others.
+    record("new", test.feedId);
     store.compact({ keepDays: 1 });
-    expect(held()).toContain(first);
-    // Recorded, it is an old item like another.
-    store.recordKeys(new Map([...listed, ["new", { ...key, key_id: "new" }]]));
-    store.compact({ keepDays: 1 });
-    expect(held()).not.toContain(first);
+    expect(held()).not.toContain(recent[0]);
   });
 
   it("still gets back what was left out before the reader compared its first log", async () => {
@@ -440,6 +446,7 @@ describe("compact", () => {
     // The second revision was never received.
     const third = { ...first, item_id: `${item_id}:r3`, replaces: `${item_id}:r2`, value: "3" };
     store.add(third, { status: "verified" });
+    store.recordKeys(feed.discovery?.keys ?? new Map(), new Set([first.feed_id]));
     store.compact({ keepDays: 1 });
     expect(store.compactedIds()).toContain(third.item_id);
     expect(store.pending()).toHaveLength(1);
