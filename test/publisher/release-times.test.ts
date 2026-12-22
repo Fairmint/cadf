@@ -222,6 +222,23 @@ describe("a release while the clock is a little ahead of the ledger's", () => {
   });
 });
 
+describe("a flow's correction in the second of its release, by a clock that is a little ahead", () => {
+  it("is refused before it opens a revision", async () => {
+    const env = await setup(smallMethodology(), true);
+    env.at("2026-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.at("2026-12-02T00:31:00Z", "2026-12-02T00:31:01Z");
+    const error = await failure(runCorrection(env.ctx, "2026-12-01", [FLOW]));
+    expect(error).toBeInstanceOf(CorrectionTooEarlyError);
+    expect(
+      await env.store.loadSnapshot({ feed_id: "small", date: "2026-12-01", revision: 2 }),
+    ).toBe(null);
+    env.at("2026-12-02T00:31:01Z");
+    await runCorrection(env.ctx, "2026-12-01", [FLOW]);
+    expect(problemsOf(env)).toEqual([]);
+  });
+});
+
 describe("a correction of a flow whose release time is far ahead", () => {
   it("is refused, not kept waiting, so the date's other series can be corrected", async () => {
     const env = await setup();

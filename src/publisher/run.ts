@@ -87,6 +87,7 @@ import {
   assertReleasedLater,
   itemSeries,
   type NextItem,
+  releaseTime,
 } from "./release-times.js";
 import { askSource, type Expected, sourceTimeout } from "./source-call.js";
 import type {
@@ -941,11 +942,11 @@ export async function runCorrection(
     }
   };
   // Before anything is opened or saved. The decide step checks the time it releases at again.
-  const assertLater = (earlier: ReadonlyMap<string, EarlierItem>): Promise<void> =>
+  const assertLater = async (earlier: ReadonlyMap<string, EarlierItem>): Promise<void> =>
     assertReleasedLater(
       store,
       series.flatMap((s) => earlier.get(s)?.item ?? []),
-      isoSeconds(ctx.adapters.clock.now()),
+      isoSeconds((await releaseTime(ctx)).at),
     );
   const target = options.revision;
   if (target !== undefined && target < 2)

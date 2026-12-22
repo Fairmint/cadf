@@ -33,7 +33,7 @@ import {
 } from "./errors.js";
 import { holdsEntry, newestDeclaration } from "./log.js";
 import { archiveMethodologyKey, checkMethodologyProfiles, holdoutErrors } from "./methodology.js";
-import { CLOCK_TOLERANCE_MS, hasLogEntry, latestRelease, ledgerTime } from "./release-times.js";
+import { CLOCK_TOLERANCE_MS, hasLogEntry, latestRelease, releaseTime } from "./release-times.js";
 import type { PublisherContext } from "./run.js";
 import type {
   ActiveDeclaration,
@@ -448,18 +448,14 @@ export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string
 /* ------------------------------------------------------------------ */
 
 /**
- * Refuses to compute or decide while the local clock is ahead of the ledger's. The local
- * time is read before the ledger is asked, so a slow answer never makes the
- * local clock look ahead. A ledger that cannot tell the time, or a failed
- * call, skips the check: it is an aid, and `releasedAfterRecord` still reports
- * the damage. Returns the time to release at: the earlier of the two, so that
- * a difference within the tolerance puts no release after its record time.
+ * Refuses to compute or decide while the local clock is ahead of the ledger's.
+ * A ledger that cannot tell the time, or a failed call, skips the check: it is
+ * an aid, and `releasedAfterRecord` still reports the damage. Returns the time
+ * to release at.
  */
 export async function assertClockNotAhead(ctx: PublisherContext): Promise<Date> {
-  const local = ctx.adapters.clock.now().getTime();
-  const ledger = (await ledgerTime(ctx)) ?? local;
-  const ahead = local - ledger;
-  if (ahead <= CLOCK_TOLERANCE_MS) return new Date(Math.min(local, ledger));
+  const { at, ahead } = await releaseTime(ctx);
+  if (ahead <= CLOCK_TOLERANCE_MS) return at;
   throw new ClockSkewError(
     `the local clock is ${(ahead / 1000).toFixed(1)} s ahead of the ledger's; an item released now would state a release after its declaration's record time. Correct the clock (NTP); nothing was decided`,
   );
