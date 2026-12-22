@@ -191,24 +191,29 @@ async function releasedBeforeLast(
   return null;
 }
 
-/** Why a flow cannot be released on `key` at `releasedAt`, or null. */
+/** Why the flows of `next` cannot be released on `key` at `releasedAt`. */
 async function releasedTooEarly(
   store: Store,
   key: SnapshotKey,
-  { series, previous }: NextItem,
+  next: readonly NextItem[],
   releasedAt: string,
-): Promise<string | null> {
-  const { date, released_at } = previous;
-  const tooEarly = (last: string) =>
+): Promise<string[]> {
+  const tooEarly = (series: string, last: string) =>
     `${series} was last released at ${last}, and a flow is not released before its last release`;
-  if (
-    compareUtcTimestamps(releasedAt, released_at) < 0 &&
-    !(await wrongAndFarOff(store, key.feed_id, series, previous, releasedAt))
-  )
-    return tooEarly(released_at);
-  const flow = { series, released_at: releasedAt, previousDate: date };
-  const before = await releasedBeforeLast(store, key, [flow]);
-  return before && tooEarly(before.last);
+  const problems: string[] = [];
+  const flows: FlowRelease[] = [];
+  for (const { series, previous } of next) {
+    const { date, released_at } = previous;
+    if (
+      compareUtcTimestamps(releasedAt, released_at) < 0 &&
+      !(await wrongAndFarOff(store, key.feed_id, series, previous, releasedAt))
+    )
+      problems.push(tooEarly(series, released_at));
+    else flows.push({ series, released_at: releasedAt, previousDate: date });
+  }
+  // All at once: this reads the log, and the days back to the last that has each of them.
+  const before = await releasedBeforeLast(store, key, flows);
+  return before ? [...problems, tooEarly(before.flow.series, before.last)] : problems;
 }
 
 /**
@@ -229,17 +234,14 @@ export async function assertNotBeforeLastRelease(
   next: readonly NextItem[],
   releasedAt: string,
 ): Promise<void> {
-  const problems: string[] = [];
+  const held = next.filter((item) => item.hold);
   // Asked once, however many items are held.
-  const there = next.some((item) => item.hold) ? await ledgerTime(ctx) : null;
-  for (const item of next) {
-    const isFlow = item.previous.period_end !== undefined;
-    if (!item.hold && !isFlow) continue;
-    const problem = item.hold
-      ? heldTooEarly(ctx, there, item)
-      : await releasedTooEarly(ctx.adapters.store, key, item, releasedAt);
-    if (problem !== null) problems.push(problem);
-  }
+  const there = held.length > 0 ? await ledgerTime(ctx) : null;
+  const flows = next.filter((item) => !item.hold && item.previous.period_end !== undefined);
+  const problems = [
+    ...held.flatMap((item) => heldTooEarly(ctx, there, item) ?? []),
+    ...(await releasedTooEarly(ctx.adapters.store, key, flows, releasedAt)),
+  ];
   if (problems.length === 0) return;
   throw new ReleaseTooEarlyError(
     `the clock reads ${releasedAt}: ${problems.join("; ")}. Check the clock (NTP). Nothing was decided; a run after that time goes on`,
