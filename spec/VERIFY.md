@@ -38,9 +38,10 @@ cadf validate <base URL> --ledger --disclosure    # the same as any party, throu
 
 `--state` names a JSON file of the heads (feed, size, root) the validator
 has recorded. Each run checks every feed's log against the heads recorded
-for it, then adds the head of every feed that passed
-[Check the log](#check-the-log), step 4; a feed that did not keeps only its
-earlier heads. An archive that cannot be read holds a head back when it was
+for it. The head of a feed that passed
+[Check the log](#check-the-log), step 4, then takes the place of its earlier
+ones, which its log extends; a feed that did not pass keeps its earlier
+heads. An archive that cannot be read holds a head back when it was
 asked for with `--date` or the log has an entry of its date. Run it on a
 schedule, daily for a daily feed, with the same file: a head the file never
 recorded protects nothing.
@@ -349,8 +350,9 @@ Input: a feed listed in discovery, or any feed with heads recorded before
 1. Validate each page against [`schema/log.schema.json`](schema/log.schema.json).
    `feed_id` is the feed's. Follow `next_start` (`?start=`) until it is
    absent: each page continues at the index the one before ended, every
-   page names the same head (another head: start again), and the pages
-   joined are the document's `entries`.
+   page names the same head (another head: start again; the reference tools
+   do so up to three times), and the pages joined are the document's
+   `entries`.
 2. **Rebuild the log.** `entries` has `head.history.size` entries, and entry
    i has `log_index` i. Compute each leaf
    `SHA-256(0x00 || canonical({as_of, feed_id, merkle_root, revision}))`
@@ -364,7 +366,9 @@ Input: a feed listed in discovery, or any feed with heads recorded before
 3. **Match the archive.** Every snapshot served for any date checked has the
    entry at its `log_index` (see [Check a snapshot](#check-a-snapshot),
    step 6). A log entry that no archive date serves, or a served snapshot
-   that has no entry, is a failure.
+   that has no entry, is a failure. After a walk of the feed's pages from
+   the start, so is a log entry whose items the pages did not serve, except
+   of a snapshot published so recently that the pages do not show it yet.
 4. **Check against recorded heads.** For every head recorded for the feed,
    size m and root r: m is at most the current size, and the root of the
    current log's first m entries is r. Rebuilding the prefix is the same
@@ -373,7 +377,8 @@ Input: a feed listed in discovery, or any feed with heads recorded before
    as a failure, naming the recorded head. A head of a smaller size than one
    recorded is also a failure: a log never shrinks. So is a feed with a
    recorded head that discovery no longer lists: a feed is never removed
-   silently. A reader that holds (m, r) but not the entries checks the same
+   silently. Only the newest recorded head needs keeping: the log it was
+   recorded from extends the earlier ones. A reader that holds (m, r) but not the entries checks the same
    with `<log_url>/consistency?from=m`: its `to` and `head_root` are the
    head's, and its `proof` verifies from r to `head_root` (section 5.7).
 
@@ -410,6 +415,9 @@ Input: a feed listed in discovery, or any feed with heads recorded before
    unknown key, a methodology that cannot be read) does not hold the head
    back, and neither does an archive that cannot be read for a date with no
    log entry (an item with a made-up `as_of`), or a failure in another feed.
+   A long read may be divided by date, oldest first: once every check
+   passed for the dates up to one, their items are accepted, and the head of
+   the log's first entries through that date is recorded.
    When the head is not recorded, no item of the feed checked in this read
    is accepted as verified through it: each stays pending, as when the log
    fails, until a later read records a head.
@@ -471,7 +479,9 @@ them:
    `head.update_id` and `head.record_time`. A head archived since the log
    was read usually means the publisher advanced: read the log again; when
    the new log extends the one read first (step 4 of
-   [Check the log](#check-the-log)), check its head instead.
+   [Check the log](#check-the-log)), check its head instead. When the log
+   still names the archived head, the host is behind Canton: report it as
+   stale.
    While the participant still holds the archived declaration
    `head.history.previous`, read it too: its `history` must be a prefix of
    the head's log as in step 5 below. `CadfDeclaration_Advance` does not
