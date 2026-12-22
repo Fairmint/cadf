@@ -6,7 +6,7 @@
 import type { DiscoveryFeed } from "../core/types.js";
 import type { RecordedHead } from "../validate/log.js";
 import { missesNewEntry, servedWithNewerHead } from "../validate/log.js";
-import { type LogContext, type LogVerification, verifyLog } from "./log.js";
+import { type LogContext, type LogVerification, verifyLogAfter } from "./log.js";
 import {
   type ArchiveRead,
   type ArchiveVerification,
@@ -62,13 +62,16 @@ export class ArchiveReader {
     private readonly options: ArchiveReaderOptions,
     /** The feed's log as last read. */
     public log: LogVerification,
+    /** The logs this sync read, which every later one must extend (`verifyLogAfter`). */
+    private readonly seen: RecordedHead[],
   ) {}
 
   /** Reads the log, which every archive is then checked against. */
   static async open(options: ArchiveReaderOptions): Promise<ArchiveReader> {
-    const log = await verifyLog(options.feed, options);
+    const seen: RecordedHead[] = [];
+    const log = await verifyLogAfter(options.feed, options, seen);
     options.onLog(log);
-    return new ArchiveReader(options, log);
+    return new ArchiveReader(options, log, seen);
   }
 
   /**
@@ -129,16 +132,10 @@ export class ArchiveReader {
     return archive;
   }
 
-  /** Reads the log again; it must extend the one read before, as well as every recorded head. */
+  /** Reads the log again; it must extend every one read before, as well as every recorded head. */
   private async refresh(): Promise<void> {
     this.refreshes++;
-    const seen: RecordedHead[] = this.log.log
-      ? [this.log.log.recorded(new Date().toISOString())]
-      : [];
-    this.log = await verifyLog(this.options.feed, {
-      ...this.options,
-      heads: [...(this.options.heads ?? []), ...seen],
-    });
+    this.log = await verifyLogAfter(this.options.feed, this.options, this.seen);
     this.options.onLog(this.log);
   }
 }

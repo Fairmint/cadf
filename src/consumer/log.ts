@@ -136,7 +136,29 @@ export async function verifyLog(
   feed: DiscoveryFeed,
   context: LogContext,
 ): Promise<LogVerification> {
+  return verifyLogAfter(feed, context, []);
+}
+
+/**
+ * `verifyLog` for a caller that reads the log several times. The log must also
+ * extend every one in `seen`, the logs read before, and each one it reads is
+ * added there. One that failed stays too: were it forgotten, a log that
+ * extends only the fork would pass on the next read. A log that extends all
+ * the others takes their place, so the list holds one head per history shown.
+ */
+export async function verifyLogAfter(
+  feed: DiscoveryFeed,
+  context: LogContext,
+  seen: RecordedHead[],
+): Promise<LogVerification> {
   const heads = [...(context.heads ?? [])];
+  const historyErrors = (log: FeedLog): string[] => {
+    const head = log.recorded(new Date().toISOString());
+    const forked = recordedHeadErrors(log, seen);
+    seen.splice(0, forked.length === 0 ? seen.length : 0, head);
+    const rebuilt = recordedHeadErrors(log, heads);
+    return rebuilt.length > 0 ? rebuilt : forked;
+  };
   const verification = (
     log: FeedLog | null,
     problems: readonly string[],
@@ -155,14 +177,14 @@ export async function verifyLog(
   });
   const { log, problems } = await readLog(feed, context);
   if (!log) return verification(null, problems);
-  const rebuilt = recordedHeadErrors(log, heads);
+  const rebuilt = historyErrors(log);
   if (rebuilt.length > 0) return verification(log, rebuilt);
   if (!context.ledger) return verification(log, []);
   const first = await checkOnLedger(log, context.ledger, context);
   if (first.moved && !context.signal?.aborted) {
     const { log: again } = await readLog(feed, context);
     if (again && again.head.contract_id !== log.head.contract_id) {
-      const extended = recordedHeadErrors(again, [...heads, log.recorded("just now")]);
+      const extended = historyErrors(again);
       if (extended.length > 0) return verification(again, extended);
       const second = await checkOnLedger(again, context.ledger, context);
       return verification(again, second.problems, second.head);

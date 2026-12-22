@@ -79,7 +79,8 @@ Fixed:
   copies, so a long first read that was held back does not lose items. Only rejected and unsigned
   copies are limited in all.
 - `syncFeed`, `followFeed`, `verifyLog` and `validateFeed`: a snapshot published while they run is
-  no failure. The log, and archives read before it, are read again, a few times.
+  no failure. The log, and archives read before it, are read again, a few times. Each log read must
+  extend all those read before it, so a host cannot swap in another history half way.
 - A bad `onEvent` handler during a request is not reported as a network failure, and is not retried.
 - `validateFeed`: a feed that has published nothing passes when its log answers 404; with an item
   served or a recorded head it still fails.
