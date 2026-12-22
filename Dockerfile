@@ -6,7 +6,7 @@
 #
 # The build runs on the builder's own platform: what it makes is JavaScript, the same for every one. The
 # last stage only copies, so an image for another platform needs no emulation.
-FROM --platform=$BUILDPLATFORM node:24-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-slim AS build
 WORKDIR /app
 RUN npm install --global bun@1.4.4
 COPY package.json bun.lock bunfig.toml ./
@@ -21,7 +21,7 @@ RUN mkdir -p node_modules/@fairmint /links /state \
   && ln -s /app node_modules/@fairmint/cadf \
   && chmod +x dist/cli.js && ln -s /app/dist/cli.js /links/cadf
 
-FROM node:24-slim
+FROM node:26-slim
 LABEL org.opencontainers.image.source="https://github.com/Fairmint/cadf" \
   org.opencontainers.image.description="The reference publisher service of the Canton Asset Data Feed (CADF)" \
   org.opencontainers.image.licenses="Apache-2.0"
