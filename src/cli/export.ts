@@ -310,9 +310,12 @@ class Notes {
     );
     for (const i of refused)
       this.rejected.push(`${i.added.itemId ?? "an item with no id"}: ${i.problems.join("; ")}`);
-    // A copy held until now can be refused too: its key was never published.
+    // A copy held until now can be refused too: its key was never published. So can one of an archive.
     const others = result.rejected - this.rejectedBefore - refused.length;
-    if (others > 0) this.rejected.push(`${others} item(s) held back by earlier runs`);
+    if (others > 0)
+      this.rejected.push(
+        `${others} item(s) held back by earlier runs, or left out of the feed's pages`,
+      );
     this.rejectedBefore = result.rejected;
     // An item a correction replaced has a successor in effect; these have none.
     const stated = new Set(this.feed.items().map((i) => statementOf(i.item_id)));

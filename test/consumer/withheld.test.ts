@@ -11,6 +11,7 @@ import {
   followFeed,
   type SyncResult,
 } from "../../src/consumer/index.js";
+import { ed25519SeedSigner, signItem } from "../../src/core/index.js";
 import type { CadfItem } from "../../src/core/types.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
 import { hideItems, hostOf, ledgerOf, newMethodology } from "../helpers/host.js";
@@ -28,6 +29,52 @@ const correctionOf = (test: TestFeed) => `${test.feedId}:${METRIC}:all:${START}:
 const countOf = (feed: { items(): CadfItem[] }) =>
   feed.items().find((i) => i.metric === METRIC && i.as_of.startsWith(START))?.value;
 const sizes = (result: SyncResult) => result.heads.map((h) => h.size);
+
+interface ServedItem {
+  item_id: string;
+  as_of: string;
+  signature: Signed;
+}
+interface ServedSnapshot {
+  signing_key_id: string;
+  declaration: { record_time: string };
+  items: ServedItem[];
+}
+
+/** `edit` for a host that changes items alike in its pages and, with their `snapshot`, its archive. */
+function editSnapshots(change: (item: ServedItem, snapshot?: ServedSnapshot) => void) {
+  return (path: string, doc: Record<string, unknown>) => {
+    if (path.includes("/feed.json")) for (const i of doc.items as ServedItem[]) change(i);
+    if (!path.includes("/archive/")) return;
+    for (const s of doc.snapshots as ServedSnapshot[]) for (const i of s.items) change(i, s);
+  };
+}
+
+/** The day before a quarter ends, so that the next day releases every series. */
+const QUARTER = { startDate: "2026-12-30" };
+
+/**
+ * The host of a publisher whose clock ran ahead on `date`: it signed items whose
+ * `released_at` is after their declaration's record time, which nothing can change.
+ */
+async function signedTooEarly(test: TestFeed, date: string) {
+  const record_time = `${date}T12:00:00Z`;
+  const signed = new Map<string, CadfItem>();
+  for (const item of test.items().filter((i) => i.as_of.startsWith(date))) {
+    const { signature, ...rest } = structuredClone(item);
+    if (!signature || !rest.evidence.anchor) throw new Error("expected a served item");
+    rest.evidence.anchor.record_time = record_time;
+    // The fixed key of every test feed.
+    const signer = ed25519SeedSigner(signature.key_id, new Uint8Array(32).fill(7));
+    signed.set(item.item_id, await signItem(rest, signer));
+  }
+  return editSnapshots((item, snapshot) => {
+    const own = signed.get(item.item_id);
+    if (!own) return;
+    Object.assign(item, own);
+    if (snapshot) snapshot.declaration.record_time = record_time;
+  });
+}
 
 describe("a log read again during a sync", () => {
   /** Two histories under one key: the second corrects its first day, and goes on `more` days. */
@@ -224,6 +271,39 @@ describe("an item left out of the pages that cannot be checked yet", () => {
       expect(healed.recovered).toHaveLength(1);
       expect(countOf(resumed)).toBe("99");
       expect(resumed.toJSON().poll?.unresolved).toBeUndefined();
+    });
+
+  for (const [how, alter, rejected] of [
+    ["its signature", (x: Signed) => ({ ...x, sig: `A${x.sig.slice(1)}` }), 1],
+    ["its key, one nobody published", (x: Signed) => ({ ...x, key_id: "nobodys-key" }), 0],
+  ] as [string, (x: Signed) => Signed, number][])
+    it(`is not forgotten when the pages and the archive both served it with ${how} altered`, async () => {
+      const test = await createTestFeed({ days: 2 });
+      const host = hostOf(test);
+      let feed = followFeed(host.baseUrl, { fetch: host.fetch });
+      await feed.sync();
+      await test.correct(START, METRIC, "99");
+      host.edit = editSnapshots((item, snapshot) => {
+        if (!isCorrection(item.item_id)) return;
+        item.signature = alter(item.signature);
+        if (snapshot) snapshot.signing_key_id = item.signature.key_id;
+      });
+      // The host goes on for a while, and a newer day passes: the pages never serve it again.
+      for (let i = 0; i < 3; i++) {
+        const held = await feed.sync();
+        expect(held).toMatchObject({ ok: false, pending: 1 - rejected, rejected, unserved: [] });
+        expect(held.blocked.join("\n")).toContain("signature: ");
+        expect(feed.toJSON().poll?.unresolved).toEqual(["2"]);
+        await test.publishDay();
+        feed = followFeed(host.baseUrl, { fetch: host.fetch, state: saved(feed) });
+      }
+      host.edit = () => {};
+      const healed = await feed.sync();
+      expect(healed.recovered.map((i) => i.verification.itemId)).toEqual([correctionOf(test)]);
+      expect(healed.blocked.join("\n")).not.toContain("the pages");
+      expect(countOf(feed)).toBe("99");
+      expect(feed.toJSON().poll?.unresolved).toBeUndefined();
+      expect(healed.ok).toBe(rejected === 1);
     });
 
   it("is not passed over while the items of its snapshot that were served are pending", async () => {
@@ -478,21 +558,29 @@ describe("a snapshot of the recorded log the pages do not serve", () => {
   });
 
   it("is not stale when each of its items was served and failed for good", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ days: 2, ...QUARTER });
     const host = hostOf(test);
-    host.edit = (path, doc) => {
-      const items = path.includes("/feed.json")
-        ? doc.items
-        : path.endsWith("/archive/2027-01-01")
-          ? (doc.snapshots as { items: unknown }[])[0]?.items
-          : [];
-      for (const { as_of, signature } of items as { as_of: string; signature: Signed }[])
-        if (as_of.startsWith("2027-01-01")) signature.sig = `A${signature.sig.slice(1)}`;
-    };
+    host.edit = await signedTooEarly(test, START);
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
     expect(await feed.sync()).toMatchObject({ ok: true, rejected: 6, unserved: [] });
     expect(sizes(await feed.sync())).toEqual(["2"]);
     expect(await feed.sync()).toMatchObject({ ok: true, stale: null, log: null });
+  });
+
+  it("is done with when the publisher signed bytes that fail for good, and named when left out", async () => {
+    const test = await createTestFeed({ days: 3, ...QUARTER });
+    const host = hostOf(test);
+    const bad = await signedTooEarly(test, START);
+    host.edit = (path, doc) => {
+      bad(path, doc);
+      hideItems((id) => id.includes(START))(path, doc);
+    };
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    const first = await feed.sync();
+    expect(first).toMatchObject({ ok: true, blocked: [], rejected: 6, recovered: [] });
+    expect(first.unserved).toHaveLength(6);
+    expect(feed.toJSON().poll?.unresolved).toBeUndefined();
+    expect(await feed.sync()).toMatchObject({ ok: true, unserved: [], stale: null, log: null });
   });
 
   it("says nothing about a state saved without a comparison, by 0.14", async () => {

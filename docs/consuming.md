@@ -89,7 +89,7 @@ A sync that finds nothing to show does not throw. Its result says which of these
 | `SyncResult` | Meaning | What to do |
 | --- | --- | --- |
 | `ok` true, `items` empty | The feed published nothing new, or nothing yet | Nothing. A publisher serves a new snapshot in its pages about two minutes after it published it |
-| `ok` false | Items arrived and are held back (`pending`), or the pages left some out that the archive does not give either; `blocked` says why, each reason once | Usually sync again: what is held or missing is checked again on every sync |
+| `ok` false | Items arrived and are held back (`pending`), or the archive does not give one the pages left out or altered; `blocked` says why, each reason once | Usually sync again: what is held or missing is checked again on every sync |
 | `rejected` above 0 | A copy's own bytes failed a check (`store.rejected()`). It is never used, and `ok` does not count it | Look at `items[].problems`: the publisher, or something between you and it, altered it |
 | `conflicted` above 0 | The publisher signed two items under one id, and neither is used | Tell the publisher |
 | `stale` not null | The pages are behind the feed's log, or the host is behind Canton ([Detecting a stale feed](#detecting-a-stale-feed)) | Alert when it stays for more than a few minutes |
@@ -140,9 +140,12 @@ received with the log. It takes a missing one from the archive, applies it, and 
 `recovered`; `unserved` holds the ids among them that the pages should have served, because they did
 serve a newer snapshot. An honest host leaves none out, so alert on a non-empty `unserved`. (The first
 sync after an upgrade may list items an earlier version of this library dropped from its store on a
-long first read.) What the archive cannot give yet is not forgotten: an item whose methodology cannot
+long first read, and a publisher that ran 0.14 may have published a day before a correction it had
+already anchored.) What the archive cannot give yet is not forgotten: an item whose methodology cannot
 be read is held pending and listed in `unserved`, and one whose archive cannot be read, or holds an
-altered copy, is named in `blocked`. Every sync tries again, also when the pages have nothing new.
+altered copy, is named in `blocked`, also when the pages served the same altered copy. Every sync
+tries again, also when the pages have nothing new. An item whose signature is valid and whose own
+bytes fail a check is as the publisher signed it: it counts in `rejected`, and is not read again.
 While the snapshot left out is the newest one, a sync that receives nothing sets `stale`: the log whose
 head it recorded lists more than the pages have served. That takes no request and no ledger.
 

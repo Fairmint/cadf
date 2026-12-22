@@ -134,9 +134,12 @@ export interface ArchivedItem {
 
 /** What the archives of a sync hold beyond the items it received. */
 export interface ArchivedItems {
-  /** The items to store: verified, or held until a check that can still pass does. */
+  /**
+   * The items to store: verified, held until a check that can still pass does,
+   * or rejected (the publisher signed bytes that fail for good).
+   */
   readonly items: readonly ArchivedItem[];
-  /** Why an item the pages left out could not be taken from its archive either. */
+  /** Why an item could not be taken from its archive: the copy there fails, as the pages' did if they served one. */
   readonly refused: readonly string[];
   /** Per log entry read: whether every item of its snapshot was received, is held or is in `items`. */
   readonly inFull: ReadonlyMap<number, boolean>;
@@ -147,11 +150,14 @@ export interface ArchivedItems {
  * received in this sync (`received`, by canonical JSON).
  *
  * An archived copy can fail although its snapshot's root holds: the root
- * covers neither the signature nor the anchor. One that failed only because
- * its methodology could not be read is stored pending. One that fails
- * otherwise says nothing about the publisher's item: it is refused, and the
- * archive read again. A snapshot newer than the pages is taken whole or not at
- * all: they will serve it, or the next comparison finds it.
+ * covers neither the signature nor the anchor. One whose signature fails says
+ * nothing about the publisher's item, also when the pages served the same
+ * copy: it is refused, and the archive read again. One whose signature passes
+ * is the publisher's own. It is stored pending when it failed only because its
+ * methodology could not be read, and rejected when its own bytes fail for
+ * good, since no later read can change those. A snapshot newer than the pages
+ * is taken whole or not at all: they will serve it, or the next comparison
+ * finds it.
  */
 export function itemsNotReceived(
   archives: readonly ArchiveVerification[],
@@ -177,20 +183,21 @@ export function itemsNotReceived(
       if (!checked || checked.snapshotProblems.length > 0) continue;
       const compared = at <= upTo && (at >= from || unresolved.has(at));
       const found: ArchivedItem[] = [];
-      const failed: string[] = [];
+      let missing = false;
       for (const [k, verification] of checked.items.entries()) {
         const { itemId, item, canonical, ok, retryable, checks } = verification;
-        if (canonical !== null && received.has(canonical)) continue;
+        const signed = checks.signature.status === "pass";
         const copies = itemId === null ? [] : store.copiesOf(itemId);
         const held = copies.find((c) => c.canonical === canonical);
-        if (held && (held.status === "verified" || !ok)) continue;
-        const canPass =
-          retryable &&
-          checks.signature.status === "pass" &&
+        if (held?.status === "verified") continue;
+        const served = canonical !== null && received.has(canonical);
+        if (signed && (served || (held && !ok))) continue;
+        const takes =
+          signed &&
           item !== null &&
           canonical !== null &&
-          itemDeclarationErrors(item, canonical, s, a.date).length === 0;
-        if (ok || canPass)
+          (!retryable || itemDeclarationErrors(item, canonical, s, a.date).length === 0);
+        if (ok || takes)
           found.push({
             raw: s.items[k] as unknown as JsonValue,
             verification,
@@ -198,14 +205,21 @@ export function itemsNotReceived(
             unserved:
               compared && itemId !== null && !receivedIds.has(itemId) && copies.length === 0,
           });
-        else failed.push(`${itemId ?? `item ${k}`}: ${problemsOf(verification).join("; ")}`);
+        else {
+          missing = true;
+          // A pending copy (its key is not published yet) says itself why it waits.
+          if (!compared || held?.status === "pending") continue;
+          const what =
+            served || held
+              ? "the pages and the archive hold the same copy of an item, and it fails"
+              : "the pages leave out an item, and its copy fails";
+          const why = problemsOf(verification).join("; ");
+          refused.push(`archive ${a.date}: ${what}: ${itemId ?? `item ${k}`}: ${why}`);
+        }
       }
-      const whole = failed.length === 0 && found.every((x) => x.verification.ok);
+      const whole = !missing && found.every((x) => x.verification.ok);
       if (at <= upTo || whole) items.push(...found);
-      inFull.set(at, at <= upTo ? failed.length === 0 : whole);
-      if (compared)
-        for (const f of failed)
-          refused.push(`archive ${a.date}: the pages leave out an item, and its copy fails: ${f}`);
+      inFull.set(at, at <= upTo ? !missing : whole);
     }
   return { items, refused, inFull };
 }

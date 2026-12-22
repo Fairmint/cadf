@@ -97,8 +97,8 @@ export type SyncEvent =
     }
   /**
    * An archived item stored that the feed's pages did not serve: verified
-   * (`SyncResult.recovered`), or `item.status` "pending" while its methodology
-   * cannot be read.
+   * (`SyncResult.recovered`), `item.status` "pending" while its methodology
+   * cannot be read, or "rejected" when the publisher signed bytes that fail.
    */
   | { readonly type: "recovered"; readonly item: SyncedItem };
 
@@ -209,7 +209,8 @@ export interface SyncResult {
   /**
    * Why items are held back, each reason once: the log's problems, archives
    * that could not be read, snapshots that failed, items that did not bind,
-   * and the checks a pending item still fails.
+   * items the archive holds only in a copy whose signature fails, and the
+   * checks a pending item still fails.
    */
   readonly blocked: readonly string[];
   /** Copies in the store after this sync that are not verified yet and are checked again on the next. */
@@ -231,19 +232,21 @@ export interface SyncResult {
   readonly items: readonly SyncedItem[];
   /**
    * Verified items stored from the archives this sync read, that no feed page
-   * had served. An item published moments ago is normal here. One whose
-   * methodology cannot be read is held pending instead, and is in
-   * `newlyEffective` once it passes.
+   * had served, or only in a copy that failed. An item published moments ago
+   * is normal here. One whose methodology cannot be read is held pending
+   * instead, and is in `newlyEffective` once it passes.
    */
   readonly recovered: readonly SyncedItem[];
   /**
-   * The ids of the archived items stored, `recovered` or held pending, that
-   * the pages should have served: the log has their snapshot before one the
-   * pages did serve. Each is listed once. An honest host leaves none out, so
+   * The ids of the archived items stored (`recovered`, held pending, or
+   * rejected because the publisher signed bytes that fail) that the pages
+   * should have served: the log has their snapshot before one the pages did
+   * serve. Each is listed once. An honest host leaves none out, so
    * this is worth a warning, unless an earlier version of this library
    * dropped them from the store (it could, on a long first read). An item left
    * out whose archive cannot be read, or holds an altered copy, is in
-   * `blocked` until it can be stored.
+   * `blocked` until it can be stored. So is one served, but only in a copy
+   * whose signature fails and which its archive holds too.
    */
   readonly unserved: readonly string[];
   /**
