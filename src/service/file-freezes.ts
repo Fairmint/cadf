@@ -6,7 +6,7 @@ import {
   type FreezeStore,
   MemoryFreezeStore,
 } from "../runtime/freeze.js";
-import { type FileOps, nodeFiles, oneAtATime } from "./files.js";
+import { type FileOps, nodeFiles, oneAtATime, settledOnce } from "./files.js";
 import { readRecords, toSnake, writeJsonFile } from "./json-file.js";
 
 const FORMAT = 1;
@@ -22,6 +22,8 @@ export class FileFreezeStore implements FreezeStore {
   private records: FreezeRecord[];
   private memory: MemoryFreezeStore;
   private readonly inTurn = oneAtATime();
+  /** A day decided under a freeze is finished only with its record, so the record is on the disk first. */
+  private readonly settle: () => Promise<void>;
 
   constructor(
     private readonly file: string,
@@ -29,15 +31,18 @@ export class FileFreezeStore implements FreezeStore {
     private readonly ops: FileOps = nodeFiles,
   ) {
     ops.makeDir(dirname(file));
+    this.settle = settledOnce(ops, dirname(file));
     this.records = readRecords<FreezeRecord>(ops, file, FORMAT, "records");
     this.memory = new MemoryFreezeStore(now, this.records);
   }
 
-  load(feedId: string, options?: { asOf?: Date }): Promise<FreezeRecord[]> {
+  async load(feedId: string, options?: { asOf?: Date }): Promise<FreezeRecord[]> {
+    await this.settle();
     return this.memory.load(feedId, options);
   }
 
-  history(feedId: string): Promise<FreezeRecord[]> {
+  async history(feedId: string): Promise<FreezeRecord[]> {
+    await this.settle();
     return this.memory.history(feedId);
   }
 

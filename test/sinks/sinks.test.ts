@@ -245,3 +245,17 @@ it.each([
   await sink.write([second]);
   expect(syncDirectory).toHaveBeenCalledTimes(1);
 });
+
+it("syncs rows that are in the file already before it says they are written", async () => {
+  const [item] = await verifiedItems();
+  if (!item) throw new Error("the example feed has no item");
+  // As a process leaves it that was killed before it synced the file.
+  const path = join(dir, "items.jsonl");
+  await writeFile(path, itemJsonlLine(item));
+  const sink = await jsonlFileSink(path);
+  vi.mocked(syncDirectory).mockClear();
+  expect(await sink.write([item])).toBe(0);
+  expect(vi.mocked(syncDirectory).mock.calls).toEqual([[dir]]);
+  expect(await sink.write([item])).toBe(0);
+  expect(syncDirectory).toHaveBeenCalledTimes(1);
+});
