@@ -29,6 +29,16 @@ describe("follow state version 2", () => {
     );
   });
 
+  it("keeps the entries that fail, and refuses ones that are no such entry", () => {
+    const entry = { entry: "1", since: "2027-01-02T00:00:00.000Z", sha256: "0".repeat(64) };
+    const stateOf = (failing: unknown) =>
+      ({ ...saved, poll: { ...saved.poll, unresolved: ["1"], failing } }) as FollowState;
+    const state = stateOf([entry]);
+    expect(followFeed(BASE, { state }).toJSON().poll).toEqual(state.poll);
+    for (const failing of [{}, [1], [{ ...entry, entry: 1 }], [{ ...entry, since: "today" }]])
+      expect(() => followFeed(BASE, { state: stateOf(failing) })).toThrow(/poll/);
+  });
+
   it("refuses a state for another publisher, another feed or an unknown version", () => {
     expect(() => followFeed("https://other.example", { state: saved })).toThrow(/follows/);
     expect(() => followFeed(BASE, { state: saved, feedId: "other" })).toThrow(/feed/);

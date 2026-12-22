@@ -55,23 +55,29 @@ One `cadf serve` can publish several feeds.
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
   take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 - With several feeds, a sources module's `close` is also called after each call of its factory that failed,
-  before the next call. So the factory must open anew, in each call, what `close` ends: `pool = new Pool()`,
-  not `pool ??= new Pool()` and not when the module is imported.
+  and the next call waits until it has ended. So the factory must open anew, in each call, what `close` ends:
+  `pool = new Pool()`, not `pool ??= new Pool()` and not when the module is imported. After a `close` that
+  never ends the factory is not called again before a restart; the runs of its feeds fail until then.
 - A start with several feeds is refused when items of two feeds cite one methodology name, or would: when a
   feed's methodology has a name that another feed decided a day under, or `<name>.freeze-` and 12 hex digits,
-  which an operator freeze can give another feed's. `/methodology/<name>` serves one document.
+  which an operator freeze can give another feed's (it cuts a longer name to 108 characters).
+  `/methodology/<name>` serves one document. To tell, the start reads the newest snapshots of each feed, and
+  older ones only for a freeze or a methodology file that the state did not keep (version 0.14 or earlier).
 - `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
   takes longer than two seconds (null when it knew none), and logs a warning.
 
-- A `cadf serve` of one feed refuses a `CADF_STATE_DIR` that holds the state of another feed.
+- A start is refused when a feed would have the state directory of another, or when a feed's directory or
+  `CADF_STATE_DIR` is inside what a feed keeps in its own (`requests/`, `store/` and so on), also when that
+  other feed is left out of this start and `service.json` or `service-feeds.json` there says where it is.
+  A `cadf serve` of one feed refuses the same.
 
 ### Server
 
 - On a `FeedHost` of several feeds, one feed whose reader fails or takes longer than two seconds no longer
   holds up discovery and `/keys/<key_id>`. It stays listed with what its reader said last, and with the keys
   it has now; keep the same contexts from one request to the next. The new optional
-  `FeedServerContext.onRepeated` is told of it; `cadf serve` logs a warning
-  ([Routes](docs/operating.md#routes)).
+  `FeedServerContext.onRepeated` is told of it; `cadf serve` logs a warning. Requests that come while a read
+  of a feed runs share that read, once the feed has answered ([Routes](docs/operating.md#routes)).
 
 ### Migrating
 
@@ -131,8 +137,10 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   could make a reader forget a correction for good.
   Keys are kept per feed, so one `ItemStore` can hold feeds of publishers that use the same key id. A state saved
   before 0.16 gets a key once every item held under its id verifies with it; until then `compact` keeps those items.
-- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week,
-  also when only the archive holds it.
+  `ItemStore.recordKeys` makes the same check for a store you fill yourself.
+- A copy that fails for good under a key no item of the feed was accepted under yet settles its log entry only a week
+  after the reader first read it from the archive, also when only the archive holds it. The state keeps that time per log entry
+  (`PollState.failing`, `FailingEntry`), so it counts for a snapshot of any size.
 - `cadf export` no longer cuts a last record without its line break off the `--out` file in a run that is refused or
   cannot read the feed. It cuts it once a sync succeeded.
   `jsonlFileSink` and `csvFileSink` cut it at the first `write`, not when they open the file.
@@ -154,15 +162,18 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   - A methodology that breaks its schema or rules, also one built in code (the holdout rules of
     `checkMethodology` too: a wrong one could publish the wrong total), and an item that fails a
     reader's check of a single item (for example a methodology URL that is not one).
-  - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules.
+  - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules. Your
+    profiles are added to the bundled ones, which always apply.
   - A flow's correction that version 0.14 or earlier decided too early and did not submit.
   - A flow's correction that would have to wait more than a day for a release time that is itself wrong
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
   - A correction while any later day is decided and not published, and any snapshot while another one
     holds a log entry it has not anchored (`LogEntryHeldError`; retried).
-  - A day while the day decided before it is not in the feed's log (`LogEntryHeldError`; retried). After a
-    ledger outage, a host that called `runSnapshot` for the newest day only could record a held item before
-    the release it repeats.
+  - A day while an earlier day decided with items is not in the feed's log (`LogEntryHeldError`; retried),
+    also when 0.15 decided the later day already. After a ledger outage, a host that called `runSnapshot`
+    for the newest day only could record a held item before the release it repeats.
+- `runJob` and `runThrough` finish a day that has its log entry before the other days. When an earlier day was
+  decided and not in the log, they stopped at that one, which waits for the entry to be anchored, on every run.
 - A flow is computed again when an earlier day was released between the day's compute and decide steps (a
   skipped day run late, or `feedStart` lowered). The saved amount covered the earlier day's period too, so
   that period was published twice.
@@ -183,7 +194,9 @@ No document that follows the specification is refused, and none that was refused
 - An alert on `release_too_early` means a wrong clock. A feed that holds items with a release time still
   to come stops at the next day until that time is corrected; those items failed validation before too.
 - A feed that already changed the unit of a series it holds stops at the next day until the file has the
-  unit of the last release, or a new key; readers refuse that series already (VERIFY S9).
+  unit of the last release (of its correction, once that is anchored), or a new key; readers refuse that
+  series already (VERIFY S9). After a correction that changed the unit, validators report the series once
+  more on its next day in the corrected unit; a new key avoids that.
 - A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
   `cadf check` lists what is wrong.
 - A host that calls `runSnapshot` itself must finish a day that was decided and then failed before it runs

@@ -258,6 +258,16 @@ describe("a held item whose release time has not come", () => {
     expect(problemsOf(env)).toEqual([]);
   });
 
+  it("is judged by the local clock when the ledger's answer is no time", async () => {
+    const env = await setup(scheduled("small-0.1", { [POINT]: "quarter_start" }));
+    env.at("2027-01-01T00:31:00Z", "2027-01-02T01:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-31");
+    env.at("2027-01-02T00:31:00Z");
+    const now = async () => new Date(Number.NaN);
+    env.ctx.adapters.ledger = ledgerWith(env.ledger, { now });
+    expect(await refused(env, "2027-01-01")).toContain("released at 2027-01-02T01:31:00Z");
+  });
+
   it("is refused a second before that time by the ledger's clock", async () => {
     const env = await setup(scheduled("small-0.1", { [POINT]: "quarter_start" }), true);
     // Within the tolerance of the local clock, so the first day goes on.
@@ -329,6 +339,14 @@ describe("a snapshot decided while the clock ran ahead, and not anchored", () =>
     env.at("2026-12-02T00:41:01Z");
     await runSnapshot(env.ctx, "2026-12-01");
     expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("is judged by the local clock when the ledger's answer is no time", async () => {
+    const env = await decided("2026-12-02T01:31:00Z", "createDeclaration");
+    const now = async () => new Date(Number.NaN);
+    env.ctx.adapters.ledger = ledgerWith(env.ledger, { now });
+    expect(await failure(runSnapshot(env.ctx, "2026-12-01"))).toBeInstanceOf(ReleaseTooEarlyError);
+    expect(env.ledger.declarations).toEqual([]);
   });
 
   it("is never anchored early without a log entry; removed from the store, it is decided again", async () => {

@@ -69,15 +69,17 @@ list one signing key id with different content, or configure a `pageSize` outsid
 `host_misconfigured` on every route. `feedUrls(base, feedId)` and `publisherUrls(base)` build the
 URLs, so the publisher's `methodologyUrl` and the discovery document agree.
 
-On a host of several feeds, one feed whose reader fails or takes longer than two seconds does not hold
-up `/.well-known/canton-asset-feed.json` and `/keys/<key_id>`, and is not left out of them: they repeat
-what its reader said last. The keys come from `activeKey()` and the configuration at every request, so a
-new key is listed at once, with the feed's start as its `valid_from` until the reader says when it first
+On a host of several feeds, one feed whose reader fails or takes longer than two seconds does not hold up
+`/.well-known/canton-asset-feed.json` and `/keys/<key_id>`, and is not left out of them: they repeat what
+its reader said last. The keys come from `activeKey()` and the configuration at every request, so a new
+key is listed at once, with the feed's start as its `valid_from` until the reader says when it first
 signed. The feed's context remembers what the reader said, so keep the same contexts from one request to
 the next, and give them an `onRepeated(error)` that logs the error's class: nothing else tells that an
-answer is old. A feed whose reader has not answered yet, and a host of one feed, have nothing to repeat:
-the request waits for the reader, and fails when it does. `/methodology/<name>` repeats nothing: it asks
-each feed's archive in turn, and waits for it.
+answer is old. Requests that come while a read of the feed runs wait for that one, so a slow storage gets
+one read at a time. Another begins beside one that has not ended after a minute, then after two, four and
+so on up to ten, so give your queries a time limit. A feed whose reader has not answered yet, and a host
+of one feed, have nothing to repeat: each request reads for itself, waits for the reader, and fails when
+it does. `/methodology/<name>` repeats nothing: it asks each feed's archive in turn, and waits for it.
 
 A consumer never builds these paths itself: it reads the discovery document and takes each feed's
 `feed_url`, `atom_url` and `archive_url_template` from it ([Consuming a CADF feed](consuming.md)).
@@ -330,8 +332,9 @@ What to do depends on what follows them:
 - **Decided, and not anchored:** a snapshot whose own time has not come is not anchored before it.
   When that is too long and the message says to remove it, nothing of it was submitted: stop the
   publisher, delete that one snapshot from the store (with `cadf serve`, its file in
-  `store/snapshots/`), and start again; the date is computed and decided anew. Never delete a
-  snapshot that has a log entry. One with an entry may have been submitted: it is anchored when its
+  `store/snapshots/`), and start again; the date is computed and decided anew. Delete with it any later
+  day that is decided and has no log entry: a date is decided only after every earlier one. Never delete
+  a snapshot that has a log entry. One with an entry may have been submitted: it is anchored when its
   time is up to a day away, and at once when it is further off, with `released_after_record`.
 
 `published_at` was as far ahead if those snapshots were also published, so the feed's pages list
@@ -575,11 +578,12 @@ finished, the days wait. They go on when a later snapshot is published already (
 that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
 ten newest log entries. The publisher does not check that itself: a host that calls
 `runCorrection` and `runSnapshot` directly finishes the correction first. It does check three cases, and
-throws `LogEntryHeldError` with nothing decided: a correction is not started while a later day is
-decided and not published, a day is not started while the day decided before it is not in the log
-(for example because the ledger was down), and no snapshot is decided while another holds a position
-it has not anchored. A held item could otherwise repeat a value that was corrected before it, or be
-recorded before the release it repeats. The message names the snapshot to finish first.
+throws `LogEntryHeldError`, with nothing more decided or submitted: a correction is not started while a
+later day is decided and not published; a day is neither started nor finished while an earlier day decided
+with items is not in the log (for example because the ledger was down); and no snapshot is decided while
+another holds a position it has not anchored. A held item could otherwise repeat a value that was
+corrected before it, or be recorded before the release it repeats. The message names the snapshot to
+finish first. `runJob` and `runThrough` finish a day that has its position before the other days.
 
 The server lists `history` `log` and `log_url` for every feed in discovery and serves
 `/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`
@@ -623,15 +627,18 @@ the published content, and the day runs. `assertMethodologyName(archive, methodo
 check for a service to make at start, before it serves the file.
 
 A series keeps its kind and unit for good, and a released flow its `series_start`; publish anything
-else under a new key. The publisher compares the file with each series' last release before it
-computes a day or a correction, and refuses a change (`methodology_invalid`).
-`assertSeriesKept(store, methodology)` is the same check for a service's start.
+else under a new key. The publisher compares the file with each series' last release, or with that
+release's latest anchored correction, before it computes a day or a correction, and refuses a change
+(`methodology_invalid`). `assertSeriesKept(store, methodology)` is the same check for a service's start.
+After a correction that changed the unit (versions before 0.16 allowed one), validators report the
+series once more on its next day in the corrected unit (VERIFY S9); a new key avoids that.
 
 `checkMethodologyProfiles` checks a new file against its profiles' rules (keys, dimensions,
 aggregation level, asset), which an item would otherwise fail only once it is anchored. Set
 `PublisherConfig.profiles` (for example to `bundledProfiles()` from `@fairmint/cadf/validate`), and
-the publisher makes the check itself. It also refuses a methodology that breaks its schema or its
-own rules, and items that would fail a reader's check of a single item.
+the publisher makes the check itself. The profiles you set are added to the bundled ones, which always
+apply. It also refuses a methodology that breaks its schema or its own rules, and items that would fail
+a reader's check of a single item.
 
 Two things only the host can check. Every key that signed must stay listed with a validity that covers the
 record time of what it signed (`cadf serve` checks its keys at start). And the feed's log has one writer: a

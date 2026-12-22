@@ -5,7 +5,6 @@
  * only here. It reads files and computes no value.
  */
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { Env } from "../cli-env.js";
 import { canonicalize, parseStrictJson } from "../core/canonical-json.js";
 import { errorText } from "../internal/util.js";
@@ -20,7 +19,12 @@ import { seriesKey } from "../rules/engine.js";
 import { SERVICE_ENV } from "../service/config.js";
 import { feedsProblems, problemText, readFeedsFile } from "../service/feeds-config.js";
 import { nodeFiles } from "../service/files.js";
-import { importSources, type SourcesModule, sourceProblems } from "../service/sources-module.js";
+import {
+  loadModule,
+  type SourcesModule,
+  sourceProblems,
+  sourcesOf,
+} from "../service/sources-module.js";
 import { profilesWith } from "../service/start-checks.js";
 import { endsWithin } from "../service/sweeper.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
@@ -98,22 +102,22 @@ const CLOSE_WAIT_MS = 3000;
 /** The sources modules of one check: each is opened once, however many feeds name it, as the service does. */
 class CheckedModules {
   private readonly opened = new Map<
-    string,
-    { module: Promise<SourcesModule>; registry: Promise<MetricSourceRegistry>; users: Findings[] }
+    object,
+    { module: SourcesModule; registry: Promise<MetricSourceRegistry>; users: Findings[] }
   >();
 
   constructor(private readonly env: Env) {}
 
   async check(file: string, methodology: Methodology, findings: Findings): Promise<void> {
-    const path = resolve(file);
-    let opened = this.opened.get(path);
-    if (!opened) {
-      const module = importSources(file, this.env);
-      opened = { module, registry: module.then((m) => m.build()), users: [] };
-      this.opened.set(path, opened);
-    }
-    opened.users.push(findings);
     try {
+      const mod = await loadModule(file);
+      let opened = this.opened.get(mod);
+      if (!opened) {
+        const module = sourcesOf(file, mod, this.env);
+        opened = { module, registry: module.build(), users: [] };
+        this.opened.set(mod, opened);
+      }
+      opened.users.push(findings);
       findings.errors.push(...sourceProblems(methodology, await opened.registry, file));
     } catch (e) {
       findings.errors.push(`the sources module does not load: ${errorText(e)}`);
@@ -127,11 +131,10 @@ class CheckedModules {
         const warn = (text: string) => {
           for (const { warnings } of users) warnings.push(text);
         };
-        const loaded = await module.catch(() => null);
-        const closed = loaded?.close().catch((e: unknown) => {
+        const closed = module.close().catch((e: unknown) => {
           warn(`the sources module does not close: ${errorText(e)}`);
         });
-        if (closed && !(await endsWithin(closed, CLOSE_WAIT_MS)))
+        if (!(await endsWithin(closed, CLOSE_WAIT_MS)))
           warn(`the sources module did not close within ${CLOSE_WAIT_MS / 1000} seconds`);
       }),
     );

@@ -77,6 +77,26 @@ describe("a demo beside feeds that are kept", () => {
   });
 });
 
+describe("a start with demo feeds only", () => {
+  it("does not look at what is in CADF_STATE_DIR", async () => {
+    for (const file of ["store.json", "service.json", "service-feeds.json"]) {
+      const f = feeds();
+      mkdirSync(f.stateDir);
+      f.set(`state/${file}`, "not JSON");
+      f.set("feeds.json", JSON.stringify({ feeds: f.feeds }));
+      const { env, log, clock } = f;
+      const service = await startFeeds(feedsConfigFromEnv(env), {
+        env,
+        log,
+        clock,
+        autoSweep: false,
+      });
+      await service.close();
+      expect(readdirSync(f.stateDir)).toEqual([file]);
+    }
+  });
+});
+
 describe("a symbolic link to a state directory", () => {
   it("is that directory, also when it is not there yet", () => {
     const root = emptyDir();
@@ -300,6 +320,70 @@ describe("a directory inside another feed's", () => {
     expect(() => dirsOf(root, { tea: "own/store/x" })).not.toThrow();
     keep(join(root, "own"), "coffee", "index.json");
     expect(() => dirsOf(root, { tea: "own/store/x" })).toThrow(inside);
+  });
+
+  it("is refused when the other feed is left out and is the one inside", async () => {
+    const root = emptyDir();
+    const tea = join(root, "x/requests");
+    await writeFeedDirs(nodeFiles, root, new Map([["tea", tea]]));
+    keep(tea, "tea", "index.json");
+    const inside = `feed tea: ${tea} is part of the state of feed coffee in ${join(root, "x")}`;
+    expect(() => dirsOf(root, { coffee: "x" })).toThrow(inside);
+    // It is there also when what it holds cannot be read.
+    writeFileSync(join(tea, "service.json"), "");
+    expect(() => dirsOf(root, { coffee: "x" })).toThrow(inside);
+    expect(() => dirsOf(root, { coffee: "y" })).not.toThrow();
+    // The record can be in the feed's own directory, when that was a CADF_STATE_DIR.
+    await writeFeedDirs(nodeFiles, join(root, "x"), new Map([["tea", tea]]));
+    expect(() => dirsOf(emptyDir(), { coffee: join(root, "x") })).toThrow(inside);
+  });
+
+  it("is refused to a service of one feed too, before it writes anything", async () => {
+    const one = testService();
+    cleanups.push(() => one.stop());
+    const root = one.config.stateDir;
+    const tea = join(root, "requests");
+    keep(tea, "tea", "index.json");
+    await writeFeedDirs(nodeFiles, root, new Map([["tea", tea]]));
+    const before = readdirSync(root).sort();
+    await expect(one.start()).rejects.toThrow(
+      `feed tea: ${tea} is part of the state of feed coffee in ${root}`,
+    );
+    expect(readdirSync(root).sort()).toEqual(before);
+    // Where the service keeps nothing, another feed's directory is in nobody's way.
+    renameSync(tea, join(root, "tea"));
+    await writeFeedDirs(nodeFiles, root, new Map([["tea", join(root, "tea")]]));
+    await (await one.start()).sweep();
+    expect(readdirSync(join(root, "tea")).sort()).toEqual(["service.json", "store"]);
+  });
+
+  it("is refused for CADF_STATE_DIR itself", async () => {
+    const f = feeds();
+    const { coffee = {}, tea = {} } = f.feeds;
+    f.env.CADF_STATE_DIR = join(f.stateDir, "requests");
+    const inside = `CADF_STATE_DIR: ${f.env.CADF_STATE_DIR} is part of the state of feed coffee in ${f.stateDir}`;
+    f.feeds = { coffee: { ...coffee, state_dir: ".." }, tea: { ...tea, state_dir: "../tea" } };
+    await expect(f.start()).rejects.toThrow(inside);
+    expect(existsSync(f.stateDir)).toBe(false);
+    // Nor can a feed have the place of the one file the service writes there.
+    const root = emptyDir();
+    expect(() => dirsOf(root, { tea: "service-feeds.json" })).toThrow(
+      /feed tea: \S+ is part of the state of CADF_STATE_DIR in /,
+    );
+    // Beside what the feed keeps it can be.
+    expect(() => dirsOf(join(root, "own"), { coffee: ".." })).not.toThrow();
+  });
+
+  it("is not what two feeds have whose archives, keys or methodologies are links to one place", () => {
+    const root = emptyDir();
+    for (const part of ["archive", "keys", "methodologies"]) {
+      mkdirSync(join(root, "shared", part), { recursive: true });
+      for (const feed of ["coffee", "tea"]) {
+        mkdirSync(join(root, feed), { recursive: true });
+        symlinkSync(join(root, "shared", part), join(root, feed, part), "dir");
+      }
+    }
+    expect(() => dirsOf(root, { coffee: "coffee", tea: "tea" })).not.toThrow();
   });
 });
 

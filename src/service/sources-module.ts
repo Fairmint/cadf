@@ -43,31 +43,35 @@ function registryOf(file: string, value: unknown): MetricSourceRegistry {
   return value as MetricSourceRegistry;
 }
 
-/** Imports `file`, which runs its code. `make` gives what it exports, made by its factory when it has one. */
-async function importModule(
-  file: string,
-  env: Env,
-): Promise<{ make(): Promise<unknown>; close(): Promise<void> }> {
-  const mod: unknown = await import(pathToFileURL(resolve(file)).href);
-  const exports = isRecord(mod) ? mod : {};
-  const { close } = exports;
+/**
+ * Imports `file`, which runs its code. The object is the same for every path
+ * under which Node finds the same module, so it tells one module from another.
+ */
+export async function loadModule(file: string): Promise<object> {
+  return (await import(pathToFileURL(resolve(file)).href)) as object;
+}
+
+/** What `mod`, loaded from `file`, exports. `make` gives it as made by its factory when it has one. */
+function exportsOf(file: string, mod: object, env: Env) {
+  const { close, sources, default: standard } = mod as Record<string, unknown>;
   if (close !== undefined && typeof close !== "function")
     throw new Error(`${file} exports \`close\`, which must be a function`);
-  const exported = (exports.sources ?? exports.default) as SourcesExport | undefined;
+  const exported = (sources ?? standard) as SourcesExport | undefined;
   return {
-    make: async () => (typeof exported === "function" ? await exported(env) : exported),
-    close: async () => {
+    make: async (): Promise<unknown> =>
+      typeof exported === "function" ? await exported(env) : exported,
+    close: async (): Promise<void> => {
       await (close as (() => unknown) | undefined)?.();
     },
   };
 }
 
 /**
- * Imports `file`, which runs its code. Call `close` also when `build` fails: a
- * factory may have opened a connection before it threw.
+ * The sources of `mod`, loaded from `file`. Call `close` also when `build`
+ * fails: a factory may have opened a connection before it threw.
  */
-export async function importSources(file: string, env: Env): Promise<SourcesModule> {
-  const { make, close } = await importModule(file, env);
+export function sourcesOf(file: string, mod: object, env: Env): SourcesModule {
+  const { make, close } = exportsOf(file, mod, env);
   return { build: async () => registryOf(file, await make()), close };
 }
 
@@ -85,35 +89,45 @@ export interface ReopenedSources {
   open(): Promise<MetricSourceRegistry>;
   /**
    * Closes the module, once a call of its factory that still runs has ended:
-   * what that opens is closed too. After it, `open` calls the factory no more.
+   * what that opens is closed too. Waits for a `close` after a failed call that
+   * still runs. After it, `open` calls the factory no more.
    */
   close(): Promise<void>;
 }
 
 /**
- * Imports `file` for a service of several feeds, where a feed whose sources
+ * As `sourcesOf`, for a service of several feeds, where a feed whose sources
  * cannot be opened must not hold back the others: `open` throws
  * `SourcesUnavailableError` when the factory fails, and may be called again.
- * The module is closed after each call that failed, before the next one: it may
- * remember only the last pool it opened. So the factory must open anew what
- * `close` ends (`pool = new Pool()`, not `pool ??= new Pool()`). `closeFailed` runs that `close`,
- * decides how long to wait for it, and never rejects.
+ * The module is closed after each call that failed, and the factory is called
+ * again only once that `close` ended, however long it takes: the module may
+ * remember only the last pool it opened, and a late `close` would end the next
+ * one. Until then `open` fails as the call did. So the factory must open anew
+ * what `close` ends (`pool = new Pool()`, not `pool ??= new Pool()`).
+ * `closeFailed` runs that `close`, decides how long the failed call waits for
+ * it, and never rejects.
  */
-export async function reopenedSources(
+export function reopenedSources(
   file: string,
+  mod: object,
   env: Env,
   closeFailed: (close: () => Promise<void>) => Promise<void>,
-): Promise<ReopenedSources> {
-  const { make, close } = await importModule(file, env);
-  /** The one call that all who share the module wait for, its cleanup included; null after one that failed. */
+): ReopenedSources {
+  const { make, close } = exportsOf(file, mod, env);
+  /** The one call that all who share the module wait for; null after one that failed, once its cleanup ended. */
   let opening: Promise<unknown> | null = null;
+  let cleanup: Promise<void> | null = null;
   let closed = false;
   const call = async (): Promise<unknown> => {
     try {
       return await make();
     } catch (cause) {
-      await closeFailed(close);
-      opening = null;
+      await closeFailed(() => {
+        cleanup = close().finally(() => {
+          opening = null;
+        });
+        return cleanup;
+      });
       throw new SourcesUnavailableError(file, { cause });
     }
   };
@@ -130,6 +144,8 @@ export async function reopenedSources(
         () => false,
       );
       if (opened) await close();
+      // `closeFailed` was told when it fails.
+      else await cleanup?.catch(() => {});
     },
   };
 }

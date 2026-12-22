@@ -138,7 +138,13 @@ async function publisherOf(random: Random) {
     return item;
   };
   const { keys } = await discover(test.baseUrl, { fetch: test.fetch });
-  return { all, publishDay, correct, keys, feedIds: new Set([test.feedId]) };
+  /** Records the key, by the one item here whose signature is real. */
+  const recordKey = (store: ItemStore) => {
+    store.add(base, { status: "verified" });
+    store.recordKeys(keys, new Set([test.feedId]));
+    expect(store.keys()).toHaveLength(1);
+  };
+  return { all, publishDay, correct, recordKey };
 }
 
 describe("a compacted store decides as a full one", () => {
@@ -151,6 +157,7 @@ describe("a compacted store decides as a full one", () => {
         const publisher = await publisherOf(random);
         const full = new ItemStore();
         let small = new ItemStore();
+        for (const s of [full, small]) publisher.recordKey(s);
         const waiting: CadfItem[] = [];
         const add = (item: CadfItem, status: "verified" | "pending" | "rejected") => {
           const before = small.effectiveIds();
@@ -179,7 +186,6 @@ describe("a compacted store decides as a full one", () => {
           if (!waiting.includes(again)) add(again, "verified");
           if (random.chance(0.2)) add({ ...again, value: "0.5" }, "rejected");
           if (conflicting && random.chance(0.1)) add({ ...again, value: "0.25" }, "verified");
-          for (const s of [full, small]) s.recordKeys(publisher.keys, publisher.feedIds);
           if (random.chance(0.2)) {
             dropped += small.compact({ keepDays: 1 + random.below(10) });
             small = reload(small);
@@ -302,6 +308,14 @@ describe("compact", () => {
       sha256: expect.stringMatching(/^\w{64}$/),
     });
     expect(store.compact({ keepDays: 3 })).toBe(0);
+  });
+
+  it("keeps everything when keepDays goes back further than any date", async () => {
+    const { feed } = await storeOf(3);
+    const before = feed.store.toJSON();
+    for (const keepDays of [1e6, 2 ** 31 - 1, Number.MAX_SAFE_INTEGER, 1e300])
+      expect(feed.store.compact({ keepDays })).toBe(0);
+    expect(feed.store.toJSON()).toEqual(before);
   });
 
   it("is safe between the syncs of an unfinished read, and asks for nothing twice", async () => {
@@ -441,12 +455,12 @@ describe("compact", () => {
     const [first] = feed.items() as [CadfItem];
     const store = new ItemStore();
     for (const item of feed.items().slice(1)) store.add(item, { status: "verified" });
+    store.recordKeys(feed.discovery?.keys ?? new Map(), new Set([first.feed_id]));
     const { item_id } = first;
     store.add(first, { status: "pending", signed: true });
     // The second revision was never received.
     const third = { ...first, item_id: `${item_id}:r3`, replaces: `${item_id}:r2`, value: "3" };
     store.add(third, { status: "verified" });
-    store.recordKeys(feed.discovery?.keys ?? new Map(), new Set([first.feed_id]));
     store.compact({ keepDays: 1 });
     expect(store.compactedIds()).toContain(third.item_id);
     expect(store.pending()).toHaveLength(1);
@@ -458,7 +472,7 @@ describe("compact", () => {
   it("does nothing on an empty store and refuses a keepDays that is no count of days", () => {
     const store = new ItemStore();
     expect(store.compact({ keepDays: 1 })).toBe(0);
-    for (const keepDays of [0, -1, 1.5, Number.NaN])
+    for (const keepDays of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])
       expect(() => store.compact({ keepDays })).toThrow(/keepDays must be a whole number/);
   });
 

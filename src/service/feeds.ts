@@ -5,7 +5,14 @@
  */
 import { resolve } from "node:path";
 import { errorText } from "../internal/util.js";
-import type { Methodology, MetricSourceRegistry } from "../publisher/index.js";
+import { RECENT_ENTRIES } from "../publisher/guards.js";
+import {
+  type Methodology,
+  type MetricSourceRegistry,
+  methodologyHash,
+  type SnapshotKey,
+} from "../publisher/index.js";
+import { isFrozenName } from "../runtime/freeze.js";
 import { type AlertLog, errorLogFields, type JobResult } from "../runtime/index.js";
 import { discoveryResponse, type FeedHost } from "../server/index.js";
 import { DEFAULT_SOURCE_TIMEOUT_SECONDS } from "./config.js";
@@ -24,6 +31,7 @@ import {
 import {
   assertSources,
   GIVEN,
+  loadModule,
   type ReopenedSources,
   reopenedSources,
   SourcesUnavailableError,
@@ -40,7 +48,7 @@ export interface RunningFeeds extends Omit<RunningService, "sweep"> {
 /** How long a start waits for a sources factory, at most; then the feed is served, and its first run waits on. */
 const SOURCES_START_WAIT_MS = 10_000;
 
-/** How long the next call of a sources factory waits for the `close` after one that failed, at most. */
+/** How long a call of a sources factory that failed waits for the `close` after it, at most; then the run fails. */
 const FAILED_SOURCES_CLOSE_MS = 5_000;
 
 /** `log`, with the feed named in every line. */
@@ -98,28 +106,39 @@ class FeedSources {
   }
 }
 
-/** What an operator freeze adds to a methodology's name (`effectiveMethodology`). */
-const FREEZE_SUFFIX = /\.freeze-[0-9a-f]{12}$/;
+/** How many snapshots are read at once, at most. */
+const SNAPSHOT_READS = RECENT_ENTRIES;
 
 /**
  * The methodology names that items of the feed cite, those of a day or a
- * correction that is decided and not published included. Reads every snapshot.
+ * correction that is decided and not published included. What is published
+ * cites a methodology with a published hash, and most of those are files the
+ * state keeps. Only for another hash (a freeze, or a file of version 0.14 or
+ * earlier) are the snapshots read, newest first, until each has a name.
  */
 async function citedNames({ methodology, state }: Feed): Promise<Set<string>> {
   const { feed_id } = methodology;
-  const { store } = state.storage;
-  const dates = new Set((await store.loadLog(feed_id)).map((r) => r.key.date));
+  const { store, reader } = state.storage;
+  const names = new Set<string>();
+  const unnamed = new Set(await reader.methodologyHashes(feed_id));
+  for (const file of [methodology, ...state.earlier])
+    if (unnamed.delete(methodologyHash(file))) names.add(file.name);
+  const readName = async (key: SnapshotKey): Promise<void> => {
+    const snapshot = await store.loadSnapshot(key);
+    const url = snapshot?.decide?.items[0]?.evidence.methodology;
+    if (url === undefined) return;
+    names.add(url.slice(url.lastIndexOf("/") + 1));
+    unnamed.delete(snapshot?.compute?.methodology_sha256 ?? "");
+  };
   // Decided while the ledger was down, so perhaps not in the log yet.
   const latest = await store.latestDecidedDate(feed_id);
-  if (latest !== null) dates.add(latest);
-  const names = new Set<string>();
-  for (const date of dates)
-    for (let revision = 1; ; revision++) {
-      const snapshot = await store.loadSnapshot({ feed_id, date, revision });
-      if (!snapshot) break;
-      const url = snapshot.decide?.items[0]?.evidence.methodology;
-      if (url !== undefined) names.add(url.slice(url.lastIndexOf("/") + 1));
-    }
+  if (latest !== null) await readName({ feed_id, date: latest, revision: 1 });
+  for (const { date, revision } of await state.corrections.running())
+    if (revision !== undefined) await readName({ feed_id, date, revision });
+  // The newest in any case: one that is not published has no published hash.
+  const log = (await store.loadLog(feed_id)).map((r) => r.key).reverse();
+  for (let at = 0; at < log.length && (at === 0 || unnamed.size > 0); at += SNAPSHOT_READS)
+    await Promise.all(log.slice(at, at + SNAPSHOT_READS).map(readName));
   return names;
 }
 
@@ -131,7 +150,10 @@ async function citedNames({ methodology, state }: Feed): Promise<Set<string>> {
  * its items cite, is free.
  */
 async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
-  const cited = await Promise.all(feeds.map(citedNames));
+  if (feeds.length < 2) return [];
+  const cited: Set<string>[] = [];
+  // In turn, so that the bound on the reads holds for all of them: they may share a database.
+  for (const feed of feeds) cited.push(await citedNames(feed));
   const problems: FeedProblem[] = [];
   for (const [i, feed] of feeds.entries())
     for (const [j, other] of feeds.entries()) {
@@ -144,8 +166,13 @@ async function nameProblems(feeds: readonly Feed[]): Promise<FeedProblem[]> {
         add(
           `its methodology has the name ${name}, which feed ${otherId} had before; /methodology/<name> serves one, so give it another`,
         );
+      // Two long names can be cut to one start, but then the hash is of the whole name: what a freeze
+      // gave a file of the other feed, it never gives this one.
+      const files = [other.methodology, ...other.state.earlier].map((m) => m.name);
+      const isTheirs = (taken: string) =>
+        files.some((file) => file !== name && file !== taken && isFrozenName(file, taken));
       for (const taken of new Set([otherName, ...others]))
-        if (FREEZE_SUFFIX.test(taken) && taken.replace(FREEZE_SUFFIX, "") === name)
+        if (isFrozenName(name, taken) && !isTheirs(taken))
           add(
             `an operator freeze can give its methodology the name ${taken}, which feed ${otherId} has; give one of them another`,
           );
@@ -213,27 +240,28 @@ export async function startFeeds(
   feedStateDirs(config.stateDir, new Map(kept.map((e) => [e.feedId, resolve(e.config.stateDir)])));
 
   // Two feeds may name one module: it is one, and its `close` ends what both use.
-  const modules = new Map<string, { module: Promise<ReopenedSources>; log: AlertLog }>();
-  const moduleOf = (file: string, moduleLog: AlertLog): Promise<ReopenedSources> => {
-    const path = resolve(file);
+  const modules = new Map<object, { module: ReopenedSources; log: AlertLog }>();
+  const moduleOf = async (file: string, moduleLog: AlertLog): Promise<ReopenedSources> => {
+    const mod = await loadModule(file);
+    const known = modules.get(mod);
+    if (known) return known.module;
     const closeFailed = (close: () => Promise<void>) =>
       closeSources(
         { close },
         first.config,
         moduleLog,
         FAILED_SOURCES_CLOSE_MS,
-        "cadf went on before the sources module had closed",
+        "cadf sources module still closes after a failed call; its factory is not called before that ends",
       );
-    const module = modules.get(path)?.module ?? reopenedSources(file, options.env, closeFailed);
-    if (!modules.has(path)) modules.set(path, { module, log: moduleLog });
+    const module = reopenedSources(file, mod, options.env, closeFailed);
+    modules.set(mod, { module, log: moduleLog });
     return module;
   };
   const closeAll = async (ms: number): Promise<void> => {
     await Promise.all(
-      [...modules.values()].map(async ({ module, log: moduleLog }) => {
-        const loaded = await module.catch(() => null);
-        if (loaded) await closeSources(loaded, first.config, moduleLog, ms);
-      }),
+      [...modules.values()].map(({ module, log: moduleLog }) =>
+        closeSources(module, first.config, moduleLog, ms),
+      ),
     );
   };
 

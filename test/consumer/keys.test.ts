@@ -19,6 +19,7 @@ import {
   UNKNOWN_KEY_GRACE_MS,
 } from "../../src/consumer/index.js";
 import { restoreStore } from "../../src/consumer/store.js";
+import { nextComparison } from "../../src/consumer/unserved.js";
 import {
   type CadfItem,
   ed25519PublicKeyFromSeed,
@@ -31,6 +32,7 @@ import { runThrough } from "../../src/publisher/index.js";
 import { activeKeyFor, createFeedHandler } from "../../src/server/index.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
 import { verifiesUnder } from "../../src/validate/keys.js";
+import type { FeedLog } from "../../src/validate/log.js";
 import { hideItems, hostOf, newMethodology } from "../helpers/host.js";
 import { BASE_PATH, BASE_URL, publishedFeed } from "../server/fixture.js";
 
@@ -61,11 +63,16 @@ const isCorrection = (i: CadfItem) => i.item_id.endsWith(":r2");
  * `keyId`, broken by a record time before its release, and lists that key: in
  * place of the publisher's when the id is the publisher's, else beside it.
  */
-async function lyingHost(test: TestFeed, keyId?: string, isBroken = true, which = isCorrection) {
+async function lyingHost(
+  test: TestFeed,
+  keyId?: string,
+  broken: string | false = "2027-01-01T12:00:00Z",
+  which = isCorrection,
+) {
   const item = test.items().find(which);
   if (!item?.signature || !item.evidence.anchor) throw new Error("expected a served item");
   const id = keyId ?? item.signature.key_id;
-  const record_time = isBroken ? "2027-01-01T12:00:00Z" : item.evidence.anchor.record_time;
+  const record_time = broken || item.evidence.anchor.record_time;
   const { signature: _, ...rest } = structuredClone(item);
   Object.assign(rest.evidence.anchor ?? {}, { record_time });
   const copy = await signItem(rest, ed25519SeedSigner(id, HOST_SEED));
@@ -75,7 +82,10 @@ async function lyingHost(test: TestFeed, keyId?: string, isBroken = true, which 
       const public_key = base64(ed25519PublicKeyFromSeed(HOST_SEED));
       const own = keys.find((k) => k.key_id === id);
       if (own) own.public_key = public_key;
-      else keys.push({ ...(keys[0] as SigningKey), key_id: id, public_key });
+      else {
+        const valid_from = "2026-01-01T00:00:00Z";
+        keys.push({ ...(keys[0] as SigningKey), key_id: id, public_key, valid_from });
+      }
     }
     const change = (i: CadfItem) => i.item_id === item.item_id && Object.assign(i, copy);
     for (const i of (doc.items as CadfItem[] | undefined) ?? []) change(i);
@@ -85,6 +95,16 @@ async function lyingHost(test: TestFeed, keyId?: string, isBroken = true, which 
         s.declaration.record_time = record_time;
       }
   };
+}
+
+/** Runs `act` when the week of an unknown key is over. */
+async function later(act: () => Promise<void>) {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + UNKNOWN_KEY_GRACE_MS + 1000 });
+  try {
+    await act();
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 /** A reader of two days, and a correction of the first that it has not read. */
@@ -206,54 +226,133 @@ describe("a host that lists its own key", () => {
     expect(result.newlyEffective).toEqual(expect.arrayContaining(test.items().slice(-6)));
   });
 
-  it("settles a broken copy a week after it was held, for a key that signed nothing else", async () => {
-    const { test, host, feed: first } = await readerAndCorrection();
+  for (const hidden of [false, true])
+    it(`settles a broken copy${hidden ? " that only the archive holds" : ""} after a week, for a key that signed nothing else`, async () => {
+      const { test, host, feed } = await readerAndCorrection();
+      const lie = await lyingHost(test, "new-key");
+      const hide = hideItems((id) => hidden && id.endsWith(":r2"));
+      host.edit = (path, doc) => {
+        lie(path, doc);
+        hide(path, doc);
+      };
+      if (hidden) await test.publishDay();
+      const rejected = hidden ? 0 : 1;
+      for (let i = 0; i < 2; i++)
+        expect(await feed.sync()).toMatchObject({ ok: false, rejected, unserved: [] });
+      expect(saved(feed).poll).toMatchObject({ unresolved: ["2"], failing: [{ entry: "2" }] });
+      // The publisher's own copy still takes its place.
+      const honest = followFeed(host.baseUrl, { fetch: test.fetch, state: saved(feed) });
+      expect(await honest.sync()).toMatchObject({ ok: true });
+      expect(countOf(honest)).toBe("99");
+      expect(saved(honest).poll?.failing).toBeUndefined();
+      await later(async () => {
+        const next = followFeed(host.baseUrl, { fetch: host.fetch, state: saved(feed) });
+        const settled = await next.sync();
+        expect(settled).toMatchObject({ ok: true, blocked: [], rejected: 1 });
+        expect(settled.unserved).toEqual(hidden ? [expect.stringMatching(/r2$/)] : []);
+        expect(saved(next).poll?.unresolved).toBeUndefined();
+        expect(saved(next).poll?.failing).toBeUndefined();
+        // After that week the reader no longer takes the publisher's own, as docs/consuming.md says.
+        host.edit = () => {};
+        expect(await next.sync()).toMatchObject({ ok: true, rejected: 1 });
+        expect(countOf(next)).toBe("40");
+      });
+    });
+
+  it("settles a snapshot whose broken copies the store no longer holds", async () => {
+    const { test, host, feed } = await readerAndCorrection();
     host.edit = await lyingHost(test, "new-key");
-    for (let i = 0; i < 2; i++) expect(await first.sync()).toMatchObject({ ok: false });
-    const { store, ...rest } = saved(first);
-    const since = new Date(Date.now() - UNKNOWN_KEY_GRACE_MS - 1000).toISOString();
-    const items = store.items.map((i) => (i.status === "rejected" ? { ...i, since } : i));
-    const state = { ...rest, store: { ...store, items } };
-    const feed = followFeed(host.baseUrl, { fetch: host.fetch, state });
-    expect(await feed.sync()).toMatchObject({ ok: true, blocked: [], rejected: 1 });
-    // After that week the reader no longer takes the publisher's own, as docs/consuming.md says.
-    host.edit = () => {};
-    expect(await feed.sync()).toMatchObject({ ok: true, rejected: 1 });
-    expect(countOf(feed)).not.toBe("99");
+    // As many rejected copies as the store keeps, received after it.
+    const fill = () => {
+      for (let i = 0; i < 1000; i++)
+        feed.store.add({ item_id: `${Date.now()}-${i}` }, { status: "rejected" });
+    };
+    expect(await feed.sync()).toMatchObject({ ok: false, rejected: 1 });
+    fill();
+    expect(feed.store.rejected().some((c) => c.itemId.endsWith(":r2"))).toBe(false);
+    expect((await feed.sync()).ok).toBe(false);
+    fill();
+    // An archive that cannot be read for a while does not start the week again.
+    host.answer = (path) =>
+      path.includes("/archive/") ? new Response("", { status: 404 }) : undefined;
+    expect((await feed.sync()).ok).toBe(false);
+    host.answer = () => undefined;
+    await later(async () => expect(await feed.sync()).toMatchObject({ ok: true, blocked: [] }));
   });
 
-  it("settles a broken copy that only the archive holds after a week too", async () => {
-    const { test, host, feed: first } = await readerAndCorrection();
-    const lie = await lyingHost(test, "new-key");
-    const hide = hideItems((id) => id.endsWith(":r2"));
+  it("settles more failing entries than one comparison remembers after the same week", async () => {
+    const test = await createTestFeed({ days: 2 });
+    const host = hostOf(test);
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    await feed.sync();
+    const lies: Awaited<ReturnType<typeof lyingHost>>[] = [];
+    for (let i = 0; i < 30; i++)
+      for (const { item_id } of await test.publishDay())
+        lies.push(
+          await lyingHost(test, "new-key", "2026-12-01T00:00:00Z", (x) => x.item_id === item_id),
+        );
     host.edit = (path, doc) => {
-      lie(path, doc);
-      hide(path, doc);
+      for (const lie of lies) lie(path, doc);
     };
-    await test.publishDay();
-    const held = await first.sync();
-    expect(held).toMatchObject({
-      ok: false,
-      rejected: 1,
-      unserved: [expect.stringMatching(/r2$/)],
+    for (let i = 0; i < 2; i++) expect((await feed.sync()).ok).toBe(false);
+    const { unresolved = [], failing } = saved(feed).poll as PollState;
+    expect(unresolved.length).toBeLessThan(30);
+    expect(failing).toHaveLength(30);
+    await later(async () => {
+      await feed.sync();
+      expect(await feed.sync()).toMatchObject({ ok: true, blocked: [] });
+      expect(saved(feed).poll?.failing).toBeUndefined();
     });
-    expect(await first.sync()).toMatchObject({ ok: false, rejected: 1, unserved: [] });
-    expect(first.toJSON().poll?.unresolved).toEqual(["2"]);
-    // The publisher's own copy still takes its place.
-    const honest = followFeed(host.baseUrl, { fetch: test.fetch, state: saved(first) });
-    expect(await honest.sync()).toMatchObject({ ok: true });
-    expect(countOf(honest)).toBe("99");
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + UNKNOWN_KEY_GRACE_MS + 1000 });
-    try {
-      expect(await first.sync()).toMatchObject({ ok: true, blocked: [], rejected: 1 });
-      expect(first.toJSON().poll?.unresolved).toBeUndefined();
-      // After that week the reader no longer takes it, as docs/consuming.md says.
-      const late = followFeed(host.baseUrl, { fetch: test.fetch, state: saved(first) });
-      expect(await late.sync()).toMatchObject({ ok: true, rejected: 1 });
-      expect(countOf(late)).toBe("40");
-    } finally {
-      vi.useRealTimers();
-    }
+  });
+
+  it("keeps the time of the 1,000 oldest failing entries", () => {
+    const at = [...Array(1500).keys()];
+    const entries = at.map((i) => ({ contract_id: `c${i}`, merkle_root: `r${i}` }));
+    const failing = new Map(
+      at.reverse().map((i) => [i, { entry: String(i), since: "2027-01-02T00:00:00Z", sha256: "" }]),
+    );
+    const comparison = {
+      log: { entries, size: entries.length } as unknown as FeedLog,
+      ...{ from: 0, upTo: 1499, newest: 1499, floor: 0, missingDates: [] },
+      unresolved: new Set<number>(),
+      failing,
+    };
+    const archived = { items: [], refused: [], inFull: new Map(), failing };
+    const kept = nextComparison(comparison, new ItemStore(), archived).failing;
+    expect(kept.map((f) => Number(f.entry))).toEqual([...Array(1000).keys()]);
+  });
+
+  it("gives each copy of a snapshot its own week", async () => {
+    const test = await createTestFeed({ days: 2 });
+    const host = hostOf(test);
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    await feed.sync();
+    const day = await test.publishDay();
+    const [first, second] = day.map((i) => i.item_id);
+    const lies = await Promise.all(
+      day.map(({ item_id }) =>
+        lyingHost(test, "new-key", "2026-12-01T00:00:00Z", (i) => i.item_id === item_id),
+      ),
+    );
+    // The host breaks every item of the day. The signature of one is not even valid at first.
+    let isValid = false;
+    host.edit = (path, doc) => {
+      for (const lie of lies) lie(path, doc);
+      const snapshots = (doc.snapshots as Snapshot[] | undefined) ?? [];
+      for (const i of [...((doc.items as CadfItem[]) ?? []), ...snapshots.flatMap((s) => s.items)])
+        if (i.item_id === second && i.signature && !isValid)
+          i.signature = { ...i.signature, sig: `A${i.signature.sig.slice(1)}` };
+    };
+    expect((await feed.sync()).blocked.join("\n")).toContain(first);
+    await later(async () => {
+      isValid = true;
+      const result = await feed.sync();
+      expect(result.ok).toBe(false);
+      expect(result.blocked.filter((b) => b.includes(`${second}: release`))).toHaveLength(1);
+      host.edit = () => {};
+      expect(await feed.sync()).toMatchObject({ ok: true });
+      expect(feed.items()).toEqual(expect.arrayContaining(day));
+    });
   });
 
   it("settles a broken copy of a key items were accepted under, as the publisher's own", async () => {
@@ -294,7 +393,7 @@ describe("one store for the feeds of two publishers", () => {
       let state: PollState | null = null;
       return async (edit: (discovery: Discovery) => Discovery = (d) => d) => {
         const discovery = edit(await discover(BASE_URL, { fetch }));
-        const feed = selectFeed(discovery);
+        const feed = selectFeed(discovery, feedId);
         const result = await syncFeed({ discovery, feed, store, state, fetch });
         state = result.state;
         return result;
@@ -330,6 +429,83 @@ describe("one store for the feeds of two publishers", () => {
     expect(store.keys().map((k) => k.feed_id)).toEqual(["second-feed"]);
     await first();
     expect(store.keys()).toEqual([store.keys()[0], ...(keys ?? [])]);
+  });
+
+  it("never records the key of one for the other when discovery lists both with it", async () => {
+    const { store, first, second } = await twoPublishers();
+    let listed: Discovery | undefined;
+    await first((discovery) => {
+      listed = discovery;
+      return discovery;
+    });
+    await second();
+    const { keys = [], ...state } = store.toJSON();
+    // The items of the second feed are from before keys were recorded.
+    store[restoreStore]({ ...state, keys: keys.slice(0, 1) });
+    const { document, keys: firstKeys } = listed as Discovery;
+    await second((d) => ({
+      ...d,
+      keys: firstKeys,
+      document: { ...d.document, feeds: [...d.document.feeds, ...document.feeds] },
+    }));
+    expect(store.keys()).toEqual(keys.slice(0, 1));
+    expect(await second()).toMatchObject({ ok: true });
+    expect(store.keys()).toEqual(keys);
+  });
+
+  it("does not accept a key for one because an item of the other was signed with it", async () => {
+    const { test, host, feed: reader } = await readerAndCorrection();
+    const { store: held, poll, heads } = saved(reader);
+    const store = ItemStore.fromJSON(held);
+    const { signature: _, ...item } = structuredClone(test.items()[0] as CadfItem);
+    const item_id = item.item_id.replace(test.feedId, "other-feed");
+    const signer = ed25519SeedSigner("other-key", HOST_SEED);
+    const signed = await signItem({ ...item, feed_id: "other-feed", item_id }, signer);
+    store.add(signed, { status: "verified" });
+    expect(store.hasVerified(item_id)).toBe(true);
+    host.edit = await lyingHost(test, "other-key");
+    const discovery = await discover(host.baseUrl, { fetch: host.fetch });
+    const feed = selectFeed(discovery);
+    discovery.document.feeds.push({ ...feed, feed_id: "other-feed" });
+    const options = { discovery, feed, store, state: poll, heads };
+    const result = await syncFeed({ ...options, fetch: host.fetch });
+    expect(result.blocked.join("\n")).toContain("no item was accepted under its signing key");
+    expect(result.state.unresolved).toEqual(["2"]);
+  });
+});
+
+describe("recordKeys on a store filled by hand", () => {
+  it("records a key once every verified item held under its id verifies with it", async () => {
+    const test = await createTestFeed({ days: 4 });
+    const host = hostOf(test);
+    const honest = await discover(host.baseUrl, { fetch: host.fetch });
+    host.edit = await lyingHost(test, undefined, false, () => true);
+    const substituted = await discover(host.baseUrl, { fetch: host.fetch });
+    const store = new ItemStore();
+    for (const item of test.items()) store.add(item, { status: "verified" });
+    const feedIds = new Set([test.feedId]);
+    store.recordKeys(substituted.keys, feedIds);
+    expect(store.keys()).toEqual([]);
+    // So `compact` keeps the items that expose the other key.
+    expect(store.compact({ keepDays: 1 })).toBe(0);
+    store.recordKeys(honest.keys, feedIds);
+    expect(store.keys()).toMatchObject([{ feed_id: test.feedId, alg: "ed25519" }]);
+    expect(store.compact({ keepDays: 1 })).toBeGreaterThan(0);
+  });
+
+  it("checks each feed on its own, in one pass over the store", async () => {
+    const test = await createTestFeed({ days: 1 });
+    const { keys } = await discover(test.baseUrl, { fetch: test.fetch });
+    const store = new ItemStore();
+    const [item] = test.items() as [CadfItem];
+    store.add(item, { status: "verified" });
+    // The signature of this one is over other bytes, so the key does not fit its feed.
+    const item_id = item.item_id.replace(test.feedId, "other-feed");
+    store.add({ ...item, feed_id: "other-feed", item_id }, { status: "verified" });
+    const pass = vi.spyOn(store, "verified");
+    store.recordKeys(keys, new Set([test.feedId, "other-feed"]));
+    expect(pass).toHaveBeenCalledTimes(1);
+    expect(store.keys().map((k) => k.feed_id)).toEqual([test.feedId]);
   });
 });
 
@@ -387,7 +563,10 @@ describe("an honest rotation", () => {
   for (const keepOld of [true, false])
     it(`goes on, the old key ${keepOld ? "retired" : "dropped from discovery"}`, async () => {
       const { reader, rotate, old } = await rotating();
+      vi.mocked(verifiesUnder).mockClear();
       expect((await reader.sync()).ok).toBe(true);
+      // The sync checked each signature as it read the item: recording the key checks none again.
+      expect(verifiesUnder).not.toHaveBeenCalled();
       const held = reader.items().length;
       const active = await rotate(keepOld);
       const result = await reader.sync();
