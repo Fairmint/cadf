@@ -446,7 +446,7 @@ sources module's `close`, and exits; the next start goes on from the last saved 
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |
 | `CADF_NETWORK` | `devnet` (default), `testnet`, `mainnet` or `localnet` |
-| `CADF_MODE` | `root` (default) or `full` ([SPEC 6](../spec/SPEC.md#6-declaration-and-anchor)) |
+| `CADF_MODE` | The publication mode, `root` or `full` ([SPEC 5.6](../spec/SPEC.md#56-modes)). Unset, this service publishes in `root` mode; the standard names no default |
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
 | `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](cli.md#on-canton); neither for an open local ledger |

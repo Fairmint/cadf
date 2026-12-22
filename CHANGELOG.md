@@ -30,6 +30,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   lists an item id twice, and a full-mode created-event blob served for a snapshot with a restricted item.
 - VERIFY "Check the release rules" says how to tell a point's release from a hold, after a new
   methodology raised `lag_days` too, and what is checked when the last release was not read.
+- SPEC 5.6 names no default mode. A publisher chooses root or full; what is valid is unchanged.
+- VERIFY route A says that a `previous` declaration still active is a failure also for a reader that cannot
+  list the active declarations.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
   not collide, and how to publish about many assets.
 - New vectors: `points.json` (series that break or respect P1 to P6), `rules.json` (what a rule

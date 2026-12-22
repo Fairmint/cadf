@@ -541,7 +541,8 @@ them:
    `revision` is its `revision`; when `supersedes` names a declaration,
    that declaration's entry has the same `as_of` and a revision one less.
    The log leaf does not hash the contract id, so only these tie the entry
-   to it.
+   to it. A reader that cannot list them, but read `head.history.previous`
+   in step 3 and found it still active, reports that as a failure here.
 5. For each snapshot checked, read its declaration against the archive:
    its template and signatory as in step 2, against the archive's
    `template_id`; its `feedId`, `asOf`, `methodologyHash`, `mode`,
