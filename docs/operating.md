@@ -331,9 +331,10 @@ later ones only once that time has passed; the archive and the log list them at 
 A flow's correction that version 0.14 or earlier decided too early is refused in the same way while it
 has no log entry (`correction_refused`): remove that revision from the store and file the request again.
 So is a day that 0.15 or earlier decided with a flow released before its last release, because the clock
-was behind (`release_too_early`, and waiting does not help): remove that day, and any later one without a
-log entry. With a log entry both are finished, since every later snapshot waits for them. So is a day
-that a later one in the log went past, which could not be decided again.
+was behind (`release_too_early`, and waiting does not help), or with a held value that was corrected
+since (`refused`): remove that day, and any later one without a log entry. With a log entry all of these
+are finished, since every later snapshot waits for them. So is a day that a later one in the log went
+past, which could not be decided again.
 
 ### Restoring the store
 

@@ -520,6 +520,60 @@ describe("a day an earlier version decided with the clock behind its last releas
   });
 });
 
+describe("a decided day that holds a release corrected since", () => {
+  /** 2026-12-02 holds the releases of 2026-12-01 and is not in the log; that day is then corrected. */
+  async function heldAndCorrected() {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.use(scheduled("small-0.2", { [POINT]: "quarter_start", [FLOW]: "quarter_start" }));
+    env.at("2026-12-03T00:31:00Z");
+    const { ledger, store } = env.ctx.adapters;
+    const down = () => Promise.reject(new Error("ledger down"));
+    const correct = async () => {
+      env.use(smallMethodology());
+      // Version 0.15 let the day be decided while this correction had no reply.
+      env.ctx.adapters.store = storeWith(store, { latestDecidedDate: async () => null });
+      await runCorrection(env.ctx, "2026-12-01", [FLOW, POINT]);
+      env.ctx.adapters.store = store;
+      env.use(scheduled("small-0.2", { [POINT]: "quarter_start", [FLOW]: "quarter_start" }));
+    };
+    const decide = async () => {
+      env.ctx.adapters.ledger = ledgerWith(ledger, { activeDeclarations: down });
+      await expect(runSnapshot(env.ctx, "2026-12-02")).rejects.toThrow("ledger down");
+      env.ctx.adapters.ledger = ledger;
+    };
+    return { env, correct, decide };
+  }
+
+  it("is refused before it takes a log entry; removed from the store, it is decided again", async () => {
+    const { env, correct, decide } = await heldAndCorrected();
+    await decide();
+    await correct();
+    const error = await failure(runSnapshot(env.ctx, "2026-12-02"));
+    expect(error).toMatchObject({ name: "PublisherError", code: "refused" });
+    expect(error.message).toContain("at a release that was corrected since");
+    remove(env.store, "2026-12-02", 1);
+    await runSnapshot(env.ctx, "2026-12-02");
+    expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("goes on when it holds the correction, whose time is before the item it replaced", async () => {
+    const { env, correct, decide } = await heldAndCorrected();
+    env.at("2026-12-02T03:00:00Z");
+    await correct();
+    // Version 0.14 released a correction earlier than an item a fast clock had dated.
+    const state = env.store.export();
+    for (const s of state.snapshots)
+      if (s.key.revision === 1)
+        for (const i of s.decide?.items ?? []) i.release.released_at = "2026-12-02T05:31:00Z";
+    env.store.restore(state);
+    env.at("2026-12-03T00:31:00Z");
+    await decide();
+    expect((await runSnapshot(env.ctx, "2026-12-02")).status).toBe("published");
+  });
+});
+
 describe("a flow's correction an earlier version decided too early", () => {
   /** The correction of 2026-12-01, decided in the second its flow was released, not submitted. */
   async function undone(entered: boolean) {
