@@ -261,8 +261,9 @@ The publisher's clock writes two times that readers rely on, so keep it synchron
 - `released_at` must not be after the declaration's record time
   ([SPEC 4.1](../spec/SPEC.md#41-the-release-block)), and an item is never changed. A ledger client
   that can tell the time (`LedgerClient.now`; `CantonDeclarationLedger` has it when its API client
-  implements `DeclarationLedgerApi.now`, as `jsonApiLedger` does) is asked before a day is decided, and a local clock more
-  than 2 seconds ahead stops the day (`clock_skew`) with nothing saved. Without it, or when the
+  implements `DeclarationLedgerApi.now`, as `jsonApiLedger` does) is asked before a day is
+  computed and again before it is decided. A local clock more than 2 seconds ahead stops the day
+  (`clock_skew`), and no value is kept: the sources may have been asked before the day was over. Without it, or when the
   call fails, the check is skipped, and a `released_at` after the record time is alerted once the
   snapshot is out (`released_after_record`). Those items fail validation for good; fix the clock,
   then publish a correction of that date so readers have valid ones.
