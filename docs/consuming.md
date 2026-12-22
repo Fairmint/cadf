@@ -168,17 +168,23 @@ const testFeed = await createTestFeed({ days: 3 });
 const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
 await feed.sync();
 
-const [fresh] = await testFeed.publishDay(); // the next day's items
-if (fresh) testFeed.tamper(fresh.item_id); // served altered from now on
+// A correction takes the place of the item it corrects.
 await testFeed.correct("2026-12-31", "example.com/companies_onboarded_count", "45");
-const { items, newlyEffective, noLongerEffective } = await feed.sync();
-const failed = items.filter((i) => !i.ok);
+const { newlyEffective, noLongerEffective } = await feed.sync(); // one item each
+
+// An altered item is never used.
+const [altered] = await testFeed.publishDay(); // the next day's items
+if (altered) testFeed.tamper(altered.item_id); // served altered from now on
+const { ok, blocked, items } = await feed.sync(); // ok is false, and blocked says why
+const failed = items.filter((i) => !i.ok); // every item of that day
 ```
 
-The altered item fails its signature and is stored as rejected (`feed.store.rejected()`). The
-archive serves it altered too, so the other items of its day stay pending. `tamper` changes only
-what is served from then on: tamper an item the next sync reads for the first time, since a
-follower never polls an item it has already read again.
+The altered item fails its checks and is stored as rejected (`feed.store.rejected()`). The archive
+serves it altered too, so its snapshot fails, and a snapshot that fails holds back everything read in
+the same sync: the other items of its day, and any correction of another day. They stay pending
+(`feed.store.pending()`), so sync a correction you want to see applied before you tamper. `tamper`
+changes only what is served from then on: tamper an item the next sync reads for the first time, since
+a follower never polls an item it has already read again.
 
 For code that fetches by URL and takes no `fetch`, `createTestFeed({ listen: true })` serves the
 feed on a local port in Node.js (call `close()` when done). The values are synthetic and the signing

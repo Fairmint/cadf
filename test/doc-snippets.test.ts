@@ -2,13 +2,18 @@
  * Every ```ts block in the README and the guides type-checks against src/.
  * A block may be preceded by a hidden `<!-- prelude ... -->` comment that
  * declares what the block assumes (a `host`, a `methodology`, ...); it is
- * prepended to the block and never shown on the page.
+ * prepended to the block and never shown on the page. The sample that shows how
+ * to test an integration also runs.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { transform } from "esbuild";
 import { expect, it } from "vitest";
+import { followFeed, type StoredItem } from "../src/consumer/index.js";
+import type { CadfItem } from "../src/core/types.js";
+import { createTestFeed } from "../src/testing/index.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DOCS = [
@@ -59,4 +64,29 @@ it("every syncFeed sample passes the recorded heads back in", () => {
   ]);
   expect(calls.length).toBeGreaterThan(0);
   for (const [, args] of calls) expect(args).toMatch(/\bheads\b/);
+});
+
+it("the sample under 'Testing your integration' does what the page says", async () => {
+  const page = readFileSync(join(ROOT, "docs/consuming.md"), "utf8");
+  const section = page.split("## Testing your integration\n")[1]?.split("\n## ")[0] ?? "";
+  const sample = /```ts\n([\s\S]*?)```/.exec(section)?.[1] ?? "";
+  const { code } = await transform(sample.replace(/^import .*\n/gm, ""), { loader: "ts" });
+  const names = "feed, newlyEffective, noLongerEffective, ok, blocked, items, altered, failed";
+  const run = new Function(
+    "followFeed",
+    "createTestFeed",
+    `return (async () => { ${code}\n return { ${names} }; })();`,
+  );
+  const r = await run(followFeed, createTestFeed);
+  expect(r.newlyEffective.map((i: CadfItem) => [i.value, i.replaces])).toEqual([
+    ["45", r.noLongerEffective[0]],
+  ]);
+  expect(r.noLongerEffective).toHaveLength(1);
+  expect(r.ok).toBe(false);
+  expect(r.blocked.length).toBeGreaterThan(0);
+  // The altered item is refused, and the rest of its day waits.
+  expect(r.failed).toEqual(r.items);
+  expect(r.feed.store.rejected().map((c: StoredItem) => c.itemId)).toEqual([r.altered.item_id]);
+  expect(r.feed.store.pending()).toHaveLength(r.items.length - 1);
+  expect(r.feed.items().map((i: CadfItem) => i.value)).toContain("45");
 });
