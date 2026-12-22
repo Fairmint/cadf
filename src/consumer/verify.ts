@@ -386,10 +386,10 @@ export async function checkArchive(
   if (archive.feed_id !== feed.feed_id)
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
   if (archive.date !== date) problems.push(`date ${archive.date} is not the requested ${date}`);
+  // Not spread into one call: a log can have more entries of one date than a call takes arguments.
   if (context.log)
-    problems.push(
-      ...unservedEntryErrors(context.log, date, archive.snapshots).map((e) => `log: ${e}`),
-    );
+    for (const e of unservedEntryErrors(context.log, date, archive.snapshots))
+      problems.push(`log: ${e}`);
 
   const itemContext: VerifyContext = {
     discovery: context.discovery,

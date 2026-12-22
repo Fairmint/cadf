@@ -21,6 +21,7 @@ import {
   type VerifyContext,
   verifyArchive,
   verifyItem,
+  verifyLog,
 } from "../../src/consumer/index.js";
 import type { JsonValue } from "../../src/core/canonical-json.js";
 import { itemLeafHash } from "../../src/core/item.js";
@@ -958,6 +959,21 @@ describe("verifyArchive checks the document and every archived item", () => {
     expect(a.snapshots[0]?.snapshotProblems).toContainEqual(
       expect.stringMatching(/ has feed_id example-equity, not other-feed$/),
     );
+  });
+
+  it("names every entry of the date the archive lacks, also when a log lists very many", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const { log } = await verifyLog(feed, { discovery, fetch: publisher.fetch });
+    const [entry] = log?.entries ?? [];
+    if (!log || !entry) throw new Error("no log entry");
+    const madeUp = Array.from({ length: 200_000 }, (_, i) => ({ ...entry, contract_id: `x${i}` }));
+    const a = await verifyArchive(feed, "2026-12-31", {
+      discovery,
+      fetch: publisher.fetch,
+      log: Object.create(log, { entries: { value: [...log.entries, ...madeUp] } }),
+    });
+    expect(a.ok).toBe(false);
+    expect(a.problems).toHaveLength(madeUp.length);
   });
 
   it("an archived item whose methodology does not resolve fails its snapshot", async () => {
