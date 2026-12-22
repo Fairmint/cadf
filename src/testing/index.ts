@@ -205,6 +205,8 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
   const archive = new MemoryArchive();
   const overrides = new Map<string, string>();
   const tampered = new Map<string, (item: CadfItem) => CadfItem>();
+  /** How often `tamper` was called: what is served changes with it too. */
+  let edits = 0;
   let salt = 0;
 
   const ctx: PublisherContext = {
@@ -255,8 +257,11 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
       settleSeconds: 0,
     },
     bundled: bundledMethodologyFrom(methodology),
-    reader: new MemoryFeedReader(feedId, served, async () =>
-      publishedLogOf(await store.loadLog(feedId), store.list(feedId)),
+    reader: new MemoryFeedReader(
+      feedId,
+      served,
+      async () => publishedLogOf(await store.loadLog(feedId), store.list(feedId)),
+      () => `${store.version()} ${edits}`,
     ),
     archive: { get: async (key) => archive.text(key) ?? null },
     activeKey: async () => active,
@@ -308,6 +313,7 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
     },
     tamper(itemId, edit = changedValue) {
       tampered.set(itemId, edit);
+      edits++;
     },
     close: async () => {
       await server?.close();

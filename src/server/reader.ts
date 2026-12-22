@@ -114,6 +114,11 @@ export interface PublicFeedReader {
   keyFirstUse(feedId: string): Promise<Map<string, string>>;
   /** Methodology hashes of published snapshots. */
   methodologyHashes(feedId: string): Promise<Set<string>>;
-  /** The feed's log through its head, or null when no declaration is anchored and published yet. */
+  /**
+   * The feed's log through its head, or null when no declaration is anchored
+   * and published yet. Return the same object while the log is unchanged when
+   * you can: the server hashes the log once per object. Never change one that
+   * was returned; build a new one.
+   */
   feedLog(feedId: string): Promise<PublishedLog | null>;
 }

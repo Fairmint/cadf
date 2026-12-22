@@ -4,8 +4,7 @@
  * reader's `PublishedLog` at serve time, so `log_proof` always names the
  * current head.
  */
-import { consistencyProof, logLeafHash } from "../core/log.js";
-import { inclusionPath, merkleRoot } from "../core/merkle.js";
+import { logLeafHash } from "../core/log.js";
 import type {
   ArchiveSnapshot,
   CadfItem,
@@ -20,6 +19,7 @@ import { snapshotAsOf } from "../rules/dates.js";
 import { MAX_LOG_PAGE_SIZE } from "./config.js";
 import { FeedHttpError } from "./context.js";
 import type { PublisherIdentity } from "./documents.js";
+import { LogTree } from "./log-tree.js";
 import type { PublishedLog, PublishedLogEntry } from "./reader.js";
 
 /** A log checked for serving: its entries rebuild to the head's root. */
@@ -47,13 +47,51 @@ function entryProblem(entries: readonly PublishedLogEntry[]): string | null {
   return null;
 }
 
+/** What is computed once per served log: its tree, and its entries by snapshot. */
+interface LogIndex {
+  tree: LogTree;
+  bySnapshot: ReadonlyMap<string, PublishedLogEntry>;
+}
+
+const indexes = new WeakMap<ServedLog, LogIndex>();
+
+function indexOf(served: ServedLog): LogIndex {
+  const kept = indexes.get(served);
+  if (kept) return kept;
+  const index: LogIndex = {
+    tree: new LogTree(served.leaves),
+    bySnapshot: new Map(served.log.entries.map((e) => [snapshotId(e.date, e.revision), e])),
+  };
+  indexes.set(served, index);
+  return index;
+}
+
+/** The checked form of each log object a reader returned. */
+const checked = new WeakMap<PublishedLog, ServedLog>();
+
 /**
  * Checks the reader's log before anything is served from it: entries
  * numbered from 0, the last one the head with a `history` of that size, and
  * the leaves rebuild to its root. A log that does not is the host's failure
  * (503 `log_unavailable`): serving it would make every snapshot fail.
+ *
+ * A log object is checked once: a reader that returns the same object again
+ * saves hashing the whole log on every request (`PublicFeedReader.feedLog`).
  */
 export function servedLog(feedId: string, log: PublishedLog): ServedLog {
+  const kept = checked.get(log);
+  if (
+    kept?.feedId === feedId &&
+    kept.leaves.length === log.entries.length &&
+    kept.head === log.entries.at(-1)
+  )
+    return kept;
+  const served = checkLog(feedId, log);
+  checked.set(log, served);
+  return served;
+}
+
+function checkLog(feedId: string, log: PublishedLog): ServedLog {
   const last = log.entries.at(-1);
   if (!last) throw unavailable(`the log of ${feedId} has no head`);
   const problem = entryProblem(log.entries);
@@ -66,9 +104,10 @@ export function servedLog(feedId: string, log: PublishedLog): ServedLog {
       merkleRoot: e.merkleRoot,
     }),
   );
-  if (merkleRoot(leaves) !== last.history.root)
+  const served: ServedLog = { feedId, log, head: last, leaves };
+  if (indexOf(served).tree.root() !== last.history.root)
     throw unavailable(`the log of ${feedId} does not rebuild to its head's root`);
-  return { feedId, log, head: last, leaves };
+  return served;
 }
 
 /**
@@ -169,7 +208,7 @@ export function buildLogConsistency(served: ServedLog, from: number): LogConsist
     from: String(from),
     to: String(size),
     head_root: served.head.history.root,
-    proof: consistencyProof(served.leaves, from, size),
+    proof: indexOf(served).tree.consistencyProof(from, size),
   };
 }
 
@@ -186,9 +225,9 @@ type LogMembers = Pick<ArchiveSnapshot, "log_proof" | "consistency_proof"> & {
 export function logMembersFinder(
   served: ServedLog,
 ): (snapshot: { date: string; revision: number; contractId: string }) => LogMembers {
-  const byId = new Map(served.log.entries.map((e) => [snapshotId(e.date, e.revision), e]));
+  const { bySnapshot } = indexOf(served);
   return (snapshot) => {
-    const entry = byId.get(snapshotId(snapshot.date, snapshot.revision));
+    const entry = bySnapshot.get(snapshotId(snapshot.date, snapshot.revision));
     if (!entry)
       throw unavailable(
         `${snapshotId(snapshot.date, snapshot.revision)} is published but not in the log of ${served.feedId}`,
@@ -202,7 +241,8 @@ export function logMembersFinder(
 }
 
 function logMembers(served: ServedLog, entry: PublishedLogEntry): LogMembers {
-  const { leaves, head } = served;
+  const { head } = served;
+  const { tree } = indexOf(served);
   const i = entry.logIndex;
   return {
     log_index: String(i),
@@ -210,8 +250,8 @@ function logMembers(served: ServedLog, entry: PublishedLogEntry): LogMembers {
     log_proof: {
       head_size: head.history.size,
       head_root: head.history.root,
-      inclusion_path: inclusionPath(leaves, i),
+      inclusion_path: tree.inclusionPath(i),
     },
-    consistency_proof: i === 0 ? null : consistencyProof(leaves, i, i + 1),
+    consistency_proof: i === 0 ? null : tree.consistencyProof(i, i + 1),
   };
 }

@@ -59,6 +59,13 @@ export function publishedSnapshotOf(state: SnapshotState): PublishedSnapshot | n
 /** A store that lists a feed's snapshots, as `MemoryStore.list` does. */
 export interface SnapshotLister {
   list(feedId: string): SnapshotState[];
+  /**
+   * Optional. A value that changes with every write to the store, and never
+   * comes back to an earlier one, as `MemoryStore.version` does. With it a
+   * `MemoryFeedReader` reads the store again only after a write; without it,
+   * on every call.
+   */
+  version?(): number | string;
 }
 
 /** A store that reads a feed's log, as `MemoryStore.loadLog` does. */
@@ -153,28 +160,109 @@ function inLeafOrder(snapshot: PublishedSnapshot): PublishedSnapshot {
   return { ...snapshot, items: order.map((o) => o.item) };
 }
 
+/** What the reader's methods answer from: the published snapshots, ordered once. */
+interface Projection {
+  /** In publication order, items in leaf order. */
+  ordered: readonly PublishedSnapshot[];
+  /** Per date, in revision order. */
+  byDate: ReadonlyMap<string, readonly PublishedSnapshot[]>;
+  /** Earliest record time per signing key id. */
+  firstUse: ReadonlyMap<string, string>;
+  methodologyHashes: ReadonlySet<string>;
+}
+
+function startOf(s: PublishedSnapshot, leafIndex: number): FeedPosition {
+  return { publishedAt: s.publishedAt, date: s.date, revision: s.revision, leafIndex };
+}
+
+function project(snapshots: readonly PublishedSnapshot[]): Projection {
+  const ordered = snapshots
+    .map(inLeafOrder)
+    .sort((a, b) => comparePositions(startOf(a, 0), startOf(b, 0)));
+  const byDate = new Map<string, PublishedSnapshot[]>();
+  const firstUse = new Map<string, string>();
+  for (const s of ordered) {
+    const sameDate = byDate.get(s.date);
+    if (sameDate) sameDate.push(s);
+    else byDate.set(s.date, [s]);
+    const seen = firstUse.get(s.signingKeyId);
+    if (seen === undefined || compareUtcTimestamps(s.recordTime, seen) < 0)
+      firstUse.set(s.signingKeyId, s.recordTime);
+  }
+  for (const sameDate of byDate.values()) sameDate.sort((a, b) => a.revision - b.revision);
+  return {
+    ordered,
+    byDate,
+    firstUse,
+    methodologyHashes: new Set(ordered.map((s) => s.methodologySha256)),
+  };
+}
+
+/** How many of `list`, whose first elements pass `test` and the rest do not, pass it. */
+function countWhile<T>(list: readonly T[], test: (value: T) => boolean): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (test(list[mid] as T)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * `read`, called again only once `version` moved or the last read failed; on
+ * every call when there is no version.
+ */
+function cached<T>(read: () => T, version: (() => number | string) | undefined): () => T {
+  if (!version) return read;
+  let last: { at: number | string; value: T } | null = null;
+  return () => {
+    // Taken before reading: a write during an async read makes the next call read again.
+    const at = version();
+    if (last?.at === at) return last.value;
+    const kept = { at, value: read() };
+    last = kept;
+    if (kept.value instanceof Promise)
+      kept.value.catch(() => {
+        if (last === kept) last = null;
+      });
+    return kept.value;
+  };
+}
+
+/**
+ * Serves snapshots held in memory. What it returns is shared between calls
+ * while the feed does not change: do not write to it.
+ */
 export class MemoryFeedReader implements PublicFeedReader {
-  private readonly load: (feedId: string) => readonly PublishedSnapshot[];
-  private readonly loadLog: (feedId: string) => Promise<PublishedLog | null>;
+  private readonly projection: () => Projection;
+  private readonly log: () => Promise<PublishedLog | null>;
 
   /**
    * Serves `snapshots` (published ones only) as the feed `feedId`. Pass a
    * function to read them afresh on every call. Each snapshot's items are
    * served in leaf order (by `evidence.anchor.leaf_index`), whatever order
    * they are given in. `log` reads the feed's log; without it the feed has
-   * none.
+   * none. With `version` (see `SnapshotLister.version`), `snapshots` and `log`
+   * are read again only once it changed, so a request does not cost the whole
+   * feed.
    */
   constructor(
-    feedId: string,
+    private readonly feedId: string,
     snapshots: readonly PublishedSnapshot[] | (() => readonly PublishedSnapshot[]),
     log?: () => Promise<PublishedLog | null>,
+    version?: () => number | string,
   ) {
     const get = typeof snapshots === "function" ? snapshots : () => snapshots;
-    this.load = (id) => (id === feedId ? get().map(inLeafOrder) : []);
-    this.loadLog = async (id) => (id === feedId && log ? log() : null);
+    this.projection = cached(() => project(get()), version);
+    this.log = cached(async () => log?.() ?? null, version);
   }
 
-  /** Serves what `store` has published for `feedId`, and its log, read on every call. */
+  /**
+   * Serves what `store` has published for `feedId`, and its log: read after
+   * every write when the store has a `version`, else on every call.
+   */
   static fromStore(store: SnapshotLister & LogLister, feedId: string): MemoryFeedReader {
     return new MemoryFeedReader(
       feedId,
@@ -184,18 +272,20 @@ export class MemoryFeedReader implements PublicFeedReader {
           return published ? [published] : [];
         }),
       async () => publishedLogOf(await store.loadLog(feedId), store.list(feedId)),
+      store.version ? () => store.version?.() ?? 0 : undefined,
     );
   }
 
-  private settled(feedId: string, settledBefore: string): PublishedSnapshot[] {
-    return this.load(feedId)
-      .filter((s) => compareUtcTimestamps(s.publishedAt, settledBefore) <= 0)
-      .sort((a, b) =>
-        comparePositions(
-          { publishedAt: a.publishedAt, date: a.date, revision: a.revision, leafIndex: 0 },
-          { publishedAt: b.publishedAt, date: b.date, revision: b.revision, leafIndex: 0 },
-        ),
-      );
+  private published(feedId: string): Projection {
+    return feedId === this.feedId ? this.projection() : project([]);
+  }
+
+  /** The snapshots published no later than `settledBefore`, in publication order. */
+  private settled(feedId: string, settledBefore: string): readonly PublishedSnapshot[] {
+    const { ordered } = this.published(feedId);
+    const isSettled = (s: PublishedSnapshot) =>
+      compareUtcTimestamps(s.publishedAt, settledBefore) <= 0;
+    return ordered.slice(0, countWhile(ordered, isSettled));
   }
 
   async itemsAfter(
@@ -204,16 +294,13 @@ export class MemoryFeedReader implements PublicFeedReader {
     limit: number,
     settledBefore: string,
   ): Promise<PublishedItem[]> {
+    const settled = this.settled(feedId, settledBefore);
+    const isBefore = (s: PublishedSnapshot) =>
+      after !== null && comparePositions(startOf(s, 0), { ...after, leafIndex: 0 }) < 0;
     const out: PublishedItem[] = [];
-    for (const s of this.settled(feedId, settledBefore)) {
-      const items = s.items.map((item, i) => ({ item, leafIndex: leafIndexOf(s, i) }));
-      for (const { item, leafIndex } of items) {
-        const position: FeedPosition = {
-          publishedAt: s.publishedAt,
-          date: s.date,
-          revision: s.revision,
-          leafIndex,
-        };
+    for (const s of settled.slice(countWhile(settled, isBefore))) {
+      for (const [i, item] of s.items.entries()) {
+        const position = startOf(s, leafIndexOf(s, i));
         if (after && comparePositions(position, after) <= 0) continue;
         if (out.length >= limit) return out;
         out.push({ position, item, replaces: item.replaces ?? null });
@@ -226,8 +313,7 @@ export class MemoryFeedReader implements PublicFeedReader {
     const newest = this.settled(feedId, settledBefore)
       .filter((s) => s.revision === 1)
       .at(-1);
-    if (!newest) return null;
-    return { publishedAt: newest.publishedAt, date: newest.date, revision: 1, leafIndex: -1 };
+    return newest ? startOf(newest, -1) : null;
   }
 
   async latestPublication(feedId: string, settledBefore: string) {
@@ -241,26 +327,18 @@ export class MemoryFeedReader implements PublicFeedReader {
   }
 
   async snapshotsOn(feedId: string, date: string): Promise<PublishedSnapshot[]> {
-    return this.load(feedId)
-      .filter((s) => s.date === date)
-      .sort((a, b) => a.revision - b.revision);
+    return [...(this.published(feedId).byDate.get(date) ?? [])];
   }
 
   async keyFirstUse(feedId: string): Promise<Map<string, string>> {
-    const first = new Map<string, string>();
-    for (const s of this.load(feedId)) {
-      const seen = first.get(s.signingKeyId);
-      if (seen === undefined || compareUtcTimestamps(s.recordTime, seen) < 0)
-        first.set(s.signingKeyId, s.recordTime);
-    }
-    return first;
+    return new Map(this.published(feedId).firstUse);
   }
 
   async methodologyHashes(feedId: string): Promise<Set<string>> {
-    return new Set(this.load(feedId).map((s) => s.methodologySha256));
+    return new Set(this.published(feedId).methodologyHashes);
   }
 
-  feedLog(feedId: string): Promise<PublishedLog | null> {
-    return this.loadLog(feedId);
+  async feedLog(feedId: string): Promise<PublishedLog | null> {
+    return feedId === this.feedId ? this.log() : null;
   }
 }
