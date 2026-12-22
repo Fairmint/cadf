@@ -134,6 +134,8 @@ const MAX_UNVERIFIED_COPIES = 8;
  * dropped one would be lost.
  */
 const MAX_UNSIGNED_TOTAL = 1000;
+/** Supersessions no verified correction confirms, kept in the whole store: nothing signs them either. */
+const MAX_UNCONFIRMED_SUPERSESSIONS = 1000;
 
 /** Puts a store back to an earlier `toJSON`, in place; `syncFeed` uses it to undo a failed sync. */
 export const restoreStore: unique symbol = Symbol("restoreStore");
@@ -251,6 +253,10 @@ function link(map: Map<string, Set<string>>, replaced: string, by: string): void
   else map.set(replaced, new Set([by]));
 }
 
+function supersessionKey(replaced: string, by: string): string {
+  return JSON.stringify([replaced, by]);
+}
+
 /** The index of the copy to drop first (`dropRank`, oldest first), or -1 when none is unverified. */
 function firstToDrop(list: readonly StoredItem[]): number {
   let best = -1;
@@ -278,8 +284,8 @@ export class ItemStore {
   private readonly copies = new Map<string, StoredItem[]>();
   /** Replaced id to the ids of held items whose `replaces` names it. */
   private readonly replacedBy = new Map<string, Set<string>>();
-  /** The pages' supersessions, by replaced id (unsigned: informational only). */
-  private readonly listed = new Map<string, Set<string>>();
+  /** The pages' supersessions by both ids, oldest first (unsigned: informational only). */
+  private readonly listed = new Map<string, Supersession>();
   /** The held copies `MAX_UNSIGNED_TOTAL` counts (`isDroppable`). */
   private readonly droppable = new Set<UnverifiedCopy>();
 
@@ -395,10 +401,15 @@ export class ItemStore {
    * Records a page's supersessions (SPEC.md 9.2). They are not signed, so
    * they never retire an item: only a verified correction's own `replaces`
    * does. One no such correction confirms is listed by
-   * `unconfirmedSupersessions()`.
+   * `unconfirmedSupersessions()`; past 1,000 of those the oldest are dropped.
    */
   addSupersessions(supersessions: readonly Supersession[]): void {
-    for (const s of supersessions) link(this.listed, s.item_id, s.replaced_by);
+    for (const { item_id, replaced_by } of supersessions) {
+      const key = supersessionKey(item_id, replaced_by);
+      if (!this.listed.has(key)) this.listed.set(key, { item_id, replaced_by });
+    }
+    for (const s of this.unconfirmedSupersessions().slice(0, -MAX_UNCONFIRMED_SUPERSESSIONS))
+      this.listed.delete(supersessionKey(s.item_id, s.replaced_by));
   }
 
   /**
@@ -408,11 +419,12 @@ export class ItemStore {
    * held or not verified yet). Worth a warning; they retire nothing.
    */
   unconfirmedSupersessions(): Supersession[] {
-    const out: Supersession[] = [];
-    for (const [item_id, by] of this.listed)
-      for (const replaced_by of by)
-        if (!this.confirms(replaced_by, item_id)) out.push({ item_id, replaced_by });
-    return out;
+    return this.supersessions().filter((s) => !this.confirms(s.replaced_by, s.item_id));
+  }
+
+  /** Fresh copies of the supersessions held. */
+  private supersessions(): Supersession[] {
+    return [...this.listed.values()].map((s) => ({ ...s }));
   }
 
   /** True when a verified copy of `by` carries a signed `replaces` naming `replaced`. */
@@ -523,9 +535,6 @@ export class ItemStore {
   }
 
   toJSON(): ItemStoreState {
-    const supersessions: Supersession[] = [];
-    for (const [item_id, by] of this.listed)
-      for (const replaced_by of by) supersessions.push({ item_id, replaced_by });
     return {
       version: 2,
       items: [...this.copies.values()]
@@ -535,7 +544,7 @@ export class ItemStore {
             ? { item: c.raw, status: c.status }
             : { item: c.raw, status: c.status, since: c.since, signed: c.signed },
         ),
-      supersessions,
+      supersessions: this.supersessions(),
     };
   }
 

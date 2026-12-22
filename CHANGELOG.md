@@ -87,6 +87,10 @@ Fixed:
 - `validateFeed`: a feed that has published nothing passes when its log answers 404; with an item
   served or a recorded head it still fails.
 - Duplicate checks on arrays (`uniqueItems`, archived items, page order) take linear time.
+- A snapshot with very many padding leaves (130,000, for example) no longer makes `validateFeed`,
+  `verifyArchive` and `syncFeed` throw a `RangeError`, nor does a page with very many entries.
+- A page with very many `supersessions` no longer blocks a sync for seconds. Nothing signs them, so
+  `ItemStore` keeps the newest 1,000 that no verified correction confirms, where it kept every one.
 
 Added:
 

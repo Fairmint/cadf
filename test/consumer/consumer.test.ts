@@ -844,6 +844,30 @@ describe("ItemStore page supersessions", () => {
     ]);
     expect(store.unconfirmedSupersessions()).toEqual([]);
   });
+
+  it("keeps the newest 1000 that no correction confirms, and every confirmed one", () => {
+    const store = new ItemStore();
+    for (const i of exampleItems()) store.add(i, { status: "verified" });
+    const correction = exampleItems().find((i) => typeof i.replaces === "string");
+    const confirmed = {
+      item_id: correction?.replaces as string,
+      replaced_by: correction?.item_id as string,
+    };
+    // Any number of replacements of one real id too.
+    const batch = (n: number) =>
+      Array.from({ length: 700 }, (_, i) => ({
+        item_id: confirmed.item_id,
+        replaced_by: `made-up:${n}:${i}`,
+      }));
+    store.addSupersessions([confirmed]);
+    for (let n = 0; n < 4; n++) store.addSupersessions(batch(n));
+    const newest = [...batch(2), ...batch(3)].slice(-1000);
+    expect(store.unconfirmedSupersessions()).toEqual(newest);
+    expect(store.toJSON().supersessions).toEqual([confirmed, ...newest]);
+    // A state saved with more than that is cut when it is loaded.
+    const grown = { ...store.toJSON(), supersessions: [0, 1, 2, 3].flatMap(batch) };
+    expect(ItemStore.fromJSON(grown).unconfirmedSupersessions()).toEqual(newest);
+  });
 });
 
 describe("verifyArchive checks the document and every archived item", () => {

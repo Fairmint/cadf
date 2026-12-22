@@ -36,6 +36,7 @@ import {
   jsonApiDeclarationFetcher,
   parseDeclarationArgument,
   parseProfile,
+  snapshotRootErrors,
   type ValidationReport,
   validateFeed,
 } from "../src/validate/index.js";
@@ -308,6 +309,15 @@ describe("cadf validate against a fixture feed", () => {
     original.items = original.items.filter((i) => i.metric !== "example.com/cap_tables_count");
     const r = await validate(model);
     expectFailure(r, "correction", /corrects an item that no earlier snapshot of the date holds/);
+  });
+
+  it("rebuilds the root of a snapshot with very many padding leaves", async () => {
+    const { snapshot } = await buildSnapshot(server.base, fixtureMethodology(), {
+      date: "2026-12-31",
+      values: [{ metric: "example.com/cap_tables_count", value: "5" }],
+      padding: 130_000,
+    });
+    expect(snapshotRootErrors(snapshot)).toEqual([]);
   });
 
   it("fails a document with a JSON number or a duplicate member", async () => {

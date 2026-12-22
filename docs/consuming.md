@@ -429,7 +429,7 @@ retires the item its signed `replaces` names once a verified copy of it is held,
 revision of a metric and date retires every earlier one ([SPEC 8](../spec/SPEC.md#8-corrections)).
 A page's `supersessions` are not signed and retire nothing on their own: one no verified correction
 confirms is listed by `store.unconfirmedSupersessions()` (and, for the pages a sync read,
-`SyncResult.unconfirmedSupersessions`), worth a warning.
+`SyncResult.unconfirmedSupersessions`), worth a warning. The store keeps the newest 1,000 of these.
 
 The saved state is versioned (version 2). `ItemStore.fromJSON` and `followFeed` refuse a version
 they do not know.

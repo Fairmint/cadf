@@ -292,8 +292,8 @@ export interface SyncResult {
   /**
    * This poll's page supersessions that no verified correction in the store
    * confirms with a signed `replaces` (`ItemStore.unconfirmedSupersessions`).
-   * They retire nothing; one that stays here is worth a warning. Only this
-   * poll's pages: `store.unconfirmedSupersessions()` lists every one held.
+   * They retire nothing; one that stays here is worth a warning. All of this
+   * poll's pages: `store.unconfirmedSupersessions()` lists the newest 1,000 held.
    */
   readonly unconfirmedSupersessions: readonly Supersession[];
 }
@@ -646,7 +646,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const before = new Set(store.effective().map((c) => c.itemId));
   const undo = options.onEvent ? store.toJSON() : null;
-  store.addSupersessions(poll.supersessions);
   const newlyConflicted: string[] = [];
   const upgraded: string[] = [];
   const now = Date.now();
@@ -692,6 +691,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const fromArchive = (archived?.items ?? []).map(({ raw, verification }) =>
     keep(raw, verification, [], true),
   );
+  // After the items: the store limits only those no correction it holds confirms.
+  store.addSupersessions(poll.supersessions);
   if (undo) {
     try {
       for (const [i, item] of synced.entries())
@@ -705,7 +706,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const after = store.effective();
   const afterIds = new Set(after.map((c) => c.itemId));
-  const unconfirmed = store.unconfirmedSupersessions();
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
   const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
@@ -752,8 +752,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     heads,
     newlyConflicted,
     upgraded,
-    unconfirmedSupersessions: poll.supersessions.filter((s) =>
-      unconfirmed.some((u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by),
+    unconfirmedSupersessions: poll.supersessions.filter(
+      (s) => !store.replacementsOf(s.item_id).includes(s.replaced_by),
     ),
   };
 }
