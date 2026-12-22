@@ -38,6 +38,8 @@ export type HeadCheck =
        * not be read, so nothing is known about the head.
        */
       readonly lookupFailed?: true;
+      /** The ledger does not hold the head: pruned after it was archived, forged, or not visible to the reader. */
+      readonly notFound?: true;
     }
   /** Not checkable this way through no fault of the feed (an unvetted check package). */
   | { readonly status: "uncheckable"; readonly reason: string };
@@ -53,14 +55,15 @@ export async function confirmHead(
   fetcher: DeclarationFetcher,
   log: FeedLog,
   discovery: DiscoveryDocument,
+  signal?: AbortSignal,
 ): Promise<HeadCheck> {
   const head = log.head;
-  const failed = (problem: string): HeadCheck => ({ status: "failed", problems: [problem] });
   let lookup: Awaited<ReturnType<DeclarationFetcher["fetchDeclaration"]>>;
   try {
     lookup = await fetcher.fetchDeclaration(head.contract_id, {
       publisher_party: discovery.publisher.party_id,
       declaration: head,
+      ...(signal ? { signal } : {}),
     });
   } catch (e) {
     return {
@@ -71,7 +74,11 @@ export async function confirmHead(
   }
   switch (lookup.status) {
     case "not_found":
-      return failed("the head is not on the ledger (or not visible to the reading party)");
+      return {
+        status: "failed",
+        problems: ["the head is not on the ledger (or not visible to the reading party)"],
+        notFound: true,
+      };
     case "archived":
       return {
         status: "failed",
@@ -107,6 +114,7 @@ export async function previousCheck(
   fetcher: DeclarationFetcher,
   log: FeedLog,
   discovery: DiscoveryDocument,
+  signal?: AbortSignal,
 ): Promise<{ readonly problems: readonly string[]; readonly skipped?: string }> {
   const previous = log.head.history.previous;
   if (previous === null || !fetcher.readsArchived) return { problems: [] };
@@ -114,6 +122,7 @@ export async function previousCheck(
   try {
     lookup = await fetcher.fetchDeclaration(previous, {
       publisher_party: discovery.publisher.party_id,
+      ...(signal ? { signal } : {}),
     });
   } catch (e) {
     return { problems: [`ledger lookup failed: ${errorText(e)}`] };

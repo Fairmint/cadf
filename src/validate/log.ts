@@ -205,6 +205,11 @@ export function verifyLogDocument(
   return { log: errors.length === 0 ? FeedLog.verified(doc, leaves) : null, errors };
 }
 
+/** The log pages read before giving up: 10 million entries at the specification's page size. */
+export const DEFAULT_MAX_LOG_PAGES = 1000;
+/** Times a log whose head moves while its pages are read is started again. */
+const MAX_LOG_READS = 3;
+
 /** Reads one page of a log document: the schema-valid page, or null when the caller reported why not. */
 export type LogPageReader = (url: string) => Promise<LogDocument | null>;
 
@@ -230,20 +235,42 @@ export function logConsistencyUrl(logUrl: string, from: number): string {
  * VERIFY "Check the log" step 1: reads every page of the log document at
  * `url`, following `next_start`, and joins them into one document holding
  * every entry. Each page continues where the one before ended and names the
- * same head; a head that moved while the pages were read means the log is
- * read again later. `doc` is null when a page could not be read or a check
+ * same head; a head that moved while the pages were read starts again, a few
+ * times. A host chooses the size it claims, so `maxPages` (default 1000)
+ * bounds the walk. `doc` is null when a page could not be read or a check
  * failed (`errors`).
  */
 export async function readLogPages(
   url: string,
   read: LogPageReader,
+  options: { readonly maxPages?: number } = {},
 ): Promise<{ doc: LogDocument | null; errors: string[] }> {
+  for (let reads = 1; ; reads++) {
+    const { moved, ...result } = await readLogOnce(
+      url,
+      read,
+      options.maxPages ?? DEFAULT_MAX_LOG_PAGES,
+    );
+    if (!moved || reads >= MAX_LOG_READS) return result;
+  }
+}
+
+async function readLogOnce(
+  url: string,
+  read: LogPageReader,
+  maxPages: number,
+): Promise<{ doc: LogDocument | null; errors: string[]; moved?: true }> {
   const first = await read(url);
   if (!first) return { doc: null, errors: [] };
   const fail = (error: string) => ({ doc: null, errors: [error] });
   const size = sizeOf(first.head.history.size) ?? 0;
   const entries = [...first.entries];
-  for (let next = first.next_start; next !== undefined; ) {
+  let pages = 1;
+  for (let next = first.next_start; next !== undefined; pages++) {
+    if (pages >= maxPages)
+      return fail(
+        `the log has more than ${maxPages} page(s), read ${entries.length} of ${size} entries (maxLogPages)`,
+      );
     if (next !== String(entries.length))
       return fail(`next_start ${next} does not follow the ${entries.length} entries read`);
     if (entries.length >= size)
@@ -251,8 +278,11 @@ export async function readLogPages(
     const page = await read(logPageUrl(url, next));
     if (!page) return { doc: null, errors: [] };
     if (page.head.contract_id !== first.head.contract_id)
-      return fail("the head changed while the log's pages were read: read it again");
-    entries.push(...page.entries);
+      return {
+        ...fail("the head changed while the log's pages were read: read it again"),
+        moved: true,
+      };
+    for (const e of page.entries) entries.push(e);
     next = page.next_start;
   }
   const { next_start: _last, ...whole } = first;
@@ -309,6 +339,38 @@ export function recordedHeadErrors(log: FeedLog, recorded: readonly RecordedHead
   return errors;
 }
 
+/**
+ * `heads` with the feed's head a read just verified in place of its earlier
+ * ones. A log shown to extend a head extends every smaller head that one
+ * extended, so the newest says all the earlier ones did. Only for a log that
+ * passed `recordedHeadErrors` for every head in `heads`; the same head seen
+ * again keeps its `seen_at`.
+ */
+export function advanceRecordedHead(
+  heads: readonly RecordedHead[],
+  head: RecordedHead,
+): RecordedHead[] {
+  const same = heads.find(
+    (h) =>
+      h.feed_id === head.feed_id &&
+      h.size === head.size &&
+      h.root === head.root &&
+      h.contract_id === head.contract_id,
+  );
+  return [...heads.filter((h) => h.feed_id !== head.feed_id), same ?? head];
+}
+
+/** The largest recorded head of `feedId` (the last of equals), or null. */
+export function largestRecordedHead(
+  heads: readonly RecordedHead[],
+  feedId: string,
+): RecordedHead | null {
+  let largest: RecordedHead | null = null;
+  for (const h of heads)
+    if (h.feed_id === feedId && Number(h.size) >= Number(largest?.size ?? 0)) largest = h;
+  return largest;
+}
+
 /** `heads` with `head` added, unless a head of that feed, size and root is already there. */
 export function withRecordedHead(
   heads: readonly RecordedHead[],
@@ -344,6 +406,37 @@ export function logProofErrors(s: ArchiveSnapshot, feedId: string): string[] {
     : [
         `log_proof does not fold entry ${index} to head_root ${proof.head_root} in a log of ${proof.head_size}`,
       ];
+}
+
+/**
+ * True when an archived snapshot was served with a newer head than `log`'s:
+ * its proof is against a larger log, or it is an entry `log` does not have
+ * yet. A snapshot was published after the log was read, so read the log again.
+ */
+export function servedWithNewerHead(s: ArchiveSnapshot, log: FeedLog): boolean {
+  const headSize = s.log_proof ? sizeOf(s.log_proof.head_size) : null;
+  const index = sizeOf(s.declaration.log_index ?? "");
+  return (headSize ?? 0) > log.size || (index ?? -1) >= log.size;
+}
+
+/**
+ * True when `log` gained an entry of `date` after its first `size` entries
+ * that `snapshots` does not hold: a snapshot of the date was published after
+ * its archive was read, so read the archive again.
+ */
+export function missesNewEntry(
+  log: FeedLog,
+  size: number,
+  date: string,
+  snapshots: readonly Pick<ArchiveSnapshot, "declaration">[],
+): boolean {
+  return log.entries
+    .slice(size)
+    .some(
+      (e) =>
+        e.as_of.slice(0, 10) === date &&
+        !snapshots.some((x) => x.declaration.contract_id === e.contract_id),
+    );
 }
 
 /**

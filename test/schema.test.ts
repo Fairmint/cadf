@@ -301,4 +301,21 @@ describe("JSON Schema subset validator", () => {
     ).toHaveLength(3);
     expect(r.validate("https://x.invalid/a", { cond: "a" })).toHaveLength(1);
   });
+
+  it("finds repeated array items whatever their member order, in one pass", () => {
+    const r = new SchemaRegistry();
+    r.add({ $id: "https://x.invalid/u", type: "array", uniqueItems: true });
+    const errors = (value: unknown) =>
+      r.validate("https://x.invalid/u", value).map((e) => e.message);
+    expect(errors([{ a: "1", b: ["2"] }, "x", { b: ["2"], a: "1" }, { a: "1", b: ["2"] }])).toEqual(
+      ["items 0 and 2 are equal", "items 0 and 3 are equal"],
+    );
+    // Alike as text, different as JSON.
+    expect(errors(["1", 1, true, "true", null, [], {}, { "0": "a" }, ["a"], [["a"]]])).toEqual([]);
+    const many = Array.from({ length: 100_000 }, (_, i) => ({ item_id: `i${i}` }));
+    const started = performance.now();
+    expect(errors(many)).toEqual([]);
+    // Comparing each pair would take minutes.
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
 });

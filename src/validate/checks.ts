@@ -414,8 +414,8 @@ export function correctionPeriodErrors(
 export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
   const errors: string[] = [];
   const leaves: string[] = [];
-  const ids = s.items.map((i) => i.item_id);
-  const repeated = ids.find((id, i) => ids.indexOf(id) !== i);
+  const ids = new Set<string>();
+  const repeated = s.items.find((i) => ids.size === ids.add(i.item_id).size)?.item_id;
   if (repeated !== undefined) errors.push(`item ${repeated} is listed more than once`);
   const sorted = [...s.items].sort((x, y) => compareItemIds(x.item_id, y.item_id));
   for (const [i, item] of sorted.entries()) {
