@@ -3,8 +3,9 @@
  * reused, a store restored from an old copy, a clock ahead of the ledger, a
  * mode or signing key changed after a submit; and the publication time.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ed25519SeedSigner } from "../../src/core/index.js";
+import { loggedDaysFirst } from "../../src/publisher/guards.js";
 import {
   type ArchiveWriter,
   archiveMethodologyKey,
@@ -28,7 +29,7 @@ import {
   type Store,
   StoreBehindLedgerError,
 } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/index.js";
+import { addDays, daysBetween } from "../../src/rules/index.js";
 import { MemoryFeedReader } from "../../src/server/index.js";
 import { bundledProfiles } from "../../src/validate/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
@@ -751,5 +752,52 @@ describe("published_at", () => {
     env.clock.advance(60_000);
     expect((await runSnapshot(env.ctx, day(1))).warnings).toBeUndefined();
     expect(await publishedAt(env, key(1))).toBe("2027-01-01T00:32:00Z");
+  });
+});
+
+describe("loggedDaysFirst", () => {
+  /** A store with these days in its log, in this order; those in `open` are not published. */
+  function logOf(days: readonly string[], open: readonly string[], tellsIncomplete: boolean) {
+    const loadSnapshot = vi.fn(async (key: SnapshotKey) =>
+      days.includes(key.date) ? { key, ...(open.includes(key.date) ? {} : { publish: {} }) } : null,
+    );
+    const store = {
+      loadLog: async () =>
+        days.map((date) => ({ key: { feed_id: "small", date, revision: 1 }, contract_id: null })),
+      latestDecidedDate: async () => [...days].sort().at(-1) ?? null,
+      loadSnapshot,
+      ...(tellsIncomplete
+        ? {
+            // With days that were never decided, as a store may give them.
+            incompleteDates: async (_: string, from: string, through: string) =>
+              Array.from({ length: daysBetween(from, through) + 1 }, (_, i) =>
+                addDays(from, i),
+              ).filter((d) => !days.includes(d) || open.includes(d)),
+          }
+        : {}),
+    };
+    return { store: store as unknown as Store, loadSnapshot };
+  }
+  const day = (i: number) => addDays("2026-12-01", i);
+  const range = (n: number) => Array.from({ length: n }, (_, i) => day(i));
+
+  describe.each([true, false])("on a store that tells the incomplete days: %s", (tells) => {
+    it("leaves a day its turn that a published one went past", async () => {
+      const { store } = logOf(range(3), [day(0), day(2)], tells);
+      const dates = tells ? [day(0), day(2)] : range(3);
+      const first = await loggedDaysFirst(store, "small", dates, day(2));
+      expect(first.indexOf(day(2))).toBeLessThan(first.indexOf(day(0)));
+    });
+
+    it("finds a day after the last one asked for, however many are logged after it", async () => {
+      const { store } = logOf(range(30), [day(5)], tells);
+      expect(await loggedDaysFirst(store, "small", [], day(2))).toEqual([day(5)]);
+    });
+
+    it("reads one snapshot at most when all are published", async () => {
+      const { store, loadSnapshot } = logOf(range(30), [], tells);
+      expect(await loggedDaysFirst(store, "small", [], day(29))).toEqual([]);
+      expect(loadSnapshot.mock.calls.length).toBeLessThanOrEqual(1);
+    });
   });
 });

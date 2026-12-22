@@ -441,7 +441,7 @@ async function stepDecide(
     });
   }
   // A correction has its own rule: later than the item it replaces.
-  if (key.revision === 1) await assertNotBeforeLastRelease(ctx, key.feed_id, next, releasedAt);
+  if (key.revision === 1) await assertNotBeforeLastRelease(ctx, key, next, releasedAt);
   assertItemsReadable(m, items);
   return { decisions, items };
 }

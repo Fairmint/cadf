@@ -76,14 +76,16 @@ async function wrongAndFarOff(
   now: string,
 ): Promise<boolean> {
   if (Date.parse(released_at) - Date.parse(now) <= LONGEST_WAIT_MS) return false;
+  // The last revision that states it: a correction may be right with the time that was wrong before.
+  let wrong = false;
   for (let revision = 1; ; revision++) {
     const state = await store.loadSnapshot({ feed_id: feedId, date, revision });
-    if (!state) return false;
+    if (!state) return wrong;
     const stated = state.decide?.items.some(
       (i) => itemSeries(i) === series && i.release.released_at === released_at,
     );
     if (stated && state.anchor)
-      return compareUtcTimestamps(released_at, state.anchor.record_time) > 0;
+      wrong = compareUtcTimestamps(released_at, state.anchor.record_time) > 0;
   }
 }
 
@@ -145,17 +147,68 @@ function heldTooEarly(
   return `${series} is held at its release of ${date}, which says it was released at ${last}; an item recorded before that time is refused by readers for good (if that time is wrong, ${remedy})`;
 }
 
-/** Why a flow cannot be released at `releasedAt`, or null. */
+/** A flow released on a day, and the date of its release before that. */
+interface FlowRelease {
+  series: string;
+  released_at: string;
+  previousDate: string;
+}
+
+/**
+ * The first of `flows`, released on `date`, that is earlier than the flow's
+ * last item in the log, and that item's time. Readers compare the two
+ * (VERIFY.md S2, S6), whatever a correction has said since. The last item is
+ * in the day before, unless a methodology did not list the flow meanwhile. Not
+ * after a release whose own time is wrong and far off.
+ */
+async function releasedBeforeLast(
+  store: Store,
+  { feed_id, date }: Pick<SnapshotKey, "feed_id" | "date">,
+  flows: readonly FlowRelease[],
+): Promise<{ flow: FlowRelease; last: string } | null> {
+  if (flows.length === 0) return null;
+  const left = new Map(flows.map((flow) => [flow.series, flow]));
+  const earliest = flows.map((f) => f.previousDate).sort()[0] as string;
+  const days = (await store.loadLog(feed_id))
+    .flatMap(({ key }) => (key.revision === 1 ? [key.date] : []))
+    .filter((d) => d < date && d >= earliest)
+    .sort()
+    .reverse();
+  for (const day of days) {
+    if (left.size === 0) break;
+    const state = await store.loadSnapshot({ feed_id, date: day, revision: 1 });
+    for (const item of state?.decide?.items ?? []) {
+      const flow = left.get(itemSeries(item));
+      if (flow === undefined) continue;
+      left.delete(flow.series);
+      const last = item.release.released_at;
+      if (compareUtcTimestamps(flow.released_at, last) >= 0) continue;
+      const release = { date: flow.previousDate, released_at: last };
+      if (!(await wrongAndFarOff(store, feed_id, flow.series, release, flow.released_at)))
+        return { flow, last };
+    }
+  }
+  return null;
+}
+
+/** Why a flow cannot be released on `key` at `releasedAt`, or null. */
 async function releasedTooEarly(
-  ctx: PublisherContext,
-  feedId: string,
+  store: Store,
+  key: SnapshotKey,
   { series, previous }: NextItem,
   releasedAt: string,
-) {
-  const last = previous.released_at;
-  if (compareUtcTimestamps(releasedAt, last) >= 0) return null;
-  if (await wrongAndFarOff(ctx.adapters.store, feedId, series, previous, releasedAt)) return null;
-  return `${series} was last released at ${last}, and a flow is not released before its last release`;
+): Promise<string | null> {
+  const { date, released_at } = previous;
+  const tooEarly = (last: string) =>
+    `${series} was last released at ${last}, and a flow is not released before its last release`;
+  if (
+    compareUtcTimestamps(releasedAt, released_at) < 0 &&
+    !(await wrongAndFarOff(store, key.feed_id, series, previous, releasedAt))
+  )
+    return tooEarly(released_at);
+  const flow = { series, released_at: releasedAt, previousDate: date };
+  const before = await releasedBeforeLast(store, key, [flow]);
+  return before && tooEarly(before.last);
 }
 
 /**
@@ -172,7 +225,7 @@ async function releasedTooEarly(
  */
 export async function assertNotBeforeLastRelease(
   ctx: PublisherContext,
-  feedId: string,
+  key: SnapshotKey,
   next: readonly NextItem[],
   releasedAt: string,
 ): Promise<void> {
@@ -184,7 +237,7 @@ export async function assertNotBeforeLastRelease(
     if (!item.hold && !isFlow) continue;
     const problem = item.hold
       ? heldTooEarly(ctx, there, item)
-      : await releasedTooEarly(ctx, feedId, item, releasedAt);
+      : await releasedTooEarly(ctx.adapters.store, key, item, releasedAt);
     if (problem !== null) problems.push(problem);
   }
   if (problems.length === 0) return;
@@ -239,46 +292,21 @@ async function staleHold(
   return null;
 }
 
-/**
- * The first item of a decided day that releases a flow earlier than the flow's
- * last item in the log, which is what readers compare (VERIFY.md S2, S6), and
- * that time. The last item is in the day before, unless a methodology did not
- * list the flow meanwhile. Not after a release whose own time is wrong and far
- * off, as in `assertNotBeforeLastRelease`.
- */
-async function releasedBeforeLast(
+/** The flows that a decided day releases, each with a release before it. */
+async function flowReleases(
   store: Store,
   { feed_id, date }: SnapshotKey,
   decide: DecideOutput,
-): Promise<{ item: HashedItem; last: string } | null> {
-  const flows = new Map<string, { item: HashedItem; released: string }>();
+): Promise<FlowRelease[]> {
+  const flows: FlowRelease[] = [];
   for (const item of itemsOf(decide, "release")) {
     if (item.period_end === undefined) continue;
-    const release = await store.loadPreviousRelease(feed_id, itemSeries(item), date);
-    if (release) flows.set(itemSeries(item), { item, released: release.date });
+    const series = itemSeries(item);
+    const previous = await store.loadPreviousRelease(feed_id, series, date);
+    const { released_at } = item.release;
+    if (previous) flows.push({ series, released_at, previousDate: previous.date });
   }
-  const earliest = [...flows.values()].map((f) => f.released).sort()[0] ?? date;
-  const days = (await store.loadLog(feed_id))
-    .flatMap(({ key }) => (key.revision === 1 ? [key.date] : []))
-    .filter((d) => d < date && d >= earliest)
-    .sort()
-    .reverse();
-  for (const day of days) {
-    if (flows.size === 0) break;
-    const state = await store.loadSnapshot({ feed_id, date: day, revision: 1 });
-    for (const previous of state?.decide?.items ?? []) {
-      const flow = flows.get(itemSeries(previous));
-      if (flow === undefined) continue;
-      flows.delete(itemSeries(previous));
-      const { released_at } = flow.item.release;
-      const last = previous.release.released_at;
-      if (compareUtcTimestamps(released_at, last) >= 0) continue;
-      const known = { date: flow.released, released_at: last };
-      if (!(await wrongAndFarOff(store, feed_id, itemSeries(previous), known, released_at)))
-        return { item: flow.item, last };
-    }
-  }
-  return null;
+  return flows;
 }
 
 /**
@@ -327,10 +355,10 @@ export async function assertAnchorable(
     throw new PublisherError(
       `${name} was decided by an earlier version while a correction was on its way: it holds ${itemSeries(stale)} at a release that was corrected since; readers would refuse that for good. Nothing was submitted: ${remove}`,
     );
-  const back = day && (await releasedBeforeLast(store, key, day));
+  const back = day && (await releasedBeforeLast(store, key, await flowReleases(store, key, day)));
   if (back)
     throw new PublisherError(
-      `${name} was decided by an earlier version with the clock behind: it releases ${itemSeries(back.item)} at ${back.item.release.released_at}, before the release before it (${back.last}); readers would refuse that for good. Nothing was submitted: ${remove}`,
+      `${name} was decided by an earlier version with the clock behind: it releases ${back.flow.series} at ${back.flow.released_at}, before the release before it (${back.last}); readers would refuse that for good. Nothing was submitted: ${remove}`,
       { code: "release_too_early" },
     );
   const ahead = aheadOfRecord(ctx, await ledgerTime(ctx), latest);

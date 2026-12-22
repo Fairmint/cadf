@@ -17,6 +17,7 @@ import {
   runCorrection,
   runSnapshot,
   runThrough,
+  type SnapshotState,
 } from "../../src/publisher/index.js";
 import { addDays } from "../../src/rules/index.js";
 import { releaseProblems } from "../../src/validate/checks.js";
@@ -197,6 +198,57 @@ describe("a flow's release after one stated far in the future", () => {
     await runCorrection(env.ctx, "2026-12-01", [FLOW]);
     env.at("2026-12-12T00:31:00Z", "2026-12-03T00:31:00Z");
     await refused(env, "2026-12-02");
+  });
+});
+
+/** `state` of a day before `date`, as if its items had been released long ago. */
+function releasedLongAgo(state: SnapshotState | null, date: string): SnapshotState | null {
+  if (!state?.decide || state.key.date >= date) return state;
+  const items = state.decide.items.map((item) => ({
+    ...item,
+    release: { ...item.release, released_at: "2026-11-01T00:00:00Z" },
+  }));
+  return { ...state, decide: { ...state.decide, items } };
+}
+
+describe("a flow's release after releases an earlier version dated back", () => {
+  /** Corrects the flow of `date` with the clocks at `at`, as a version before 0.15: without a comparison. */
+  async function correctedAt(env: Env, date: string, local: string, now: string) {
+    env.at(now, local);
+    const { store } = env.ctx.adapters;
+    env.ctx.adapters.store = storeWith(store, {
+      loadSnapshot: async (key) => releasedLongAgo(await store.loadSnapshot(key), addDays(date, 1)),
+    });
+    await runCorrection(env.ctx, date, [FLOW]);
+    env.ctx.adapters.store = store;
+  }
+
+  it("waits for the time of the item before it, not only of its correction", async () => {
+    const env = await setup();
+    const daily = env.ctx.methodology;
+    env.at("2026-12-02T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    env.use(scheduled("small-0.2", { [FLOW]: "quarter_start", [POINT]: "daily" }));
+    env.at("2026-12-03T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-02");
+    env.ctx.methodology = daily;
+    await correctedAt(env, "2026-12-01", "2026-12-02T00:30:00Z", "2026-12-03T01:00:00Z");
+    // Between the correction's time and that of the item before, which repeats the first.
+    env.at("2026-12-04T00:31:00Z", "2026-12-02T00:30:30Z");
+    expect(await refused(env, "2026-12-03")).toContain("was last released at 2026-12-02T00:31:00Z");
+    env.at("2026-12-04T00:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-03");
+  });
+
+  it("waits for the last of its corrections that states the time, not the first", async () => {
+    const env = await setup();
+    env.at("2026-12-02T00:31:00Z", "2026-12-20T00:00:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    await correctedAt(env, "2026-12-01", "2026-12-02T01:00:00Z", "2026-12-02T01:00:00Z");
+    // The clocks reach the time of the first.
+    await correctedAt(env, "2026-12-01", "2026-12-20T00:00:00Z", "2026-12-20T00:00:00Z");
+    env.at("2026-12-20T00:31:00Z", "2026-12-18T00:00:00Z");
+    expect(await refused(env, "2026-12-02")).toContain("was last released at 2026-12-20T00:00:00Z");
   });
 });
 
@@ -441,6 +493,7 @@ describe("a day an earlier version decided with the clock behind its last releas
         const previous = await store.loadPreviousRelease(...a);
         return previous && { ...previous, released_at: "2026-12-01T00:00:00Z" };
       },
+      loadSnapshot: async (key) => releasedLongAgo(await store.loadSnapshot(key), date),
     });
     await expect(runSnapshot(env.ctx, date)).rejects.toThrow("ledger down");
     Object.assign(env.ctx.adapters, { ledger, store });
