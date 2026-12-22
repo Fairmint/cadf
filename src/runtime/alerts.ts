@@ -119,19 +119,20 @@ function causesOf(error: unknown): string[] {
 /**
  * What a log may say about an error: `error` (its class name), and, when the
  * publisher knows them, `code` (`CadfErrorCode`), `step`, `source` and
- * `series`. None quotes a message. `errorDetail` adds `message` and `causes`,
- * which are restricted.
+ * `series`. None quotes a message. `errorDetail` adds `errorMessage` and
+ * `causes`, which are restricted. No member is named `message`: a logger that
+ * merges the fields into its line would lose the line's own.
  */
 export function errorLogFields(
   error: unknown,
   options: ErrorDetailOptions = {},
-): ErrorContext & { error: string; message?: string; causes?: string[] } {
+): ErrorContext & { error: string; errorMessage?: string; causes?: string[] } {
   const causes = options.errorDetail ? causesOf(error) : [];
   return {
     error: error instanceof Error ? error.name : typeof error,
     ...errorContext(error),
     ...(options.errorDetail
-      ? { message: error instanceof Error ? error.message : String(error) }
+      ? { errorMessage: error instanceof Error ? error.message : String(error) }
       : {}),
     ...(causes.length > 0 ? { causes } : {}),
   };

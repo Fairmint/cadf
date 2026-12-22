@@ -61,7 +61,7 @@ describe("logAlertSink", () => {
       what: "snapshot 2026-06-04",
       error: "TypeError",
       ...AT,
-      message: SECRET,
+      errorMessage: SECRET,
       causes: ["Error: socket reset for co-8"],
     });
     expect(lines[1]?.data).toEqual({ date: "2026-06-04", reason: SECRET });
@@ -113,7 +113,7 @@ describe("errorLogFields", () => {
     ]);
     expect(errorLogFields("plain", { errorDetail: true })).toEqual({
       error: "string",
-      message: "plain",
+      errorMessage: "plain",
     });
   });
 
