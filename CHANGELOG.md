@@ -120,6 +120,8 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- `formatReport`, `cadf validate` and `cadf export` show control characters in a feed's text as `?`, so it
+  cannot steer your terminal. `--json` and the exported rows are unchanged.
 - `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
   one ending in `:r1`, as VERIFY says. New vector in `items.json`.
 - **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A

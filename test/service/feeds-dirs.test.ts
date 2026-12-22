@@ -238,7 +238,7 @@ describe("the CADF_STATE_DIR of an earlier service of several feeds", () => {
     await f.stop();
     const old = f.stateDir;
     rmSync(join(old, "service.json"));
-    const holds = new RegExp(`${old} holds the state of feed tea`);
+    const holds = `${old} holds the state of feed tea`;
     expect(() => assertFeedIsAt(nodeFiles, old, "coffee")).toThrow(holds);
     const other = join(f.dir, "new-state");
     expect(() => dirsOf(other, { coffee: old })).toThrow(holds);

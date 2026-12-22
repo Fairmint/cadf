@@ -13,6 +13,7 @@
  *   delivered before, or the values of `--latest` and the table. A run looks
  *   at everything the state holds, so nothing depends on what earlier runs wrote.
  */
+
 import { existsSync } from "node:fs";
 import { type Env, LEDGER_ENV_HELP } from "../cli-env.js";
 import {
@@ -28,6 +29,7 @@ import {
   type SyncResult,
 } from "../consumer/index.js";
 import type { CadfItem } from "../core/types.js";
+import { printable } from "../internal/printable.js";
 import { errorText, isRecord } from "../internal/util.js";
 import { csvFileSink, jsonlFileSink } from "../sinks/index.js";
 import { parseRevision } from "../validate/checks.js";
@@ -370,7 +372,7 @@ class Notes {
         this.feed.feedId ?? "the feed"
       } so far`,
     );
-    return lines.map((l) => `${l}\n`).join("");
+    return lines.map((l) => `${printable(l)}\n`).join("");
   }
 }
 
@@ -498,7 +500,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
         ? `not finished after ${values.timeout} second(s) (--timeout): run again${
             stateFile === undefined ? "" : ", with a smaller --max-pages if it never gets further"
           }\n`
-        : `cannot read the feed: ${e.message}\n`,
+        : `cannot read the feed: ${printable(e.message)}\n`,
     );
     if (notes?.synced) out.stderr(notes.text());
     return 3;

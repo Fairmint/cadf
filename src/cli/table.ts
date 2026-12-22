@@ -1,5 +1,7 @@
 /** Items as an aligned text table, for a terminal. */
+
 import type { CadfItem } from "../core/types.js";
+import { printable } from "../internal/printable.js";
 
 interface Column {
   readonly title: string;
@@ -37,11 +39,6 @@ const COLUMNS: readonly Column[] = [
   { title: "as_of", of: (i) => i.as_of },
   { title: "value_as_of", of: (i) => i.release.value_as_of },
 ];
-
-/** Control characters shown as `?`: a feed's text must not steer the terminal it is printed on. */
-function printable(text: string): string {
-  return text.replace(/\p{Cc}|\p{Cf}/gu, "?");
-}
 
 /** The items one per line under a header. A flow's value is the amount over its period. */
 export function itemTable(items: readonly CadfItem[]): string {
