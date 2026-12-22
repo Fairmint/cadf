@@ -295,13 +295,24 @@ export async function assertLaterDaysPublished(
   }
 }
 
+/** Per store and feed, the dates among which `assertEarlierDaysLogged` found nothing. */
+const settledDays = new WeakMap<Store, Map<string, { from: string; through: string }>>();
+
 /**
- * Where to start looking for a day decided before `key` and not in the log: the
- * earliest of `latest` (a decided date) and the last releases before `key`, so
- * that no release this day may hold is missed. Days up to `newest`, the newest
- * day before `key` in the log, are left out: that one went past them, which can
- * no longer be put right. It does not start right after `newest` or at the
- * feed's start: in a long run of days with no items, each would read them all.
+ * Before the day `key` is decided. Settled days are decided for good, unless
+ * someone removed them from the store: then this one can end without an entry.
+ */
+export function forgetSettled(store: Store, { feed_id, date }: SnapshotKey): void {
+  const settled = settledDays.get(store);
+  if ((settled?.get(feed_id)?.through ?? "") >= date) settled?.delete(feed_id);
+}
+
+/**
+ * Where to start looking for a day that is decided and not in the log: after
+ * `newest`, the newest day before `key` in the log, since that one went past
+ * the days before it, which can no longer be put right. With no such day, at
+ * the feed's start, or at the earliest date known to be decided when that is
+ * earlier: without `feedStart`, a day is known by a series still listed.
  */
 async function firstUnloggedDate(
   ctx: PublisherContext,
@@ -309,14 +320,13 @@ async function firstUnloggedDate(
   newest: string | undefined,
   latest: string,
 ): Promise<string> {
-  // The usual case: the day before is in the log.
-  if (newest !== undefined && addDays(newest, 1) >= date) return date;
-  const dates = [date, latest];
+  if (newest !== undefined) return addDays(newest, 1);
+  const dates = [ctx.config.feedStart ?? latest, latest];
   for (const metric of ctx.methodology.metrics) {
     const last = await ctx.adapters.store.loadPreviousRelease(feed_id, seriesKey(metric), date);
     if (last) dates.push(last.date);
   }
-  return dates.filter((d) => newest === undefined || d > newest).sort()[0] as string;
+  return dates.sort()[0] as string;
 }
 
 /**
@@ -344,15 +354,26 @@ export async function assertEarlierDaysLogged(
     .filter((d) => d < date)
     .sort()
     .at(-1);
-  const from = await firstUnloggedDate(ctx, key, newest, latest);
-  if (from >= date) return;
-  for (const day of await datesToFinish(store, feed_id, from, addDays(date, -1))) {
-    const state = await store.loadSnapshot({ ...key, date: day });
-    if (state?.decide?.items.length)
-      throw new LogEntryHeldError(
-        `snapshot ${day} r1 is decided and not in the feed's log; finish it before ${date} r1`,
-      );
-  }
+  const dayBefore = addDays(date, -1);
+  // The usual case: the day before is in the log.
+  if (newest === dayBefore) return;
+  const settled = settledDays.get(store) ?? new Map<string, { from: string; through: string }>();
+  settledDays.set(store, settled);
+  const first = await firstUnloggedDate(ctx, key, newest, latest);
+  const done = settled.get(feed_id);
+  const known = done !== undefined && done.from <= first && first <= done.through;
+  const from = known ? addDays(done.through, 1) : first;
+  if (from <= dayBefore)
+    for (const day of await datesToFinish(store, feed_id, from, dayBefore)) {
+      const state = await store.loadSnapshot({ ...key, date: day });
+      if (state?.decide?.items.length)
+        throw new LogEntryHeldError(
+          `snapshot ${day} r1 is decided and not in the feed's log; finish it before ${date} r1`,
+        );
+    }
+  // No day up to the latest decided one can be decided any more; a later one can.
+  const through = latest < dayBefore ? latest : dayBefore;
+  if (through >= from) settled.set(feed_id, { from: known ? done.from : first, through });
 }
 
 /**

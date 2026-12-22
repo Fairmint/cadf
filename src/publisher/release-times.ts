@@ -8,6 +8,7 @@
  */
 import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps } from "../internal/time.js";
+import { seriesKey } from "../rules/engine.js";
 import { CorrectionTooEarlyError, PublisherError, ReleaseTooEarlyError } from "./errors.js";
 import type { PublisherContext } from "./run.js";
 import type { PreviousRelease, SnapshotKey, SnapshotState, Store } from "./types.js";
@@ -27,6 +28,11 @@ export const CLOCK_TOLERANCE_MS = 2_000;
 const LONGEST_WAIT_MS = 86_400_000;
 
 const FAR_OFF = 'see docs/operating.md, "Clocks"';
+
+/** The `seriesKey` of an item. */
+export function itemSeries(item: Pick<HashedItem, "metric" | "dimensions">): string {
+  return seriesKey({ key: item.metric, dimensions: item.dimensions });
+}
 
 /** The ledger's time, or null when it cannot tell it. */
 export async function ledgerTime(ctx: PublisherContext): Promise<number | null> {
@@ -186,16 +192,60 @@ export function latestRelease(items: readonly HashedItem[]): string {
 }
 
 /**
+ * The first item of a decided day that releases a flow earlier than the flow's
+ * last item in the log, which is what readers compare (VERIFY.md S2, S6), and
+ * that time. The last item is in the day before, unless a methodology did not
+ * list the flow meanwhile. Not after a release whose own time is wrong and far
+ * off, as in `assertNotBeforeLastRelease`.
+ */
+async function releasedBeforeLast(
+  store: Store,
+  { feed_id, date }: SnapshotKey,
+  items: readonly HashedItem[],
+): Promise<{ item: HashedItem; last: string } | null> {
+  const flows = new Map<string, { item: HashedItem; released: string }>();
+  for (const item of items) {
+    if (item.period_end === undefined) continue;
+    const release = await store.loadPreviousRelease(feed_id, itemSeries(item), date);
+    if (release) flows.set(itemSeries(item), { item, released: release.date });
+  }
+  const earliest = [...flows.values()].map((f) => f.released).sort()[0] ?? date;
+  const days = (await store.loadLog(feed_id))
+    .flatMap(({ key }) => (key.revision === 1 ? [key.date] : []))
+    .filter((d) => d < date && d >= earliest)
+    .sort()
+    .reverse();
+  for (const day of days) {
+    if (flows.size === 0) break;
+    const state = await store.loadSnapshot({ feed_id, date: day, revision: 1 });
+    for (const previous of state?.decide?.items ?? []) {
+      const flow = flows.get(itemSeries(previous));
+      if (flow === undefined) continue;
+      flows.delete(itemSeries(previous));
+      const { released_at } = flow.item.release;
+      const last = previous.release.released_at;
+      if (compareUtcTimestamps(released_at, last) >= 0) continue;
+      const known = { date: flow.released, released_at: last };
+      if (!(await wrongAndFarOff(store, feed_id, known, released_at)))
+        return { item: flow.item, last };
+    }
+  }
+  return null;
+}
+
+/**
  * Before a snapshot decided by an earlier run is anchored: its items must not
- * say they were released later than now, and a flow's correction must be later
+ * say they were released later than now. A flow's correction must be later
  * than the item it replaces (`replaced`), which a version before 0.15 did not
- * check. Both stay wrong for good once anchored.
+ * check, and a flow's release not earlier than the one before it, which a
+ * version before 0.16 did not check. All stay wrong for good once anchored.
  *
  * A decision is never taken back by the publisher (`Store`). Without a log
  * entry nothing of it was submitted, so a person may remove the snapshot from
  * the store and the date is decided again. With one, the declaration may be on
  * the ledger already and every later snapshot waits for it: a time more than a
- * day off is then anchored as it is, and reported (`releasedAfterRecord`).
+ * day off is then anchored as it is, and reported (`releasedAfterRecord`). So
+ * is a day that a later one in the log went past: it can never be decided again.
  */
 export async function assertAnchorable(
   ctx: PublisherContext,
@@ -205,14 +255,29 @@ export async function assertAnchorable(
   const { key, decide } = state;
   if (!decide) return;
   const name = `snapshot ${key.date} r${key.revision}`;
-  const entered = state.log !== undefined || (await hasLogEntry(ctx.adapters.store, key));
-  const remove = `remove ${name} from the store (docs/operating.md, "Clocks") and it is decided again`;
+  const { store } = ctx.adapters;
+  const entered =
+    state.log !== undefined ||
+    (await hasLogEntry(store, key)) ||
+    (key.revision === 1 &&
+      (await store.loadLog(key.feed_id)).some(
+        (r) => r.key.revision === 1 && r.key.date > key.date,
+      ));
+  const later = key.revision === 1 ? ", and any later day without a log entry," : "";
+  const remove = `remove ${name}${later} from the store (docs/operating.md, "Clocks") and it is decided again`;
   const latest = latestRelease(decide.items);
   const [early] = entered ? [] : notLater(replaced, latest);
   if (early !== undefined)
     throw new PublisherError(
       `${name} was decided by an earlier version, no later than ${early.item_id} was released (${early.release.released_at}); readers would refuse it and every item after it. Nothing was submitted: ${remove}`,
       { code: "correction_refused" },
+    );
+  const back =
+    entered || key.revision > 1 ? null : await releasedBeforeLast(store, key, decide.items);
+  if (back !== null)
+    throw new PublisherError(
+      `${name} was decided by an earlier version with the clock behind: it releases ${itemSeries(back.item)} at ${back.item.release.released_at}, before the release before it (${back.last}); readers would refuse that for good. Nothing was submitted: ${remove}`,
+      { code: "release_too_early" },
     );
   const ahead = aheadOfRecord(ctx, await ledgerTime(ctx), latest);
   if (ahead === 0 || (entered && ahead > LONGEST_WAIT_MS)) return;
