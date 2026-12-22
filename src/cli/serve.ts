@@ -9,6 +9,7 @@ import { DOCS_URL } from "./options.js";
 const VARIABLES: Readonly<Record<string, string>> = {
   [SERVICE_ENV.methodology]: "the methodology JSON file (required)",
   [SERVICE_ENV.sources]: "the module that exports the metric sources (required)",
+  [SERVICE_ENV.profiles]: "files of profiles the package does not ship, comma-separated",
   [SERVICE_ENV.baseUrl]: "the feed's public root URL (required)",
   [SERVICE_ENV.feedStart]: "the first snapshot date, YYYY-MM-DD (required)",
   [SERVICE_ENV.stateDir]: "where the store and the archive live (default ./cadf-state)",
@@ -22,13 +23,18 @@ const VARIABLES: Readonly<Record<string, string>> = {
   [SERVICE_ENV.observers]: "observer parties of each declaration, comma-separated",
   [SERVICE_ENV.signingAlg]: "ed25519 (default) or ml-dsa-65",
   [SERVICE_ENV.signingSeed]: "the signing key's seed, 64 hex characters (required with a ledger)",
+  [SERVICE_ENV.retiredKeys]: "a JSON file of the public keys that signed earlier items",
   [SERVICE_ENV.sweepMinutes]: "minutes between runs of the feed job (default 60)",
+  [SERVICE_ENV.sourceTimeoutSeconds]: "how long a source may take (default 300; 0 for no limit)",
   [SERVICE_ENV.settleSeconds]: "how long after publishing a snapshot reaches feed pages",
   [SERVICE_ENV.cors]: "1 to let browsers on any origin read the feed",
+  [SERVICE_ENV.logErrorDetail]: "1 to log error messages, which can quote source data",
 };
 
-const variableLines = Object.values(SERVICE_ENV)
-  .map((name) => `  ${name.padEnd(24)}${VARIABLES[name] ?? ""}`.trimEnd())
+const names = Object.values(SERVICE_ENV);
+const nameWidth = Math.max(...names.map((name) => name.length)) + 2;
+const variableLines = names
+  .map((name) => `  ${name.padEnd(nameWidth)}${VARIABLES[name] ?? ""}`.trimEnd())
   .join("\n");
 
 const HELP = `usage: cadf serve

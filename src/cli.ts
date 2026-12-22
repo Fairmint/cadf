@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { checkCommand } from "./cli/check.js";
 import { type CliOutput, type Command, OutputError, UsageError } from "./cli/command.js";
 import { exportCommand } from "./cli/export.js";
+import { operatorCommands } from "./cli/operator.js";
 import { DOCS_URL } from "./cli/options.js";
 import { BROKEN_PIPE_EXIT, isBrokenPipe, isStarted, streamOutput } from "./cli/process.js";
 import { serveCommand } from "./cli/serve.js";
@@ -16,9 +18,9 @@ import type { Env } from "./cli-env.js";
 const COMMANDS: readonly Command[] = [
   validateCommand,
   exportCommand,
-  // TODO-INTEGRATE: checkCommand (./cli/check.js) goes here.
+  checkCommand,
   serveCommand,
-  // TODO-INTEGRATE: ...operatorCommands (./cli/operator.js) go here.
+  ...operatorCommands,
 ];
 
 function overview(): string {

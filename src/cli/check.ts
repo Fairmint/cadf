@@ -20,8 +20,8 @@ import { nodeFiles } from "../service/files.js";
 import { loadSources, sourceProblems } from "../service/sources-module.js";
 import { profilesWith } from "../service/start-checks.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
-import type { Command } from "./command.js";
-import { callError, commandOf, parseCall } from "./usage.js";
+import { type Command, UsageError } from "./command.js";
+import { parseOptions } from "./options.js";
 
 /** What `cadf check` found. Errors make items fail or stop the service; warnings are for a person. */
 export interface CheckReport {
@@ -37,7 +37,7 @@ function readText(what: string, file: string): string {
   try {
     return readFileSync(file, "utf8");
   } catch (e) {
-    throw callError(`${what} ${file} could not be read: ${errorText(e)}`);
+    throw new UsageError(`${what} ${file} could not be read: ${errorText(e)}`);
   }
 }
 
@@ -45,7 +45,7 @@ function profilesFor(files: readonly string[]): Map<string, ProfileDefinition> {
   try {
     return profilesWith(nodeFiles, files);
   } catch (e) {
-    throw callError(`--profile ${errorText(e)}`);
+    throw new UsageError(`--profile ${errorText(e)}`);
   }
 }
 
@@ -53,7 +53,7 @@ function previousFrom(file: string): Methodology {
   try {
     return parseMethodology(readText("--previous", file));
   } catch (e) {
-    throw callError(`--previous ${file}: ${errorText(e)}`);
+    throw new UsageError(`--previous ${file}: ${errorText(e)}`);
   }
 }
 
@@ -151,9 +151,9 @@ function textOf(file: string, report: CheckReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-const command: Command = {
+export const checkCommand: Command = {
   name: "check",
-  summary: "Check a methodology, its sources and its profile before publishing under it",
+  summary: "check a methodology, its sources and its profile before publishing under it",
   help: `usage: cadf check <methodology.json> [options]
 
 Checks a methodology file as the publisher service would at its start, without starting it:
@@ -176,7 +176,7 @@ Exit codes:
 Example:
   cadf check methodology.json --sources sources.mjs --profile profile.json --previous live.json`,
   async run(argv, env, out) {
-    const { values, positionals } = parseCall(argv, {
+    const { values, positionals } = parseOptions(argv, {
       sources: { type: "string" },
       profile: { type: "string", multiple: true },
       previous: { type: "string" },
@@ -184,7 +184,7 @@ Example:
     });
     const [file, ...rest] = positionals;
     if (file === undefined || rest.length > 0)
-      throw callError("cadf check takes one methodology file");
+      throw new UsageError("cadf check takes one methodology file");
     const text = readText("the methodology", file);
     const profiles = profilesFor(values.profile ?? []);
     const previous = values.previous === undefined ? null : previousFrom(values.previous);
@@ -216,5 +216,3 @@ Example:
     return report.ok ? 0 : 1;
   },
 };
-
-export const checkCommand: Command = commandOf(command);

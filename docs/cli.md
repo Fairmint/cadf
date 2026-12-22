@@ -12,9 +12,9 @@ npm install @fairmint/cadf && npx cadf --version         # in a project; use thi
 | --- | --- |
 | [`cadf validate`](#cadf-validate) | Checks a served feed against the specification |
 | [`cadf export`](#cadf-export) | Writes a feed's verified items as JSONL, CSV or a table |
+| [`cadf check`](#cadf-check) | Checks a methodology, its sources and its profile before anything is published under it |
 | [`cadf serve`](#cadf-serve) | Runs the reference publisher service |
-| [`cadf check`](#cadf-check) | Checks a methodology and its sources before they are deployed |
-| [`cadf correct`, `cadf freeze`, `cadf unfreeze`](#cadf-correct-cadf-freeze-and-cadf-unfreeze) | Operates a running publisher |
+| [`cadf correct`, `cadf freeze`, `cadf unfreeze`, `cadf requests`](#operating-a-running-service) | Asks a running service for a correction or a freeze, and shows what became of it |
 
 `cadf --help` lists the commands of the installed version, `cadf help <command>` (or
 `cadf <command> --help`) prints one command's options, and `cadf --version` (`-V`) its version. A mistake
@@ -266,6 +266,29 @@ Rows are only appended, so the output is a log:
 `item_id` is not in it are the effective items. It is written after the rows and before the state. Only
 a reader that kept its items can tell that an item changed, so it needs `--state`.
 
+## cadf check
+
+```text
+cadf check <methodology.json> [options]
+```
+
+Checks a methodology file as `cadf serve` does at its start, without starting it: the schema, the rules
+between its members, and every series against its profile. Items are anchored and cannot be changed, so run it
+before you deploy a new version. It computes no value.
+
+| Option | Effect |
+| --- | --- |
+| `--sources <module>` | Also load the sources module and check that it computes every series. This runs the module's code |
+| `--profile <file>` | A profile the package does not ship (repeatable). Without its file, a series of such a profile is only warned about |
+| `--previous <file>` | The methodology version this one replaces: new content needs a new name, a series keeps its kind and unit, and a flow its `series_start` |
+| `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings` |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | No errors; there can be warnings |
+| 1 | Errors |
+| 2 | A usage error, or a file it needs could not be read |
+
 ## cadf serve
 
 ```text
@@ -276,16 +299,40 @@ Runs the reference publisher service until SIGINT or SIGTERM. It takes no option
 variables configure it, and `cadf serve --help` lists them. It exits 0 when it was stopped, and 2 when its
 configuration is not valid or it could not start. The guide is [`publishing.md`](publishing.md).
 
-## cadf check
+## Operating a running service
 
-<!-- TODO-INTEGRATE: usage, options and exit codes, once the command is here. -->
+```text
+cadf correct <YYYY-MM-DD> --series <key>... --reason <text> --author <who> [--state-dir <dir>]
+cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>]
+cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>]
+cadf requests [--state-dir <dir>] [--json]
+```
 
-Checks a methodology file and its sources before they are deployed. See [`publishing.md`](publishing.md).
+- **`cadf correct`** asks for a correction of one date: the service computes the named series again from the
+  sources and publishes them as a new revision. Put the source right first; the value is never given here.
+- **`cadf freeze`** holds a series at its last released value, and **`cadf unfreeze`** lifts that. The items
+  name a methodology version that states the freeze, so it is public.
+- **`cadf requests`** shows the requests that wait, those refused and why, every correction, and the freezes in
+  force. Its output is restricted: it prints people's reasons, and a refusal can quote source data.
 
-## cadf correct, cadf freeze and cadf unfreeze
+The first three write one request file into the state directory and change nothing else. The running service
+takes it up at its next sweep. Run them where that directory is: in the container, or on the machine that
+holds the volume.
 
-<!-- TODO-INTEGRATE: usage, options and exit codes, once the commands are here. -->
+| Option | Effect |
+| --- | --- |
+| `--series <key>` | A series to correct, as the methodology lists it (repeatable). With dimensions: `key:name=value` |
+| `--tag <tag>` | For `freeze` and `unfreeze`: every series that carries this tag, instead of one series |
+| `--reason <text>` | Why. Kept in the state directory, never published |
+| `--author <who>` | Who asks. Kept with it |
+| `--state-dir <dir>` | The service's state directory (default `CADF_STATE_DIR`, else `./cadf-state`) |
+| `--json` | For `requests`: one JSON document, with every freeze change ever made |
 
-Request a correction of a published value, and freeze or release a metric, on a publisher run by
-`cadf serve`. See [`publishing.md`](publishing.md), and [`operating.md`](operating.md) for what they do to
-the feed.
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The request is filed, or the list is printed |
+| 1 | The request is refused, with the reason; nothing was filed |
+| 2 | A usage error, or the directory is not a service's |
+
+[`publishing.md`](publishing.md) says when to use each, and [`operating.md`](operating.md) what they do to the
+feed.

@@ -145,7 +145,11 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+        # The version is also a constant in the source, for reports (a test compares the two).
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          sed -i -E "s/(PACKAGE_VERSION = \")[^\"]+/\1$VERSION/" src/internal/version.ts
+          grep -qF "PACKAGE_VERSION = \"$VERSION\"" src/internal/version.ts
 
       # Trusted publishing (OIDC): do not set NODE_AUTH_TOKEN. prepack rebuilds dist from a clean state.
       - name: Publish to npm

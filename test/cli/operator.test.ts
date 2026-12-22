@@ -7,6 +7,7 @@ import { MemoryCorrectionQueue, MemoryFreezeStore } from "../../src/runtime/inde
 import { waitingRequests } from "../../src/service/requests.js";
 import { type TestService, testService } from "../helpers/service.js";
 import { smallMethodology } from "../helpers/small-feed.js";
+import { cadf as run } from "./run.js";
 
 const services: TestService[] = [];
 afterEach(async () => {
@@ -21,20 +22,8 @@ async function published() {
   return { s, running, dir: s.config.stateDir };
 }
 
-async function cadf(name: string, argv: string[], env: Record<string, string> = {}) {
-  const command = operatorCommands.find((c) => c.name === name);
-  let stdout = "";
-  let stderr = "";
-  const code = await command?.run(argv, env, {
-    stdout: (t) => {
-      stdout += t;
-    },
-    stderr: (t) => {
-      stderr += t;
-    },
-  });
-  return { code, stdout, stderr };
-}
+const cadf = (name: string, argv: string[], env: Record<string, string> = {}) =>
+  run([name, ...argv], undefined, env);
 
 const PREMIUM = "example-warehouse/stock:grade=premium";
 const person = ["--reason", "late scanner upload", "--author", "ops@example.com"];
@@ -110,7 +99,7 @@ describe("cadf correct", () => {
     const nowhere = await cadf("correct", [...all.slice(0, -1), empty]);
     expect(nowhere.code).toBe(2);
     expect(nowhere.stderr).toContain("service.json does not exist");
-    expect(nowhere.stderr).toContain("Run cadf correct --help");
+    expect(nowhere.stderr).toContain("run cadf correct --help");
   });
 });
 

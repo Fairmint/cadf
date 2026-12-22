@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkCommand, compareMethodologies } from "../../src/cli/check.js";
+import { compareMethodologies } from "../../src/cli/check.js";
 import { parseMethodology } from "../../src/publisher/index.js";
 import { EXAMPLE } from "../helpers/service.js";
+import { cadf } from "./run.js";
 
 const dir = mkdtempSync(join(tmpdir(), "cadf-check-"));
 const METHODOLOGY = join(EXAMPLE, "methodology.json");
@@ -22,23 +23,7 @@ function fileOf(name: string, content: unknown): string {
   return file;
 }
 
-async function check(...argv: string[]) {
-  let stdout = "";
-  let stderr = "";
-  const code = await checkCommand.run(
-    argv,
-    {},
-    {
-      stdout: (t) => {
-        stdout += t;
-      },
-      stderr: (t) => {
-        stderr += t;
-      },
-    },
-  );
-  return { code, stdout, stderr };
-}
+const check = (...argv: string[]) => cadf(["check", ...argv]);
 
 describe("cadf check", () => {
   it("passes the example with its profile, its sources and itself as the previous version", async () => {

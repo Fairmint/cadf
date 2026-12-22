@@ -30,8 +30,8 @@ import {
   waitingRequests,
 } from "../service/requests.js";
 import { readServiceFile, type ServiceFile, stateFiles } from "../service/state-dir.js";
-import type { CliOutput, Command } from "./command.js";
-import { callError, commandOf, parseCall } from "./usage.js";
+import { type CliOutput, type Command, UsageError } from "./command.js";
+import { parseOptions } from "./options.js";
 
 const STATE_OPTION = { "state-dir": { type: "string" } } as const;
 const PERSON_OPTIONS = { reason: { type: "string" }, author: { type: "string" } } as const;
@@ -58,14 +58,14 @@ function serviceOf(values: { "state-dir"?: string | undefined }, env: Env): Serv
   try {
     return { stateDir, ...readServiceFile(stateDir) };
   } catch (e) {
-    throw callError(errorText(e));
+    throw new UsageError(errorText(e));
   }
 }
 
 function personOf(values: { reason?: string | undefined; author?: string | undefined }) {
   const { reason, author } = values;
   if (reason === undefined || author === undefined)
-    throw callError("--reason <text> and --author <who> are required");
+    throw new UsageError("--reason <text> and --author <who> are required");
   return { reason: reason.trim(), author: author.trim() };
 }
 
@@ -125,7 +125,7 @@ async function correctionProblems(
 
 const correct: Command = {
   name: "correct",
-  summary: "Ask the running service to publish a correction of one date",
+  summary: "ask the running service to publish a correction of one date",
   help: `usage: cadf correct <YYYY-MM-DD> --series <key> [--series <key>]... --reason <text> --author <who>
 
 Asks for a correction of the snapshot of one date: the service computes the named series again
@@ -141,14 +141,14 @@ ${FILED_HELP}
 Example:
   cadf correct 2027-01-05 --series example.com/stock --reason "late scanner upload" --author ops@example.com`,
   async run(argv, env, out) {
-    const { values, positionals } = parseCall(argv, {
+    const { values, positionals } = parseOptions(argv, {
       ...STATE_OPTION,
       ...PERSON_OPTIONS,
       series: { type: "string", multiple: true },
     });
     const [date, ...rest] = positionals;
-    if (date === undefined || rest.length > 0) throw callError("cadf correct takes one date");
-    if (!values.series) throw callError("--series <key> is required");
+    if (date === undefined || rest.length > 0) throw new UsageError("cadf correct takes one date");
+    if (!values.series) throw new UsageError("--series <key> is required");
     const { reason, author } = personOf(values);
     const service = serviceOf(values, env);
     if (!service.takesCorrections)
@@ -184,7 +184,7 @@ function targetOf(
 ): FreezeTarget {
   const [series, ...rest] = positionals;
   if ((series === undefined) === (tag === undefined) || rest.length > 0)
-    throw callError(`cadf ${name} takes one series, or --tag <tag>`);
+    throw new UsageError(`cadf ${name} takes one series, or --tag <tag>`);
   return tag !== undefined
     ? { kind: "tag", target: tag }
     : { kind: "series", target: series as string };
@@ -229,7 +229,7 @@ ${FILED_HELP}
 Example:
   cadf ${kind} example.com/stock --reason "scanner under repair" --author ops@example.com`,
     async run(argv: readonly string[], env: Env, out: CliOutput): Promise<number> {
-      const { values, positionals } = parseCall(argv, {
+      const { values, positionals } = parseOptions(argv, {
         ...STATE_OPTION,
         ...PERSON_OPTIONS,
         tag: { type: "string" },
@@ -248,7 +248,7 @@ Example:
 }
 
 const freeze = freezeCommand("freeze", {
-  summary: "Ask the running service to hold a series at its last released value",
+  summary: "ask the running service to hold a series at its last released value",
   about: `Holds a series at its last released value from the next day decided on, a day that is stuck
 included: a frozen series is not asked of its source. A flow is not released while it is frozen;
 its next release covers the whole period since. The freeze is public: items name a methodology
@@ -256,7 +256,7 @@ version that states it.`,
 });
 
 const unfreeze = freezeCommand("unfreeze", {
-  summary: "Ask the running service to lift a freeze",
+  summary: "ask the running service to lift a freeze",
   about: `Lifts a freeze that cadf freeze made. A day whose cutoff passed while the freeze was in force
 stays held.`,
 });
@@ -344,7 +344,7 @@ function jsonOf({ waiting, refused, corrections, freezes }: Listing): string {
 
 const requests: Command = {
   name: "requests",
-  summary: "Show the operator requests of a service, and what became of them",
+  summary: "show the operator requests of a service, and what became of them",
   help: `usage: cadf requests [--state-dir <dir>] [--json]
 
 Shows the requests that wait for the service, those it did not take up and why, every correction
@@ -359,11 +359,11 @@ Exit codes:
   0  printed
   2  not called as above, or the directory is not a service's`,
   async run(argv, env, out) {
-    const { values, positionals } = parseCall(argv, {
+    const { values, positionals } = parseOptions(argv, {
       ...STATE_OPTION,
       json: { type: "boolean" },
     });
-    if (positionals.length > 0) throw callError("cadf requests takes no arguments");
+    if (positionals.length > 0) throw new UsageError("cadf requests takes no arguments");
     const service = serviceOf(values, env);
     const listing = await listingOf(service);
     out.stdout(values.json ? jsonOf(listing) : textOf(listing, service.methodology));
@@ -372,6 +372,4 @@ Exit codes:
 };
 
 /** The commands for whoever operates a `cadf serve`. */
-export const operatorCommands: readonly Command[] = [correct, freeze, unfreeze, requests].map(
-  commandOf,
-);
+export const operatorCommands: readonly Command[] = [correct, freeze, unfreeze, requests];

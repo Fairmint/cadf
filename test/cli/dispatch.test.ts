@@ -12,6 +12,17 @@ import { LEDGER_ENV } from "../../src/cli-env.js";
 import { SERVICE_ENV } from "../../src/service/config.js";
 import { cadf } from "./run.js";
 
+const COMMANDS = [
+  "validate",
+  "export",
+  "check",
+  "serve",
+  "correct",
+  "freeze",
+  "unfreeze",
+  "requests",
+];
+
 const root = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
 describe("cadf", () => {
@@ -26,13 +37,12 @@ describe("cadf", () => {
       const { code, stdout } = await cadf(argv);
       expect(code).toBe(0);
       expect(stdout).toMatch(/^usage: cadf <command>/);
-      for (const name of ["validate", "export", "serve"])
-        expect(stdout).toMatch(new RegExp(`^  ${name} `, "m"));
+      for (const name of COMMANDS) expect(stdout).toMatch(new RegExp(`^  ${name} `, "m"));
     }
   });
 
   it("prints one command's help for help <command> and <command> --help", async () => {
-    for (const name of ["validate", "export", "serve"]) {
+    for (const name of COMMANDS) {
       const help = await cadf(["help", name]);
       expect(help.code).toBe(0);
       expect(help.stdout).toMatch(new RegExp(`^usage: cadf ${name}`));
@@ -45,7 +55,7 @@ describe("cadf", () => {
   it("lists every variable of the service in the help of serve", async () => {
     const { stdout } = await cadf(["serve", "--help"]);
     for (const name of [...Object.values(SERVICE_ENV), LEDGER_ENV.url])
-      expect(stdout).toContain(name);
+      expect(stdout).toMatch(new RegExp(`^  ${name} +\\S`, "m"));
   });
 
   it.each([

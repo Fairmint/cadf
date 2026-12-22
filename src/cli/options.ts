@@ -28,7 +28,8 @@ export function parseOptions<T extends ParseArgsOptionsConfig>(
   }
   for (const [name, value] of Object.entries(parsed.values))
     for (const one of Array.isArray(value) ? value : [value])
-      if (one === "") throw new UsageError(`--${name} needs a value`);
+      if (typeof one === "string" && one.trim() === "")
+        throw new UsageError(`--${name} needs a value`);
   return parsed;
 }
 
