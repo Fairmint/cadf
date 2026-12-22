@@ -1,5 +1,14 @@
 /** Directories are created so that their names survive a power cut. */
-import { chmodSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -28,6 +37,39 @@ describe("makeDirectory", () => {
     synced.length = 0;
     makeDirectory(join(root, "a", "d"), sync);
     expect(synced).toEqual([join(root, "a")]);
+  });
+
+  // Windows takes `..` off a path before it follows a link.
+  it.skipIf(process.platform === "win32")("follows a link before a `..`, as a write does", () => {
+    mkdirSync(join(root, "actual", "deep"), { recursive: true });
+    symlinkSync(join(root, "actual", "deep"), join(root, "link"));
+    const made = `${root}/link/../new/kept`;
+    const failing = () => {
+      throw Object.assign(new Error("EIO"), { code: "EIO" });
+    };
+    expect(() => makeDirectory(made, failing)).toThrow("EIO");
+    expect(existsSync(join(root, "actual", "new"))).toBe(false);
+    const synced: string[] = [];
+    makeDirectory(made, (dir) => void synced.push(realpathSync.native(dir)));
+    expect(existsSync(join(root, "actual", "new", "kept"))).toBe(true);
+    expect(existsSync(join(root, "new"))).toBe(false);
+    const actual = join(realpathSync(root), "actual");
+    expect(synced).toEqual([join(actual, "new"), actual]);
+    // A directory that is there, by a name that does not say what it is called.
+    synced.length = 0;
+    makeDirectory(`${root}/link/..`, (dir) => void synced.push(realpathSync.native(dir)));
+    expect(synced).toEqual([realpathSync(root)]);
+  });
+
+  it("creates what a `..` after a missing directory needs, and removes only what it created", () => {
+    const failing = () => {
+      throw Object.assign(new Error("EIO"), { code: "EIO" });
+    };
+    mkdirSync(join(root, "own"));
+    expect(() => makeDirectory(`${root}/own/missing/../new`, failing)).toThrow("EIO");
+    expect(readdirSync(join(root, "own"))).toEqual([]);
+    makeDirectory(`${root}/own/missing/../new`);
+    expect(existsSync(`${root}/own/missing/../new`)).toBe(true);
   });
 
   it("needs no right to read the parent of a directory that is there", () => {
