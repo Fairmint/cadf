@@ -27,29 +27,42 @@ async function inTime<T>(reading: Promise<T>): Promise<T> {
 
 /** One thing read of each feed, by what identifies the feed in the process. */
 export class LastKnown<T, K extends object = FeedServerContext> {
-  private readonly last = new WeakMap<K, { value: T }>();
+  private readonly last = new WeakMap<K, { value: T; begun: number }>();
+  private begun = 0;
 
   /** `unread` is what to give for a feed that never answered, if there is such a value. */
   constructor(private readonly unread?: { value: T }) {}
 
   /**
-   * What `read` gives, or what it gave last when it fails or is slow; `missed`
-   * hears why. With nothing to give instead it is waited for, and its error is
-   * thrown.
+   * What `read` gives, or what the feed gave last when it fails or is slow;
+   * `missed` hears why. With nothing to give instead it is waited for, and its
+   * error is thrown.
    */
   async read(feed: K, read: () => Promise<T>, missed: (error: unknown) => void): Promise<T> {
+    const begun = ++this.begun;
     const reading = read().then((value) => {
       // Also when it came late, or a storage that is always slow would never be heard.
-      this.last.set(feed, { value });
+      if ((this.last.get(feed)?.begun ?? 0) < begun) this.last.set(feed, { value, begun });
       return value;
     });
-    const last = this.last.get(feed) ?? this.unread;
-    if (!last) return reading;
+    // Looked up when it is needed: another read may have ended while this one waited.
+    const instead = (error: unknown): { value: T } | undefined => {
+      const last = this.last.get(feed) ?? this.unread;
+      if (last) missed(error);
+      return last;
+    };
     try {
       return await inTime(reading);
     } catch (error) {
-      missed(error);
-      return last.value;
+      const last = instead(error);
+      if (last) return last.value;
+    }
+    try {
+      return await reading;
+    } catch (error) {
+      const last = instead(error);
+      if (last) return last.value;
+      throw error;
     }
   }
 }
