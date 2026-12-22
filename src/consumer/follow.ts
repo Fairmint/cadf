@@ -92,7 +92,8 @@ export interface FollowedFeed {
   /**
    * Reads discovery, polls from the saved cursor, verifies and stores what
    * arrived. Throws `ConsumerError` when discovery or a page cannot be read,
-   * or `signal` aborts; nothing changes then. Calls run one after another.
+   * when discovery names another publisher or another key under a known key id,
+   * or when `signal` aborts; nothing changes then. Calls run one after another.
    */
   sync(options?: { signal?: AbortSignal }): Promise<SyncResult>;
   /**

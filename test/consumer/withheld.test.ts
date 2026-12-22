@@ -388,6 +388,14 @@ describe("an item left out of the pages that cannot be checked yet", () => {
       methodology.down.add("new");
       await test.correct(START, METRIC, "99");
       expect(await feed.sync()).toMatchObject({ ok: false, pending: 1, rejected: 0 });
+      // A state saved before keys were recorded: with them, another key is refused at once.
+      const { keys, ...store } = saved(feed).store;
+      expect(keys).toHaveLength(1);
+      feed = followFeed(host.baseUrl, {
+        fetch: host.fetch,
+        retries: 0,
+        state: { ...saved(feed), store },
+      });
       down = log !== 200;
       host.edit = (_path, doc) => {
         for (const key of (doc.signing_keys ?? []) as object[]) Object.assign(key, edit);

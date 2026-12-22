@@ -11,7 +11,7 @@ import type { JsonValue } from "../core/canonical-json.js";
 import { itemDeclarationErrors } from "../validate/checks.js";
 import type { FeedLog, RecordedHead } from "../validate/log.js";
 import type { PollState } from "./poll.js";
-import type { ItemStore, StoredItem } from "./store.js";
+import { type ItemStore, type StoredItem, UNKNOWN_KEY_GRACE_MS } from "./store.js";
 import { type ArchiveVerification, type ItemVerification, problemsOf } from "./verify.js";
 
 /**
@@ -84,10 +84,9 @@ function entriesNamed(log: FeedLog, anchors: Iterable<Named | undefined>): Set<n
 function isDoubted(verification: ItemVerification, store: ItemStore): boolean {
   const { itemId, canonical, checks } = verification;
   if (itemId === null || checks.signature.status === "pass") return false;
-  const copies = store.copiesOf(itemId);
   return (
-    copies.some((c) => c.status === "pending" && c.canonical === canonical) &&
-    !copies.some((c) => c.status === "verified")
+    store.copiesOf(itemId).some((c) => c.status === "pending" && c.canonical === canonical) &&
+    !store.hasVerified(itemId)
   );
 }
 
@@ -177,9 +176,22 @@ export interface ArchivedItems {
   readonly inFull: ReadonlyMap<number, boolean>;
 }
 
+function isLongRejected(held: StoredItem | undefined): boolean {
+  return held?.status === "rejected" && Date.now() - Date.parse(held.since) > UNKNOWN_KEY_GRACE_MS;
+}
+
+/** What a sync received, for `itemsNotReceived`. */
+export interface ReceivedItems {
+  /** By canonical JSON. */
+  readonly copies: ReadonlySet<string>;
+  readonly ids: ReadonlySet<string>;
+  /** Whether items were accepted under this key id before this sync. */
+  readonly isAccepted: (keyId: string) => boolean;
+}
+
 /**
  * The items of archives that passed, without those the store holds and those
- * received in this sync (`received`, by canonical JSON).
+ * received in this sync.
  *
  * An archived copy can fail although its snapshot's root holds: the root
  * covers neither the signature nor the anchor. One whose signature fails says
@@ -187,7 +199,11 @@ export interface ArchivedItems {
  * copy: it is refused, and the archive read again. One whose signature passes
  * is the publisher's own. It is stored pending when it failed only because its
  * methodology could not be read, and rejected when its own bytes fail for
- * good, since no later read can change those. A snapshot newer than the pages
+ * good, since no later read can change those. But a host can publish a key of its
+ * own under a new id: until an item was accepted under a key, a copy
+ * it signed that fails for good settles nothing, unless it was held rejected for
+ * as long as an unknown key gets (`UNKNOWN_KEY_GRACE_MS`): a publisher may have
+ * signed nothing else with that key. A snapshot newer than the pages
  * is taken whole or not at all: they will serve it, or the next comparison
  * finds it.
  */
@@ -195,8 +211,7 @@ export function itemsNotReceived(
   archives: readonly ArchiveVerification[],
   comparison: LogComparison,
   store: ItemStore,
-  received: ReadonlySet<string>,
-  receivedIds: ReadonlySet<string>,
+  received: ReceivedItems,
 ): ArchivedItems {
   const { log, from, upTo, floor, unresolved } = comparison;
   const items: ArchivedItem[] = [];
@@ -218,11 +233,14 @@ export function itemsNotReceived(
       let missing = false;
       for (const [k, verification] of checked.items.entries()) {
         const { itemId, item, canonical, ok, retryable, checks } = verification;
-        const signed = checks.signature.status === "pass";
+        const verifies = checks.signature.status === "pass";
         const copies = itemId === null ? [] : store.copiesOf(itemId);
         const held = copies.find((c) => c.canonical === canonical);
-        if (held?.status === "verified") continue;
-        const served = canonical !== null && received.has(canonical);
+        const isNewKey =
+          verifies && !received.isAccepted(item?.signature?.key_id ?? "") && !isLongRejected(held);
+        const signed = verifies && (ok || retryable || !isNewKey);
+        if (itemId !== null && canonical !== null && store.hasVerified(itemId, canonical)) continue;
+        const served = canonical !== null && received.copies.has(canonical);
         if (signed && (served || (held && !ok))) continue;
         const takes =
           signed &&
@@ -235,7 +253,11 @@ export function itemsNotReceived(
             verification,
             // A copy held under its id came from the pages, or was reported when it was stored.
             unserved:
-              compared && itemId !== null && !receivedIds.has(itemId) && copies.length === 0,
+              compared &&
+              itemId !== null &&
+              !received.ids.has(itemId) &&
+              copies.length === 0 &&
+              !store.hasVerified(itemId),
           });
         else {
           missing = true;
@@ -245,7 +267,10 @@ export function itemsNotReceived(
             served || held
               ? "the pages and the archive hold the same copy of an item, and it fails"
               : "the pages leave out an item, and its copy fails";
-          const why = problemsOf(verification).join("; ");
+          const why = [
+            ...problemsOf(verification),
+            ...(isNewKey ? ["no item was accepted under its signing key before"] : []),
+          ].join("; ");
           refused.push(`archive ${a.date}: ${what}: ${itemId ?? `item ${k}`}: ${why}`);
         }
       }

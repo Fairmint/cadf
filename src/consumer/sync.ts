@@ -5,8 +5,9 @@
  * lets `followFeed` keep both.
  */
 import type { JsonValue } from "../core/canonical-json.js";
-import type { CadfItem, DiscoveryFeed, Supersession } from "../core/types.js";
+import type { CadfItem, DiscoveryFeed, SigningKey, Supersession } from "../core/types.js";
 import { errorText } from "../internal/util.js";
+import { changedKeyErrors, verifiesUnder } from "../validate/keys.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
 import {
   advanceRecordedHead,
@@ -107,10 +108,12 @@ export interface SyncOptions extends FetchOptions {
   /**
    * The publisher's discovery document. Read it again (`discover`) before
    * every sync: an item signed with a key added since it was read fails.
+   * One that lists another key under a key id in `store.keys()` is refused.
    */
   discovery: Discovery;
   /** The feed of `discovery` to sync (`selectFeed`). */
   feed: DiscoveryFeed;
+  /** Holds the items and the keys they were accepted under: keep both (`toJSON`) between syncs. */
   store: ItemStore;
   /** The state the last sync returned; null for the first. */
   state: PollState | null;
@@ -251,7 +254,7 @@ export interface SyncResult {
    */
   readonly unserved: readonly string[];
   /**
-   * The items that became effective in this sync (`store.effective()` after,
+   * The items that became effective in this sync (`store.effectiveIds()` after,
    * minus before): new verified items, held copies that passed a check
    * again, corrections, and `recovered` items. What to forward to a database
    * or a queue.
@@ -356,6 +359,46 @@ function archiveReasons(archives: readonly ArchiveVerification[]): string[] {
       x.snapshotProblems.map((p) => `snapshot ${a.date} r${x.revision}: ${p}`),
     ),
   ]);
+}
+
+/** What a sync may conclude from the keys that discovery lists. */
+interface ListedKeys {
+  /** Whether items were accepted under this key id before; true for all when the store holds none. */
+  readonly isAccepted: (keyId: string) => boolean;
+  /** The listed keys, without those that fail the first item held under their id. */
+  readonly toRecord: ReadonlyMap<string, SigningKey>;
+}
+
+/**
+ * Refuses a discovery document that lists another key under an id that items
+ * were accepted under: a host could sign a broken copy of a correction with it,
+ * and the reader would settle the correction as the publisher's own mistake.
+ * A state saved before keys were recorded has only the items: a key that fails
+ * the first one held is not taken for the one they were accepted under. Later
+ * ones prove less: this host may have signed them on the sync before.
+ */
+function checkListedKeys(store: ItemStore, { keys, url }: Discovery): ListedKeys {
+  const recorded = store.keys();
+  const errors = changedKeyErrors(keys, recorded);
+  if (errors.length > 0)
+    throw new ConsumerError(
+      `${errors.join("; ")}. Nothing was read. If the publisher did this itself, start again with a new state`,
+      url,
+    );
+  const accepted = new Set(recorded.map((k) => k.key_id));
+  const firsts = new Map<string, CadfItem>();
+  for (const { item } of store.verified()) {
+    const id = item.signature?.key_id;
+    if (id !== undefined && !accepted.has(id) && !firsts.has(id)) firsts.set(id, item);
+  }
+  const isFirst = accepted.size === 0 && firsts.size === 0;
+  const toRecord = new Map(keys);
+  for (const [id, item] of firsts) {
+    const key = keys.get(id);
+    if (!key || verifiesUnder(item, key)) accepted.add(id);
+    else toRecord.delete(id);
+  }
+  return { isAccepted: (id) => isFirst || accepted.has(id), toRecord };
 }
 
 /** The held copy with these canonical bytes, if any. */
@@ -568,9 +611,10 @@ function nextState(
  * Polls `feed`, verifies what it received, and adds it to `store`. An item
  * is stored as verified only when `verifyItem` passed and, with
  * `checkArchive`, its archive binding did too. Throws `ConsumerError` when a
- * page cannot be read or `signal` aborts; nothing is added then, and the old
- * state still holds. Anything else that keeps items back is reported, not
- * thrown: see `SyncResult.ok`.
+ * page cannot be read, discovery lists another key under a known key id, or
+ * `signal` aborts; nothing is added then, and the old state still holds.
+ * Anything else that keeps items back is reported, not thrown: see
+ * `SyncResult.ok`.
  */
 export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const { concurrency } = options;
@@ -582,6 +626,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     fetch: options.onEvent ? observed(fetchOf(options), emit) : fetchOf(options),
   };
   const { store, feed } = options;
+  const { isAccepted, toRecord } = checkListedKeys(store, options.discovery);
   const poll = await pollFeed(feed, options.state, {
     ...fetchOptions,
     discovery: options.discovery,
@@ -649,7 +694,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   // An abort mid-sync failed fetches: storing those copies as pending would be noise.
   if (options.signal?.aborted) throw new ConsumerError("sync aborted", feed.feed_url);
 
-  const before = new Set(store.effective().map((c) => c.itemId));
+  const before = store.effectiveIds();
   const undo = options.onEvent ? store.toJSON() : null;
   store.addSupersessions(poll.supersessions);
   const newlyConflicted: string[] = [];
@@ -693,11 +738,16 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   );
   const receivedIds = new Set(polled.flatMap((v) => (v.itemId === null ? [] : [v.itemId])));
   const archived = checked?.comparison
-    ? itemsNotReceived(checked.accepted, checked.comparison, store, received, receivedIds)
+    ? itemsNotReceived(checked.accepted, checked.comparison, store, {
+        copies: received,
+        ids: receivedIds,
+        isAccepted,
+      })
     : null;
   const fromArchive = (archived?.items ?? []).map(({ raw, verification }) =>
     keep(raw, verification, [], true),
   );
+  store.recordKeys(toRecord);
   if (undo) {
     try {
       for (const [i, item] of synced.entries())
@@ -710,7 +760,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   }
 
   const after = store.effective();
-  const afterIds = new Set(after.map((c) => c.itemId));
+  const afterIds = store.effectiveIds();
   const unconfirmed = store.unconfirmedSupersessions();
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
   const ownReasons = [...synced, ...fromArchive]

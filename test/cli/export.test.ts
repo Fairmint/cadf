@@ -13,7 +13,9 @@ import {
   itemCsvRow,
   itemJsonlLine,
 } from "../../src/consumer/index.js";
+import type { SigningKey } from "../../src/core/index.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
+import { hostOf } from "../helpers/host.js";
 import { cadf, serve, withoutRetryDelays } from "./run.js";
 
 const METRIC = "example.com/companies_onboarded_count";
@@ -238,6 +240,64 @@ describe("cadf export: items that are not in effect", () => {
     expect(second.code).toBe(0);
     const all = ids([...rowsOf(first.stdout), ...rowsOf(second.stdout)]);
     expect(all.sort()).toEqual(ids(feed.items()).sort());
+  });
+});
+
+describe("cadf export: a changed key", () => {
+  it("exits 3 when discovery lists another key under a known id, and keeps the state", async () => {
+    const state = ["--state", file("state.json")];
+    expect((await run(...state)).code).toBe(0);
+    const before = read("state.json");
+    await feed.publishDay();
+    const host = hostOf(feed);
+    host.edit = (_path, doc) => {
+      for (const key of (doc.signing_keys ?? []) as SigningKey[])
+        key.public_key = `${"A".repeat(43)}=`;
+    };
+    vi.stubGlobal("fetch", host.fetch);
+    const { code, stdout, stderr } = await run(...state);
+    expect({ code, stdout }).toEqual({ code: 3, stdout: "" });
+    expect(stderr).toMatch(/lists another key under/);
+    expect(read("state.json")).toBe(before);
+    host.edit = () => {};
+    expect(rowsOf((await run(...state)).stdout)).toHaveLength(6);
+  });
+});
+
+describe("cadf export --keep-days", () => {
+  it("keeps the state small, and prints and retires what a run without it does", async () => {
+    const all = ["--state", file("all.json"), "--retired", file("all.csv")];
+    const few = ["--state", file("few.json"), "--retired", file("few.csv"), "--keep-days", "1"];
+    for (let round = 0; round < 3; round++) {
+      const [a, b] = [await run(...all), await run(...few)];
+      expect(b).toEqual(a);
+      expect(a.code).toBe(0);
+      expect(rowsOf(a.stdout).length).toBeGreaterThan(0);
+      expect(read("few.csv").split("\n").sort()).toEqual(read("all.csv").split("\n").sort());
+      await feed.publishDay();
+      await feed.correct("2026-12-31", METRIC, String(90 + round));
+    }
+    const { store } = JSON.parse(read("few.json")) as FollowState;
+    expect(store.compacted?.length).toBeGreaterThan(10);
+    expect(read("few.json").length).toBeLessThan(read("all.json").length * 0.7);
+  });
+
+  it("works with --latest, and refuses an output that needs every item", async () => {
+    const state = ["--state", file("state.json")];
+    const latest = await run(...state, "--latest", "--keep-days", "1");
+    expect(latest).toEqual(await run("--latest"));
+    for (const all of [
+      ["--out", file("items.jsonl")],
+      ["--format", "table"],
+    ]) {
+      const asked = await run("--state", file("new.json"), "--keep-days", "1", ...all);
+      expect(asked.code).toBe(2);
+      expect(asked.stderr).toMatch(/--out and a table hold every item/);
+      const held = await run(...state, ...all);
+      expect(held.code).toBe(2);
+      expect(held.stderr).toMatch(/no longer holds every item/);
+    }
+    expect((await run("--keep-days", "1")).stderr).toMatch(/--keep-days needs --state/);
   });
 });
 

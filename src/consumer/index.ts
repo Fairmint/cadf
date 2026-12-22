@@ -29,7 +29,8 @@
  *    fetcher, confirms the head on Canton; `verifyArchive` checks each
  *    snapshot's entry and proofs against it.
  * 4. `ItemStore`: deduplicates on `item_id`, keeps each copy's status, flags
- *    conflicts between verified copies and applies corrections.
+ *    conflicts between verified copies and applies corrections. `compact` keeps
+ *    it small.
  *
  * `syncFeed` does steps 2 to 4 in one call, and says in its result what held
  * items back (`ok`, `blocked`). `ItemSink` and the CSV and JSONL
@@ -51,6 +52,7 @@ export { START_CURSOR } from "../internal/protocol.js";
 export type { Methodology, MethodologyMetric } from "../publisher/types.js";
 export type { ExpectedPublisher } from "../validate/expect.js";
 export type { HeadCheck } from "../validate/head.js";
+export type { RecordedKey } from "../validate/keys.js";
 export {
   advanceRecordedHead,
   type FeedLog,
@@ -110,6 +112,8 @@ export {
   type AddOptions,
   type AddOutcome,
   type AddResult,
+  type CompactedItem,
+  type CompactOptions,
   type CopyStatus,
   ItemStore,
   type ItemStoreState,

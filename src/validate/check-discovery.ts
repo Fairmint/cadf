@@ -18,6 +18,7 @@ import { compareUtcTimestamps } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import { methodologyDocumentErrors } from "./checks.js";
 import { type ExpectedPublisher, expectedPublisherErrors } from "./expect.js";
+import { changedKeyErrors } from "./keys.js";
 import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
 import {
   parseDocument,
@@ -78,6 +79,22 @@ export function checkExpected(s: Session, expected: ExpectedPublisher, d: Discov
   if (errors.length > 0)
     for (const f of d.feeds)
       s.withholdHead(f.feed_id, "discovery does not name the expected publisher");
+}
+
+/**
+ * Discovery must list the recorded keys (`ValidateOptions.recordedKeys`) of its
+ * feeds unchanged: a host that lists its own key under one of these ids can
+ * sign anything as the publisher. A key it no longer lists is no failure here.
+ */
+export function checkRecordedKeys(s: Session, d: DiscoveryDocument): void {
+  const feeds = new Set(d.feeds.map((f) => f.feed_id));
+  const recorded = s.recordedKeys.filter((k) => feeds.has(k.feed_id));
+  if (recorded.length === 0) return;
+  const errors = changedKeyErrors(s.publishedKeys, recorded);
+  s.r.expect("keys", s.baseUrl, errors, `every recorded key is unchanged (${recorded.length})`);
+  // The document is one: a consumer refuses all of it, so no feed of it may record a head.
+  if (errors.length > 0)
+    for (const f of d.feeds) s.withholdHead(f.feed_id, "discovery changes a recorded key");
 }
 
 export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | null> {

@@ -30,6 +30,7 @@ import {
   checkCnsBinding,
   checkDiscovery,
   checkExpected,
+  checkRecordedKeys,
   loadMethodology,
   resolveCns,
 } from "./check-discovery.js";
@@ -40,6 +41,7 @@ import { checkLog, recordVerifiedHeads, reportNoLog } from "./check-log.js";
 import { checkUnserved, unservedDates } from "./check-unserved.js";
 import type { ExpectedPublisher } from "./expect.js";
 import type { HttpClient, ValidateFetch } from "./http.js";
+import type { RecordedKey } from "./keys.js";
 import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
@@ -97,6 +99,12 @@ export interface ValidateOptions {
    * the feed passed VERIFY "Check the log" step 4 (`ValidationReport.heads`).
    */
   recordedHeads?: readonly RecordedHead[];
+  /**
+   * Keys recorded on earlier runs (the report's `keys`): a discovery document
+   * that lists another key under one of these ids fails, and none of its heads
+   * are recorded.
+   */
+  recordedKeys?: readonly RecordedKey[];
 }
 
 /** Validates the feed(s) served at `options.baseUrl`. */
@@ -110,6 +118,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
   if (d) {
     if (entry) checkCnsBinding(s, entry, d);
     if (options.expect) checkExpected(s, options.expect, d);
+    checkRecordedKeys(s, d);
     // A feed listed twice is checked once, as first listed (`checkDiscovery` withholds its head).
     const feeds = d.feeds.filter(
       (f, i) =>
@@ -146,6 +155,7 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     snapshots: s.snapshotAnchors(notChecked),
     stats: s.stats,
     heads: s.heads,
+    keys: [...s.recordedKeys],
     coverage,
     reachable: s.reachable,
     version: PACKAGE_VERSION,

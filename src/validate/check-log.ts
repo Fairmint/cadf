@@ -5,6 +5,7 @@
  * recorded only once its feed passed (`recordVerifiedHeads`).
  */
 import type { DiscoveryFeed } from "../core/types.js";
+import { withRecordedKeys } from "./keys.js";
 import {
   advanceRecordedHead,
   type FeedLog,
@@ -166,10 +167,14 @@ async function checkConsistencyRoute(
  * every snapshot checked passed, as did the binding of every item whose own
  * checks passed. An item failing only its own checks (a bad signature or the
  * served-item schema) and failures in other feeds do not withhold it. The new
- * head takes the place of the feed's earlier ones, which its log extends.
+ * head takes the place of the feed's earlier ones, which its log extends. The
+ * keys of the feed's items that passed every check are recorded with it.
  */
 export function recordVerifiedHeads(s: Session): void {
-  for (const [feedId, log] of s.logs)
-    if (!s.headWithheld.has(feedId))
-      s.heads = advanceRecordedHead(s.heads, log.recorded(new Date().toISOString()));
+  for (const [feedId, log] of s.logs) {
+    if (s.headWithheld.has(feedId)) continue;
+    s.heads = advanceRecordedHead(s.heads, log.recorded(new Date().toISOString()));
+    const ids = s.acceptedKeys.get(feedId) ?? [];
+    s.recordedKeys = withRecordedKeys(s.recordedKeys, feedId, ids, s.publishedKeys);
+  }
 }

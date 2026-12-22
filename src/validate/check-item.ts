@@ -69,8 +69,13 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   if (own.profile.known) s.r.expect("item.profile", id, own.profile.errors);
 
   // A binding failure withholds the head; an item failing its own checks does not.
-  if (!bound && ownChecksPassed(own))
+  if (!ownChecksPassed(own)) return;
+  if (!bound) {
     s.withholdHead(feed.feed_id, `${id} did not bind to its snapshot`);
+    return;
+  }
+  const accepted = s.acceptedKeys.get(feed.feed_id) ?? new Set();
+  s.acceptedKeys.set(feed.feed_id, accepted.add(item.signature.key_id));
 }
 
 /** The methodology at `url`, read and reported once per run (`loadMethodology`). */

@@ -127,6 +127,7 @@ describe("a progress callback that throws", () => {
     expect(feed.items()).toEqual([]);
     expect(feed.toJSON().poll).toBeNull();
     expect(feed.toJSON().store.items).toEqual([]);
+    expect(feed.store.keys()).toEqual([]);
     const retry = await feed.sync();
     expect(retry.newlyEffective).toHaveLength(7);
     expect(feed.items()).toHaveLength(7);
