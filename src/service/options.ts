@@ -56,3 +56,20 @@ export interface StartOptions {
    */
   shutdownWaitMs?: number;
 }
+
+/** The parts of `StartOptions` that are a feed's own. */
+export type FeedParts = Omit<
+  StartOptions,
+  "env" | "log" | "autoSweep" | "clock" | "shutdownWaitMs"
+>;
+
+/** What a host gives `startFeeds`; as in `StartOptions`, each part replaces one default. */
+export interface FeedsOptions
+  extends Pick<StartOptions, "env" | "log" | "autoSweep" | "clock" | "shutdownWaitMs"> {
+  /**
+   * The parts of one feed, by its feed id. A signer signs under a key id of
+   * its feed's own, also when the key is the same (`signingKeyIdFor`). Give
+   * the same `signer`, `ledger` and `sources` to `feedsConfigFromEnv`.
+   */
+  parts?(feedId: string): FeedParts;
+}

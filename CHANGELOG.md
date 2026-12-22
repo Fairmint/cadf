@@ -9,6 +9,69 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
+## 0.17.0
+
+One `cadf serve` can publish several feeds.
+
+### Publisher service
+
+- `cadf serve` publishes several feeds from one process under one base URL: `CADF_FEEDS` names a JSON
+  file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
+  state directory and job, so one that fails or is stuck stops no other. A service without it runs as
+  before, and one that gets a second feed keeps the first one's state where it is
+  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+- `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
+  take `--feed`. The check reads no key list (`retired_keys`) and no state directory, and does not
+  compare the keys of the feeds, so a start can still refuse what it passed. New exports `startFeeds` and
+  `feedsConfigFromEnv` from `@fairmint/cadf/service`.
+- With several feeds, a sources module's `close` is also called after each call of its factory that failed,
+  and the next call waits until it has ended. So the factory must open anew, in each call, what `close` ends:
+  `pool = new Pool()`, not `pool ??= new Pool()` and not when the module is imported. After a `close` that
+  never ends the factory is not called again before a restart; the runs of its feeds fail until then.
+- A start with several feeds is refused when items of two feeds cite one methodology name, or would: when a
+  feed's methodology has a name that another feed decided a day under, or `<name>.freeze-` and 12 hex digits,
+  which an operator freeze can give another feed's (it cuts a longer name to 108 characters).
+  `/methodology/<name>` serves one document. To tell, the start reads of each feed the corrections and
+  the days that are not published, those before its start date too (every day, from a store without
+  `Store.incompleteDates`), and the others only for a freeze or a methodology file that the state did not
+  keep (version 0.14 or earlier).
+- A start with several feeds is refused when a feed signs under a key id that another feed has too, unless
+  each of the two lists the same entry for it. An entry that is not listed follows the feed's first
+  publication, and discovery serves one for a key id. A key that both feeds only list is fine, with
+  the same entry in both.
+- A start with several feeds that waits for a feed's storage or signer logs an error every minute that names
+  the feed. Nothing is served before each has answered. A feed that cannot start is logged at once, before the
+  others have answered.
+- `cadf serve` ends on SIGTERM or SIGINT during its start too, with exit code 0. As the first process of a
+  container it did not hear the signal before it served.
+- `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
+  takes longer than two seconds (null when it knew none), and logs a warning, once a minute at most for one kind of error.
+- A start is refused when a feed would have the state directory of another, or when a feed's directory or
+  `CADF_STATE_DIR` is inside what a feed keeps in its own (`requests/`, `store/` and so on), also when that
+  other feed is left out of this start and `service.json` or `service-feeds.json` there says where it is.
+  So is one where two feeds have links to one `store/`, `requests/`, `keys/` or state file (one
+  `archive/` or `methodologies/` is fine), or one has a link to a place inside what the other keeps, such as a
+  `store/` or another `archive/` inside its `archive/`; where a `state_dir` is in the place of a file such as `service.json` in
+  `CADF_STATE_DIR`; and where two directories that are not there yet differ only in case, Unicode form, or dots and spaces at the end.
+  A `cadf serve` of one feed refuses the same.
+- A start is refused when `service-feeds.json`, in `CADF_STATE_DIR` or in the directory of a feed of the
+  start, names a feed and nothing of its state is there, such as when its volume is not mounted: it would
+  start with an empty store. Mount or restore it, or remove the feed's entry from that file
+  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+
+### Server
+
+- On a `FeedHost` of several feeds, one feed whose reader fails or takes longer than two seconds no longer
+  holds up discovery and `/keys/<key_id>`. It stays listed with what its reader said last, and with the keys
+  it has now; keep the same contexts from one request to the next. The new optional
+  `FeedServerContext.onRepeated` is told of it; `cadf serve` logs a warning. Requests that come while a read
+  of a feed runs share that read, once the feed has answered ([Routes](docs/operating.md#routes)).
+
+### Migrating
+
+Nothing to do, unless you changed the `feed_id` of a service and kept its `CADF_STATE_DIR`: the next change
+of that kind needs a directory of its own.
+
 ## 0.16.0
 
 The publisher refuses what readers would refuse for good, and a reader keeps the signing keys it knows.
@@ -82,6 +145,8 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
     (`ReleaseTooEarlyError`, new code `release_too_early`; retried). A snapshot decided while the clock ran
     ahead is not anchored before its time. `docs/operating.md`, "A release time far ahead", says what to do
     when that time is far off. The job still runs queued corrections when a day is refused for this.
+    A release states the earlier of the local clock and the ledger's (when the ledger client tells the
+    time), so a local clock up to 2 seconds ahead no longer puts it after its record time.
   - A methodology that changes the unit, kind or `series_start` of a released series, at every run and at
     the start of `cadf serve`. New export `assertSeriesKept` for your own start.
   - A methodology that breaks its schema or rules, also one built in code (the holdout rules of

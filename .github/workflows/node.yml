@@ -79,7 +79,8 @@ jobs:
                    dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
                    dist/runtime/index.d.ts dist/service/index.d.ts dist/testing/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
                    examples/publisher-service/methodology.json examples/publisher-service/profile.json \
-                   examples/publisher-service/sources.mjs spec/SPEC.md vectors/merkle.json; do
+                   examples/publisher-service/sources.mjs examples/publisher-service/tea-methodology.json \
+                   spec/SPEC.md vectors/merkle.json; do
             grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
           done
           if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then

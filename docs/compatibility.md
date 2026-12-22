@@ -14,6 +14,7 @@ compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 
 | `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
 | --- | --- | --- | --- |
+| 0.17 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.16 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.15 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.14 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
@@ -26,7 +27,7 @@ compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
   [a feed starts a new log](operating.md#retiring-a-release-that-is-not-an-upgrade).
-- **Saved data.** 0.16 reads what 0.14 and 0.15 saved: a consumer's state, the file of `cadf validate --state`,
+- **Saved data.** 0.17 reads what 0.14 to 0.16 saved: a consumer's state, the file of `cadf validate --state`,
   and the store of `cadf serve`. The way back is not always open; the changelog says where.
 
 ## Upgrading

@@ -24,6 +24,11 @@ export interface ServiceStatus {
   days_behind: number;
 }
 
+/** The document of `GET /status` of a service of several feeds. */
+export interface FeedsStatus {
+  feeds: ServiceStatus[];
+}
+
 function outcomeOf(result: JobResult | null): RunOutcome {
   if (result === null) return "failed";
   if (result.stopped) return "stopped";

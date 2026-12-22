@@ -69,6 +69,18 @@ list one signing key id with different content, or configure a `pageSize` outsid
 `host_misconfigured` on every route. `feedUrls(base, feedId)` and `publisherUrls(base)` build the
 URLs, so the publisher's `methodologyUrl` and the discovery document agree.
 
+On a host of several feeds, one feed whose reader fails or takes longer than two seconds does not hold up
+`/.well-known/canton-asset-feed.json` and `/keys/<key_id>`, and is not left out of them: they repeat what
+its reader said last. The keys come from `activeKey()` and the configuration at every request, so a new
+key is listed at once, with the feed's start as its `valid_from` until the reader says when it first
+signed. The feed's context remembers what the reader said, so keep the same contexts from one request to
+the next, and give them an `onRepeated(error)` that logs the error's class: nothing else tells that an
+answer is old. Requests that come while a read of the feed runs wait for that one, so a slow storage gets
+one read at a time. Another begins beside one that has not ended after a minute, then after two, four and
+so on up to ten, so give your queries a time limit. A feed whose reader has not answered yet, and a host
+of one feed, have nothing to repeat: each request reads for itself, waits for the reader, and fails when
+it does. `/methodology/<name>` repeats nothing: it asks each feed's archive in turn, and waits for it.
+
 A consumer never builds these paths itself: it reads the discovery document and takes each feed's
 `feed_url`, `atom_url` and `archive_url_template` from it ([Consuming a CADF feed](consuming.md)).
 Adding a second feed is therefore invisible to existing consumers.
@@ -352,7 +364,10 @@ anything is submitted, so a lost reply is recovered as before.
    directory ([Backup and recovery](publishing.md#backup-and-recovery)).
 3. With no copy that holds every entry, start a new log: archive the feed's active declaration
    (`CantonDeclarationLedger.archiveDeclaration`), and start with an empty store and archive and
-   `feedStart` after every date the old log anchored. Readers must be told, as in
+   `feedStart` after every date the old log anchored. For `cadf serve`, move `store/`, `archive/` and an old
+   `store.json` out of the feed's state directory and keep the rest: with
+   [several feeds](publishing.md#several-feeds-in-one-service), a feed whose directory shows nothing of it
+   does not start. Readers must be told, as in
    [Retiring a release that is not an upgrade](#retiring-a-release-that-is-not-an-upgrade).
 
 An empty store is refused while the feed has an active declaration with a log. A declaration made

@@ -5,7 +5,19 @@
 // the period [start, end) it is asked for, never a running total.
 //
 // `sources` may also be a function, async or not, that is given the environment and returns this
-// object (to open a connection pool), and the module may export `close` to end what it opened.
+// object (to open a connection pool), and the module may export `close` to end what it opened:
+//
+//   let pool;
+//   export const sources = async (env) => {
+//     pool = new Pool({ connectionString: env.DATABASE_URL }); // not `pool ??= new Pool(...)`
+//     await pool.query("select 1");
+//     return { stock: { ... }, shipments: { ... } };
+//   };
+//   export const close = () => pool?.end();
+//
+// In a service of several feeds a function that failed is called again, once `close` has ended. A pool
+// that `close` has ended is of no use then, so open a new one in each call. After a `close` that never
+// ends the function is not called again before a restart.
 import {
   cutoffIso,
   hashInput,

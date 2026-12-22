@@ -155,7 +155,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.16 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.17 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -173,7 +173,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.16 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.17 because a minor version may change the checks.
 
 ## cadf export
 
@@ -293,6 +293,7 @@ writes every item, refuses the option, and a state it was used on.
 
 ```text
 cadf check <methodology.json> [options]
+cadf check --feeds <file> [--feed <feed_id>] [options]
 ```
 
 Checks a methodology file as `cadf serve` does at its start, without starting it: the schema, the rules
@@ -304,13 +305,15 @@ before you deploy a new version. It computes no value.
 | `--sources <module>` | Also load the sources module and check that it computes every series. This runs the module's code |
 | `--profile <file>` | A profile the package does not ship (repeatable). Without its file, a series of such a profile is only warned about |
 | `--previous <file>` | The methodology version this one replaces: new content needs a new name, a series keeps its kind and unit, and a flow its `series_start` |
-| `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings` |
+| `--feeds <file>` | Check every feed of a [feeds file](publishing.md#several-feeds-in-one-service), each with the sources and profiles it names there, and that they can be under one base URL. A sources module that several feeds name is opened and closed once. The check reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds, so a start can still refuse a key, a `state_dir`, or a methodology name that items of another feed cite |
+| `--feed <feed_id>` | With `--feeds`: only this feed. `--previous` needs it |
+| `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings`. With `--feeds`: `ok`, `feeds` (that document for each feed id) and `errors` |
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | No errors; there can be warnings |
-| 1 | Errors |
-| 2 | A usage error, or a file it needs could not be read, or the sources module never finishes loading or closing |
+| 1 | Errors. With `--feeds`, a methodology, sources or profile file of a feed that cannot be read is an error of that feed, and the others are still checked |
+| 2 | A usage error, or a file it needs could not be read, or a sources module never finishes loading or closing |
 
 ## cadf serve
 
@@ -325,10 +328,10 @@ configuration is not valid or it could not start. The guide is [`publishing.md`]
 ## Operating a running service
 
 ```text
-cadf correct <YYYY-MM-DD> --series <key>... --reason <text> --author <who> [--state-dir <dir>]
-cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>]
-cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>]
-cadf requests [--state-dir <dir>] [--json]
+cadf correct <YYYY-MM-DD> --series <key>... --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf requests [--state-dir <dir>] [--feed <feed_id>] [--json]
 ```
 
 - **`cadf correct`** asks for a correction of one date: the service computes the named series again from the
@@ -350,6 +353,7 @@ the machine that holds the volume, as the user the service runs as: it must be a
 | `--reason <text>` | Why. Kept in the state directory, never published |
 | `--author <who>` | Who asks. Kept with it |
 | `--state-dir <dir>` | The service's state directory (default `CADF_STATE_DIR`, else `./cadf-state`) |
+| `--feed <feed_id>` | The feed. Required when the service publishes [several](publishing.md#several-feeds-in-one-service) |
 | `--json` | For `requests`: one JSON document, with every freeze change ever made |
 
 | Exit code | Meaning |

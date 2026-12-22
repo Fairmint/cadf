@@ -1,7 +1,7 @@
 # Run a publisher
 
-`cadf serve` is the reference publisher service: one process that publishes a feed every day and
-serves it. It wires what the packages already provide: your methodology file and metric sources,
+`cadf serve` is the reference publisher service: one process that publishes a feed every day, or
+[several](#several-feeds-in-one-service), and serves it. It wires what the packages already provide: your methodology file and metric sources,
 the publisher and the feed job ([Operating, "The job"](operating.md#the-job)), the Canton anchor
 ([`CantonDeclarationLedger`](library.md#anchor-on-canton)) and the feed server
 ([`createFeedHandler`](operating.md#routes)). Run it as it is, or
@@ -200,26 +200,134 @@ and reads which from `request.dimensions`, as `stock` does in
 - **Several assets in one feed**: a methodology entry can have an `asset` of its own. An item id
   holds the metric and its dimensions, not the asset, so two assets under one key need a dimension
   to tell them apart.
-- **Assets that stand alone**: one feed each. The simplest way is one `cadf serve` per feed, each
-  with its own `CADF_STATE_DIR`, port and base URL (a path is allowed:
-  `https://feeds.example.com/coffee`). They can share the publisher party and the signing seed: the
-  key's id includes the feed's.
-- **Several feeds under one base URL**, so that one discovery document lists them all: a host of
-  your own, over `FeedHost`. Run one `runJob` per feed, and serve them together:
+- **Assets that stand alone**: one feed each, published by one service: the next section.
+- **Feeds of different publishers or networks**, or that must not share a process: one `cadf serve`
+  each, with its own `CADF_STATE_DIR`, port and base URL (a path is allowed:
+  `https://feeds.example.com/coffee`). They can share the signing seed: the key's id includes the
+  feed's.
 
-<!-- prelude
-import type { FeedServerContext } from "@fairmint/cadf/server";
-declare const coffee: FeedServerContext;
-declare const tea: FeedServerContext;
--->
-```ts
-import { createFeedHandler, type FeedHost } from "@fairmint/cadf/server";
+## Several feeds in one service
 
-// Each is a feed's own methodology, reader, archive and key. They share the base URL, the network,
-// the publisher and the observers.
-const host: FeedHost = { feeds: [coffee, tea] };
-export const handle = createFeedHandler(host);
+One `cadf serve` can publish several feeds of one publisher: one base URL, one discovery document
+that lists them all, one process. `CADF_FEEDS` names a JSON file that says what is each feed's own;
+the other variables hold for all of them. With the package installed as in the
+[quickstart](#quickstart), this publishes coffee from three days ago and tea from yesterday:
+
+```sh
+export EXAMPLE=node_modules/@fairmint/cadf/examples/publisher-service
+day() { node -p "new Date(Date.now() - $1 * 864e5).toISOString().slice(0, 10)"; }
+cat > feeds.json <<EOF
+{
+  "feeds": {
+    "coffee": {
+      "methodology": "$EXAMPLE/methodology.json",
+      "profiles": ["$EXAMPLE/profile.json"],
+      "sources": "$EXAMPLE/sources.mjs",
+      "feed_start": "$(day 3)",
+      "feed_title": "Coffee in our warehouses"
+    },
+    "tea": {
+      "methodology": "$EXAMPLE/tea-methodology.json",
+      "profiles": ["$EXAMPLE/profile.json"],
+      "sources": "$EXAMPLE/sources.mjs",
+      "feed_start": "$(day 1)",
+      "feed_title": "Tea in our warehouses"
+    }
+  }
+}
+EOF
+npx cadf check --feeds feeds.json
+export CADF_FEEDS=feeds.json CADF_BASE_URL=http://localhost:8080 CADF_SETTLE_SECONDS=0
+npx cadf serve
 ```
+
+In a second terminal, one command reads and checks both feeds:
+
+```sh
+npx cadf validate http://localhost:8080 --since start \
+  --profile node_modules/@fairmint/cadf/examples/publisher-service/profile.json
+```
+
+Each member of `feeds` is a feed id, as its methodology has it. A member of a feed is the name of a
+[variable](#configuration) in lower case without `CADF_`, and means the same:
+
+| Member | Meaning |
+| --- | --- |
+| `methodology`, `sources` | Required. Two feeds may name one sources module, also through a symbolic link; it is loaded once, and they share what its factory returns |
+| `feed_start` | Required, here or in `CADF_FEED_START` |
+| `profiles` | A list of files |
+| `feed_title`, `mode`, `signing_alg`, `retired_keys`, `sweep_minutes`, `settle_seconds`, `source_timeout_seconds` | As the variables |
+| `signing_seed_env` | The **name** of the variable that holds this feed's seed, for a key of its own. A seed is never written in the file |
+| `state_dir` | Where this feed keeps its state, taken from `CADF_STATE_DIR`. Default `feeds/<feed_id>` |
+
+What a feed leaves out comes from the variable, so one `CADF_SIGNING_SEED` can sign for every feed,
+each under a key id of its own. `CADF_METHODOLOGY`, `CADF_SOURCES` and `CADF_FEED_TITLE` are refused.
+The base URL, the ledger, the publisher party, the network and the observers are the publisher's, so
+they are the same for every feed. The other paths in the file are relative to the file.
+
+Two feeds need methodology names of their own, because `/methodology/<name>` serves one document. So the
+start is also refused for a name that another feed has decided a day or a correction under, published or
+not, or that an operator freeze can give it (`<name>.freeze-` and 12 hex digits, with a longer `<name>` cut
+to 108 characters). Discovery serves one entry for each key. So several feeds can list one key in
+`retired_keys` with the same entry, but a key that a feed signs with and does not list itself can be in no
+other feed: its `valid_from` changes when the feed first publishes.
+
+**One feed does not stop another.** Each has its own state directory, job and schedule. A source that
+fails, waits or hangs, or a day that is stuck, leaves the others going. So does a sources factory that
+fails at the start: its feed is served from its state, and each run calls the factory again (so connect in
+the factory, not when the module is imported). After a call that failed the module's `close` runs, and the
+factory is called again only once that has ended: it could close what the next call opens. Until then each
+run of the feed fails, so a `close` that never ends, like a factory that does not answer, needs a restart;
+give both a time limit. They do share a process: a source that ends it, runs out of memory or never yields
+stops them all. And the start is refused, with an error that names each feed, when a file, a key or the
+state of any feed does not hold: a feed that was left out would be gone from discovery for its readers.
+
+**Add a feed to a service that runs.** Write the file, with the feed you have as one entry, remove
+the three variables above, and leave `CADF_STATE_DIR` as it is. `cadf check --feeds` checks the file, but
+it reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds;
+the start does, before it publishes anything.
+At the next start the first feed's state stays in `CADF_STATE_DIR` itself, and the new feed's goes to
+`feeds/<feed_id>` in it. If the service was last run by version 0.14 or earlier, set `state_dir` of
+its feed to `"."`. To bring in a feed that another service published, stop that service and give the
+feed its directory as `state_dir`; items keep naming the base URL they were published with, so keep
+that one answering. To go back to one feed, start it with `CADF_STATE_DIR` set to that feed's own
+directory.
+
+**What a start refuses.** A start that would leave a feed's state behind is refused, and one where two
+feeds have one directory. A directory may be inside another, as `feeds/<feed_id>` is, but not inside what
+a feed keeps there ([its `store/`, `requests/` and so on](#backup-and-recovery)), nor in the place of a
+file that the service reads in `CADF_STATE_DIR`. That holds for the feeds of this start, those that it
+leaves out, and `CADF_STATE_DIR` itself, and for a service of one feed too. Symbolic links are followed to
+find it out. Two feeds may have links to one `archive/` or `methodologies/`, but not to one
+`store/`, `requests/`, `keys/` or state file, nor to a place inside what the other feed keeps, such as a `store/`
+or another `archive/` inside the other's `archive/`. Two names that differ only in case, in their Unicode form, or in dots and
+spaces at the end count as one directory while neither is there: make them first if your volume tells them apart. A start with
+demo feeds only looks at no directory. The service knows whose a directory is from `service.json` in it
+and from `service-feeds.json` in `CADF_STATE_DIR`, so keep both: under another `CADF_STATE_DIR`, a
+directory without its `service.json` can go unnoticed, and so can a feed that the start leaves out,
+wherever it is.
+
+**When a feed's state is not there.** A feed that `service-feeds.json` names has been started, so a start is
+refused when its directory shows neither its `service.json` nor a store, also when you give it another
+empty directory. Mount its volume, or [restore it](operating.md#restoring-the-store). You can leave the
+feed out until then, but not give its directory to another feed. The start reads `service-feeds.json` in
+`CADF_STATE_DIR` and in the directory of each feed that it starts, which has one if it was a
+`CADF_STATE_DIR` before. Only you can say that the state is gone for good: stop the service and remove the
+feed's entry from the file that the error names, in `feeds` or `left_out`.
+The start cannot tell when the volume of `CADF_STATE_DIR` itself is not mounted, or one that holds only a
+feed's `store/`. The feed is then served empty, and nothing is published while the ledger has its
+declarations (`store_behind_ledger`).
+
+**Operate one of them.** `cadf correct`, `freeze`, `unfreeze` and `requests` take `--feed <feed_id>`,
+which is required when there are several. They find its directory from `service-feeds.json`, which the
+service writes in `CADF_STATE_DIR` (its `left_out` lists the feeds of earlier starts that the last one
+did not publish). Log lines have a `feedId`, and `/status` a list:
+`{ "feeds": [{ "feed_id": "coffee", ... }, { "feed_id": "tea", ... }] }`, each member as in
+[Monitoring](#monitoring). Back up `CADF_STATE_DIR` whole, and each `state_dir` outside it.
+
+A host starts the same with `startFeeds` ([Extend the service](#extend-the-service)). One with its own
+store and scheduler runs one `runJob` per feed and serves them from a `FeedHost`
+([Operating, "Routes"](operating.md#routes)).
 
 ## Release cadences
 
@@ -331,6 +439,9 @@ publishes, were signed with a key it would no longer list. To change the key, al
    entry; one that you list must have a `valid_from` that is not later than the start.
 4. `cadf validate --since start`: old and new items verify.
 
+Never give another key an id that was used before, on any feed: a reader that keeps its state refuses
+the feed for it ([SPEC 7](../spec/SPEC.md#7-signatures)).
+
 A changed seed is never taken for a rotation by itself, because a mistyped one looks the same. If
 the old key leaked, rotate in the same way: what protects the items it signed is their anchor on
 Canton, not its signature ([SPEC 7](../spec/SPEC.md#7-signatures)).
@@ -366,6 +477,7 @@ Everything the service must not lose is in `CADF_STATE_DIR`:
 | `corrections.json`, `freezes.json`, `requests/` | What operators asked for, and what became of it |
 | `methodologies/`, `keys/` | Every methodology text and public key the service was started with |
 | `service.json` | What the running service was started with, for the operator commands |
+| `service-feeds.json`, `feeds/` | Only with [several feeds](#several-feeds-in-one-service): where each feed is, and the feeds' own directories, each with all of the above |
 
 It is **restricted**: the store holds true values. It holds no private key. Let only the service's user
 read the directory (`chmod 700`): each write makes new files, with the permissions the process gives
@@ -416,7 +528,9 @@ After a change of the key, the methodology or the state, run `cadf validate --si
 
   `result` is `ok`, `waiting` (a day's inputs are not ready), `failed` or `stopped`. `days_behind`
   counts the whole days through yesterday that are not done. Alert when it stays above 0 for longer
-  than your data normally takes, and when `finished_at` is older than a few sweeps.
+  than your data normally takes, and when `finished_at` is older than a few sweeps. With several feeds,
+  a feed whose storage fails or takes longer than two seconds repeats its last `newest_published`
+  (null when it knew none), and the log has a warning with its `feedId`.
 - **The log** is JSON lines: `cadf snapshot` for each snapshot, an error line that names a failure
   by its [code](operating.md#error-codes), step, source and series, and `cadf sweep still running`
   every ten minutes of a long run. It never holds error messages, which can quote source data. To
@@ -442,13 +556,14 @@ docker exec cadf cadf requests
 
 On SIGTERM the service asks the run in progress to end, waits up to 8 seconds for it and for the
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
+During its start the service exits at once.
 
 ## Configuration
 
 | Variable | Meaning |
 | --- | --- |
 | `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
-| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged |
+| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged. With [several feeds](#several-feeds-in-one-service) it is also called after each call of the function that failed, and the function is not called again before that `close` has ended, so it must end, and the function must open anew what it ends: `pool = new Pool()`, not `pool ??= new Pool()`. It is not called when the function has not ended by the time the service gives up waiting |
 | `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |
@@ -468,6 +583,7 @@ sources module's `close`, and exits; the next start goes on from the last saved 
 | `CADF_SOURCE_TIMEOUT_SECONDS` | How long one answer of a source may take before the day fails and is tried again at the next sweep (default 300; 0 for no limit) |
 | `CADF_SETTLE_SECONDS` | How long after publishing a snapshot reaches feed pages (default 120; [`ServingConfig.settleSeconds`](operating.md#routes)) |
 | `CADF_CORS` | `1` to let browsers on any origin read the feed |
+| `CADF_FEEDS` | A JSON file of several feeds, in place of `CADF_METHODOLOGY` and `CADF_SOURCES` ([Several feeds in one service](#several-feeds-in-one-service)) |
 | `CADF_LOG_ERROR_DETAIL` | `1` to log error messages, their causes and waiting reasons. Restricted: a message can quote source data, so set it only where the log is as protected as that data |
 
 The service reads the whole configuration at start and lists every problem at once. It logs when
@@ -507,6 +623,10 @@ process.once("SIGTERM", () => void service.close());
 
 - Pass a `signer`, `ledger` or `sources` of your own to `serviceConfigFromEnv` too
   (`serviceConfigFromEnv(env, { signer })`), so that it does not ask for their variables.
+- For several feeds, `startFeeds(feedsConfigFromEnv(env, parts), { env, log, parts })`, where
+  `parts(feedId)` returns the same parts for one feed. A signer signs under a key id of its feed's
+  own, also when both use one key (`signingKeyIdFor`). Feeds that share a key id already must each list
+  the same entry for it in `configuredKeys`.
 - Several instances, or a feed in your own database: implement `Store` for the job and
   `PublicFeedReader` for the server, as the in-memory ones model, test them with `storeContract`
   and `archiveContract` ([Operating, "The job"](operating.md#the-job)), and pass both as `storage`.

@@ -43,6 +43,8 @@ export interface SweeperOptions {
   tracker: StatusTracker;
   /** Takes up what operators asked for since the last run. */
   takeRequests(): Promise<ClaimedRequests>;
+  /** What each run needs before the job; a run it rejects fails. */
+  ready?(): Promise<unknown>;
 }
 
 export class Sweeper {
@@ -68,12 +70,13 @@ export class Sweeper {
   }
 
   private async run(now: Date): Promise<JobResult | null> {
-    const { deps, log, errorDetail, tracker } = this.options;
+    const { deps, log, errorDetail, tracker, ready } = this.options;
     const unwatch = watchRun(log);
     tracker.begin();
     let result: JobResult | null = null;
     try {
       await this.takeRequests();
+      await ready?.();
       result = await runJob(deps, now);
     } catch (error) {
       log.error("cadf job failed", { ...errorLogFields(error, { errorDetail }) });

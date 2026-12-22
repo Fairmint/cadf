@@ -49,6 +49,7 @@ import {
   toJsonText,
 } from "./documents.js";
 import { CACHE_CONTROL, CONTENT_TYPE, documentResponse } from "./http.js";
+import { LastKnown } from "./last-known.js";
 import {
   buildLog,
   buildLogConsistency,
@@ -58,7 +59,7 @@ import {
   servedBlob,
   servedLog,
 } from "./log.js";
-import type { FeedPosition, PublishedItem } from "./reader.js";
+import type { FeedPosition, PublicFeedReader, PublishedItem } from "./reader.js";
 import { methodologyText, signingKeys } from "./sources.js";
 import { isCalendarDate } from "./time.js";
 
@@ -149,10 +150,31 @@ function settledBefore(ctx: FeedServerContext): string {
   return isoSeconds(new Date(ctx.now().getTime() - ctx.config.settleSeconds * 1000));
 }
 
-async function allKeys(ctx: FeedServerContext): Promise<SigningKey[]> {
+const knownFirstUse = new LastKnown<Awaited<ReturnType<PublicFeedReader["keyFirstUse"]>>>();
+const knownLatest = new LastKnown<Awaited<ReturnType<PublicFeedReader["latestPublication"]>>>();
+
+/**
+ * What the reader of `ctx`, one of `feeds`, says. With several feeds, one whose
+ * storage fails or stalls must not take the others out of discovery, and may
+ * not be left out itself: what it said last stands in. Only what a reader says
+ * is remembered: the keys a feed can sign with are always those of now.
+ */
+function heard<T>(
+  feeds: readonly FeedServerContext[],
+  ctx: FeedServerContext,
+  known: LastKnown<T>,
+  read: () => Promise<T>,
+): Promise<T> {
+  return feeds.length === 1 ? read() : known.read(ctx, read, (error) => ctx.onRepeated?.(error));
+}
+
+async function allKeys(
+  feeds: readonly FeedServerContext[],
+  ctx: FeedServerContext,
+): Promise<SigningKey[]> {
   const [active, firstUse] = await Promise.all([
     ctx.activeKey(),
-    ctx.reader.keyFirstUse(ctx.bundled.feedId),
+    heard(feeds, ctx, knownFirstUse, async () => ctx.reader.keyFirstUse(ctx.bundled.feedId)),
   ]);
   return signingKeys({
     config: ctx.config,
@@ -277,7 +299,7 @@ export async function feedAtomResponse(
 /** Every signing key of every feed, once each; a key id listed twice with different content is a 503. */
 async function hostKeys(feeds: readonly FeedServerContext[]): Promise<SigningKey[]> {
   const byId = new Map<string, SigningKey>();
-  for (const keys of await Promise.all(feeds.map(allKeys))) {
+  for (const keys of await Promise.all(feeds.map((f) => allKeys(feeds, f)))) {
     for (const k of keys) {
       const seen = byId.get(k.key_id);
       if (seen && toJsonText(seen) !== toJsonText(k))
@@ -290,9 +312,14 @@ async function hostKeys(feeds: readonly FeedServerContext[]): Promise<SigningKey
   );
 }
 
-async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput> {
+async function discoveryFeed(
+  feeds: readonly FeedServerContext[],
+  ctx: FeedServerContext,
+): Promise<DiscoveryFeedInput> {
   const urls = feedUrls(ctx.baseUrl, ctx.bundled.feedId);
-  const latest = await ctx.reader.latestPublication(ctx.bundled.feedId, settledBefore(ctx));
+  const latest = await heard(feeds, ctx, knownLatest, async () =>
+    ctx.reader.latestPublication(ctx.bundled.feedId, settledBefore(ctx)),
+  );
   return {
     feedId: ctx.bundled.feedId,
     title: ctx.config.feedTitle,
@@ -304,7 +331,13 @@ async function discoveryFeed(ctx: FeedServerContext): Promise<DiscoveryFeedInput
   };
 }
 
-/** The discovery document: the publisher, every feed of the host, and every signing key. */
+/**
+ * The discovery document: the publisher, every feed of the host, and every
+ * signing key. On a host of several feeds, one whose reader fails or takes
+ * longer than two seconds is listed with what the reader said last, and its
+ * `onRepeated` is told. The context remembers that: keep the same contexts from
+ * one request to the next.
+ */
 export async function discoveryResponse(
   host: FeedHost | FeedServerContext,
   ifNoneMatch?: string | null,
@@ -314,7 +347,7 @@ export async function discoveryResponse(
   const publisher = publisherOf(first);
   const [keys, entries] = await Promise.all([
     hostKeys(feeds),
-    Promise.all(feeds.map(discoveryFeed)),
+    Promise.all(feeds.map((f) => discoveryFeed(feeds, f))),
   ]);
   if (keys.length === 0)
     throw new FeedHttpError(503, "no_signing_key", "the feed has no signing key configured");

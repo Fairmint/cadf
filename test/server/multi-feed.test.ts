@@ -4,6 +4,7 @@ import { sha256Hex, utf8 } from "../../src/core/bytes.js";
 import { canonicalize, parseStrictJson } from "../../src/core/canonical-json.js";
 import type { ArchiveDocument, DiscoveryDocument, FeedDocument } from "../../src/core/types.js";
 import {
+  activeKeyFor,
   type FeedHost,
   type FeedServerContext,
   feedContext,
@@ -112,6 +113,70 @@ describe("two feeds under one base URL", () => {
       ].map((i) => i.item_id),
     );
     expect(r.stats.items).toBe(ids.size);
+  });
+});
+
+describe("a feed whose reader fails", () => {
+  /** `b`, whose reader answers until it is `down` or `slow`. */
+  function breakable() {
+    const state = { down: false, slow: false };
+    const { reader } = b.context;
+    const orDown = async <T>(answer: () => Promise<T>) => {
+      if (state.down) throw new Error("no database");
+      if (state.slow) await new Promise((done) => setTimeout(done, 2_300));
+      return answer();
+    };
+    const guarded = Object.assign(Object.create(reader) as typeof reader, {
+      keyFirstUse: (id: string) => orDown(() => reader.keyFirstUse(id)),
+      latestPublication: (id: string, at: string) => orDown(() => reader.latestPublication(id, at)),
+    });
+    return { state, context: { ...b.context, reader: guarded } };
+  }
+  const DISCOVERY = "/.well-known/canton-asset-feed.json";
+
+  it("stays in discovery as it was last, with its key", async () => {
+    const { state, context } = breakable();
+    const both: FeedHost = { feeds: [a.context, context] };
+    const before = await status(DISCOVERY, both);
+    state.down = true;
+    expect(await status(DISCOVERY, both)).toEqual(before);
+    for (const { keyId } of [a, b])
+      expect((await status(`/keys/${keyId}`, both)).status, keyId).toBe(200);
+  });
+
+  it.each(["down", "slow"] as const)("%s, is listed with the key it has now", async (how) => {
+    const { state, context } = breakable();
+    let active = await context.activeKey();
+    const repeated: unknown[] = [];
+    const rotated = {
+      ...context,
+      activeKey: async () => active,
+      onRepeated: (error: unknown) => void repeated.push(error),
+    };
+    const both: FeedHost = { feeds: [a.context, rotated] };
+    expect((await status(DISCOVERY, both)).status).toBe(200);
+    expect(repeated).toEqual([]);
+    const next = activeKeyFor(SECOND, new Uint8Array(32).fill(9));
+    active = next;
+    state[how] = true;
+    const res = await status(DISCOVERY, both);
+    expect(res.status).toBe(200);
+    expect(res.body).toContain(next.keyId);
+    // Each of the two things it reads.
+    expect(repeated.map((e) => (e as Error).name)).toEqual(
+      Array(2).fill(how === "down" ? "Error" : "StorageTimeoutError"),
+    );
+    expect((await status(`/keys/${next.keyId}`, both)).status).toBe(200);
+  });
+
+  it("is never left out: with nothing to fall back on, or alone, the request fails", async () => {
+    const { state, context } = breakable();
+    state.down = true;
+    await expect(status(DISCOVERY, { feeds: [a.context, context] })).rejects.toThrow("no database");
+    state.down = false;
+    expect((await status(DISCOVERY, context)).status).toBe(200);
+    state.down = true;
+    await expect(status(DISCOVERY, context)).rejects.toThrow("no database");
   });
 });
 

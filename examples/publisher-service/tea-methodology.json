@@ -1,0 +1,42 @@
+{
+  "cadf_methodology": "0.2",
+  "name": "tea-0.1",
+  "feed_id": "tea",
+  "spec_version": "0.3",
+  "description": "Tea in our warehouses at the end of each day.",
+  "asset": {
+    "id_scheme": "registry-scoped",
+    "id": "example:tea",
+    "asset_class": "commodity"
+  },
+  "freeze_tags": [],
+  "metrics": [
+    {
+      "key": "example-warehouse/stock",
+      "kind": "point",
+      "unit": "tonnes",
+      "profile": "example-warehouse/0.1",
+      "source_key": "stock",
+      "source_params": {
+        "commodity": "tea"
+      },
+      "description": "Standard grade tea in our warehouses at the end of the day.",
+      "dimensions": {
+        "grade": "standard"
+      },
+      "trust": "declared",
+      "aggregation": "publisher",
+      "tags": [],
+      "rule": {
+        "schedule": "daily",
+        "lag_days": "0",
+        "round_down": null,
+        "never_decrease": false,
+        "large_change_holdout": null,
+        "max_share": null,
+        "min_contributors": null,
+        "freeze": false
+      }
+    }
+  ]
+}

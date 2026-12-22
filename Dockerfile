@@ -18,7 +18,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 # Only the public example files: an operator's .env next to them holds the signing seed.
-COPY examples/publisher-service/methodology.json examples/publisher-service/profile.json examples/publisher-service/sources.mjs ./examples/publisher-service/
+COPY examples/publisher-service/methodology.json examples/publisher-service/tea-methodology.json examples/publisher-service/profile.json examples/publisher-service/sources.mjs ./examples/publisher-service/
 # A sources module imports `@fairmint/cadf/publisher`: let it resolve to this build. `cadf` on the
 # path is for the operator commands: docker exec <container> cadf requests.
 RUN mkdir -p node_modules/@fairmint && ln -s /app node_modules/@fairmint/cadf \
