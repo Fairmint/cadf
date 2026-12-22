@@ -1,11 +1,13 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../src/cli.js";
 import { utf8 } from "../../src/core/bytes.js";
+import { ArchiveConflictError } from "../../src/publisher/index.js";
 import type { StepOutputs } from "../../src/publisher/types.js";
-import { FileArchive, FileStore } from "../../src/service/file-adapters.js";
+import { FileArchive, FileStore, StoreChangedError } from "../../src/service/file-adapters.js";
+import { CrashFiles } from "../helpers/crash-files.js";
 
 describe("FileArchive", () => {
   const archive = () => new FileArchive(mkdtempSync(join(tmpdir(), "cadf-archive-")));
@@ -23,7 +25,21 @@ describe("FileArchive", () => {
   it("never overwrites an object with different bytes", async () => {
     const a = archive();
     await a.put("k", utf8("one"), "text/plain");
-    await expect(a.put("k", utf8("two"), "text/plain")).rejects.toThrow("already exists");
+    const second = a.put("k", utf8("two"), "text/plain");
+    await expect(second).rejects.toBeInstanceOf(ArchiveConflictError);
+    await expect(second).rejects.toThrow(
+      /^archive object k already exists .*cadf-archive-.*\/k\)$/,
+    );
+    expect(await a.get("k")).toBe("one");
+  });
+
+  it("takes an empty file for an interrupted write", async () => {
+    const files = new CrashFiles();
+    files.set("/a/k", "");
+    const a = new FileArchive("/a", files);
+    expect(await a.get("k")).toBeNull();
+    await a.put("k", utf8("one"), "text/plain");
+    expect(await a.get("k")).toBe("one");
   });
 
   it("keeps a key with path segments inside its directory", async () => {
@@ -76,25 +92,163 @@ describe("FileStore", () => {
     expect(reloaded?.observer_changes).toEqual([change]);
   });
 
-  it("rolls back a write it could not save, so a retry does not see it", async () => {
+  const DAY = { feed_id: "widgets", date: "2027-01-02", revision: 1 };
+  const compute = {} as StepOutputs["compute"];
+  const open = (files: CrashFiles) => new FileStore("/state", files);
+
+  /** `files`, whose renames fail while `broken` says so. */
+  class FailingFiles extends CrashFiles {
+    broken = false;
+    override async rename(from: string, to: string): Promise<void> {
+      if (this.broken) throw new Error("no space left on device");
+      return super.rename(from, to);
+    }
+  }
+
+  it("does not show a write it could not save, to a retry or to a reader", async () => {
+    const files = new FailingFiles();
+    const store = open(files);
+    await store.openSnapshot(DAY, null);
+    files.broken = true;
+    await expect(store.saveStep(DAY, "compute", compute)).rejects.toThrow("no space left");
+    expect(await store.loadSnapshot(DAY)).toEqual({ key: DAY, supersedes: null });
+    const other = { ...DAY, date: "2027-01-03" };
+    await expect(store.openSnapshot(other, null)).rejects.toThrow("no space left");
+    expect(await store.loadSnapshot(other)).toBeNull();
+    expect([...files.files.keys()].filter((f) => f.endsWith(".tmp"))).toEqual([]);
+
+    files.broken = false;
+    await store.saveStep(DAY, "compute", compute);
+    expect((await open(files).loadSnapshot(DAY))?.compute).toEqual(compute);
+  });
+
+  it("shows a write only once it is saved", async () => {
+    let seen: unknown = "not renamed yet";
+    const files = new (class extends CrashFiles {
+      override async rename(from: string, to: string): Promise<void> {
+        seen = store.list("widgets")[0]?.compute;
+        return super.rename(from, to);
+      }
+    })();
+    const store = open(files);
+    await store.openSnapshot(DAY, null);
+    const version = store.version();
+    await store.saveStep(DAY, "compute", compute);
+    expect(seen).toBeUndefined();
+    expect(store.version()).toBeGreaterThan(version);
+  });
+
+  it("goes on from what is on the disk when a write failed after the rename", async () => {
+    let broken = true;
+    const files = new (class extends CrashFiles {
+      override async syncDir(dir: string): Promise<void> {
+        if (broken) throw new Error("i/o error");
+        return super.syncDir(dir);
+      }
+    })();
+    const store = open(files);
+    await expect(store.openSnapshot(DAY, null)).rejects.toThrow("i/o error");
+    broken = false;
+    await store.openSnapshot(DAY, null);
+    await store.saveStep(DAY, "compute", compute);
+    expect((await open(files).loadSnapshot(DAY))?.compute).toEqual(compute);
+  });
+
+  it("writes one snapshot per step, however many the store holds", async () => {
+    const files = new CrashFiles();
+    const store = open(files);
+    const output = { ...compute, cutoff: "x".repeat(2_000) } as StepOutputs["compute"];
+    const costs: number[] = [];
+    for (let day = 1; day <= 28; day++) {
+      const key = { ...DAY, date: `2027-01-${String(day).padStart(2, "0")}` };
+      await store.openSnapshot(key, null);
+      const before = files.written;
+      await store.saveStep(key, "compute", output);
+      costs.push(files.written - before);
+    }
+    expect(Math.max(...costs)).toBeLessThan(2_300);
+    expect(Math.min(...costs)).toBe(Math.max(...costs));
+  });
+
+  it("refuses a write when another process changed a file, and continues from it", async () => {
+    const files = new CrashFiles();
+    const mine = open(files);
+    await mine.openSnapshot(DAY, null);
+    const theirs = open(files);
+    const saved = { ...compute, cutoff: "theirs" } as StepOutputs["compute"];
+    await theirs.saveStep(DAY, "compute", saved);
+    const attempt = mine.saveStep(DAY, "compute", compute);
+    await expect(attempt).rejects.toBeInstanceOf(StoreChangedError);
+    await expect(attempt).rejects.toMatchObject({
+      code: "runs_overlapped",
+      message: expect.stringMatching(/^\/state\/store\/snapshots\/widgets_2027-01-02_r1\.json /),
+    });
+    expect((await mine.loadSnapshot(DAY))?.compute).toEqual(saved);
+    await expect(mine.saveStep(DAY, "compute", compute)).rejects.toThrow("already saved");
+    // A snapshot this process never saw, and the index.
+    const other = { ...DAY, date: "2027-01-03" };
+    await theirs.openSnapshot(other, null);
+    await expect(mine.openSnapshot(other, null)).rejects.toBeInstanceOf(StoreChangedError);
+    await expect(mine.openSnapshot(other, null)).resolves.toEqual({ key: other, supersedes: null });
+    await theirs.markArchived("widgets", ["c0"]);
+    await expect(mine.markArchived("widgets", ["c1"])).rejects.toThrow("index.json was changed");
+    await mine.markArchived("widgets", ["c1"]);
+    expect(open(files).export().archived).toEqual(["widgets|c0", "widgets|c1"]);
+  });
+
+  it("refuses to start from files that do not belong together", async () => {
+    const files = new CrashFiles();
+    const store = open(files);
+    await store.openSnapshot(DAY, null);
+    const [snapshot, index] = [
+      "/state/store/snapshots/widgets_2027-01-02_r1.json",
+      "/state/store/index.json",
+    ];
+    const withFile = (name: string, text: string | null) => {
+      const copy = new CrashFiles(files.files);
+      if (text === null) void copy.remove(name);
+      else copy.set(name, text);
+      return () => open(copy);
+    };
+    expect(withFile(index, null)).toThrow(`${index} is missing; restore it from a backup`);
+    expect(withFile("/state/store.json", '{"snapshots":[],"logs":{},"archived":[]}')).not.toThrow();
+    expect(withFile(snapshot, "")).toThrow(`${snapshot} is not JSON`);
+    expect(withFile(snapshot.replace("r1", "r2"), textOf(files, snapshot))).toThrow(
+      "does not hold the snapshot it is named for",
+    );
+    expect(withFile(index, '{"format":3}')).toThrow("has format 3; this version reads 2");
+    expect(
+      withFile(index, '{"format":2,"logs":{"widgets":["widgets|2027-01-09|1"]},"archived":[]}'),
+    ).toThrow("names snapshot widgets|2027-01-09|1, which has no file");
+    expect(withFile(`${snapshot}.1-ab.tmp`, "half")).not.toThrow();
+  });
+
+  it("does not go back to an old store.json when the index is lost", async () => {
+    const files = new CrashFiles();
+    files.set(
+      "/state/store.json",
+      JSON.stringify({ snapshots: [{ key: DAY, supersedes: null }], logs: {}, archived: [] }),
+    );
+    const store = open(files);
+    await store.saveStep(DAY, "compute", compute);
+    await files.remove("/state/store/index.json");
+    expect(() => open(files)).toThrow("index.json is missing");
+  });
+
+  it("works on a real disk", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cadf-store-"));
     const store = new FileStore(dir);
-    const key = { feed_id: "widgets", date: "2027-01-02", revision: 1 };
-    await store.openSnapshot(key, null);
-    // A directory where the temporary file goes makes every save fail.
-    mkdirSync(join(dir, "store.json.tmp"));
-    const compute = {} as StepOutputs["compute"];
-    await expect(store.saveStep(key, "compute", compute)).rejects.toThrow();
-    expect(await store.loadSnapshot(key)).toEqual({ key, supersedes: null });
-    const other = { ...key, date: "2027-01-03" };
-    await expect(store.openSnapshot(other, null)).rejects.toThrow();
-    expect(await store.loadSnapshot(other)).toBeNull();
-
-    rmdirSync(join(dir, "store.json.tmp"));
-    await store.saveStep(key, "compute", compute);
-    expect((await new FileStore(dir).loadSnapshot(key))?.compute).toEqual(compute);
+    await store.openSnapshot(DAY, null);
+    await store.saveStep(DAY, "compute", compute);
+    expect(readdirSync(join(dir, "store", "snapshots"))).toEqual(["widgets_2027-01-02_r1.json"]);
+    expect(readdirSync(join(dir, "store")).sort()).toEqual(["index.json", "snapshots"]);
+    expect((await new FileStore(dir).loadSnapshot(DAY))?.compute).toEqual(compute);
   });
 });
+
+function textOf(files: CrashFiles, name: string): string {
+  return new TextDecoder().decode(files.read(name) ?? new Uint8Array());
+}
 
 describe("cadf serve", () => {
   it("exits 2 with every configuration problem when the environment is incomplete", async () => {

@@ -1,0 +1,110 @@
+/**
+ * How the service writes its state: every file is replaced whole, and a
+ * write that returned is on the disk, not in a cache a power cut empties.
+ */
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { open, rename, unlink } from "node:fs/promises";
+import { dirname } from "node:path";
+
+/** The file operations the adapters use; tests replace them to crash between two. */
+export interface FileOps {
+  /** Creates `dir` and its parents when they are missing. */
+  makeDir(dir: string): void;
+  /** File names in `dir`; none when it does not exist. */
+  list(dir: string): string[];
+  /** The file's bytes, or null when it does not exist. */
+  read(file: string): Uint8Array | null;
+  /** Creates `file` with `body` and waits until its bytes are on the disk. */
+  create(file: string, body: string | Uint8Array): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  remove(file: string): Promise<void>;
+  /** Waits until the names in `dir` (creates, renames) are on the disk. */
+  syncDir(dir: string): Promise<void>;
+}
+
+function hasCode(e: unknown, ...codes: string[]): boolean {
+  return e instanceof Error && "code" in e && codes.includes(String(e.code));
+}
+
+export const nodeFiles: FileOps = {
+  makeDir: (dir) => void mkdirSync(dir, { recursive: true }),
+  list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
+  read(file) {
+    try {
+      return readFileSync(file);
+    } catch (e) {
+      if (hasCode(e, "ENOENT")) return null;
+      throw e;
+    }
+  },
+  async create(file, body) {
+    const handle = await open(file, "wx");
+    try {
+      await handle.writeFile(body);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  },
+  rename,
+  remove: unlink,
+  async syncDir(dir) {
+    // Windows cannot open a directory, and some file systems cannot sync one: they order it themselves.
+    try {
+      const handle = await open(dir, "r");
+      try {
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+    } catch (e) {
+      if (!hasCode(e, "EISDIR", "EPERM", "EACCES", "EINVAL", "ENOTSUP")) throw e;
+    }
+  },
+};
+
+const TMP_SUFFIX = ".tmp";
+
+/** A name no other write uses, in the same directory so that the rename is atomic. */
+function temporaryName(file: string): string {
+  return `${file}.${process.pid}-${randomBytes(6).toString("hex")}${TMP_SUFFIX}`;
+}
+
+/** True for what a write that never finished left behind. */
+export function isTemporary(name: string): boolean {
+  return name.endsWith(TMP_SUFFIX);
+}
+
+/**
+ * Replaces `file` with `body`: written beside it, synced, renamed over it. A
+ * crash leaves the old file or the new one, never a part. `check` runs last
+ * before the rename and stops the write by throwing.
+ */
+export async function replaceFile(
+  ops: FileOps,
+  file: string,
+  body: string | Uint8Array,
+  check?: () => void,
+): Promise<void> {
+  const tmp = temporaryName(file);
+  try {
+    await ops.create(tmp, body);
+    check?.();
+    await ops.rename(tmp, file);
+  } catch (e) {
+    await ops.remove(tmp).catch(() => {});
+    throw e;
+  }
+  await ops.syncDir(dirname(file));
+}
+
+/** Runs what it is given one after the other, in the order it was asked. */
+export function oneAtATime(): <T>(run: () => Promise<T>) => Promise<T> {
+  let queue: Promise<unknown> = Promise.resolve();
+  return (run) => {
+    const result = queue.then(run);
+    queue = result.catch(() => {});
+    return result;
+  };
+}

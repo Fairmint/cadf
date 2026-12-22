@@ -176,8 +176,11 @@ export class RunStoppedError extends Error {
 export class ArchiveConflictError extends Error {
   readonly code: CadfErrorCode = "archive_conflict";
 
-  constructor(key: string) {
-    super(`archive object ${key} already exists with different content`);
+  /** `where`: the file or address that holds the other bytes, for the person who looks at them. */
+  constructor(key: string, where?: string) {
+    super(
+      `archive object ${key} already exists with different content${where ? ` (${where})` : ""}`,
+    );
     this.name = "ArchiveConflictError";
   }
 }
