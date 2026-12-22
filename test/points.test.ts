@@ -253,6 +253,30 @@ describe("point checks on what the publisher makes", () => {
     pointSeriesWarnings({ ...feed, archives });
     expect(performance.now() - started).toBeLessThan(45_000);
   }, 300_000);
+
+  it("do not walk a long history again for every item when its start was not read", async () => {
+    const feed = await honestFeed(1);
+    const [snapshot] = [...feed.archives.values()].at(-1) as [SeriesSnapshot];
+    const url = snapshot.items[0]?.evidence.methodology ?? "";
+    const m = feed.methodology(url) as Methodology;
+    const metrics = m.metrics.map((entry) => ({
+      ...entry,
+      rule: { ...entry.rule, schedule: "daily" as const, lag_days: "1", freeze: false },
+    }));
+    // Under a lag, each item can be a release or a hold of one that was not read.
+    const archives = new Map(
+      Array.from({ length: 12_000 }, (_, d) => {
+        const date = addDays("1990-01-01", d);
+        const release = { value_as_of: addDays(date, -1), released_at: `${date}T00:00:00Z` };
+        const items = snapshot.items.map((i) => ({ ...i, release: { ...i.release, ...release } }));
+        const declaration = { record_time: `${addDays(date, 1)}T00:00:00Z` };
+        return [date, [{ revision: "1", declaration, items }]];
+      }),
+    );
+    const started = performance.now();
+    pointSeriesWarnings({ archives, methodology: () => ({ ...m, metrics }) });
+    expect(performance.now() - started).toBeLessThan(15_000);
+  }, 300_000);
 });
 
 describe("point checks in a report", () => {

@@ -256,7 +256,7 @@ for points; sections 4.3 and 4.4 state them for flows.
 | `schedule` | The rule's schedule (section 4.3) |
 | `value_as_of` | The date whose data the value was taken from. Equal to the snapshot date, or earlier with `lag_days` or when held. For a flow, the last day its period covers (section 3.3) |
 | `released_at` | When the publisher released this value (its release decision; earlier than the anchor's `record_time`) |
-| `next_release_not_before` | The earliest UTC date on which the snapshot of the next release may be published, or `null` while the metric is frozen |
+| `next_release_not_before` | The earliest UTC date on which the snapshot of the next scheduled release may be published, or `null` while the metric is frozen |
 
 `next_release_not_before` follows from the schedule and the item's own
 snapshot date D alone. Let N be the first date after D whose snapshot the
@@ -274,6 +274,9 @@ date it corrects: the correction of an item of 2026-12-31 under `daily`,
 released on 2027-01-05, still carries 2027-01-02
 (`vectors/correction.json`). The date announces no value and no
 change, and another release can wait longer, for example after a freeze.
+Nor does it promise that nothing comes before it: a correction may be
+published on any day, and a later methodology may change the schedule. A
+reader keeps polling (section 9.2).
 
 ### 4.2 Held values
 

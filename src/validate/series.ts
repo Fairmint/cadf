@@ -127,6 +127,11 @@ function sameRelease(a: HashedItem, b: HashedItem): boolean {
   );
 }
 
+/** The same for two items exactly when they are the `sameRelease`. */
+function releaseKey({ value, release }: HashedItem): string {
+  return `${value} ${release.value_as_of} ${release.released_at}`;
+}
+
 function periodText(item: HashedItem): string {
   return `${item.period_start}/${item.period_end}`;
 }
@@ -548,11 +553,62 @@ interface PointDay {
   found: PointClass;
   /** The index before this day and the uncorrected holds that end with it: none of them is a release. */
   before?: number;
+  /** The days found `either` that this one ends or is among, when none of them was corrected. */
+  chain?: Chain;
+}
+
+/** The revisions a hold may repeat, and `never_decrease` may compare with: what the checks ask of them. */
+class Candidates {
+  private readonly releases = new Set<string>();
+  private readonly times = new Set<string>();
+  private readonly dates = new Set<string>();
+  private readonly values = new Map<string, { all: Set<string>; lowest: string }>();
+
+  add({ item }: Observed): void {
+    this.releases.add(releaseKey(item));
+    this.times.add(item.release.released_at);
+    this.dates.add(item.release.value_as_of);
+    const values = this.values.get(item.unit) ?? { all: new Set(), lowest: item.value };
+    this.values.set(item.unit, values);
+    values.all.add(item.value);
+    if (decCmp(item.value, values.lowest) < 0) values.lowest = item.value;
+  }
+
+  /** True when `item` repeats one of them. */
+  repeats(item: HashedItem): boolean {
+    return this.releases.has(releaseKey(item));
+  }
+
+  /** True when `item` has the `released_at` or the `value_as_of` of one of them. */
+  sharesDate({ release }: HashedItem): boolean {
+    return this.times.has(release.released_at) || this.dates.has(release.value_as_of);
+  }
+
+  hasValue({ unit, value }: HashedItem): boolean {
+    return this.values.get(unit)?.all.has(value) ?? false;
+  }
+
+  lowest(unit: string): string | null {
+    return this.values.get(unit)?.lowest ?? null;
+  }
+}
+
+/**
+ * Days that can each be a release or a hold, with nothing but holds between
+ * them. No later item can tell which was the last release, so all stay
+ * candidates: kept together, a long history that was read in part is not
+ * walked again for every item.
+ */
+interface Chain {
+  readonly candidates: Candidates;
+  readonly first: number;
+  last: number;
+  /** When the last one was recorded, and none of them after it. */
+  recordTime: string;
 }
 
 interface EarlierReleases {
-  /** The revisions a hold may repeat, and `never_decrease` may compare with. */
-  readonly candidates: readonly Observed[];
+  readonly candidates: readonly Candidates[];
   /** False when an item that was not read could be the last release. */
   readonly settled: boolean;
 }
@@ -606,12 +662,19 @@ function earlierReleases(
   range: { first: number; last: number; fromFeedStart: boolean },
   recorded: { at: string; since: string },
 ): EarlierReleases {
-  const candidates: Observed[] = [];
+  const own = new Candidates();
+  const candidates = [own];
   for (let i = range.last; i >= range.first; i--) {
     const day = days[i];
     if (!day) continue;
     if (day.before !== undefined) {
       i = day.before + 1;
+      continue;
+    }
+    const { chain } = day;
+    if (chain?.last === i && compareUtcTimestamps(chain.recordTime, recorded.at) <= 0) {
+      candidates.push(chain.candidates);
+      i = chain.first;
       continue;
     }
     const replaced = replacedAt(day);
@@ -628,13 +691,34 @@ function earlierReleases(
       // A correction is always a release: the rule refuses one it would hold.
       const found = o.revision > 1 ? "release" : day.found;
       if (found === "unknown") unknown = true;
-      else if (found !== "hold") candidates.push(o);
+      else if (found !== "hold") own.add(o);
       if (found !== "release") decided = false;
     }
     if (unknown) return { candidates, settled: false };
     if (decided) return { candidates, settled: true };
   }
   return { candidates, settled: range.fromFeedStart };
+}
+
+/** Puts `day`, at `i`, in the chain that ends before it, or starts one. */
+function chainDay(
+  days: readonly (PointDay | undefined)[],
+  range: { first: number; last: number },
+  i: number,
+  day: PointDay,
+): void {
+  const [o] = day.revisions;
+  if (!o || day.revisions.length > 1 || o.revision !== 1 || day.found !== "either") return;
+  const before = days[range.last]?.before ?? range.last;
+  const chain = before >= range.first ? days[before]?.chain : undefined;
+  if (chain && compareUtcTimestamps(chain.recordTime, o.recordTime) <= 0) {
+    chain.last = i;
+    chain.recordTime = o.recordTime;
+    day.chain = chain;
+  } else {
+    day.chain = { candidates: new Candidates(), first: i, last: i, recordTime: o.recordTime };
+  }
+  day.chain.candidates.add(o);
 }
 
 /** P1, P2 and P4 for a point item that is a release. */
@@ -646,7 +730,6 @@ function pointReleaseWarnings(
 ): string[] {
   const series = seriesName(item);
   const { round_down: step, never_decrease: neverDecrease } = entry.rule;
-  const same = candidates.filter((o) => o.item.unit === item.unit).map((o) => o.item.value);
   const warnings: string[] = [];
   const valueDate = ruleValueDate(entry, date);
   if (valueDate !== null && item.release.value_as_of !== valueDate)
@@ -654,16 +737,15 @@ function pointReleaseWarnings(
       `point ${series} released the value of ${item.release.value_as_of} on ${date}, but its rule releases the value of ${valueDate}`,
     );
   if (step !== null && decCmp(decRoundDown(item.value, step), item.value) !== 0) {
-    const kept = canKeepValue(entry) && (!settled || same.includes(item.value));
+    const kept = canKeepValue(entry) && (!settled || candidates.some((c) => c.hasValue(item)));
     if (!kept)
       warnings.push(
         `point ${series} released ${item.value} on ${date}, which is not a multiple of ${step}`,
       );
   }
-  const lowest = same.reduce<string | null>(
-    (low, v) => (low === null || decCmp(v, low) < 0 ? v : low),
-    null,
-  );
+  const lowest = candidates
+    .flatMap((c) => c.lowest(item.unit) ?? [])
+    .reduce<string | null>((low, v) => (low === null || decCmp(v, low) < 0 ? v : low), null);
   if (neverDecrease && settled && lowest !== null && decCmp(item.value, lowest) < 0)
     warnings.push(
       `point ${series} released ${item.value} on ${date}, below the ${lowest} released before it, but its rule never decreases`,
@@ -712,7 +794,7 @@ function judgePoint(
   const { candidates, settled } = earlier;
   const releasesToday =
     reason === null && item.release.value_as_of === ruleValueDate(rule.entry, date);
-  if (candidates.some((c) => sameRelease(item, c.item)))
+  if (candidates.some((c) => c.repeats(item)))
     return { found: releasesToday ? "either" : "hold", warnings: [] };
   // Two snapshots made in one catch-up run can share a released_at, so an item with the
   // value date of today's release is one, whatever else it shares with the last release.
@@ -723,11 +805,7 @@ function judgePoint(
       ? release([])
       : { found: "either", warnings: [] };
   if (!settled) return { found: "hold", warnings: [] };
-  const holds = candidates.some(
-    (c) =>
-      c.item.release.released_at === item.release.released_at ||
-      c.item.release.value_as_of === item.release.value_as_of,
-  );
+  const holds = candidates.some((c) => c.sharesDate(item));
   if (holds) return { found: "hold", warnings: [notRepeated(series)] };
   if (reason === null) return release([]);
   return release([
@@ -804,6 +882,7 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
         }
         since = at;
       }
+      if (day) chainDay(days, range, i, day);
     }
   }
   return warnings;

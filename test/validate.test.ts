@@ -1195,6 +1195,20 @@ describe("flows", () => {
     ]);
   });
 
+  it("report on points also when the flows could not be checked", async () => {
+    const specs = series().map((s, i) => ({
+      ...s,
+      values: s.values.map((v) =>
+        v.metric === point.metric ? { ...v, value: i ? "3" : "100" } : v,
+      ),
+    }));
+    const r = await validate(await flowModel(specs, flowMethodology({ lag_days: "1000000000" })));
+    expect(findings(r, "fail", "series")).toHaveLength(1);
+    expect(findings(r, "warn", "series")).toEqual([
+      expect.stringContaining("below the 100 released before it"),
+    ]);
+  });
+
   it("report a series read in part as not checked, never as a gap", async () => {
     const specs: SnapshotSpec[] = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map(
       (date) => ({ date, values: [point, shipped("1", date, addDays(date, 1))] }),
