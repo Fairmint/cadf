@@ -294,11 +294,12 @@ that is ahead. The check needs
 
 ### Error codes
 
-Every error the package makes while it publishes carries a `code` from `CADF_ERROR_CODES`
-(type `CadfErrorCode`). A code never holds a value and is never renamed; a minor version may add
-one. `errorContext(error)` reads it, with the `step`, `source` and `series` where a run failed. An
-error thrown by your source keeps its class and message; its code is `source_failed`, or the two
-source codes below.
+Every error the publisher, the runtime and the Canton ledger client make while a feed runs carries a
+`code` from `CADF_ERROR_CODES` (type `CadfErrorCode`). A code never holds a value and is never
+renamed; a minor version may add one. `errorContext(error)` reads it, with the `step`, `source` and
+`series` where a run failed. An error thrown by your source keeps its class and message; its code is
+`source_failed`, or the two source codes below. An error of your own store, archive, signer or
+ledger client has no code, unless it sets one of these: its class name and the step say what failed.
 
 | Code | What it means | What to do |
 | --- | --- | --- |
@@ -313,6 +314,7 @@ source codes below.
 | `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
 | `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
 | `log_entry_held` | An earlier snapshot must be finished first | Fix what stops that one |
+| `ledger_unavailable` | The ledger's JSON API could not be reached, gave no answer in time, or refused a request (from `jsonApiLedger`) | Nothing at first: the next sweep retries. If it goes on, check the participant, its URL and the token |
 | `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, a declaration or an observer change made by hand, or an old copy of the store |
 | `ledger_command_invalid`, `ledger_answer_invalid` | A declaration cannot be written, or the answer cannot be read | Check the configuration and the API client |
 | `archive_conflict` | The archive holds other bytes at a key; with `cadf serve` the message names the file | Look for a second writer; nothing is overwritten |

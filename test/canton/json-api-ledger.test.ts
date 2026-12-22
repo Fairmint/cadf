@@ -5,6 +5,8 @@ import {
   jsonApiLedger,
 } from "../../src/canton/index.js";
 import { isInactiveContractError, isReplayError } from "../../src/canton/ledger.js";
+import { errorContext, MemoryStore, runSnapshot } from "../../src/publisher/index.js";
+import { FEED_START, feedEnv } from "../helpers/feed.js";
 
 function client(answer: (url: string, init: RequestInit) => Response) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -107,6 +109,85 @@ describe("jsonApiLedger", () => {
     expect(refused).toBeInstanceOf(JsonApiLedgerError);
     expect(refused).toMatchObject({ status: 503, message: expect.stringContaining("HTTP 503") });
     expect(await now("<html>", 200)).toMatchObject({ status: 200 });
+  });
+
+  const refusedBy = (options: Partial<Parameters<typeof jsonApiLedger>[0]>) =>
+    jsonApiLedger({ url: "http://ledger.invalid", ...options })
+      .getActiveContracts({ parties: ["p"], templateIds: ["t"], includeCreatedEventBlob: false })
+      .catch((e: unknown) => e);
+  const answers = (answer: () => Response | Promise<Response>) =>
+    refusedBy({ fetchImpl: (async () => answer()) as typeof fetch });
+  const fails = (error: Error) => () => {
+    throw error;
+  };
+
+  it.each<[string, () => Promise<unknown>, object]>([
+    [
+      "a refusal",
+      () => answers(() => new Response("no", { status: 503 })),
+      { code: "ledger_unavailable", status: 503 },
+    ],
+    [
+      "no connection",
+      () => answers(fails(new TypeError("fetch failed", { cause: new Error("ECONNREFUSED") }))),
+      {
+        code: "ledger_unavailable",
+        status: null,
+        message: expect.stringContaining("fetch failed"),
+      },
+    ],
+    [
+      "a timeout",
+      () =>
+        refusedBy({
+          timeoutMs: 1,
+          fetchImpl: ((_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+              init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+            })) as typeof fetch,
+        }),
+      { code: "ledger_unavailable", status: null, cause: { name: "TimeoutError" } },
+    ],
+    [
+      "an answer that breaks off",
+      () =>
+        answers(
+          () =>
+            new Response(
+              new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) }),
+            ),
+        ),
+      { code: "ledger_unavailable", status: null, cause: { message: "terminated" } },
+    ],
+    [
+      "no token",
+      () => refusedBy({ token: async () => fails(new Error("token endpoint down"))() }),
+      { code: "ledger_unavailable", status: null, cause: { message: "token endpoint down" } },
+    ],
+    [
+      "an answer that is no JSON",
+      () => answers(() => new Response("<html>")),
+      { code: "ledger_answer_invalid", status: 200 },
+    ],
+    [
+      "a ledger end with no offset",
+      () => answers(() => Response.json({})),
+      { code: "ledger_answer_invalid", status: null },
+    ],
+  ])("gives %s a code to alert on", async (_what, run, expected) => {
+    const error = await run();
+    expect(error).toBeInstanceOf(JsonApiLedgerError);
+    expect(error).toMatchObject(expected);
+    // The anchor reads the text of an error: these words name no Canton error.
+    expect(isReplayError(error) || isInactiveContractError(error)).toBe(false);
+  });
+
+  it("names the code and the step of a run that an outage stopped", async () => {
+    const { api } = client(() => new Response("no", { status: 503 }));
+    const ledger = new CantonDeclarationLedger({ api, publisherParty: "p::1220ab" });
+    const { ctx } = feedEnv(new MemoryStore(), { ledger: () => ledger });
+    const error = await runSnapshot(ctx, FEED_START).catch((e: unknown) => e);
+    expect(errorContext(error)).toEqual({ code: "ledger_unavailable", step: "log" });
   });
 
   it("reads the participant's time from the Date header, for the publisher's clock check", async () => {

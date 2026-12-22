@@ -61,6 +61,8 @@ export const CADF_ERROR_CODES = [
   "log_entry_held",
   /** The archive holds other bytes under this key. */
   "archive_conflict",
+  /** The ledger's API could not be reached, or refused a request; retried. */
+  "ledger_unavailable",
   /** The declaration given to the ledger client cannot be written. */
   "ledger_command_invalid",
   /** The ledger's answer is missing something or malformed. */

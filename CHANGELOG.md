@@ -164,7 +164,8 @@ Added:
 - `CADF_ERROR_CODES` and `CadfErrorCode`: every error the publisher, the runtime and the Canton
   ledger client make carries a stable `code` that holds no value. `errorContext(error)` also gives
   the `step`, `source` and `series` where a run failed; an error a source throws keeps its class and
-  message. docs/operating.md, "Error codes", says what to do about each.
+  message. docs/operating.md, "Error codes", says what to do about each. A ledger outage is
+  `ledger_unavailable`.
 - `logAlertSink` logs a failure's code, step, source and series beside its class name.
   `logAlertSink(log, { errorDetail: true })` also logs messages, causes and waiting reasons
   (restricted output). `errorLogFields(error, options)` is the same for your own sink.
