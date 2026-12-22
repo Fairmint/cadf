@@ -410,6 +410,16 @@ const cases: {
     checks: [],
   },
   {
+    name: "not checked: two holds of one release that was not read carry different values; a correction with the same released_at can lie between them",
+    snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
+    archives: [
+      day("2027-01-01", hold(quarterly, "2027-01-01")),
+      day("2027-01-02", hold(quarterly, "2027-01-02", { value: "1300" })),
+    ],
+    warnings: [],
+    checks: [],
+  },
+  {
     name: "not checked: a hold recorded just after a correction still repeats the replaced value; it can have been decided before",
     archives: [
       day("2026-12-31", quarterly, correctedQuarter),
@@ -590,16 +600,6 @@ const cases: {
       day("2027-01-03", hold(stock1, "2027-01-03", { value: "999" })),
     ],
     warnings: [{ subject: release(STOCK, "2027-01-03", "0").item_id, message: HELD(STOCK) }],
-    checks: ["P5"],
-  },
-  {
-    name: "P5: two holds of one release that was not read carry different values",
-    snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
-    archives: [
-      day("2027-01-01", hold(quarterly, "2027-01-01")),
-      day("2027-01-02", hold(quarterly, "2027-01-02", { value: "1300" })),
-    ],
-    warnings: [{ subject: release(VALUE, "2027-01-02", "0").item_id, message: HELD(VALUE) }],
     checks: ["P5"],
   },
   {

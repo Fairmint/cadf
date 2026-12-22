@@ -300,7 +300,9 @@ A held point **repeats** `value`, `release.value_as_of` and
 published: the latest revision of that release whose declaration's
 `record_time` is not after the held item's own (section 8). So a hold
 published before a correction keeps the earlier value and is not changed
-afterwards, and one published after it repeats the corrected value. The
+afterwards, and one published after it repeats the corrected value. A
+publisher therefore records a snapshot it has decided before it records a
+later correction. The
 item's other members are this snapshot's, as for any item. A flat line with
 an old `value_as_of` therefore means "not released since", never "no
 change".
@@ -458,8 +460,10 @@ What follows from these steps:
   of them, one round after another, and publish 0.
 - A contributor whose value did not change is never held out, so it can stay
   above the share F.
-- A contributor the source no longer gives counts as 0 at the next release.
-  Only `never_decrease` keeps the total from showing it.
+- A contributor the source no longer gives has the value 0 (step 2), which is
+  a change like any other. No holdout stops it, because it is a fall. The
+  total shows it unless `min_contributors` stops the release, which keeps the
+  contributor's counted value, or `never_decrease` keeps the last value.
 - A correction of D applies the same steps, with the last release before D.
 
 A `large_change_holdout` also has these limits, which the reference publisher

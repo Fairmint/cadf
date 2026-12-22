@@ -227,8 +227,13 @@ function readOrder(input: SeriesInput): ReadOrder {
     .map(([date]) => date)
     .sort();
   const known = input.snapshotDates ? [...new Set(input.snapshotDates)].sort() : null;
-  const consecutive = (a: string, b: string): boolean =>
-    known ? !known.some((d) => d > a && d < b) : addDays(a, 1) === b;
+  const position = new Map(known?.map((d, i) => [d, i]));
+  const consecutive = (a: string, b: string): boolean => {
+    if (!known) return addDays(a, 1) === b;
+    const [i, j] = [position.get(a), position.get(b)];
+    if (i !== undefined && j !== undefined) return j - i <= 1;
+    return !known.some((d) => d > a && d < b);
+  };
   const fromFeedStart = new Set<string>();
   if (known !== null && read[0] === known[0]) {
     for (const [i, date] of read.entries()) {
@@ -539,6 +544,8 @@ interface PointDay {
   /** Every revision of the series on this date, in revision order. */
   readonly revisions: readonly Observed[];
   found: PointClass;
+  /** The index before this day and the uncorrected holds that end with it: none of them is a release. */
+  before?: number;
 }
 
 interface EarlierReleases {
@@ -546,8 +553,6 @@ interface EarlierReleases {
   readonly candidates: readonly Observed[];
   /** False when an item that was not read could be the last release. */
   readonly settled: boolean;
-  /** The revision 1 item of the snapshot before, when that one was read. */
-  readonly before?: Observed | undefined;
   /** When the snapshot before was recorded; null when it was not read. */
   readonly recordedBefore?: string | null;
 }
@@ -586,6 +591,10 @@ function earlierReleases(
   for (let i = range.last; i >= range.first; i--) {
     const day = days[i];
     if (!day) continue;
+    if (day.before !== undefined) {
+      i = day.before + 1;
+      continue;
+    }
     const readable = day.revisions.filter(
       (o) =>
         compareUtcTimestamps(o.recordTime, recorded.at) <= 0 &&
@@ -652,20 +661,6 @@ function notRepeated(series: string): string {
 }
 
 /**
- * P5 without the last release: two holds that name one release by
- * `value_as_of` and `released_at` carry one value. Any other difference can
- * come from a correction in an archive that was not read.
- */
-function heldValueChanged(o: Observed, before: Observed | undefined): string[] {
-  const p = before?.item;
-  if (!p || p.value === o.item.value) return [];
-  const sameTimes =
-    p.release.value_as_of === o.item.release.value_as_of &&
-    p.release.released_at === o.item.release.released_at;
-  return sameTimes ? [notRepeated(seriesName(o.item))] : [];
-}
-
-/**
  * True when an item with today's value date is a release even though its last
  * release was not read. It could be a hold whose rule raised `lag_days` since,
  * which takes a lag, and a release before the snapshot before was recorded.
@@ -719,7 +714,7 @@ function judgePoint(
     return settled || surelyReleased(item, rule.entry, earlier.recordedBefore ?? null)
       ? release([])
       : { found: "either", warnings: [] };
-  if (!settled) return { found: "hold", warnings: heldValueChanged(o, earlier.before) };
+  if (!settled) return { found: "hold", warnings: [] };
   const holds = candidates.some(
     (c) =>
       c.item.release.released_at === item.release.released_at ||
@@ -786,16 +781,17 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
         const rule = entryOf(o.item, input.methodology);
         const at = o.recordTime;
         if (day && rule?.entry.kind === "point" && !isFlowItem(o.item)) {
-          const before =
-            i > first ? days[i - 1]?.revisions.find((r) => r.revision === 1) : undefined;
           const recordedBefore = i > first ? (recordedAt[i - 1] ?? null) : null;
           const earlier = {
             ...earlierReleases(days, range, { at, since }),
-            before,
             recordedBefore,
           };
           const judged = judgePoint(o, date, rule, earlier);
           if (o.revision === 1) day.found = judged.found;
+          if (day.found === "hold" && day.revisions.length === 1) {
+            const last = days[i - 1];
+            day.before = last?.before ?? i - 1;
+          }
           const next = nextReleaseWarnings(o.item, isFrozen(rule.m, rule.entry));
           for (const message of [...judged.warnings, ...next])
             warnings.push({ subject: o.item.item_id, message });

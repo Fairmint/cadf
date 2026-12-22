@@ -789,7 +789,7 @@ is the snapshot date:
 | P2, value date | A release's `value_as_of` is the snapshot date minus `lag_days`: `point <series> released the value of <value_as_of> on <d>, but its rule releases the value of <date>` |
 | P3, release day | A release is on a snapshot its rule releases on: `point <series> released on <d> while frozen`; `point <series> released on <d>, which its schedule <s> does not release on`; for a correction, `correction <id> of <series> was published while frozen` and `correction <id> of <series> is on <d>, which its schedule <s> does not release on` |
 | P4, never decrease | Under `never_decrease` a release is not below its last release: `point <series> released <v> on <d>, below the <p> released before it, but its rule never decreases`. A correction of D is compared with the last release before D, not with the item it replaces, so it can be lower than that item. Values of another `unit` are not compared (S9 reports the change) |
-| P5, hold | A hold repeats `value`, `release.value_as_of` and `release.released_at` of its last release. When that one was not read, two holds in consecutive snapshots with the same `value_as_of` and `released_at` have the same `value` (below). Otherwise: `held point <series> does not repeat the latest revision of its last release published before it` |
+| P5, hold | A hold repeats `value`, `release.value_as_of` and `release.released_at` of its last release. Not checked when that one was not read (below). Otherwise: `held point <series> does not repeat the latest revision of its last release published before it` |
 | P6, next release | `next_release_not_before` is `null` exactly while the metric is frozen: `next_release_not_before is <x>, but the metric is frozen`, or `next_release_not_before is null, but the metric is not frozen` |
 
 The reference validator reports P1 to P6 as **warnings**: a feed that breaks
@@ -830,9 +830,10 @@ the validator leaves out, without a message, the checks that need it:
   raised `lag_days`. It is checked for P1 only when that cannot be: its
   `lag_days` is 0, or its `released_at` is after the `record_time` of
   revision 1 of the feed's snapshot date before it, when that was read;
-- any other item is taken for a hold. It is compared only with its series'
-  revision 1 item in the snapshot before it: when the two have the same
-  `value_as_of` and `released_at`, a different `value` is a P5;
+- any other item is taken for a hold, and P5 is left out. Two holds with the
+  same `value_as_of` and `released_at` can differ in `value`: a point's
+  correction in the archive not read can have the `released_at` of the item
+  it replaces;
 - P6 needs only the item and its methodology, and is still checked.
 
 [`../vectors/points.json`](../vectors/points.json) has series that
