@@ -97,13 +97,13 @@ jobs:
           ')
           [[ -n "$version" ]] || { echo "::error::could not work out the version"; exit 1; }
           # A patch release only when something that ships changed since the newest release: the
-          # library source, its Daml bindings, the spec and vectors, the license, package.json or the
-          # build config. Docs (README, CHANGELOG, docs/), the demo site, tests, scripts and CI alone
+          # library source, its Daml bindings, the spec and vectors, the example service (the quickstart
+          # runs it from the package), the license, package.json or the build config. Docs (README, CHANGELOG, docs/), the demo site, tests, scripts and CI alone
           # publish nothing; they ship with the next release. A version bump always publishes.
           if [[ "$bumped" != "true" ]]; then
             # --no-renames: a file moved out of a shipped path counts as a deletion there.
             changed="$(git diff --name-only --no-renames "$newest_commit" HEAD)"
-            shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
+            shipped="$(grep -E '^(src/|daml-js/|spec/|vectors/|examples/publisher-service/|LICENSE$|package\.json$|tsconfig\.json$)' <<<"$changed" || true)"
             if [[ -z "$shipped" ]]; then
               echo "Nothing that ships changed since $newest_commit (docs, demo, tests or CI only); nothing to publish."
               echo "check_version=$newest_version" >> "$GITHUB_OUTPUT"

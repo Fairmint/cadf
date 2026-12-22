@@ -265,6 +265,8 @@ Fixed:
   verified".
 - On a small screen every option of the demo's Code tab can be reached; the metric cards show
   keyboard focus.
+- A change of the packaged example service alone (`examples/publisher-service/`) is released at once;
+  it waited for the next release.
 
 Added:
 

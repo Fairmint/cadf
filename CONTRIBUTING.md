@@ -120,9 +120,10 @@ Maintainers release; contributors do not need to do anything.
     request, with `PACKAGE_VERSION` in `src/internal/version.ts`, the versions the docs pin and the table in
     [`docs/compatibility.md`](docs/compatibility.md) (a test compares them), and move the changelog's "Unreleased"
     entries under it.
-  - Otherwise the next patch after the newest tag, when `src/`, `daml-js/`, `spec/`, `vectors/`, `LICENSE`,
-    `package.json` or `tsconfig.json` changed since that tag. The workflow sets the version in its own checkout
-    only, so `package.json` on `main` keeps the last version a pull request chose.
+  - Otherwise the next patch after the newest tag, when `src/`, `daml-js/`, `spec/`, `vectors/`,
+    `examples/publisher-service/`, `LICENSE`, `package.json` or `tsconfig.json` changed since that tag. The
+    workflow sets the version in its own checkout only, so `package.json` on `main` keeps the last version a pull
+    request chose.
   - Otherwise nothing: a merge of docs, the demo, tests, scripts or CI alone ships with the next release.
 
   The workflow runs the CI checks, publishes to npm through
