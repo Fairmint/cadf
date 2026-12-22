@@ -33,6 +33,8 @@ export const CADF_ERROR_CODES = [
   "date_order",
   /** The correction cannot be made as asked. */
   "correction_refused",
+  /** A flow would be corrected no later than the item it replaces was released; retried. */
+  "correction_too_early",
   /** No source, or one of another kind, is registered for a metric. */
   "source_not_registered",
   /** A source threw. */
@@ -148,6 +150,23 @@ export class ClockSkewError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ClockSkewError";
+  }
+}
+
+/**
+ * A flow's correction must be released after the item it replaces (SPEC.md 8),
+ * and the clock does not read later than that item's `released_at` yet: the
+ * clock ran ahead when it was released, or is behind now. Readers refuse such
+ * a correction and every item after it, for good, so it is thrown before
+ * anything is decided. Not a `PublisherError`: once that time has passed, running
+ * again succeeds.
+ */
+export class CorrectionTooEarlyError extends Error {
+  readonly code: CadfErrorCode = "correction_too_early";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "CorrectionTooEarlyError";
   }
 }
 

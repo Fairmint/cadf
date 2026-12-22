@@ -9,6 +9,7 @@ export {
   CADF_ERROR_CODES,
   type CadfErrorCode,
   ClockSkewError,
+  CorrectionTooEarlyError,
   type ErrorContext,
   errorContext,
   LogEntryHeldError,

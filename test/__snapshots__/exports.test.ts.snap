@@ -161,6 +161,7 @@ exports[`package entries > ./publisher exports its documented names 1`] = `
   "ArchiveConflictError",
   "CADF_ERROR_CODES",
   "ClockSkewError",
+  "CorrectionTooEarlyError",
   "InactiveDeclarationError",
   "LogConflictError",
   "LogEntryHeldError",

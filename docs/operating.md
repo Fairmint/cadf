@@ -175,7 +175,11 @@ it once a day after the cutoff and as an hourly sweep; both calls do the same th
    values, contributors and values not yet released, so a sink forwards only its safe lines
    (`previewLines`: metric, release date, action and outcomes, no value), as it does
    `report.summary` for a snapshot.
-4. Run at most one queued correction.
+4. Run at most one queued correction. One that must wait for its time ([Clocks](#clocks)) does not
+   count: the next one runs.
+
+A correction left unfinished with its log entry reserved comes before all of these
+([History log](#history-log)).
 
 **Sources.** A source is asked for one series at a time. Besides the metric key and the cutoff or
 period, the request names the series' `dimensions` and `asset`, so one source can serve a metric
@@ -262,6 +266,13 @@ The publisher's clock writes two times that readers rely on, so keep it synchron
   call fails, the check is skipped, and a `released_at` after the record time is alerted once the
   snapshot is out (`released_after_record`). Those items fail validation for good; fix the clock,
   then publish a correction of that date so readers have valid ones.
+- A flow's correction must be released after the item it replaces
+  ([SPEC 8](../spec/SPEC.md#8-corrections)); readers refuse one that is not, and all that follows
+  it, for good. So while the clock does not read later than the replaced item's `released_at`,
+  `runCorrection` throws `CorrectionTooEarlyError` (`correction_too_early`) before it opens a
+  revision. In the job the request stays in the queue, is alerted and is tried again on every run,
+  and the days and other requests go on. After a clock that ran an hour fast is corrected, a flow of
+  that date can be corrected once the hour has passed.
 - `published_at` orders the feed, and readers poll from the last position they read. The publisher
   never writes one before the newest published snapshot's: it repeats that time, or adds a second
   where the two would sort the wrong way round. A move of more than a minute is alerted
@@ -322,6 +333,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `store_invalid` | The store returned what its contract rules out | Run `storeContract` against it |
 | `date_order` | A later date is already decided | Correct past dates; do not lower `feedStart` |
 | `config_invalid` | The configuration cannot work | Fix what the message names |
+| `correction_too_early` | A flow's correction would not be released after the item it replaces | Check the clock ([Clocks](#clocks)); the job retries until that time has passed |
 | `correction_refused`, `freeze_conflict` | An operator's request cannot be recorded or run | Read the message, and file it again |
 | `run_stopped` | `signal` ended the run | Nothing |
 | `released_after_record`, `published_at_moved` | Warnings, not failures | See [Clocks](#clocks) |
@@ -419,10 +431,11 @@ revision. A held flow item is never corrected: correct the release of its period
 
 Only a refusal by the publisher (`PublisherError`: an unknown series, nothing to correct, a wrong
 revision) fails the request (`CorrectionQueue.fail`); a person files a new one after fixing the
-cause. Any other error (the ledger, the archive, the store) leaves the request running, and the next
-run resumes the same revision (`JobResult.correction.status` is `retrying`). Once a correction is
-decided, its decision already counts for the release rules of later days, so it is finished rather
-than abandoned. An unfinished correction resumes only with the same series.
+cause. Any other error (the ledger, the archive, the store, a time that has not come) leaves the
+request running, and the next run resumes the same revision (`JobResult.correction.status` is
+`retrying`). Once a correction is anchored, it counts for the release rules of later days and
+readers find it in the log, so from its log entry on it is finished whatever stopped it, never
+failed. An unfinished correction resumes only with the same series.
 
 ### Anchoring on Canton
 
@@ -488,8 +501,12 @@ refused with the id of the key to restore (`signing_key_mismatch`), because the 
 ledger may already name it. A saved plan with an action other than a
 create or an advance is refused, never anchored. The log has one writer per feed:
 `Store.appendLog` fails when another writer appended first, and no snapshot takes a position while
-an earlier one holds a position it has not anchored. A correction left unfinished with its position
-reserved therefore runs before any later day.
+an earlier one holds a position it has not anchored. Nor may a later snapshot be published while an
+earlier one is anchored and not published: readers would take the earlier one for a snapshot the
+host left out (`SyncResult.unserved`). So `runJob` finishes a correction that has its position,
+anchored or not, before any later day, also when the queue lost its request. The publisher does not
+check the second case itself: a host that calls `runCorrection` and `runSnapshot` directly finishes
+the correction first.
 
 The server lists `history` `log` and `log_url` for every feed in discovery and serves
 `/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`

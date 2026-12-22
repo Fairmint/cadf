@@ -8,9 +8,11 @@
  */
 import { utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
+import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps, isoSeconds } from "../internal/time.js";
 import {
   ClockSkewError,
+  CorrectionTooEarlyError,
   errorContext,
   PublisherError,
   RunStoppedError,
@@ -158,6 +160,17 @@ export async function assertClockNotAhead(ctx: PublisherContext): Promise<void> 
   throw new ClockSkewError(
     `the local clock is ${(ahead / 1000).toFixed(1)} s ahead of the ledger's; an item released now would state a release after its declaration's record time. Correct the clock (NTP); nothing was decided`,
   );
+}
+
+/** Refuses a correction whose `releasedAt` is not after that of every flow item it replaces. */
+export function assertReleasedLater(replaced: readonly HashedItem[], releasedAt: string): void {
+  for (const { item_id, period_start, release } of replaced) {
+    if (period_start === undefined) continue;
+    if (compareUtcTimestamps(releasedAt, release.released_at) > 0) continue;
+    throw new CorrectionTooEarlyError(
+      `${item_id} was released at ${release.released_at}, and the clock reads ${releasedAt}; a flow is corrected only after that time. Nothing was decided; a run after that time goes on`,
+    );
+  }
 }
 
 /** Warns when an item says it was released after its declaration was recorded (SPEC.md 4.1). */

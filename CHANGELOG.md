@@ -162,6 +162,15 @@ Fixed:
 - An observer change whose reply was lost is recorded by the next run also when the observers were
   set back or changed again in between. Setting them back stopped the feed for good
   (`ledger_head_inactive`).
+- A flow is corrected only once the clock reads later than the `released_at` of the item it
+  replaces. A correction released no later (a clock that ran ahead before, or behind now) made
+  readers refuse the feed from there on. `runCorrection` throws `CorrectionTooEarlyError`
+  (`correction_too_early`) with no revision opened; the job keeps the request and tries it again,
+  and the days and other requests go on (so `CorrectionQueue.running` can return several).
+- A correction anchored but not published is finished before any later day, also when its request is
+  lost, and is never reported to the queue as failed. Readers listed it as left out by the host.
+- A flow's item is no longer corrected once a new methodology made its metric a point: readers
+  refuse a correction with another period.
 
 Added:
 

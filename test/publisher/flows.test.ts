@@ -10,10 +10,12 @@ import { ed25519SeedSigner } from "../../src/core/signing.js";
 import type { CadfItem, HashedItem } from "../../src/core/types.js";
 import {
   type Contribution,
+  CorrectionTooEarlyError,
   checkMethodology,
   checkSources,
   type DayAmount,
   dailySumSource,
+  errorContext,
   fixtureSource,
   ManualClock,
   MemoryArchive,
@@ -22,6 +24,7 @@ import {
   type Methodology,
   type MetricSource,
   type PublisherContext,
+  PublisherError,
   parseMethodology,
   previewNextReleases,
   runCorrection,
@@ -465,6 +468,80 @@ describe("publishing a flow", () => {
     ]);
     expect(items[3]?.release.released_at).toBe("2027-04-02T09:00:00Z");
     expect(periodOf(items[3])).toBe("2027-01-01/2027-04-01");
+  });
+
+  /** One released flow item, and the time it was released at. */
+  async function released() {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, "2027-03-01", "2027-03-01");
+    return { env, at: "2027-03-02T00:31:00Z", key: { feed_id: FEED, date: "2027-03-01" } };
+  }
+
+  it.each([
+    ["in the same second", "2027-03-02T00:31:00.900Z"],
+    ["by a clock that is behind", "2027-03-02T00:21:00Z"],
+  ])("a flow is not corrected %s as its release, and nothing is opened", async (_how, now) => {
+    const { env, at, key } = await released();
+    env.clock.set(now);
+    const error = await runCorrection(env.ctx, key.date, [FLOW]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CorrectionTooEarlyError);
+    expect(error).not.toBeInstanceOf(PublisherError);
+    expect(errorContext(error).code).toBe("correction_too_early");
+    expect(String(error)).toContain(at);
+    expect(await env.store.loadSnapshot({ ...key, revision: 2 })).toBeNull();
+    // A point has no such rule, and one second later the flow can be corrected.
+    env.clock.set("2027-03-02T00:31:01Z");
+    await runCorrection(env.ctx, key.date, [FLOW]);
+    expect(flowItems(env).at(-1)?.release.released_at).toBe("2027-03-02T00:31:01Z");
+  });
+
+  it("a point is corrected whatever the clock reads", async () => {
+    const { env, key } = await released();
+    expect((await runCorrection(env.ctx, key.date, [POINT])).status).toBe("published");
+  });
+
+  it("a flow's correction is not decided when the clock steps back while it is computed", async () => {
+    const { env, key } = await released();
+    env.clock.set("2027-03-02T01:00:00Z");
+    const shipments = env.ctx.adapters.sources.shipments as MetricSource;
+    env.ctx.adapters.sources = {
+      ...env.ctx.adapters.sources,
+      shipments: {
+        kinds: ["flow"],
+        compute: async (request) => {
+          env.clock.set("2027-03-02T00:30:00Z");
+          return shipments.compute(request);
+        },
+      },
+    };
+    await expect(runCorrection(env.ctx, key.date, [FLOW])).rejects.toThrow(CorrectionTooEarlyError);
+    const second = { ...key, revision: 2 };
+    expect((await env.store.loadSnapshot(second))?.decide).toBeUndefined();
+    // Still too early: refused again, with the computed values kept.
+    await expect(runCorrection(env.ctx, key.date, [FLOW], { revision: 2 })).rejects.toThrow(
+      CorrectionTooEarlyError,
+    );
+    expect((await env.store.loadSnapshot(second))?.compute).toBeDefined();
+    env.ctx.adapters.sources = { ...env.ctx.adapters.sources, shipments };
+    env.clock.set("2027-03-02T01:00:00Z");
+    const done = await runCorrection(env.ctx, key.date, [FLOW], { revision: 2 });
+    expect(done.status).toBe("published");
+  });
+
+  it("a flow's item is not corrected as a point after the metric changed its kind", async () => {
+    const { env, key } = await released();
+    env.clock.set("2027-03-02T01:00:00Z");
+    const file = widgets({}, { name: "widgets-0.2" });
+    const flow = (file.metrics as Record<string, unknown>[])[1];
+    if (!flow) throw new Error("expected the flow");
+    flow.kind = "point";
+    flow.source_key = "stock";
+    delete flow.series_start;
+    const ctx = { ...env.ctx, methodology: parseMethodology(JSON.stringify(file)) };
+    await expect(runCorrection(ctx, key.date, [FLOW])).rejects.toMatchObject({
+      code: "correction_refused",
+    });
+    expect((await env.store.loadSnapshot({ ...key, revision: 2 }))?.anchor).toBeUndefined();
   });
 
   it("a hold decided while a correction is decided but not anchored repeats the anchored revision", async () => {

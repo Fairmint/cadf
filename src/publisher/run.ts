@@ -65,6 +65,7 @@ import {
 import {
   archiveMethodology,
   assertClockNotAhead,
+  assertReleasedLater,
   assertRunning,
   assertStoreNotBehind,
   publicationTime,
@@ -396,17 +397,18 @@ async function stepDecide(
         throw new PublisherError(`correction of ${series}: no earlier item to replace`, {
           code: "correction_refused",
         });
+      // A point too: a methodology that made a flow a point must not correct the flow's item.
       if (
-        metric.kind === "flow" &&
-        (!replaced.released ||
-          replaced.item.period_start !== item.period_start ||
-          replaced.item.period_end !== item.period_end)
+        (metric.kind === "flow" && !replaced.released) ||
+        replaced.item.period_start !== item.period_start ||
+        replaced.item.period_end !== item.period_end
       ) {
         throw new PublisherError(
-          `correction of ${series}: a flow correction recomputes the period its item released`,
+          `correction of ${series}: a correction keeps the period its item released, and a point has none`,
           { code: "correction_refused" },
         );
       }
+      assertReleasedLater([replaced.item], releasedAt);
       item.replaces = replaced.item.item_id;
     }
     items.push(item);
@@ -833,7 +835,9 @@ export interface CorrectionOptions {
  * Starts (or resumes) a correction of `date`: a new revision holding only
  * the given series (see `seriesKey`), recomputed from the sources and passed
  * through the same release rules, whose declaration supersedes the latest
- * earlier one. A person starts it; nothing calls it automatically.
+ * earlier one. A person starts it; nothing calls it automatically. Throws
+ * `CorrectionTooEarlyError`, with no revision opened, while the clock does not
+ * read later than the `released_at` of a flow item it replaces.
  */
 export async function runCorrection(
   ctx: PublisherContext,
@@ -860,6 +864,12 @@ export async function runCorrection(
       );
     }
   };
+  // Before anything is opened or saved. The decide step checks the time it releases at again.
+  const assertLater = (earlier: ReadonlyMap<string, EarlierItem>): void =>
+    assertReleasedLater(
+      series.flatMap((s) => earlier.get(s)?.item ?? []),
+      isoSeconds(ctx.adapters.clock.now()),
+    );
   const target = options.revision;
   if (target !== undefined && target < 2)
     throw new PublisherError(`a correction's revision is 2 or more, not ${target}`, {
@@ -909,6 +919,7 @@ export async function runCorrection(
       });
     }
     // Resume an unfinished correction.
+    if (!latest.decide) assertLater(await earlierItems(ctx, latest.key));
     if (!latest.decide && latest.compute) {
       // Refused at its decide step (say the rule left a series absent): the
       // saved true values are what was refused, so compute again from the
@@ -937,6 +948,7 @@ export async function runCorrection(
       );
     }
   }
+  assertLater(earlier);
   return runKey(
     ctx,
     { feed_id: feedId, date, revision: latest.key.revision + 1 },

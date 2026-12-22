@@ -14,15 +14,18 @@
  *    revision recorded for it before anything is published (so a run that
  *    stopped before `complete` never publishes a second revision for it).
  *    Only a `PublisherError` (a refusal that a retry cannot change) fails the
- *    request; any other error leaves it running for the next sweep.
+ *    request; any other error leaves it running for the next sweep. One that
+ *    waits until its release time may come (`CorrectionTooEarlyError`) holds
+ *    back neither the days nor the next request.
  *
- * A snapshot's log entry is reserved before its
- * declaration is submitted, and no later snapshot can take an entry until
- * that one is anchored. So a correction left unfinished with its entry
- * reserved is resumed first, by its own key (with or without its request,
- * under the methodology it was decided with), before any day, and the days
- * wait until it is done; a refusal there is alerted as blocking, never
- * reported to the queue as a failure.
+ * A snapshot's log entry is reserved before its declaration is submitted. No
+ * later snapshot can take an entry until that one is anchored, and none may be
+ * published before it: readers take a snapshot missing from the pages, while a
+ * later one is there, for one the host left out. So a correction left
+ * unfinished with its entry reserved or anchored is resumed first, by its own
+ * key (with or without its request, under the methodology it was decided
+ * with), before any day, and the days wait until it is done; a refusal there
+ * is alerted as blocking, never reported to the queue as a failure.
  *
  * Runs of one feed must not overlap: schedule them one at a time or hold a
  * lock around `runJob` (see `Store`). The store refuses a second writer to
@@ -41,15 +44,15 @@
  * while a declaration is being submitted. Everything saved is kept, so the
  * next run goes on from there.
  */
-import { RunStoppedError } from "../publisher/errors.js";
+import { CorrectionTooEarlyError, RunStoppedError } from "../publisher/errors.js";
 import {
   isSnapshotComplete,
+  type LogRecord,
   type Methodology,
   methodologyHash,
   nextCorrectionRevision,
   type PublisherContext,
   PublisherError,
-  pendingLogEntry,
   previewNextReleases,
   runCorrection,
   runSnapshot,
@@ -77,10 +80,11 @@ export interface CorrectionTask {
 /**
  * Where people's correction requests wait for the job. One request is worked
  * on at a time: `claim` (pending to running), `assign`, then `complete` or
- * `fail`; a run that stopped in between finds it in `running`. Keep it in your
- * own database, beside the audit trail of who asked and why;
- * `MemoryCorrectionQueue` models it. How a request is filed and checked is up
- * to the host (`checkCorrectionRequest`).
+ * `fail`; a run that stopped in between finds it in `running`. One that must
+ * wait (`CorrectionTooEarlyError`) stays running, and the next is claimed
+ * meanwhile, so several can be running. Keep it in your own database, beside
+ * the audit trail of who asked and why; `MemoryCorrectionQueue` models it. How
+ * a request is filed and checked is up to the host (`checkCorrectionRequest`).
  */
 export interface CorrectionQueue {
   /** Requests claimed earlier and not finished (a crashed run), oldest first. */
@@ -164,8 +168,9 @@ export interface JobResult {
   /** The day whose inputs are not ready; later days wait for it. `reason` is restricted. */
   waiting: { date: string; reason: string } | null;
   /**
-   * The correction this run worked on: `done`, `failed` (refused, the queue
-   * was told) or `retrying` (an infrastructure error; the next run resumes it).
+   * The correction this run worked on last: `done`, `failed` (refused, the queue
+   * was told) or `retrying` (an infrastructure error, or it is too early for
+   * it; the next run resumes it).
    */
   correction: { id: string; status: "done" | "failed" | "retrying"; revision?: number } | null;
   /** The quarter end whose release preview the run sent, or null. */
@@ -342,17 +347,43 @@ async function runDays(
   }
 }
 
-/** Whether the correction `date` r`revision` holds the feed's reserved, unanchored log entry. */
-async function holdsLogEntry(deps: JobDeps, date: string, revision: number | undefined) {
-  const pending = await pendingLogEntry(contextFor(deps, deps.methodology));
-  return pending !== null && pending.date === date && pending.revision === revision;
+/** The feed's log, as the store has it. */
+async function logOf(deps: JobDeps): Promise<LogRecord[]> {
+  const { store } = contextFor(deps, deps.methodology).adapters;
+  return store.loadLog(deps.methodology.feed_id);
 }
 
-async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void> {
+/** Whether the correction `date` r`revision` has an entry in the feed's log, anchored or not. */
+async function hasLogEntry(deps: JobDeps, date: string, revision: number | undefined) {
+  return (await logOf(deps)).some(({ key }) => key.date === date && key.revision === revision);
+}
+
+/**
+ * Works on one correction: one claimed earlier, or else the oldest pending
+ * one. One that only waits for its time is passed over, or a clock that once
+ * ran far ahead would hold back every other request as long. Requests for one
+ * date still run in turn: each takes the date's next revision.
+ */
+async function runNextCorrection(deps: JobDeps, result: JobResult): Promise<void> {
   const queue = deps.corrections;
   if (!queue) return;
-  const task = (await queue.running())[0] ?? (await queue.claim());
-  if (!task) return;
+  const waiting = new Set<string>();
+  const claimed = [...(await queue.running())];
+  for (let task = claimed.shift() ?? (await queue.claim()); task; ) {
+    if (!waiting.has(task.date) && !(await waitsAfterRun(deps, queue, task, result))) return;
+    waiting.add(task.date);
+    if (stopping(deps, result)) return;
+    task = claimed.shift() ?? (await queue.claim());
+  }
+}
+
+/** Runs `task`; true when it is too early for it, and nothing of it was started. */
+async function waitsAfterRun(
+  deps: JobDeps,
+  queue: CorrectionQueue,
+  task: CorrectionTask,
+  result: JobResult,
+): Promise<boolean> {
   let revision = task.revision;
   try {
     if (revision === undefined) {
@@ -376,44 +407,69 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
   } catch (error) {
     if (isStop(error, result)) {
       result.correction = { id: task.id, status: "retrying" };
-      return;
+      return false;
     }
     if (notReady(deps, error)) {
       deps.alerts.waiting(task.date, errorMessage(error), error);
-      return;
+      return false;
     }
     deps.alerts.failed(`correction ${task.id} of ${task.date}`, error);
-    // An infrastructure error (ledger, archive, store): once decided, the
-    // revision already counts for later days' rules, so it must be finished,
-    // not abandoned. A correction holding its log entry must be finished
-    // whatever stopped it, or no later snapshot can be anchored. Either way the
-    // task stays running and the next run resumes it.
-    if (!(error instanceof PublisherError) || (await holdsLogEntry(deps, task.date, revision))) {
+    // An infrastructure error (ledger, archive, store) passes. A correction
+    // with a log entry must be finished whatever stopped it: before it is
+    // anchored no later snapshot can be, and once it is, readers look for it.
+    // Either way the task stays running and the next run resumes it.
+    if (!(error instanceof PublisherError) || (await hasLogEntry(deps, task.date, revision))) {
       result.correction = { id: task.id, status: "retrying" };
-      return;
+      return error instanceof CorrectionTooEarlyError;
     }
     // A refusal stays failed: a person files a new request after fixing the cause.
     await queue.fail(task.id, errorMessage(error));
     result.correction = { id: task.id, status: "failed" };
   }
+  return false;
+}
+
+/** How many of the newest log entries are searched for an unfinished correction. */
+const RECENT_ENTRIES = 5;
+
+/** A correction with a log entry that is not published yet. */
+interface Unfinished {
+  key: SnapshotKey;
+  anchored: boolean;
 }
 
 /**
- * Resumes the correction that holds the feed's reserved log entry, whichever
- * request it came from: every later snapshot waits for it. Its request, when
- * the queue still runs one for this revision, gives the freezes in force and
- * is completed; otherwise, or when those do not give the methodology its
- * decision names, it finishes under the methodology `methodologyFor` finds by
- * that hash, and none found blocks it. A failure is never reported to the
- * queue as a refusal: the entry is reserved, so the revision must be
- * finished, and the run says the days are blocked.
+ * The oldest unfinished correction near the end of the log. This job leaves
+ * one only as the newest entry; a few more are searched for one that an
+ * earlier version, or a host that publishes days itself, went past.
  */
-async function resumeHeldCorrection(
+async function unfinishedCorrection(deps: JobDeps): Promise<Unfinished | null> {
+  const { store } = contextFor(deps, deps.methodology).adapters;
+  for (const { key, contract_id } of (await logOf(deps)).slice(-RECENT_ENTRIES)) {
+    if (key.revision === 1) continue;
+    if (contract_id === null) return { key, anchored: false };
+    const state = await store.loadSnapshot(key);
+    if (state && !state.publish) return { key, anchored: true };
+  }
+  return null;
+}
+
+/**
+ * Resumes a correction that has its log entry, whichever request it came
+ * from: every later snapshot waits for it. Its request, when the queue still
+ * runs one for this revision, gives the freezes in force and is completed;
+ * otherwise, or when those do not give the methodology its decision names, it
+ * finishes under the methodology `methodologyFor` finds by that hash, and none
+ * found blocks it. A failure is never reported to the queue as a refusal: the
+ * revision must be finished, and the run says the days are blocked. Returns
+ * whether it is finished.
+ */
+async function resumeCorrection(
   deps: JobDeps,
-  key: SnapshotKey,
+  { key, anchored }: Unfinished,
   now: Date,
   result: JobResult,
-): Promise<void> {
+): Promise<boolean> {
   const queue = deps.corrections;
   const task = (await queue?.running())?.find(
     (t) => t.date === key.date && t.revision === key.revision,
@@ -435,16 +491,21 @@ async function resumeHeldCorrection(
     result.correction = { id: task?.id ?? held, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
     alertWarnings(deps, held, done);
+    return true;
   } catch (error) {
     if (isStop(error, result)) {
       if (task) result.correction = { id: task.id, status: "retrying" };
-      return;
+      return false;
     }
-    const reason = `${held} holds the feed's log entry and is not anchored: ${errorMessage(error)}`;
+    const where = anchored
+      ? "is anchored and not published"
+      : "holds the feed's log entry and is not anchored";
+    const reason = `${held} ${where}: ${errorMessage(error)}`;
     result.waiting = { date: key.date, reason };
     if (task) result.correction = { id: task.id, status: "retrying" };
     if (notReady(deps, error)) deps.alerts.waiting(key.date, reason, error);
     else deps.alerts.failed(`${held}; every later snapshot waits for it`, error);
+    return false;
   }
 }
 
@@ -518,14 +579,16 @@ export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<Job
   };
   const failure: PreviewFailure = {};
   if (stopping(deps, result)) return result;
-  const pending = await pendingLogEntry(contextFor(deps, deps.methodology));
-  if (pending !== null && pending.revision > 1) {
-    await resumeHeldCorrection(deps, pending, now, result);
-    if (result.correction?.status === "done") await runDays(deps, through, result, failure);
-  } else {
-    await runDays(deps, through, result, failure);
-    if (result.waiting === null && !stopping(deps, result)) await runOneCorrection(deps, result);
+  let resumed = false;
+  for (let i = 0; i < RECENT_ENTRIES; i++) {
+    const unfinished = await unfinishedCorrection(deps);
+    if (unfinished === null) break;
+    if (!(await resumeCorrection(deps, unfinished, now, result))) return result;
+    resumed = true;
   }
+  await runDays(deps, through, result, failure);
+  if (!resumed && result.waiting === null && !stopping(deps, result))
+    await runNextCorrection(deps, result);
   if (failure.error) throw failure.error.cause;
   return result;
 }
