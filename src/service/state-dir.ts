@@ -217,7 +217,8 @@ function assertKnownStore(ops: FileOps, root: string): void {
 interface Part {
   path: string;
   ids: string[];
-  shareable: boolean;
+  /** Its name, when a link of each of two feeds may lead to one: nothing in it can clash. */
+  shared: string | null;
 }
 
 /** A state directory, and the paths in it that are its own. */
@@ -231,13 +232,17 @@ interface Place {
 }
 
 function placeOf(feedId: string | null, dir: string, awayIn: string | null = null): Place {
-  const part = (path: string, shareable = false) => ({ path, ids: placeIds(path), shareable });
+  const part = (path: string, shared: string | null = null) => ({
+    path,
+    ids: placeIds(path),
+    shared,
+  });
   const own = [...(feedId === null ? [] : OWN_DIRECTORIES), ...STORE_FILES];
   const shareable = feedId === null ? [] : SHAREABLE_DIRECTORIES;
   const parts = [
     ...Object.values(stateFiles(dir)).map((path) => part(path)),
     ...own.map((name) => part(join(dir, name))),
-    ...shareable.map((name) => part(join(dir, name), true)),
+    ...shareable.map((name) => part(join(dir, name), name)),
   ];
   return { feedId, dir: part(dir), parts, awayIn };
 }
@@ -268,12 +273,14 @@ function leftOutPlaces(ops: FileOps, at: string, dirs: ReadonlyMap<string, strin
 const ownerOf = ({ feedId }: Place): string =>
   feedId === null ? SERVICE_ENV.stateDir : `feed ${feedId}`;
 
+/** Whether two feeds have one `archive/`, `methodologies/` or `keys/`: the same one, not one inside the other. */
+const isShared = (a: Part, b: Part): boolean =>
+  a.shared !== null && a.shared === b.shared && a.ids[0] === b.ids[0];
+
 /** Why `inner` cannot be where it is: its directory, or a part of it, is a part of `outer` or inside one. */
 function overlap(inner: Place, outer: Place): string | null {
   const inside = [inner.dir, ...inner.parts].find((own) =>
-    outer.parts.some(
-      (part) => own.ids.includes(part.ids[0] as string) && !(own.shareable && part.shareable),
-    ),
+    outer.parts.some((part) => own.ids.includes(part.ids[0] as string) && !isShared(own, part)),
   );
   return inside === undefined
     ? null

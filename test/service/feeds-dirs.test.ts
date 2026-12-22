@@ -629,6 +629,16 @@ describe("a part of a state directory that is a link", () => {
     }
   });
 
+  it("is refused where a part that feeds may share is inside the other's, or is another part of it", () => {
+    for (const [one, to, two, at] of [
+      ["archive", "a", "archive", "a/coffee%2Fmethodology%2Fcoffee-0.1.json"],
+      ["archive", "a/x", "archive", "a"],
+      ["keys", "a/x", "archive", "a"],
+      ["keys", "a", "archive", "a"],
+    ] as const)
+      expect(() => dirsOf(linked(one, to, two, at), both), `${one} ${two}`).toThrow(clash);
+  });
+
   it("is refused where what one feed keeps to itself is in a part of the other", () => {
     for (const [one, to, two, at] of [
       ["requests", "tea/requests", "keys", "keys"],
