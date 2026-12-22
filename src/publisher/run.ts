@@ -67,6 +67,7 @@ import {
 import {
   archiveMethodology,
   assertClockNotAhead,
+  assertNoDecidedDayAhead,
   assertReleasedLater,
   assertRunning,
   assertStoreNotBehind,
@@ -848,7 +849,8 @@ export interface CorrectionOptions {
  * through the same release rules, whose declaration supersedes the latest
  * earlier one. A person starts it; nothing calls it automatically. Throws
  * `CorrectionTooEarlyError`, with no revision opened, while the clock does not
- * read later than the `released_at` of a flow item it replaces.
+ * read later than the `released_at` of a flow item it replaces, and
+ * `LogEntryHeldError` while a later day is decided and not in the log yet.
  */
 export async function runCorrection(
   ctx: PublisherContext,
@@ -939,6 +941,7 @@ export async function runCorrection(
       await store.discardCompute(latest.key);
     }
     checkDecided(latest);
+    await assertNoDecidedDayAhead(ctx, latest.key);
     return runKey(ctx, latest.key, latest.supersedes, new Set(series));
   }
   if (!latest.anchor)
@@ -960,12 +963,9 @@ export async function runCorrection(
     }
   }
   assertLater(earlier);
-  return runKey(
-    ctx,
-    { feed_id: feedId, date, revision: latest.key.revision + 1 },
-    latest.anchor.contract_id,
-    new Set(series),
-  );
+  const next = { feed_id: feedId, date, revision: latest.key.revision + 1 };
+  await assertNoDecidedDayAhead(ctx, next);
+  return runKey(ctx, next, latest.anchor.contract_id, new Set(series));
 }
 
 /** The restricted decision report of a decided snapshot. */

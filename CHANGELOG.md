@@ -168,6 +168,9 @@ Fixed:
 - An observer change whose reply was lost is recorded by the next run also when the observers were
   set back or changed again in between. Setting them back stopped the feed for good
   (`ledger_head_inactive`).
+- `runCorrection` throws `LogEntryHeldError` while a later day is decided and not in the log yet. That
+  day may repeat the value from before the correction, and readers refused a flow recorded in the
+  wrong order. `runJob` always finished the day first.
 - A flow is corrected only once the clock reads later than the `released_at` of the item it
   replaces. A correction released no later (a clock that ran ahead before, or behind now) made
   readers refuse the feed from there on. `runCorrection` throws `CorrectionTooEarlyError`
