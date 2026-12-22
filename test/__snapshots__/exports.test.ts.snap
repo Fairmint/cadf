@@ -341,8 +341,10 @@ exports[`package entries > ./sinks exports its documented names 1`] = `
 
 exports[`package entries > ./testing exports its documented names 1`] = `
 [
+  "archiveContract",
   "createTestFeed",
   "exampleMethodology",
+  "storeContract",
 ]
 `;
 

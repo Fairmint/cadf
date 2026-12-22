@@ -51,6 +51,8 @@ import {
 import { listen } from "./listen.js";
 import { EXAMPLE_METHODOLOGY_TEXT } from "./methodology.generated.js";
 
+export { archiveContract, type ContractCase, storeContract } from "./contracts.js";
+
 /** The spec's example methodology (`spec/examples/methodology.json`), parsed. */
 export function exampleMethodology(): Methodology {
   return parseMethodology(EXAMPLE_METHODOLOGY_TEXT);
