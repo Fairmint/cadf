@@ -542,7 +542,9 @@ type PointClass = "release" | "hold" | "either" | "unknown";
 
 interface PointDay {
   /** Every revision of the series on this date, in revision order. */
-  readonly revisions: readonly Observed[];
+  readonly revisions: Observed[];
+  /** For each of `revisions`: when the first later one was recorded; null for the last. */
+  replacedAt?: readonly (string | null)[];
   found: PointClass;
   /** The index before this day and the uncorrected holds that end with it: none of them is a release. */
   before?: number;
@@ -570,6 +572,25 @@ function ruleValueDate(entry: MethodologyMetric, date: string): string | null {
 }
 
 /**
+ * `PointDay.replacedAt`, in one pass from the last revision back: a host that
+ * alters archives can put any number of revisions on one date.
+ */
+function replacedAt(day: PointDay): readonly (string | null)[] {
+  if (day.replacedAt) return day.replacedAt;
+  const times: (string | null)[] = [];
+  let [later, sameOrLater]: (string | null)[] = [null, null];
+  for (const [k, o] of [...day.revisions.entries()].reverse()) {
+    // An altered archive may give two items one revision: neither replaces the other.
+    if (o.revision !== day.revisions[k + 1]?.revision) later = sameOrLater ?? null;
+    times[k] = later ?? null;
+    if (!sameOrLater || compareUtcTimestamps(o.recordTime, sameOrLater) < 0)
+      sameOrLater = o.recordTime;
+  }
+  day.replacedAt = times;
+  return times;
+}
+
+/**
  * The releases one point item can follow: walks back from `days[last]` to
  * `days[first]`, the start of the run of consecutive snapshots, to the newest
  * release. Holds and dates without the series are passed over.
@@ -593,13 +614,14 @@ function earlierReleases(
       i = day.before + 1;
       continue;
     }
-    const readable = day.revisions.filter(
-      (o) =>
+    const replaced = replacedAt(day);
+    const readable = day.revisions.filter((o, k) => {
+      const next = replaced[k] ?? null;
+      return (
         compareUtcTimestamps(o.recordTime, recorded.at) <= 0 &&
-        !day.revisions.some(
-          (n) => n.revision > o.revision && compareUtcTimestamps(n.recordTime, recorded.since) < 0,
-        ),
-    );
+        (next === null || compareUtcTimestamps(next, recorded.since) >= 0)
+      );
+    });
     let decided = readable.length > 0;
     let unknown = false;
     for (const o of readable) {
@@ -752,7 +774,9 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
         const days = series.get(name) ?? [];
         series.set(name, days);
         const o = { item, recordTime: s.declaration.record_time, revision: Number(s.revision) };
-        days[i] = { revisions: [...(days[i]?.revisions ?? []), o], found: "unknown" };
+        const day = days[i];
+        if (day) day.revisions.push(o);
+        else days[i] = { revisions: [o], found: "unknown" };
       }
     }
   }

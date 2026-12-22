@@ -233,6 +233,26 @@ describe("point checks on what the publisher makes", () => {
     const archives = new Map(feed.archives).set(date, changed);
     expect(pointSeriesWarnings({ ...feed, archives })).not.toEqual([]);
   });
+
+  it("do not take minutes over dates with very many revisions", async () => {
+    const feed = await honestFeed(1);
+    // What a host can write into two archives: an honest feed has a few revisions of a date.
+    const archives = new Map(
+      [...feed.archives].slice(-2).map(([date, snapshots]) => {
+        const [first] = snapshots as [SeriesSnapshot];
+        const declaration = { record_time: "2030-01-01T00:00:00Z" };
+        const again = Array.from({ length: 800 }, (_, k) => ({
+          ...first,
+          declaration,
+          revision: String(k + 1),
+        }));
+        return [date, again];
+      }),
+    );
+    const started = performance.now();
+    pointSeriesWarnings({ ...feed, archives });
+    expect(performance.now() - started).toBeLessThan(45_000);
+  }, 300_000);
 });
 
 describe("point checks in a report", () => {

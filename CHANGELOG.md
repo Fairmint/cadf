@@ -48,6 +48,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- The point checks no longer take minutes when an altered archive holds hundreds of revisions of one date.
 
 ### Migrating
 
