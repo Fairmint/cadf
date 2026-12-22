@@ -76,6 +76,18 @@ describe("cadf check", () => {
     expect(stdout).toContain("error: the sources module does not load: no database");
   });
 
+  it("tells a module that does not close from one that does not load", async () => {
+    const module = fileOf(
+      "unclosed.mjs",
+      `export { sources } from ${JSON.stringify(join(EXAMPLE, "sources.mjs"))};
+export const close = () => { throw new Error("pool is busy"); };
+`,
+    );
+    const { code, stdout } = await check(METHODOLOGY, ...PROFILE, "--sources", module);
+    expect(stdout).toContain("warning: the sources module does not close: pool is busy");
+    expect(code).toBe(0);
+  });
+
   it("exits 2 when it cannot check", async () => {
     expect((await check()).code).toBe(2);
     expect((await check(METHODOLOGY, "extra")).code).toBe(2);
@@ -85,6 +97,9 @@ describe("cadf check", () => {
     expect(missing.stderr).toContain("missing.json could not be read");
     expect((await check(METHODOLOGY, "--previous", join(dir, "missing.json"))).code).toBe(2);
     expect((await check(METHODOLOGY, "--profile", METHODOLOGY)).code).toBe(2);
+    const module = await check(METHODOLOGY, "--sources", join(dir, "missing.mjs"));
+    expect(module).toMatchObject({ code: 2, stdout: "" });
+    expect(module.stderr).toContain("missing.mjs could not be read");
   });
 });
 

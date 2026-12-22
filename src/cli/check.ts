@@ -75,12 +75,15 @@ async function checkSourcesModule(
   file: string,
   env: Env,
   methodology: Methodology,
-  { errors }: Findings,
+  { errors, warnings }: Findings,
 ): Promise<void> {
   try {
     const { sources, close } = await loadSources(file, env);
     errors.push(...sourceProblems(methodology, sources, file));
-    await close();
+    // The service only logs this when it stops.
+    await close().catch((e: unknown) => {
+      warnings.push(`the sources module does not close: ${errorText(e)}`);
+    });
   } catch (e) {
     errors.push(`the sources module does not load: ${errorText(e)}`);
   }
@@ -188,6 +191,8 @@ Example:
     const text = readText("the methodology", file);
     const profiles = profilesFor(values.profile ?? []);
     const previous = values.previous === undefined ? null : previousFrom(values.previous);
+    // Loading a module that is not there would count as an error of the publisher's.
+    if (values.sources !== undefined) readText("--sources", values.sources);
 
     const findings: Findings = { errors: [], warnings: [] };
     const methodology = methodologyFrom(text, findings.errors);
