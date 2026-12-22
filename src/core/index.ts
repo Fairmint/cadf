@@ -3,6 +3,8 @@
  * publishers and verifiers: types, canonical JSON (RFC 8785), item ids,
  * hashing, the Merkle tree, the history log, and item signing and
  * verification (Ed25519 and ML-DSA-65). Runs in a browser: no Node.js built-in.
+ *
+ * @module @fairmint/cadf/core
  */
 export {
   ALGORITHM_SIZES,

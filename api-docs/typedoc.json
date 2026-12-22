@@ -1,0 +1,39 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "@fairmint/cadf",
+  "entryPoints": [
+    "../src/core/index.ts",
+    "../src/consumer/index.ts",
+    "../src/validate/index.ts",
+    "../src/sinks/index.ts",
+    "../src/testing/index.ts",
+    "../src/publisher/index.ts",
+    "../src/rules/index.ts",
+    "../src/runtime/index.ts",
+    "../src/canton/index.ts",
+    "../src/server/index.ts",
+    "../src/service/index.ts"
+  ],
+  "tsconfig": "tsconfig.json",
+  "out": "dist",
+  "readme": "index.md",
+  "treatWarningsAsErrors": true,
+  "treatValidationWarningsAsErrors": true,
+  "validation": {
+    "notExported": false
+  },
+  "excludeExternals": true,
+  "excludePrivate": true,
+  "excludeProtected": true,
+  "navigationLinks": {
+    "Guides": "https://github.com/Fairmint/cadf#readme"
+  },
+  "basePath": "..",
+  "disableGit": true,
+  "gitRevision": "main",
+  "sourceLinkTemplate": "https://github.com/Fairmint/cadf/blob/{gitRevision}/src/{path}#L{line}",
+  "markdownItOptions": {
+    "html": true,
+    "linkify": false
+  }
+}

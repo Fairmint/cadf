@@ -113,7 +113,7 @@ head that was never recorded protects nothing.
 | `CADF_LEDGER_OAUTH_AUDIENCE`, `CADF_LEDGER_OAUTH_SCOPE` | Optional token request parameters |
 | `CADF_LEDGER_READ_AS` | Parties to read as, comma-separated, or `*` for any party; default the publisher party from discovery |
 | `CADF_LEDGER_ACT_AS` | With `--disclosure` (required): the checking party, any party the token can act as |
-| `CADF_LEDGER_USER_ID` | With `--disclosure`: the participant user to submit as, when the token names none |
+| `CADF_LEDGER_USER_ID` | With `--disclosure`, and for `cadf serve`: the participant user to submit as, when no token names one. An open local ledger refuses a command without it, and takes any name |
 
 ### Checking by disclosure
 
@@ -155,7 +155,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.17 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.18 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -173,7 +173,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.17 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.18 because a minor version may change the checks.
 
 ## cadf export
 
@@ -313,7 +313,7 @@ before you deploy a new version. It computes no value.
 | --- | --- |
 | 0 | No errors; there can be warnings |
 | 1 | Errors. With `--feeds`, a methodology, sources or profile file of a feed that cannot be read is an error of that feed, and the others are still checked |
-| 2 | A usage error, or a file it needs could not be read, or a sources module never finishes loading or closing |
+| 2 | A usage error, or a file it needs could not be read, or a sources module never finishes loading |
 
 ## cadf serve
 

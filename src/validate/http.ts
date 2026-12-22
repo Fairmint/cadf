@@ -7,6 +7,7 @@ import {
   BodyTooLargeError,
   checkRequestLimits,
   DEFAULT_MAX_BODY_BYTES,
+  discardBody,
   isInvalidUrlError,
   isRetryStatus,
   readBody,
@@ -19,6 +20,7 @@ export interface HttpResponse {
   status: number;
   /** A response header by case-insensitive name, or null. */
   header(name: string): string | null;
+  /** The body as text; `fetchHttpClient` leaves it empty for a 429, 502, 503 or 504. */
   body: string;
 }
 
@@ -98,8 +100,14 @@ export function fetchHttpClient(options: FetchHttpClientOptions = {}): HttpClien
             redirect,
             signal,
           });
+          const answer = { status: res.status, header: (name: string) => res.headers.get(name) };
+          if (isRetryStatus(res.status)) {
+            // The page of a host that is down says nothing, and its size must not stop the retry.
+            discardBody(res.body);
+            return { ...answer, body: "" };
+          }
           const body = await readBody(res, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
-          return { status: res.status, header: (name) => res.headers.get(name), body };
+          return { ...answer, body };
         });
       };
       return withRetries({ ...options, ...(stop ? { signal: stop } : {}) }, attempt, (outcome) => {

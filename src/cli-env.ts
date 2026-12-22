@@ -36,7 +36,8 @@ export const LEDGER_ENV_HELP = `  ${LEDGER_ENV.url}         Ledger JSON API v2 b
   ${LEDGER_ENV.readAs}              parties to read as, comma-separated, or * for any
                                    (default: the publisher party from discovery)
   ${LEDGER_ENV.actAs}               with --disclosure (required): the checking party
-  ${LEDGER_ENV.userId}              with --disclosure: the participant user to submit as`;
+  ${LEDGER_ENV.userId}              the participant user to submit as, when no token names one:
+                                   with --disclosure, and for cadf serve`;
 
 /**
  * Builds the JSON API fetcher from the environment:

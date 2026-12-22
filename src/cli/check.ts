@@ -26,6 +26,7 @@ import {
   sourcesOf,
 } from "../service/sources-module.js";
 import { profilesWith } from "../service/start-checks.js";
+import { endsWithin } from "../service/sweeper.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
 import { type CliOutput, type Command, UsageError } from "./command.js";
 import { parseOptions } from "./options.js";
@@ -95,6 +96,9 @@ function methodologyFrom(text: string, errors: string[]): Methodology | null {
   return problems.length === 0 ? (value as Methodology) : null;
 }
 
+/** How long `cadf check` waits for a sources module to close, which can hang after a failed factory. */
+const CLOSE_WAIT_MS = 3000;
+
 /** The sources modules of one check: each is opened once, however many feeds name it, as the service does. */
 class CheckedModules {
   private readonly opened = new Map<
@@ -122,11 +126,18 @@ class CheckedModules {
 
   /** Closes them once nothing is left to check. The service only logs one that fails when it stops. */
   async close(): Promise<void> {
-    for (const { module, users } of this.opened.values())
-      await module.close().catch((e: unknown) => {
-        for (const { warnings } of users)
-          warnings.push(`the sources module does not close: ${errorText(e)}`);
-      });
+    await Promise.all(
+      [...this.opened.values()].map(async ({ module, users }) => {
+        const warn = (text: string) => {
+          for (const { warnings } of users) warnings.push(text);
+        };
+        const closed = module.close().catch((e: unknown) => {
+          warn(`the sources module does not close: ${errorText(e)}`);
+        });
+        if (!(await endsWithin(closed, CLOSE_WAIT_MS)))
+          warn(`the sources module did not close within ${CLOSE_WAIT_MS / 1000} seconds`);
+      }),
+    );
   }
 }
 

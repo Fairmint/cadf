@@ -13,7 +13,10 @@ import { isRecord } from "../internal/util.js";
  * authenticate against the contract id or template id
  * (`DISCLOSED_CONTRACT_AUTHENTICATION_FAILED`, `CONTRACT_AUTHENTICATION_FAILED`,
  * `INVALID_DISCLOSED_CONTRACT`), or a served synchronizer id the contract is
- * not on (`DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH`). A package the
+ * not on (`DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH`). A 3.4 participant
+ * answers for an altered blob with what running the check on it gives instead:
+ * the three `INTERPRETATION_UPGRADE_ERROR_*`, or `DAML_FAILURE` for fields the
+ * template refuses (the check itself has nothing that fails). A package the
  * participants have not vetted means the declaration cannot be checked this
  * way (`isUnvetted`). Any other refusal (authentication, no shared
  * synchronizer, a bad request) is a setup problem of the checker and throws.
@@ -21,7 +24,7 @@ import { isRecord } from "../internal/util.js";
  * These are matched against the error's code (`ledgerErrorCode`), never
  * against its message or context, which can echo request data.
  */
-export const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
+const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "LOCAL_VERDICT_INACTIVE_CONTRACTS",
   "CONTRACT_NOT_ACTIVE",
   "CONTRACT_NOT_FOUND",
@@ -29,7 +32,18 @@ export const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "CONTRACT_AUTHENTICATION_FAILED",
   "INVALID_DISCLOSED_CONTRACT",
   "DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH",
+  "INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED",
+  "INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED",
+  "INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED",
+  "DAML_FAILURE",
 ]);
+/**
+ * How a 3.4 participant refuses a blob of another contract or template, or one
+ * that is no contract, before it submits: `INVALID_ARGUMENT`, a code that covers
+ * any bad request, so only a `cause` that starts with one of these messages counts.
+ */
+const BLOB_REFUSAL =
+  /^The submitted request has invalid arguments: (Mismatch between DisclosedContract\.|Unable to decode disclosed contract event payload\b)/;
 /** Raised after submission, normally only when vetting changes while the check is in flight. */
 export const UNVETTED_CODE = "PACKAGE_NOT_VETTED_BY_RECIPIENTS";
 /**
@@ -75,6 +89,12 @@ function ledgerErrorCause(text: string): string | null {
   const cause = body.cause.trimStart();
   const id = ERROR_ID_PREFIX.exec(cause);
   return id ? cause.slice(id[0].length).replace(/^:\s*/, "") : cause;
+}
+
+/** Whether a refusal is about the contract or what the feed serves for it (`CONTRACT_REFUSAL_CODES`). */
+export function isContractRefusal(code: string, text: string): boolean {
+  if (CONTRACT_REFUSAL_CODES.has(code)) return true;
+  return code === "INVALID_ARGUMENT" && BLOB_REFUSAL.test(ledgerErrorCause(text) ?? "");
 }
 
 /**

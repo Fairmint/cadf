@@ -11,12 +11,7 @@ import {
   platformFetch,
   requestSignal,
 } from "./ledger.js";
-import {
-  CONTRACT_REFUSAL_CODES,
-  isUnvetted,
-  ledgerErrorCode,
-  UNVETTED_CODE,
-} from "./ledger-errors.js";
+import { isContractRefusal, isUnvetted, ledgerErrorCode, UNVETTED_CODE } from "./ledger-errors.js";
 import {
   CADF_CHECK_CHOICE,
   CADF_CHECK_PACKAGE_ID,
@@ -76,7 +71,8 @@ async function submitCheck(
     contractId: c.contractId,
     createdEventBlob: c.blob,
     ...(c.templateId ? { templateId: c.templateId } : {}),
-    ...(c.synchronizerId ? { synchronizerId: c.synchronizerId } : {}),
+    // The endpoint refuses a request without this member; empty is none.
+    synchronizerId: c.synchronizerId ?? "",
   };
   const commands = {
     commands: [
@@ -127,7 +123,11 @@ async function submitCheck(
   // The body may describe the request; it never holds the token. Only its code classifies it.
   const code = ledgerErrorCode(text);
   if (isUnvetted(code, text)) return { kind: "unvetted", code: code ?? UNVETTED_CODE };
-  if (code !== null && CONTRACT_REFUSAL_CODES.has(code)) return { kind: "refused", code };
+  // Routing refuses a synchronizer the participant is not connected to before it looks at the
+  // contract, which may have been reassigned to one it is on: the caller checks again without it.
+  const misrouted = c.synchronizerId !== null && code === "INVALID_PRESCRIBED_SYNCHRONIZER_ID";
+  if (code !== null && (misrouted || isContractRefusal(code, text)))
+    return { kind: "refused", code };
   throw new LedgerError(
     `ledger JSON API returned HTTP ${res.status}${code ? ` (${code})` : ""} for the disclosure check`,
   );

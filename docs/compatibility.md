@@ -14,6 +14,7 @@ compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 
 | `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
 | --- | --- | --- | --- |
+| 0.18 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.17 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.16 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.15 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
@@ -27,7 +28,7 @@ compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
   [a feed starts a new log](operating.md#retiring-a-release-that-is-not-an-upgrade).
-- **Saved data.** 0.17 reads what 0.14 to 0.16 saved: a consumer's state, the file of `cadf validate --state`,
+- **Saved data.** 0.18 reads what 0.14 to 0.17 saved: a consumer's state, the file of `cadf validate --state`,
   and the store of `cadf serve`. The way back is not always open; the changelog says where.
 
 ## Upgrading
@@ -41,7 +42,7 @@ ledger, the publisher's participant and every observer's vet a new contract pack
 | --- | --- | --- |
 | Node.js | 22 and later | 22 and 24, on Linux |
 | Browsers and workers | Current ones, for the modules marked browser-safe in the [README](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
-| macOS, Windows | Expected to work; report it when something does not | No |
+| macOS, Windows | Yes, for the library and the CLI. Run the publisher service on Linux: Windows cannot sync a directory, so there a power cut can lose the last write | 24, on the current runner of each |
 | Other languages | Write a reader from [SPEC](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md), and check it with the [test vectors](../vectors/README.md); or read the output of [`cadf export`](cli.md#cadf-export) | |
 
 ## What counts as the public interface

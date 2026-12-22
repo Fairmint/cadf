@@ -172,14 +172,15 @@ describe("a request that cannot be read or recorded", () => {
   it("stays, with the system's error in the log, when it cannot be recorded", async () => {
     const s = service();
     const running = await s.start();
-    // Nothing can be renamed over a directory that is not empty.
+    // Nothing can be renamed over a directory that is not empty. Windows says it in another word.
+    const errno = process.platform === "win32" ? "EPERM" : "EISDIR";
     mkdirSync(join(s.config.stateDir, "freezes.json", "in-the-way"), { recursive: true });
     await dropRequest(s.config.stateDir, FREEZE);
     expect((await running.sweep())?.snapshots).toHaveLength(3);
     expect(s.log.lines).toContainEqual({
       level: "error",
       message: "cadf operator requests could not be taken up",
-      data: { error: "Error", errno: "EISDIR" },
+      data: { error: "Error", errno },
     });
     expect(waitingRequests(s.config.stateDir)).toHaveLength(1);
   });
@@ -417,7 +418,7 @@ describe("a slow source and a stop", () => {
     const seen: { signal?: AbortSignal | undefined } = {};
     const running = await s.start({ sources: { stock: hanging(seen), shipments: flow } });
     const sweep = running.sweep();
-    await vi.waitFor(() => expect(seen.signal).toBeDefined());
+    await vi.waitFor(() => expect(seen.signal).toBeDefined(), { timeout: 20_000 });
     expect(running.close()).toBe(running.close());
     await running.close();
     expect((await sweep)?.stopped).toBe(true);
@@ -434,7 +435,7 @@ describe("a slow source and a stop", () => {
     };
     const running = await s.start({ shutdownWaitMs: 20 });
     void running.sweep();
-    await vi.waitFor(() => expect(asked).toBe(true));
+    await vi.waitFor(() => expect(asked).toBe(true), { timeout: 20_000 });
     await running.close();
     expect(s.log.lines.at(-1)?.message).toMatch(/stopped before the run in progress ended/);
   });

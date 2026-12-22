@@ -406,14 +406,23 @@ async function followerOf(
 }
 
 /** The files a run writes, each option's own and no `--profile`: one over another would destroy it. */
+/** One key for each file a path can mean, where a name's case may or may not matter. */
+function fileKey(file: string): string {
+  const path = writtenPath(file);
+  // Usually these systems ignore case, and a file that is not there yet cannot tell.
+  return process.platform === "win32" || process.platform === "darwin"
+    ? path.normalize("NFC").toLowerCase()
+    : path;
+}
+
 function checkFiles(
   values: Readonly<Record<"out" | "state" | "retired", string | undefined>>,
   profiles: readonly string[] = [],
 ) {
-  const seen = new Map(profiles.map((file) => [writtenPath(file), "profile"]));
+  const seen = new Map(profiles.map((file) => [fileKey(file), "profile"]));
   for (const [option, file] of Object.entries(values)) {
     if (file === undefined) continue;
-    const path = writtenPath(file);
+    const path = fileKey(file);
     const other = seen.get(path);
     if (other !== undefined) throw new UsageError(`--${other} and --${option} name the same file`);
     seen.set(path, option);

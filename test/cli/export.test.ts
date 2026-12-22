@@ -243,6 +243,20 @@ describe("cadf export: links and other names of its files", () => {
     expect(lstatSync(file("pipe")).isFIFO()).toBe(true);
   });
 
+  it.runIf(["win32", "darwin"].includes(process.platform))(
+    "refuses two names that differ only in case, where that is one file",
+    async () => {
+      const { code, stderr } = await run(
+        "--out",
+        file("Export.jsonl"),
+        "--state",
+        file("export.jsonl"),
+      );
+      expect(code).toBe(2);
+      expect(stderr).toMatch(/^--out and --state name the same file/);
+    },
+  );
+
   it("refuses two options that name one file, by whatever path", async () => {
     mkdirSync(file("volume"));
     symlinkSync(file("volume"), file("data"));

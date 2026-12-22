@@ -2,6 +2,8 @@
  * `@fairmint/cadf/rules`: the release rule engine (SPEC.md 4): calendar
  * dates, exact decimal arithmetic, and the decision whether and what a
  * metric releases on a day.
+ *
+ * @module @fairmint/cadf/rules
  */
 export {
   addDays,

@@ -16,6 +16,7 @@ import type { CadfItem } from "../src/core/types.js";
 import { createTestFeed } from "../src/testing/index.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const TSC = join(ROOT, "node_modules", "typescript", "bin", "tsc");
 const DOCS = [
   "README.md",
   ...readdirSync(join(ROOT, "docs"))
@@ -50,7 +51,7 @@ it("every TypeScript sample in the docs compiles", () => {
   );
   let output = "";
   try {
-    execFileSync(join(ROOT, "node_modules", ".bin", "tsc"), ["-p", dir], { encoding: "utf8" });
+    execFileSync(process.execPath, [TSC, "-p", dir], { encoding: "utf8" });
   } catch (error) {
     output = String((error as { stdout?: string }).stdout ?? error);
   }

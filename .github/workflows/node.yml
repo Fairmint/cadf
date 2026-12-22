@@ -1,13 +1,14 @@
 # @fairmint/cadf: typecheck, lint, test and package the TypeScript library and CLI.
 #
-# - check: typecheck, biome, the generated files (src/validate/spec.generated.ts, vectors/ and
+# - check: typecheck, biome, the API reference builds, the generated files (src/validate/spec.generated.ts, vectors/ and
 #   spec/examples/) regenerate byte-identical, build, and the npm tarball holds the build and installs
 #   into an empty project where the `cadf` bin and every export resolve, and the consumer bundles for a
 #   browser (test/consumer/browser-bundle.test.ts checks the source the same way). (daml.yml checks daml-js/,
 #   which needs the Daml SDK.)
 # - test: the test suite and a CLI smoke test on each supported Node version (engines: >=22).
-# - docker: the publisher service image builds without an operator's .env, serves a demo feed from
-#   the shipped example that publishes items, and the feed validates.
+# - platforms: typecheck, the test suite, and the packed CLI on Windows and macOS.
+# - docker: the publisher service image builds without an operator's .env, gets healthy, and serves a
+#   demo feed from the shipped example that its own `cadf validate` accepts. publish.yml publishes it.
 # - demo: the demo site (demo/): typecheck, its tests (which run the example consumer script against
 #   the build) and the static build. pages.yml deploys it from main. biome in check covers demo/ too.
 #
@@ -66,6 +67,11 @@ jobs:
           bun run vectors
           git diff --exit-code || { echo "::error::vectors/ or spec/examples/ is stale: run bun run vectors and commit"; exit 1; }
           test -z "$(git status --porcelain)" || { git status --porcelain; echo "::error::the generators wrote untracked files"; exit 1; }
+
+      - name: API reference (a link to a symbol that does not exist fails)
+        run: |
+          bun install --frozen-lockfile --cwd api-docs
+          bun run --cwd api-docs build
 
       - name: Build
         run: bun run build
@@ -147,8 +153,17 @@ jobs:
             console.log(`@fairmint/cadf/daml-js: CadfDeclaration ${packageId}`);
           '
 
-  docker:
-    runs-on: ubuntu-24.04
+  # A publisher's service runs on Linux; the library and the CLI also run where people work.
+  platforms:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -160,6 +175,46 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: The packed CLI installs, serves a feed and validates it
+        run: |
+          tgz="$(npm pack --pack-destination "$RUNNER_TEMP" | tail -1)"
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "../$tgz"
+          npx --no-install cadf --version
+          example=node_modules/@fairmint/cadf/examples/publisher-service
+          npx --no-install cadf check "$example/methodology.json" --profile "$example/profile.json" --sources "$example/sources.mjs"
+          export CADF_METHODOLOGY="$example/methodology.json" CADF_PROFILES="$example/profile.json" CADF_SOURCES="$example/sources.mjs"
+          export CADF_BASE_URL=http://localhost:8080 CADF_SETTLE_SECONDS=0
+          CADF_FEED_START="$(node -p 'new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)')"
+          export CADF_FEED_START
+          node node_modules/@fairmint/cadf/dist/cli.js serve > serve.log 2>&1 &
+          service=$!
+          trap 'cat serve.log; kill "$service"' EXIT
+          for _ in {1..60}; do
+            if curl -fsS http://localhost:8080/status | grep '"days_behind":0'; then break; fi
+            sleep 1
+          done
+          npx --no-install cadf validate http://localhost:8080 --since start --min-items 3 --profile "$example/profile.json"
+          npx --no-install cadf export http://localhost:8080 --format csv --out items.csv --state state.json
+          npx --no-install cadf export http://localhost:8080 --format csv --out items.csv --state state.json
+          wc -l items.csv
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       # An operator's .env next to the example must never reach the image.
       - name: Build the image
         run: |
@@ -169,32 +224,8 @@ jobs:
             echo "::error::the image holds examples/publisher-service/.env"; exit 1
           fi
 
-      # The image serves a demo feed from the shipped example, and the feed validates. The service
-      # listens before its first sweep publishes, so the job waits for items on the newest page
-      # (settle window 0, so a snapshot is listed as soon as it is published); an empty feed fails.
-      - name: Serve a demo feed and validate it
-        run: |
-          start="$(date -u -d '3 days ago' +%F)"
-          docker run -d --name cadf -p 8080:8080 \
-            -e CADF_METHODOLOGY=examples/publisher-service/methodology.json \
-            -e CADF_PROFILES=examples/publisher-service/profile.json \
-            -e CADF_SOURCES=examples/publisher-service/sources.mjs \
-            -e CADF_SETTLE_SECONDS=0 \
-            -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START="$start" cadf
-          items=0
-          for _ in $(seq 90); do
-            feed="$(curl -fsS http://localhost:8080/.well-known/canton-asset-feed.json 2>/dev/null | jq -r '.feeds[0].feed_url // empty' || true)"
-            if [ -n "$feed" ]; then
-              items="$(curl -fsS "$feed" 2>/dev/null | jq '.items | length' 2>/dev/null || echo 0)"
-              [ "$items" -gt 0 ] && break
-            fi
-            sleep 2
-          done
-          docker logs cadf
-          if [ "$items" -eq 0 ]; then echo "::error::the demo feed published no items"; exit 1; fi
-          bun install --frozen-lockfile
-          bun run build
-          node dist/cli.js validate http://localhost:8080 --profile examples/publisher-service/profile.json
+      - name: It gets healthy, and the demo feed it serves validates
+        run: scripts/check-image.sh cadf
 
   demo:
     runs-on: ubuntu-24.04

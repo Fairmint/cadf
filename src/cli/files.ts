@@ -8,7 +8,6 @@ import {
   openSync,
   readlinkSync,
   realpathSync,
-  renameSync,
   type Stats,
   statSync,
   unlinkSync,
@@ -16,7 +15,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { syncDirectory } from "../internal/sync-dir.js";
-import { temporaryName } from "../service/files.js";
+import { renameOver, temporaryName } from "../service/files.js";
 
 function tryPath(read: () => string): string | null {
   try {
@@ -68,7 +67,7 @@ function keepAccess(fd: number, old: Stats, own: Stats): void {
  * private. A pipe or a device is refused: the rename would put a file in its
  * place.
  */
-export function replaceFile(file: string, text: string): void {
+export async function replaceFile(file: string, text: string): Promise<void> {
   const old = statSync(file, { throwIfNoEntry: false });
   if (old?.isFile() === false) throw new Error(`${file}: not a regular file`);
   const target = writtenPath(file);
@@ -84,7 +83,7 @@ export function replaceFile(file: string, text: string): void {
     } finally {
       closeSync(fd);
     }
-    renameSync(tmp, target);
+    await renameOver(tmp, target);
   } catch (e) {
     try {
       unlinkSync(tmp);
