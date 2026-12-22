@@ -495,6 +495,8 @@ const s2 = rel(SHIPPED, "2027-01-02", "2027-01-02", "2027-01-03", "7");
 const s3 = rel(SHIPPED, "2027-01-03", "2027-01-03", "2027-01-04", "5");
 /** equity/shares_issued, daily with no gate, released on 2027-01-01. */
 const i1 = rel(ISSUED, "2027-01-01", "2027-01-01", "2027-01-02", "25000");
+/** widgets_scrapped, quarterly, released on 2027-03-31. */
+const q1 = rel(SCRAPPED, "2027-03-31", "2027-01-01", "2027-04-01", "9");
 /** widgets_returned, lagged by one day, released on 2027-01-02. */
 const r1 = rel(RETURNED, "2027-01-02", "2027-01-01", "2027-01-02", "1");
 /** A correction of `s1`, released at `releasedAt` and recorded 30 seconds later. */
@@ -1100,6 +1102,42 @@ const seriesCases: {
     errors: [
       {
         subject: name(SCRAPPED, "2027-04-01"),
+        message: `series ${SCRAPPED} changed its unit from count to usd`,
+      },
+    ],
+    warnings: [],
+  },
+  {
+    name: "S9: a correction citing a new methodology changes a series' unit, and the next day keeps the first one",
+    archives: [
+      day("2027-03-30"),
+      {
+        date: "2027-03-31",
+        snapshots: [
+          ...day("2027-03-31", q1).snapshots,
+          snapshot(
+            "2027-03-31",
+            [
+              makeItem({
+                metric: SCRAPPED,
+                date: "2027-03-31",
+                revision: 2,
+                value: "11",
+                period: ["2027-01-01", "2027-04-01"],
+                releasedAt: "2027-04-02T12:00:00Z",
+                replaces: q1.item_id,
+                version: V5,
+              }),
+            ],
+            { revision: 2, recordTime: "2027-04-02T12:00:30Z" },
+          ),
+        ],
+      },
+      day("2027-04-01", hold(q1, "2027-04-01")),
+    ],
+    errors: [
+      {
+        subject: name(SCRAPPED, "2027-03-31", 2),
         message: `series ${SCRAPPED} changed its unit from count to usd`,
       },
     ],

@@ -157,14 +157,15 @@ export function methodologyWithHash(
     const unfrozen = files.find((m) => methodologyHash(m) === sha256);
     if (unfrozen) return unfrozen;
     const feeds = new Map<string, FreezeRecord[][]>();
-    for (const file of files) {
-      const states = feeds.get(file.feed_id) ?? (await freezeStates(store, file.feed_id));
-      feeds.set(file.feed_id, states);
-      for (const freezes of states) {
-        const m = effectiveMethodology(file, freezes);
-        if (methodologyHash(m) === sha256) return m;
-      }
-    }
+    for (const { feed_id: feedId } of files)
+      if (!feeds.has(feedId)) feeds.set(feedId, await freezeStates(store, feedId));
+    // A feed can have hundreds of states, and most days were decided under one: pairs only then.
+    for (const sets of [(states: FreezeRecord[][]) => states, pairsOf])
+      for (const file of files)
+        for (const freezes of sets(feeds.get(file.feed_id) ?? [])) {
+          const m = effectiveMethodology(file, freezes);
+          if (methodologyHash(m) === sha256) return m;
+        }
     return null;
   };
 }
@@ -175,11 +176,7 @@ function frozenTargets(freezes: readonly FreezeRecord[]): string {
   return [...new Set(active)].sort().join("\u0001");
 }
 
-/**
- * Every set of freezes a snapshot can have been decided under, each once: as
- * each change left them, newest first, then every two of those together (at a
- * day's cutoff and at the run that decided it).
- */
+/** The freezes as each change left them, newest first, each set once. */
 async function freezeStates(
   store: Pick<FreezeStore, "history" | "load">,
   feedId: string,
@@ -187,18 +184,30 @@ async function freezeStates(
   const changes = [
     ...new Set((await store.history(feedId)).map((r) => Date.parse(r.createdAt))),
   ].sort((a, b) => b - a);
-  const single = new Map<string, FreezeRecord[]>();
-  const add = (to: Map<string, FreezeRecord[]>, freezes: FreezeRecord[]): void => {
-    const key = frozenTargets(freezes);
-    if (!to.has(key)) to.set(key, freezes);
-  };
+  const states = new Map<string, FreezeRecord[]>();
   for (const t of changes) {
     // `load` excludes `asOf` itself; a millisecond later includes the change at t.
-    add(single, await store.load(feedId, { asOf: new Date(t + 1) }));
+    const freezes = await store.load(feedId, { asOf: new Date(t + 1) });
+    const key = frozenTargets(freezes);
+    if (!states.has(key)) states.set(key, freezes);
   }
-  const all = new Map(single);
-  for (const a of single.values()) for (const b of single.values()) add(all, [...a, ...b]);
-  return [...all.values()];
+  return [...states.values()];
+}
+
+/**
+ * Every two of `states` together, each set once: the freezes of a day's cutoff
+ * and those of the run that decided it. Without those that equal one state.
+ */
+function* pairsOf(states: readonly FreezeRecord[][]): Generator<FreezeRecord[]> {
+  const seen = new Set(states.map(frozenTargets));
+  for (const [i, a] of states.entries())
+    for (const b of states.slice(i + 1)) {
+      const both = [...a, ...b];
+      const key = frozenTargets(both);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      yield both;
+    }
 }
 
 /**

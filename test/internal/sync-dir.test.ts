@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe("makeDirectory", () => {
-  it("syncs the parent of every directory it creates, and nothing else", () => {
+  it("syncs the parent of every directory it creates, and of one that is there", () => {
     const synced: string[] = [];
     const sync = (dir: string) => void synced.push(dir);
     makeDirectory(join(root, "a", "b", "c"), sync);
@@ -23,9 +23,20 @@ describe("makeDirectory", () => {
     expect(synced).toEqual([join(root, "a", "b"), join(root, "a"), root]);
     synced.length = 0;
     makeDirectory(join(root, "a", "b"), sync);
-    expect(synced).toEqual([]);
+    // Whoever created it may have been stopped before the sync.
+    expect(synced).toEqual([join(root, "a")]);
+    synced.length = 0;
     makeDirectory(join(root, "a", "d"), sync);
     expect(synced).toEqual([join(root, "a")]);
+  });
+
+  it("needs no right to read the parent of a directory that is there", () => {
+    const failing = (code: string) => () => {
+      throw Object.assign(new Error(code), { code });
+    };
+    expect(() => makeDirectory(root, failing("EACCES"))).not.toThrow();
+    expect(() => makeDirectory(root, failing("EIO"))).toThrow("EIO");
+    expect(() => makeDirectory(join(root, "new"), failing("EACCES"))).toThrow("EACCES");
   });
 });
 

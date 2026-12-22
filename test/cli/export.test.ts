@@ -1,5 +1,15 @@
 /** `cadf export`: which rows it writes, what each run repeats, and what its exit code says. */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -183,6 +193,55 @@ describe("cadf export --out", () => {
     expect(code).toBe(2);
     expect(stderr).toMatch(/^--out .*items.jsonl could not be written: ENOENT/);
     expect(() => read("state.json")).toThrow();
+  });
+});
+
+describe("cadf export: links and other names of its files", () => {
+  it("writes the file a link names, also one that is not there yet, and keeps the link", async () => {
+    mkdirSync(file("volume"));
+    mkdirSync(file("app"));
+    const names = ["state.json", "retired.csv", "latest.jsonl"];
+    for (const name of names) symlinkSync(join("..", "volume", name), file(`app/${name}`));
+    // A link to a link.
+    symlinkSync(file("app/state.json"), file("state.json"));
+    const argv = ["--latest", "--out", file("app/latest.jsonl"), "--state", file("state.json")];
+    for (let i = 0; i < 2; i++)
+      expect((await run(...argv, "--retired", file("app/retired.csv"))).code).toBe(0);
+    expect(readdirSync(file("volume")).sort()).toEqual([...names].sort());
+    for (const name of ["state.json", ...names.map((n) => `app/${n}`)])
+      expect(lstatSync(file(name)).isSymbolicLink(), name).toBe(true);
+    expect(rowsOf(read("volume/latest.jsonl"))).toHaveLength(6);
+  });
+
+  it.skipIf(process.platform === "win32")("does not put a file in place of a pipe", async () => {
+    execFileSync("mkfifo", [file("pipe")]);
+    const { code, stderr } = await run("--latest", "--out", file("pipe"));
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/^--out .*pipe could not be written: .*pipe: not a regular file/);
+    expect(lstatSync(file("pipe")).isFIFO()).toBe(true);
+  });
+
+  it("refuses two options that name one file, by whatever path", async () => {
+    mkdirSync(file("volume"));
+    symlinkSync(file("volume"), file("data"));
+    symlinkSync(file("volume/f.json"), file("link.json"));
+    for (const other of ["volume/f.json", "data/f.json", "link.json"])
+      expect(
+        await run("--out", file("volume/f.json"), "--state", file(other)),
+        other,
+      ).toMatchObject({
+        code: 2,
+        stderr: expect.stringMatching(/^--out and --state name the same file/),
+      });
+    expect(readdirSync(file("volume"))).toEqual([]);
+    writeFileSync(file("volume/f.json"), "{}");
+    expect(
+      await run("--latest", "--out", file("data/f.json"), "--profile", file("volume/f.json")),
+    ).toMatchObject({
+      code: 2,
+      stderr: expect.stringMatching(/^--profile and --out name the same file/),
+    });
+    expect(read("volume/f.json")).toBe("{}");
   });
 });
 

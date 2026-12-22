@@ -9,7 +9,7 @@ import {
   runSnapshot,
 } from "../../src/publisher/index.js";
 import { SourceNotReadyError } from "../../src/publisher/source-helpers.js";
-import type { DecisionReport, ReleasePreview } from "../../src/rules/index.js";
+import { addDays, type DecisionReport, type ReleasePreview } from "../../src/rules/index.js";
 import {
   type AlertSink,
   type CorrectionQueue,
@@ -867,7 +867,9 @@ describe("feed job: a correction anchored but not published", () => {
     expect((await corrections.list())[0]?.status).toBe("done");
   }, 60_000);
 
-  it("is finished with no request left, also after a day an earlier version published past it", async () => {
+  it.each([
+    1, 9,
+  ])("is finished with no request left, also after %i days published past it", async (days) => {
     const h = harness();
     await runJob(h.deps, now);
     const down = archiveDown(h);
@@ -875,12 +877,13 @@ describe("feed job: a correction anchored but not published", () => {
     const ctx = h.deps.context(h.deps.methodology);
     await expect(runCorrection(ctx, "2026-06-03", [POINT])).rejects.toThrow("archive unavailable");
     down.error = null;
-    await runSnapshot(ctx, "2026-06-06");
+    for (let n = 0; n < days; n++) await runSnapshot(ctx, addDays("2026-06-06", n));
     expect(published(h)).not.toContain("2026-06-03 r2");
 
-    const done = await runJob(h.deps, later);
+    const next = addDays("2026-06-06", days);
+    const done = await runJob(h.deps, new Date(`${addDays(next, 1)}T00:30:00Z`));
     expect(done.correction).toMatchObject({ status: "done", revision: 2 });
-    expect(done.snapshots.map((x) => x.date)).toEqual(["2026-06-07"]);
+    expect(done.snapshots.map((x) => x.date)).toEqual([next]);
     expect(published(h)).toContain("2026-06-03 r2");
   }, 60_000);
 

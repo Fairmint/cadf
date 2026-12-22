@@ -24,7 +24,7 @@
  * - S7: a flow's `series_start` never changes once it is released.
  * - S8: a flow correction corrects a release, never a hold, and passes the
  *   release rule of the methodology it cites (not frozen, a release day).
- * - S9: a series keeps its kind and its unit.
+ * - S9: a series keeps its kind and its unit, in a correction too.
  *
  * Points, each a warning (a feed that breaks one still validates):
  *
@@ -323,6 +323,11 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
         if (lastAny) checkKindAndUnit(cur.item, lastAny);
         seen = true;
         lastAny = cur.item;
+      }
+      const revisions = all.get(date)?.get(name) ?? [];
+      for (const [k, prev] of revisions.entries()) {
+        const next = revisions[k + 1];
+        if (next) checkKindAndUnit(next.item, prev.item);
       }
       if (!linked) {
         last = undefined;

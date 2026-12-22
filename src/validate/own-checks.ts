@@ -76,6 +76,33 @@ export async function ownItemChecks(item: CadfItem, context: OwnCheckContext): P
   };
 }
 
+/** The last result of `documentErrors` per document, and what it was checked against. */
+const checkedDocuments = new WeakMap<
+  Methodology,
+  { feedId: string; profiles: readonly ProfileDefinition[]; errors: readonly string[] }
+>();
+
+/**
+ * `methodologyDocumentErrors`, once per document as read: every item of a
+ * snapshot cites the same one, and the check reads all its entries.
+ */
+function documentErrors(
+  m: Methodology,
+  { feedId, profiles }: Pick<OwnCheckContext, "feedId" | "profiles">,
+): readonly string[] {
+  const definitions = [...profiles.values()];
+  const last = checkedDocuments.get(m);
+  if (
+    last?.feedId === feedId &&
+    last.profiles.length === definitions.length &&
+    last.profiles.every((p, i) => p === definitions[i])
+  )
+    return last.errors;
+  const errors = methodologyDocumentErrors(m, { feedId, profiles });
+  checkedDocuments.set(m, { feedId, profiles: definitions, errors });
+  return errors;
+}
+
 async function methodologyChecks(
   item: CadfItem,
   context: OwnCheckContext,
@@ -88,10 +115,7 @@ async function methodologyChecks(
   return {
     checks: {
       unreadable: null,
-      document: methodologyDocumentErrors(m.methodology, {
-        feedId: context.feedId,
-        profiles: context.profiles,
-      }),
+      document: documentErrors(m.methodology, context),
       item: methodologyErrors(item, m.methodology),
     },
     period: itemPeriodErrors(item, m.methodology),

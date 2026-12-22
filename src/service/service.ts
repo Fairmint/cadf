@@ -11,6 +11,7 @@ import { createServer, type Server } from "node:http";
 import { LEDGER_ENV } from "../cli-env.js";
 import { toBase64 } from "../core/bytes.js";
 import type { SigningKey } from "../core/types.js";
+import { isoSeconds } from "../internal/time.js";
 import {
   assertMethodologyName,
   type Clock,
@@ -111,19 +112,16 @@ async function prepare(
     ...(options.configuredKeys ?? []),
   ];
   const saved = demo ? null : { ops: nodeFiles, stateDir };
-  await assertKeysKnown({ feedId, active, configured: configuredKeys, ...state.storage, saved });
-  if (!demo) {
-    await saveKey(nodeFiles, stateDir, active);
-    const file: ServiceFile = {
-      methodology,
-      sweepMinutes: config.sweepMinutes,
-      takesCorrections: !options.corrections,
-      takesFreezes: !options.freezes,
-      fileStore: !options.storage,
-    };
-    await writeServiceFile(nodeFiles, stateDir, file, clock.now());
-  }
-  logTimes(config, clock.now(), log);
+  const now = clock.now();
+  await assertKeysKnown({
+    feedId,
+    active,
+    configured: configuredKeys,
+    ...state.storage,
+    saved,
+    now: isoSeconds(now),
+  });
+  logTimes(config, now, log);
   const publisherParty = config.publisherParty ?? `demo-publisher::1220${"0".repeat(64)}`;
   return {
     config,
@@ -137,6 +135,21 @@ async function prepare(
     configuredKeys,
     publisherParty,
   };
+}
+
+/** Writes what the service now runs with, for the operator commands and a later key change. */
+async function saveStart(prepared: Prepared): Promise<void> {
+  const { config, options, clock, methodology, active } = prepared;
+  if (config.demo) return;
+  await saveKey(nodeFiles, config.stateDir, active);
+  const file: ServiceFile = {
+    methodology,
+    sweepMinutes: config.sweepMinutes,
+    takesCorrections: !options.corrections,
+    takesFreezes: !options.freezes,
+    fileStore: !options.storage,
+  };
+  await writeServiceFile(nodeFiles, config.stateDir, file, clock.now());
 }
 
 function jobDepsOf(prepared: Prepared, signal: AbortSignal): JobDeps {
@@ -286,6 +299,14 @@ async function run(prepared: Prepared, loaded: SourcesModule): Promise<RunningSe
   const feed = { feedId: methodology.feed_id, feedStart: config.feedStart, reader };
   const tracker = new StatusTracker(feed, () => clock.now());
   const server = await listen(prepared, tracker);
+  try {
+    // Only now: a start that fails because another service has the port must not
+    // change what the operator commands read about that one.
+    await saveStart(prepared);
+  } catch (error) {
+    await closeServer(server);
+    throw error;
+  }
   const address = server.address();
 
   const { requests } = state;
