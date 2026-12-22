@@ -142,7 +142,8 @@ export const restoreStore: unique symbol = Symbol("restoreStore");
  * How long a pending copy whose signing key is not in discovery stays
  * pending (7 days). A publisher lists a key before it signs with it, so a
  * key still missing after this is one nobody published, and `syncFeed`
- * stores the copy as `rejected`.
+ * stores the copy as `rejected`. A held copy whose signature fails later
+ * waits as long for a log that lists its snapshot.
  */
 export const UNKNOWN_KEY_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 

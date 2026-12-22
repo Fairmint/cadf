@@ -413,7 +413,9 @@ pending copy that still fails its own checks causes no archive request of its ow
 unverified copies per id, and in all at most 1,000 copies that are rejected or whose signature did
 not verify (`UnverifiedCopy.signed` false): anyone can make those. It drops rejected copies first,
 then pending ones, oldest first. A signed pending copy does not count towards the 1,000 and is never dropped
-for them, since the cursor has moved past it.
+for them, since the cursor has moved past it. A held copy whose signature fails later, because
+discovery then lists other keys, stays pending for the same week while the log read does not list its
+snapshot.
 
 | Received | Outcome |
 | --- | --- |

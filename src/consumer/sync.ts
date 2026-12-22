@@ -39,10 +39,11 @@ import {
   type ArchivedItems,
   comparedOf,
   compareWithLog,
+  heldCopy,
   itemsNotReceived,
   type LogComparison,
-  namesEntry,
   nextComparison,
+  waitsForLog,
   withheldNewest,
 } from "./unserved.js";
 import {
@@ -358,12 +359,6 @@ function archiveReasons(archives: readonly ArchiveVerification[]): string[] {
   ]);
 }
 
-/** The held copy with these canonical bytes, if any. */
-function heldCopy(store: ItemStore, verification: ItemVerification): StoredItem | undefined {
-  if (verification.itemId === null || verification.canonical === null) return undefined;
-  return store.copiesOf(verification.itemId).find((c) => c.canonical === verification.canonical);
-}
-
 /**
  * `fetch` that reports each request and its response to `onEvent`. A throw
  * from `onEvent` is not a network failure: it is never tried again.
@@ -661,9 +656,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     problems: readonly string[],
     archiveWasChecked: boolean,
   ): SyncedItem => {
-    // With no log to keep its entry unresolved, a copy that names one waits for a log.
     const status =
-      checked && !checked.comparison && !verification.ok && namesEntry(raw)
+      checked && waitsForLog(raw, verification, store, checked.comparison?.log ?? null, now)
         ? "pending"
         : statusOf(verification, problems, heldCopy(store, verification), now);
     const added = store.add(raw, {
