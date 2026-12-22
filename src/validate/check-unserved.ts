@@ -33,9 +33,15 @@ function newestOf(log: FeedLog, contracts: Iterable<string>): number {
   return newest;
 }
 
+/** The declarations the feed's pages name: the walk's, and the newest page's, which may show more. */
+function pageContracts({ walkOrder, newest }: Walked): string[] {
+  const named = (newest?.items ?? []).flatMap((i) => i.evidence.anchor?.contract_id ?? []);
+  return [...walkOrder, ...named];
+}
+
 /**
  * The dates of the log's snapshots that a whole walk from `start` served
- * nothing of, though it served a newer one. Their archives are read too, to
+ * nothing of, though the pages serve it or a newer one. Their archives are read too, to
  * name what is missing.
  */
 export function unservedDates(s: Session, feed: DiscoveryFeed, walked: Walked): string[] {
@@ -43,14 +49,14 @@ export function unservedDates(s: Session, feed: DiscoveryFeed, walked: Walked): 
   if (!log || !walked.allIds) return [];
   const served = new Set(walked.walkOrder);
   return log.entries
-    .slice(0, newestOf(log, served) + 1)
+    .slice(0, newestOf(log, pageContracts(walked)) + 1)
     .filter((e) => !served.has(e.contract_id))
     .map((e) => e.as_of.slice(0, 10));
 }
 
 /**
- * After a whole walk from `start`, fails for each archived item older than
- * the newest snapshot the walk served that it did not serve. A newer one may
+ * After a whole walk from `start`, fails for each archived item that it did
+ * not serve, up to the newest snapshot the pages serve. A newer one may
  * be waiting for the pages; when the pages are behind the log for over an
  * hour, that is a warning.
  */
@@ -58,22 +64,18 @@ export function checkUnserved(s: Session, feed: DiscoveryFeed, walked: Walked): 
   const log = s.logs.get(feed.feed_id);
   if (!log || !walked.newest) return;
   const { allIds, newestIds } = walked;
+  const newest = newestOf(log, pageContracts(walked));
   if (allIds) {
-    const upTo = newestOf(log, walked.walkOrder);
     let complete = true;
     for (const entry of s.declarations.values()) {
       if (entry.feedId !== feed.feed_id || !entry.inLog) continue;
-      if (Number(entry.snapshot.declaration.log_index) > upTo) continue;
+      if (Number(entry.snapshot.declaration.log_index) > newest) continue;
       if (!reportUnserved(s, feed, entry, allIds)) complete = false;
     }
     if (complete) s.r.pass("feed.paging", feed.feed_url, "the walk serves every logged snapshot");
   }
   // An invalid item (reported) does not say which snapshot it is of.
   if (walked.newest.items.length < newestIds.size) return;
-  const newest = newestOf(log, [
-    ...walked.walkOrder,
-    ...walked.newest.items.flatMap((i) => i.evidence.anchor?.contract_id ?? []),
-  ]);
   const behind = log.size - 1 - newest;
   if (behind > 0 && !isRecent(log.head.record_time))
     s.r.warn(
@@ -93,7 +95,7 @@ function reportUnserved(
   const missing = entry.snapshot.items.filter((i) => !servedIds.has(i.item_id));
   if (missing.length === 0) return true;
   const which = `${entry.date} r${entry.snapshot.revision}`;
-  const message = `the walk from start leaves out ${missing.length} item(s) of the snapshot ${which} (${missing[0]?.item_id}), though the log lists it and a newer one is served`;
+  const message = `the walk from start leaves out ${missing.length} item(s) of the snapshot ${which} (${missing[0]?.item_id}), though the log lists it and the pages serve it or a newer one`;
   // Two publishers' clocks may disagree by a moment about which of two new snapshots came first.
   if (isRecent(entry.snapshot.declaration.record_time))
     s.r.warn("feed.paging", feed.feed_url, message);

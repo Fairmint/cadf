@@ -210,4 +210,22 @@ describe("FileCorrectionQueue", () => {
       "/s/corrections.json has format 2; this version reads 1",
     );
   });
+
+  it.each([
+    '{"format":1}',
+    '{"format":1,"requests":null}',
+    '{"format":1,"records":null}',
+  ])("refuses a damaged file instead of taking it for an empty one: %s", (text) => {
+    const files = new CrashFiles();
+    // No file is an empty list. A freeze that was recorded must not be lifted in silence.
+    expect(readCorrections("/s/corrections.json", files)).toEqual([]);
+    files.set("/s/corrections.json", text);
+    files.set("/s/freezes.json", text);
+    expect(() => readCorrections("/s/corrections.json", files)).toThrow(
+      "/s/corrections.json has no list of requests; restore it from a backup",
+    );
+    expect(() => new FileFreezeStore("/s/freezes.json", undefined, files)).toThrow(
+      "/s/freezes.json has no list of records; restore it from a backup",
+    );
+  });
 });
