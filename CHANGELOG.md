@@ -150,6 +150,12 @@ Changed:
 
 ### Publisher library
 
+Fixed:
+
+- A correction that was published when the job stopped before `CorrectionQueue.complete` is reported
+  done by the next run, also when a freeze or a new methodology file came in between. It was
+  recorded as failed.
+
 Added:
 
 - `CADF_ERROR_CODES` and `CadfErrorCode`: every error the publisher, the runtime and the Canton

@@ -845,6 +845,34 @@ export async function runCorrection(
     throw new PublisherError("a correction names at least one series", {
       code: "correction_refused",
     });
+  const feedId = ctx.methodology.feed_id;
+  const { store } = ctx.adapters;
+  const checkDecided = (state: SnapshotState): void => {
+    // Once a correction's decision is saved, the series it corrects are
+    // fixed: refuse a different list rather than silently publishing (or
+    // reporting) other series than the caller asked for.
+    if (!state.decide) return;
+    const decided = new Set(state.decide.items.map(itemSeries));
+    if (decided.size !== new Set(series).size || series.some((s) => !decided.has(s))) {
+      throw new PublisherError(
+        `revision ${state.key.revision} of ${date} is ${state.publish ? "a" : "an unfinished"} correction of ${[...decided].join(", ")}; resume it with those series`,
+        { code: "correction_refused" },
+      );
+    }
+  };
+  const target = options.revision;
+  if (target !== undefined && target < 2)
+    throw new PublisherError(`a correction's revision is 2 or more, not ${target}`, {
+      code: "correction_refused",
+    });
+  const latest = await latestRevision(ctx, date);
+  if (latest !== null && latest.key.revision === target && isSnapshotComplete(latest)) {
+    // Already finished (a retry after the revision was published). Before the
+    // checks below: a freeze or a methodology file made since says nothing
+    // about what is already published.
+    checkDecided(latest);
+    return { key: latest.key, status: latest.publish ? "published" : "empty", state: latest };
+  }
   const known = new Map(ctx.methodology.metrics.map((m) => [seriesKey(m), m]));
   for (const s of series) {
     const metric = known.get(s);
@@ -862,36 +890,10 @@ export async function runCorrection(
       );
     }
   }
-  const feedId = ctx.methodology.feed_id;
-  const { store } = ctx.adapters;
-  const latest = await latestRevision(ctx, date);
   if (!latest)
     throw new PublisherError(`no snapshot for ${date} to correct`, { code: "correction_refused" });
-  const checkDecided = (state: SnapshotState): void => {
-    // Once a correction's decision is saved, the series it corrects are
-    // fixed: refuse a different list rather than silently publishing (or
-    // reporting) other series than the caller asked for.
-    if (!state.decide) return;
-    const decided = new Set(state.decide.items.map(itemSeries));
-    if (decided.size !== new Set(series).size || series.some((s) => !decided.has(s))) {
-      throw new PublisherError(
-        `revision ${state.key.revision} of ${date} is ${state.publish ? "a" : "an unfinished"} correction of ${[...decided].join(", ")}; resume it with those series`,
-        { code: "correction_refused" },
-      );
-    }
-  };
-  const target = options.revision;
   if (target !== undefined) {
-    if (target < 2)
-      throw new PublisherError(`a correction's revision is 2 or more, not ${target}`, {
-        code: "correction_refused",
-      });
     const latestRev = latest.key.revision;
-    if (latestRev === target && isSnapshotComplete(latest)) {
-      // Already finished (a retry after the revision was published).
-      checkDecided(latest);
-      return { key: latest.key, status: latest.publish ? "published" : "empty", state: latest };
-    }
     const next = latest.publish || latestRev === 1 ? latestRev + 1 : latestRev;
     if (next !== target) {
       throw new PublisherError(

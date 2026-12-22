@@ -268,6 +268,79 @@ describe("feed job: a freeze made after a day's cutoff", () => {
   });
 });
 
+describe("feed job: a correction published before its request was completed", () => {
+  const NEXT = new Date("2026-06-03T10:00:00Z");
+
+  /** Revision 2 of the first day is published, and the queue does not hear of it. */
+  async function published() {
+    const h = harness();
+    const queue = new MemoryCorrectionQueue(h.base, () => new Date("2026-06-03T01:00:00Z"));
+    const complete = queue.complete.bind(queue);
+    let down = true;
+    queue.complete = async (id, revision) => {
+      if (down) throw new Error("queue down");
+      return complete(id, revision);
+    };
+    h.deps.corrections = queue;
+    await runJob(h.deps, DAY2);
+    await queue.request({
+      feedId: FEED,
+      date: "2026-06-01",
+      series: [SERIES],
+      reason: "source fixed",
+      requestedBy: "ops@example.com",
+    });
+    expect((await runJob(h.deps, DAY2)).correction?.status).toBe("retrying");
+    const key = { feed_id: FEED, date: "2026-06-01", revision: 2 };
+    expect((await h.store.loadSnapshot(key))?.publish).toBeDefined();
+    down = false;
+    return { ...h, queue };
+  }
+
+  /** The next run reports the revision as done, and publishes nothing. */
+  async function isDone(h: Awaited<ReturnType<typeof published>>) {
+    const declarations = h.env.ledger.declarations.length;
+    const result = await runJob(h.deps, NEXT);
+    expect(result.correction).toMatchObject({ status: "done", revision: 2 });
+    expect(await h.queue.running()).toEqual([]);
+    expect(h.env.ledger.declarations).toHaveLength(declarations);
+  }
+
+  it("is done when its series is frozen since", async () => {
+    const h = await published();
+    const freezes = new MemoryFreezeStore(() => new Date("2026-06-03T09:00:00Z"));
+    await freezes.record({
+      feedId: FEED,
+      kind: "series",
+      target: SERIES,
+      frozen: true,
+      reason: "source down",
+      changedBy: "ops@example.com",
+      expectedVersion: 0,
+    });
+    h.deps.effectiveMethodology = effectiveMethodologyAt(freezes, h.base, { includeCurrent: true });
+    h.deps.methodologyFor = methodologyWithHash(freezes, h.base);
+    await isDone(h);
+  });
+
+  it.each<[string, (m: Methodology) => Methodology["metrics"]]>([
+    ["drops the series", (m) => m.metrics.filter((x) => x.key !== SERIES)],
+    [
+      "gives it another schedule",
+      (m) =>
+        m.metrics.map((x) =>
+          x.key === SERIES ? { ...x, rule: { ...x.rule, schedule: "quarter_start" as const } } : x,
+        ),
+    ],
+  ])("is done when a new methodology file %s", async (_how, metrics) => {
+    const h = await published();
+    const next = { ...h.base, name: "example-equity-0.2", metrics: metrics(h.base) };
+    h.deps.methodology = next;
+    h.deps.effectiveMethodology = async () => next;
+    await isDone(h);
+  });
+});
+
 describe("feed job: a methodology file replaced while a day is unfinished", () => {
   it("finishes the day under the earlier file, freezes included", async () => {
     const h = harness();
