@@ -28,6 +28,7 @@ const answer = (request, end, more) => {
 };
 export const sources = async () => {
   if (existsSync(at("down"))) throw new Error("no database at Acme");
+  appendFileSync(at("opened"), "x");
   return {
     stock: { kinds: ["point"], compute: async (r) => answer(r, r.cutoff) },
     shipments: {

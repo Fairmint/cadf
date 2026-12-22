@@ -150,6 +150,12 @@ describe("cadf check --feeds", () => {
     ]);
   });
 
+  it("reports an entry that is no object, whatever the feed's name", async () => {
+    const { code, stdout } = await check("--feeds", feeds({ tea, constructor: 1 }));
+    expect(stdout).toContain("error: feed constructor: must be an object");
+    expect(code).toBe(1);
+  });
+
   it("compares one feed with its version before", async () => {
     const file = feeds({
       coffee: entry(

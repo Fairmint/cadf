@@ -157,6 +157,12 @@ describe("two feeds in one service", () => {
     const [coffee, tea] = (await statusAt(next.url)).feeds;
     expect(coffee).toMatchObject({ running_since: null, days_behind: 0 });
     expect(tea).toMatchObject({ running_since: "2026-12-05T00:30:00Z", days_behind: 3 });
+    await f.stop();
+    expect(f.log.lines).toContainEqual({
+      level: "warn",
+      message: "cadf stopped before the run in progress ended; the next start resumes it",
+      data: { feedId: "tea" },
+    });
   });
 
   it("run on their own schedules from the start", async () => {
@@ -314,6 +320,53 @@ describe("a second feed for a service that has one", () => {
     expect(wanted("feeds/coffee")().get("coffee")).toBe(join(f.stateDir, "feeds/coffee"));
   });
 
+  it("finds each feed where the last start left it, and gives none another's directory", async () => {
+    const f = feeds();
+    const one = testService({ stateDir: f.stateDir, sourcesModule: join(f.dir, "coffee.mjs") });
+    stops.push(one);
+    await one.start();
+    await one.stop();
+    const { coffee = {}, tea = {} } = f.feeds;
+    await f.start();
+    await f.stop();
+    const before = filesIn(f.stateDir);
+    const refusal = () => f.start().then(String, (e: Error) => e.message);
+    f.feeds = { coffee, tea: { ...tea, state_dir: "elsewhere" } };
+    expect(await refusal()).toMatch(/feed tea: its state is in .*feeds.tea, and .*holds none/);
+    f.feeds = { coffee, tea: { ...tea, state_dir: "." } };
+    expect(await refusal()).toMatch(/feed tea: .*state holds the state of feed coffee$/);
+    expect(filesIn(f.stateDir)).toEqual(before);
+
+    // Left out for a while, a feed is found again.
+    for (const only of [{ tea }, { coffee }]) {
+      f.feeds = only;
+      await f.start();
+      await f.stop();
+    }
+    f.feeds = { coffee, tea: { ...tea, state_dir: "elsewhere" } };
+    expect(await refusal()).toMatch(/feed tea: its state is in .*feeds.tea, and .*holds none/);
+    f.feeds = { coffee, tea };
+    await f.start();
+    expect(readdirSync(join(f.stateDir, "feeds"))).toEqual(["tea"]);
+  });
+
+  it("lets one of several feeds go on alone, but only from its own directory", async () => {
+    const f = feeds();
+    await (await f.start()).sweep("coffee");
+    await f.stop();
+    const before = filesIn(f.stateDir);
+    const parts = { ledger: f.ledger, clock: f.clock };
+    const over = testService({ stateDir: f.stateDir });
+    const own = join(f.stateDir, "feeds", "coffee");
+    const alone = testService({ stateDir: own });
+    stops.push(over, alone);
+    await expect(over.start(parts)).rejects.toThrow(
+      `the state of feed coffee is in ${own}: set CADF_STATE_DIR to that directory`,
+    );
+    expect(filesIn(f.stateDir)).toEqual(before);
+    expect((await (await alone.start(parts)).sweep())?.snapshots).toEqual([]);
+  });
+
   it("asks whose a store of an earlier version is", () => {
     const f = feeds();
     mkdirSync(f.stateDir);
@@ -328,7 +381,7 @@ describe("a second feed for a service that has one", () => {
       );
     expect(() => dirs()).toThrow(/holds a store and no service\.json.*state_dir "\."/);
     expect([...dirs(".").values()]).toEqual([f.stateDir, join(f.stateDir, "feeds", "tea")]);
-    expect(() => dirs("feeds/tea")).toThrow(/whose|holds a store/);
+    expect(() => dirs("elsewhere")).toThrow(/holds a store/);
     mkdirSync(join(f.dir, "empty"));
     const same = new Map([
       ["coffee", "x"],
@@ -371,13 +424,14 @@ describe("sources that are not there at the start", () => {
     expect(await service.sweep("tea")).toBeNull();
   });
 
-  it("are closed once when two feeds share the module", async () => {
+  it("are opened and closed once when two feeds share the module", async () => {
     const f = feeds();
     Object.assign(f.feeds.tea ?? {}, { sources: "./coffee.mjs" });
     const service = await f.start();
     await service.sweep("tea");
     await f.stop();
-    expect(readFileSync(join(f.dir, "coffee-closed"), "utf8")).toBe("x");
+    for (const what of ["opened", "closed"])
+      expect(readFileSync(join(f.dir, `coffee-${what}`), "utf8")).toBe("x");
     expect(existsSync(join(f.dir, "tea-closed"))).toBe(false);
   });
 });
@@ -385,7 +439,12 @@ describe("sources that are not there at the start", () => {
 describe("a start that is refused", () => {
   it("names every feed that does not hold, and leaves nothing open", async () => {
     const f = feeds();
-    f.set("empty.mjs", "export const sources = {};");
+    const close = `appendFileSync(${JSON.stringify(join(f.dir, "empty-closed"))}, "x")`;
+    f.set(
+      "empty.mjs",
+      `import { appendFileSync } from "node:fs";
+export const sources = {}; export const close = () => ${close};`,
+    );
     f.set("bad.mjs", "export const sources = {}; export const close = 1;");
     Object.assign(f.feeds.coffee ?? {}, { sources: "empty.mjs" });
     Object.assign(f.feeds.tea ?? {}, { sources: "bad.mjs" });
@@ -393,6 +452,30 @@ describe("a start that is refused", () => {
       /^feed coffee: .*no source for source_key stock.*\nfeed tea: .*`close`, which must be a function$/,
     );
     expect(existsSync(f.stateDir)).toBe(false);
+    expect(readFileSync(join(f.dir, "empty-closed"), "utf8")).toBe("x");
+  });
+
+  it("is so for feeds that list one key differently", async () => {
+    const f = feeds();
+    const retired = (valid_from: string) =>
+      JSON.stringify([
+        {
+          key_id: "old",
+          alg: "ed25519",
+          public_key: Buffer.alloc(32, 1).toString("base64"),
+          status: "retired",
+          valid_from,
+          valid_until: null,
+        },
+      ]);
+    for (const [id, from] of [
+      ["coffee", "2026-01-01T00:00:00Z"],
+      ["tea", "2026-02-01T00:00:00Z"],
+    ] as const) {
+      f.set(`${id}-keys.json`, retired(from));
+      Object.assign(f.feeds[id] ?? {}, { retired_keys: `${id}-keys.json` });
+    }
+    await expect(f.start()).rejects.toThrow("signing key old is listed with different content");
   });
 
   it("is so for a feed under another's id or methodology name", async () => {
@@ -445,7 +528,12 @@ describe("the feeds file", () => {
     const f = feeds();
     Object.assign(f.env, { CADF_MODE: "full", CADF_SWEEP_MINUTES: "30", TEA: "02".repeat(32) });
     const tea = { ...f.feeds.tea, mode: "root", sweep_minutes: 5, feed_title: "Tea" };
-    const own = { signing_seed_env: "TEA", state_dir: "/srv/tea", source_timeout_seconds: 0 };
+    const own = {
+      signing_seed_env: "TEA",
+      state_dir: "/srv/tea",
+      source_timeout_seconds: 0,
+      profiles: ["a,b.json"],
+    };
     f.set(
       "feeds.json",
       JSON.stringify({ feeds: { coffee: f.feeds.coffee, tea: { ...tea, ...own } } }),
@@ -461,6 +549,7 @@ describe("the feeds file", () => {
       signingSeed: new Uint8Array(32).fill(1),
     });
     expect(config.feeds.get("tea")).toMatchObject({
+      profileFiles: [join(f.dir, "a,b.json")],
       stateDir: "/srv/tea",
       mode: "root",
       sweepMinutes: 5,

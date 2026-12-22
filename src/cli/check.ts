@@ -230,14 +230,14 @@ async function checkFeeds(
   const known = [...feeds.keys()];
   if (only !== undefined && !known.includes(only))
     throw new UsageError(`${file} has no feed ${only}; it has ${known.join(", ")}`);
-  const reports: Record<string, CheckReport> = {};
+  const reports = new Map<string, CheckReport>();
   const methodologies = new Map<string, Methodology>();
   for (const [feedId, { methodologyFile, sourcesModule, profileFiles = [] }] of feeds) {
     if (only !== undefined && feedId !== only) continue;
     const errors = problems.filter((p) => p.feedId === feedId).map((p) => p.text);
     const findings: Findings = { errors, warnings: [] };
     if (methodologyFile === "") {
-      reports[feedId] = { ok: false, methodology: null, ...findings };
+      reports.set(feedId, { ok: false, methodology: null, ...findings });
       continue;
     }
     const checked = await checkFile(
@@ -250,21 +250,21 @@ async function checkFeeds(
       env,
       findings,
     );
-    reports[feedId] = checked.report;
+    reports.set(feedId, checked.report);
     if (checked.methodology) methodologies.set(feedId, checked.methodology);
   }
   const errors = [
     // Each is a member that no feed can have, or an entry that is none.
-    ...problems.filter((p) => p.feedId !== null && !(p.feedId in reports) && only === undefined),
+    ...problems.filter((p) => p.feedId !== null && !reports.has(p.feedId) && only === undefined),
     ...feedsProblems(methodologies),
   ].map(problemText);
   const report: FeedsReport = {
-    ok: errors.length === 0 && Object.values(reports).every((r) => r.ok),
-    feeds: reports,
+    ok: errors.length === 0 && [...reports.values()].every((r) => r.ok),
+    feeds: Object.fromEntries(reports),
     errors,
   };
   const lines = [
-    ...Object.entries(reports).flatMap(([feedId, r]) => [
+    ...[...reports].flatMap(([feedId, r]) => [
       ...linesOf(feeds.get(feedId)?.methodologyFile || `feed ${feedId}`, r),
       "",
     ]),

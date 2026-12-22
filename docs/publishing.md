@@ -268,10 +268,10 @@ need methodology names of their own, because `/methodology/<name>` serves one do
 **One feed does not stop another.** Each has its own state directory, job and schedule. A source that
 fails, waits or hangs, or a day that is stuck, leaves the others going. So does a sources factory that
 fails at the start: its feed is served from its state, and each run calls the factory again (so connect
-in the factory, not when the module is imported). They do share a process: a source that ends it, runs
-out of memory or never yields stops them all. And the start is refused, with an error that names each
-feed, when a file, a key or the state of any feed does not hold: a feed that was left out would be gone
-from discovery for its readers.
+in the factory, not when the module is imported). A factory that does not answer is not called again
+before a restart. They do share a process: a source that ends it, runs out of memory or never yields
+stops them all. And the start is refused, with an error that names each feed, when a file, a key or the
+state of any feed does not hold: a feed that was left out would be gone from discovery for its readers.
 
 **Add a feed to a service that runs.** Write the file, with the feed you have as one entry, remove
 the three variables above, and leave `CADF_STATE_DIR` as it is. `cadf check --feeds` checks the file.
@@ -280,7 +280,8 @@ At the next start the first feed's state stays in `CADF_STATE_DIR` itself, and t
 its feed to `"."`. To bring in a feed that another service published, stop that service and give the
 feed its directory as `state_dir`; items keep naming the base URL they were published with, so keep
 that one answering. To go back to one feed, start it with `CADF_STATE_DIR` set to that feed's own
-directory.
+directory. A start that would leave a feed's state behind, or give a feed another one's directory, is
+refused.
 
 **Operate one of them.** `cadf correct`, `freeze`, `unfreeze` and `requests` take `--feed <feed_id>`,
 which is required when there are several. They find its directory from `service-feeds.json`, which the

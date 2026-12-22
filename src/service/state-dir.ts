@@ -7,6 +7,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { isoSeconds } from "../internal/time.js";
 import { methodologyHash } from "../publisher/methodology.js";
 import type { Methodology } from "../publisher/types.js";
+import { SERVICE_ENV } from "./config.js";
 import { type FileOps, nodeFiles } from "./files.js";
 import { readRecords, readStateFile, writeJsonFile } from "./json-file.js";
 import { readMethodology } from "./methodologies.js";
@@ -72,17 +73,31 @@ export function readServiceFile(stateDir: string, ops: FileOps = nodeFiles): Ser
 /* Several feeds                                                       */
 /* ------------------------------------------------------------------ */
 
-/** The feed of the service whose own directory `root` is, or null when it is none's. */
-function feedAt(ops: FileOps, root: string): string | null {
-  const { service } = stateFiles(root);
-  const kept = readStateFile(ops, service, FORMAT);
-  if (kept !== null) return String(kept.feed_id);
+/** The feed whose state is in `dir`, as `service.json` there says, or null. */
+function feedAt(ops: FileOps, dir: string): string | null {
+  const kept = readStateFile(ops, stateFiles(dir).service, FORMAT);
+  return kept && String(kept.feed_id);
+}
+
+function sameDir(a: string, b: string): boolean {
+  return resolve(a) === resolve(b);
+}
+
+/** Where earlier starts over `root` left each feed's state. */
+function knownFeedDirs(ops: FileOps, root: string): Map<string, string> {
+  const dirs = readFeedDirs(root, ops) ?? new Map<string, string>();
+  const own = feedAt(ops, root);
+  if (own !== null && !dirs.has(own)) dirs.set(own, root);
+  return dirs;
+}
+
+/** Throws when `root` holds a store and nothing says of which feed. */
+function assertKnownStore(ops: FileOps, root: string): void {
   const store = [join(root, "store.json"), join(root, "store", "index.json")];
-  if (store.some((file) => ops.read(file) !== null))
+  if (feedAt(ops, root) === null && store.some((file) => ops.read(file) !== null))
     throw new Error(
       `${root} holds a store and no service.json, so an earlier version made it. Give the feed it belongs to the state_dir "."`,
     );
-  return null;
 }
 
 /**
@@ -90,43 +105,52 @@ function feedAt(ops: FileOps, root: string): string | null {
  * `root`, or `<root>/feeds/<feed_id>`. A feed that `root` itself belongs to,
  * because a service of that one feed was started with it, stays there: to add
  * a second feed moves nothing. Throws rather than start a feed with an empty
- * directory while its state is in `root`.
+ * directory while its state is elsewhere, or with another feed's.
  */
 export function feedStateDirs(
   root: string,
   wanted: ReadonlyMap<string, string | undefined>,
   ops: FileOps = nodeFiles,
 ): Map<string, string> {
+  const known = knownFeedDirs(ops, root);
   const dirs = new Map<string, string>();
-  for (const [feedId, dir] of wanted)
-    dirs.set(
-      feedId,
-      dir === undefined ? join(root, "feeds", feedId) : isAbsolute(dir) ? dir : join(root, dir),
-    );
-  const hasState = (dir: string) => ops.read(stateFiles(dir).service) !== null;
-  const claimed = [...dirs.values()].some((dir) => resolve(dir) === resolve(root));
-  const kept = claimed ? null : feedAt(ops, root);
-  const own = kept === null ? undefined : dirs.get(kept);
-  if (kept !== null && own !== undefined) {
-    if (wanted.get(kept) === undefined) {
-      if (hasState(own))
+  for (const [feedId, given] of wanted) {
+    const usual = join(root, "feeds", feedId);
+    let dir = usual;
+    if (given !== undefined) dir = isAbsolute(given) ? given : join(root, given);
+    const owner = feedAt(ops, dir);
+    if (owner !== null && owner !== feedId)
+      throw new Error(`feed ${feedId}: ${dir} holds the state of feed ${owner}`);
+    const was = known.get(feedId) ?? usual;
+    if (!sameDir(was, dir) && feedAt(ops, was) === feedId) {
+      if (owner !== null && given === undefined)
         throw new Error(
-          `feed ${kept}: both ${root} and ${own} hold its state; set state_dir to the one to go on with ("." for the first)`,
+          `feed ${feedId}: both ${was} and ${dir} hold its state; set state_dir to the one to go on with`,
         );
-      dirs.set(kept, root);
-    } else if (!hasState(own))
-      throw new Error(
-        `feed ${kept}: its state is in ${root}, and its state_dir ${own} holds none. Leave state_dir out, or stop the service and move the state there`,
-      );
+      if (given === undefined && sameDir(was, root)) dir = root;
+      else if (owner === null)
+        throw new Error(
+          `feed ${feedId}: its state is in ${was}, and ${dir} holds none. Set state_dir to the first, or stop the service and move the state`,
+        );
+    }
+    const other = [...dirs].find(([, taken]) => sameDir(taken, dir));
+    if (other) throw new Error(`feeds ${other[0]} and ${feedId} have one state directory, ${dir}`);
+    dirs.set(feedId, dir);
   }
-  const owners = new Map<string, string>();
-  for (const [feedId, dir] of dirs) {
-    const other = owners.get(resolve(dir));
-    if (other !== undefined)
-      throw new Error(`feeds ${other} and ${feedId} have one state directory, ${dir}`);
-    owners.set(resolve(dir), feedId);
-  }
+  if (![...dirs.values()].some((dir) => sameDir(dir, root))) assertKnownStore(ops, root);
   return dirs;
+}
+
+/**
+ * Throws when a service of the one feed `feedId` would start with nothing in
+ * `root`, because a service of several feeds kept that feed's state elsewhere.
+ */
+export function assertFeedIsAt(ops: FileOps, root: string, feedId: string): void {
+  const was = readFeedDirs(root, ops)?.get(feedId);
+  if (was !== undefined && !sameDir(was, root) && feedAt(ops, was) === feedId)
+    throw new Error(
+      `the state of feed ${feedId} is in ${was}: set ${SERVICE_ENV.stateDir} to that directory`,
+    );
 }
 
 interface FeedDir {

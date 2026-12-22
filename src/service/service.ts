@@ -1,11 +1,12 @@
 /**
  * The reference publisher service: one process that publishes a feed, or
- * several, on a schedule and serves them under one base URL. It only wires what the packages already provide:
- * the methodology file, the operator's metric sources, the publisher and the
- * feed job (`runJob`), the Canton anchor (`CantonDeclarationLedger`) and the
- * feed server (`createFeedHandler`). `cadf serve` runs it from the environment
- * (see docs/publishing.md); a host that needs its own signer, store or
- * alerts passes them to `startService`.
+ * several (`startFeeds`), on a schedule and serves them under one base URL. It
+ * only wires what the packages already provide: the methodology file, the
+ * operator's metric sources, the publisher and the feed job (`runJob`), the
+ * Canton anchor (`CantonDeclarationLedger`) and the feed server
+ * (`createFeedHandler`). `cadf serve` runs it from the environment (see
+ * docs/publishing.md); a host that needs its own signer, store or alerts
+ * passes them to `startService`.
  */
 import type { ServiceConfig } from "./config.js";
 import { prepareFeed, readFeedMethodology, serverContextOf } from "./feed.js";
@@ -19,7 +20,7 @@ import {
   run,
 } from "./process.js";
 import { assertSources, GIVEN, type LoadedSources, loadSources } from "./sources-module.js";
-import { forgetFeedDirs } from "./state-dir.js";
+import { assertFeedIsAt, forgetFeedDirs } from "./state-dir.js";
 
 export type { RunningService } from "./process.js";
 
@@ -42,6 +43,7 @@ export async function startService(
   const close = (ms: number) => closeSources(loaded, config, log, ms);
   try {
     assertSources(methodology, loaded.sources, options.sources ? GIVEN : config.sourcesModule);
+    if (!config.demo) assertFeedIsAt(nodeFiles, config.stateDir, methodology.feed_id);
     const feed = await prepareFeed(config, options, clock, methodology, () => loaded.sources);
     if (!config.demo) await forgetFeedDirs(nodeFiles, config.stateDir);
     const stop = new AbortController();
