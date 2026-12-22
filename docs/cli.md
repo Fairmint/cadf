@@ -1,0 +1,291 @@
+# The `cadf` command
+
+`cadf` checks a feed, exports its verified items, and runs a publisher. It comes with the npm
+package and needs Node.js 22 or later:
+
+```sh
+npx @fairmint/cadf validate https://feed.example.com     # without installing it
+npm install @fairmint/cadf && npx cadf --version         # in a project; use this in a script
+```
+
+| Command | Does |
+| --- | --- |
+| [`cadf validate`](#cadf-validate) | Checks a served feed against the specification |
+| [`cadf export`](#cadf-export) | Writes a feed's verified items as JSONL, CSV or a table |
+| [`cadf serve`](#cadf-serve) | Runs the reference publisher service |
+| [`cadf check`](#cadf-check) | Checks a methodology and its sources before they are deployed |
+| [`cadf correct`, `cadf freeze`, `cadf unfreeze`](#cadf-correct-cadf-freeze-and-cadf-unfreeze) | Operates a running publisher |
+
+`cadf --help` lists the commands of the installed version, `cadf help <command>` (or
+`cadf <command> --help`) prints one command's options, and `cadf --version` (`-V`) its version. A mistake
+prints one message and exits 2.
+
+## cadf validate
+
+```text
+cadf validate <base-url> [options]
+cadf validate --cns <name> --scan-url <url> [options]
+```
+
+Checks a live feed against the specification: discovery, the newest page and a walk from it, the
+Atom feed, the archives, the history log, the methodology, every item's signature and inclusion
+proof, and the profile rules. `<base-url>` is where the discovery document is served
+(`<base-url>/.well-known/canton-asset-feed.json`), with its `https://`.
+
+The report says, for each snapshot, whether it is anchored on Canton: anchored, not anchored, or
+couldn't check (the `snapshots` member of `--json`; every snapshot is "couldn't check" without
+`--ledger`). A snapshot confirmed through the active declaration's history log counts as anchored.
+[`spec/VERIFY.md`](../spec/VERIFY.md) states every check, so that you can do it without this tool.
+
+A plain run reads the newest page and the archives of its dates, which is a sample: the result line
+says how many of the feed's snapshots it covered. `--since start` reads them all.
+
+| Option | Effect |
+| --- | --- |
+| `--since <cursor>` | Also walk the feed from this cursor to the end; `--since start` walks the whole history (SPEC 9.2) |
+| `--date <YYYY-MM-DD>` | Also check this archive date (repeatable) |
+| `--feed <feed_id>` | Only this feed of the discovery document |
+| `--min-items <n>` | Fail when fewer than `n` items of a feed were checked. A feed that has published nothing yet passes otherwise, so use it on a feed that should have items |
+| `--state <file>` | The log heads recorded on earlier runs ([The state file](#the-state-file-of-validate)) |
+| `--profile <file>` | An extra `profile.json` (repeatable) |
+| `--party <party-id>` | Fail unless discovery names this publisher party. Take the party id from the publisher, not from its host |
+| `--network <name>` | Fail unless discovery names this network (`mainnet`, `devnet`, ...) |
+| `--cns <name>` | Start from this CNS name instead of a base URL: discovery must name the entry's owner as the publisher (SPEC 9.1) |
+| `--scan-url <url>` | With `--cns`: the Scan API to read the entry from. Use one you trust, over `https` |
+| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A): the head is active with the log's root and size, no active declaration of the feed but the head exists, and each declaration's entry, the head's included, is in the head's log with its date and revision |
+| `--disclosure` | With `--ledger`: check as any party instead ([Checking by disclosure](#checking-by-disclosure)) |
+| `--timeout <seconds>` | End the whole run after this long. It then has no result: nothing is printed on stdout, nothing is recorded, and the exit code is 1 |
+| `--max-pages <n>` | Feed pages per walk (default 1000) |
+| `--max-log-pages <n>` | Log pages per feed (default 1000, 10 million snapshots); a longer log fails |
+| `--json` | Print the report as JSON |
+| `--verbose` | List passed checks too |
+
+`--party` and `--network` prove who publishes only together with `--ledger`: a host can copy the
+names and serve its own keys.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Every check passed |
+| 1 | A check failed, or the run ended at `--timeout` |
+| 2 | A usage error (an option, an argument, a file or a variable), or `--state` could not be written; the report is printed first |
+
+A failure is not always a fault of the feed. When a request got no answer, or 429, 502, 503 or 504,
+after three tries, the JSON report has `"reachable": false` and the result line ends with "this may
+be an outage, not an invalid feed". Alert the people who run the host then, and the publisher
+otherwise.
+
+### The state file of validate
+
+`--state` names a JSON file of the log heads (size and root) seen on earlier runs. Each feed's log must
+extend every one, or the publisher rebuilt its history. Use the same file on every scheduled run: a
+head that was never recorded protects nothing.
+
+- The file is created when missing. A feed's new head takes the place of its earlier ones, which
+  its log extends, once these all passed (VERIFY "Check the log" step 4): its log, ledger and fork
+  checks; the ledger and prefix check of each declaration looked up (with `--ledger`); every feed page
+  walked (read, and its envelope discovery's); every archive and snapshot checked; and the binding of
+  every copy of an item the feed served whose own checks passed.
+- An archive that cannot be read holds the head back when it was asked for with `--date` or the log has
+  an entry of its date. An item failing only its own checks, or a failure in another feed, does not.
+- When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), or names another
+  publisher than `--party`, `--network` or `--cns` ask for, no feed of that document records a head. A
+  feed listed twice is checked as first listed.
+- A feed with recorded heads that discovery no longer lists fails, and its heads are kept.
+- The file is replaced through a temporary `<file>.tmp` and a rename, so a failed write (exit 2) keeps the
+  saved heads.
+
+### On Canton
+
+`--ledger` reads its configuration from the environment, for `cadf validate` and `cadf export`:
+
+| Variable | Meaning |
+| --- | --- |
+| `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 base URL (required) |
+| `CADF_LEDGER_TOKEN` | A bearer token; or, instead: |
+| `CADF_LEDGER_OAUTH_TOKEN_URL` | OAuth 2.0 token endpoint for the client-credentials grant |
+| `CADF_LEDGER_OAUTH_CLIENT_ID`, `CADF_LEDGER_OAUTH_CLIENT_SECRET` | Required with the token URL |
+| `CADF_LEDGER_OAUTH_AUDIENCE`, `CADF_LEDGER_OAUTH_SCOPE` | Optional token request parameters |
+| `CADF_LEDGER_READ_AS` | Parties to read as, comma-separated, or `*` for any party; default the publisher party from discovery |
+| `CADF_LEDGER_ACT_AS` | With `--disclosure` (required): the checking party, any party the token can act as |
+| `CADF_LEDGER_USER_ID` | With `--disclosure`: the participant user to submit as, when the token names none |
+
+### Checking by disclosure
+
+With `--disclosure` any party can check, by exercising `CadfDeclaration_Check` with the served blob as
+a disclosed contract (VERIFY route B). It makes one transaction per head, and no fork check.
+
+- Any party on a participant connected to the declarations' synchronizer can check, provided that
+  participant and the publisher's both vet cadf-declaration 0.6.0, the package the check runs.
+- Each check is a transaction, and the publisher's participant sees which party checked.
+- If the publisher's participant has not vetted 0.6.0, Canton refuses the check and the head is
+  reported as not checked.
+- A disclosure check confirms only an active declaration: the publisher's participant refuses one of a
+  declaration that was advanced. The active one is the head, served in the log document; the head's log covers
+  every earlier snapshot.
+- The declaration's package is confirmed only when the feed serves `template_id`. A publisher turns that
+  on with two settings: `PublisherConfig.serveDisclosureReference` writes the members into the
+  archived object, and `ServingConfig.serveDisclosureReference` serves them. Set both: readers get only
+  what the serving setting serves.
+
+### On a schedule
+
+A publisher can check its own feed, and a consumer the feeds it depends on, from a scheduled job.
+In GitHub Actions, with the recorded heads kept in the cache and the report as an artifact:
+
+```yaml
+on:
+  schedule:
+    - cron: '20 6 * * *'
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/cache/restore@v4
+        with:
+          path: cadf-heads.json
+          key: cadf-heads-${{ github.run_id }}
+          restore-keys: cadf-heads-
+      - run: >
+          npx --yes @fairmint/cadf@0.15 validate "$FEED_URL"
+          --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
+        env:
+          FEED_URL: https://feed.example.com
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && hashFiles('cadf-heads.json') != '' }}
+        with:
+          path: cadf-heads.json
+          key: cadf-heads-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: cadf-report
+          path: cadf-report.json
+```
+
+The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
+evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
+history matters to you. The version is pinned to 0.15 because a minor version may change the checks.
+
+## cadf export
+
+```text
+cadf export <base-url> [options]
+cadf export --cns <name> --scan-url <url> [options]
+```
+
+Reads a feed, verifies every item as [the library does](consuming.md), and writes the verified ones as
+rows. It is the way to read a feed from Python, SQL or a shell; loading the rows into a warehouse is in
+[`data-platform-mapping.md`](data-platform-mapping.md).
+
+```sh
+# A first look: the newest value of each metric
+npx @fairmint/cadf export https://feed.example.com --latest --format table
+
+# A daily job: a CSV file of every verified item, and what was read so far
+npx @fairmint/cadf export https://feed.example.com --state cadf-state.json --out cadf-items.csv
+
+# Only the rows since the last run, into a program of yours
+npx @fairmint/cadf export https://feed.example.com --state cadf-stream.json | python3 load.py
+```
+
+Rows go to stdout or to `--out`. Everything about the run goes to stderr: what was held back and why, and a last
+line with the number of rows.
+
+| Option | Effect |
+| --- | --- |
+| `--feed <feed_id>` | The feed to read. Required when the publisher serves several |
+| `--latest` | Only the newest value of each series: for a flow, its newest period |
+| `--format <format>` | `jsonl` (the default): the item's canonical JSON on one line. `csv`: the flat columns of [the mapping](data-platform-mapping.md#cadf_item-one-row-per-item-key-item_id), with a header. `table`: aligned text to read, with a few columns; do not parse it |
+| `--out <file>` | Keep a file that holds every verified item. The format is `csv` when the name ends in `.csv` and `--format` is not given. With `--latest` the file is replaced on each run |
+| `--state <file>` | What was read so far, so that the next run goes on from there. Created when missing |
+| `--retired <file>` | With `--state`: the ids of the items no longer in effect, as a CSV with the column `item_id`, replaced on each run ([Corrections](#corrections-and-withdrawn-items)) |
+| `--party <party-id>` | Refuse a feed whose discovery names another publisher party |
+| `--network <name>` | Refuse a feed on another network |
+| `--cns <name>` | Start from this CNS name instead of a base URL: discovery must name the entry's owner as the publisher |
+| `--scan-url <url>` | With `--cns`: the Scan API to read the entry from |
+| `--ledger` | Also confirm the feed's head on Canton. The variables are [those of `cadf validate`](#on-canton) |
+| `--disclosure` | With `--ledger`: check as any party ([Checking by disclosure](#checking-by-disclosure)) |
+| `--profile <file>` | An extra `profile.json` (repeatable) |
+| `--timeout <seconds>` | End the run after this long. Rows written before stay, and so does the state saved with them |
+| `--max-pages <n>` | Feed pages read before rows are written and the state is saved (default 1000). A run goes on until the feed's end either way; a small number loses less when a run is stopped |
+| `--max-log-pages <n>` | Log pages read (default 1000) |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Every item read is verified and written |
+| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused or withdrew an item, or (with `--ledger`) the host is behind Canton. stderr says which |
+| 2 | A usage error, or a file or stdout could not be written |
+| 3 | The feed could not be read: no answer, not a CADF feed, `--timeout`, or another publisher than the one asked for. Rows written before it stay; run again |
+| 141 | The program reading stdout closed it (`cadf export ... \| head`). The state is not saved for rows it may not have read |
+
+A job should load the rows on 0 and on 1, and alert on everything but 0. One 1 after an outage is usual, and
+clears on the next run.
+
+### What is written, and what can repeat
+
+Only **effective** items are written: verified, not in conflict, and not replaced by a correction already
+read. An item that is not verified never appears, whatever the exit code.
+
+- **With `--out`** the file holds every effective item once, plus the rows written before they were
+  corrected. Each run offers the file everything the state holds, and skips each `item_id` already
+  there. So nothing repeats, and a file that was deleted, cut short by a crash, or
+  restored from a backup is complete again after the next run. `--state` makes the run faster, and it
+  carries what a reader must remember: the recorded log head, and the items a later one can conflict with.
+- **On stdout** without `--state`, a run prints the whole feed. With `--state` it prints the rows since the last
+  run. The rows are handed over first and the state is saved after them, so a run stopped in
+  between prints the same rows again: **rows can repeat, and none is skipped**. Drop repeats on `item_id`.
+- `cadf` knows that the other program took the bytes, not that it finished its work. If it can fail
+  after reading, copy the state file before the run and put the copy back when it failed, or use `--out`,
+  which needs no such care.
+- With `--latest` or `--format table` the output is the whole answer each time, printed once the
+  feed was read to its end.
+
+One state file belongs to one kind of output. A run that prints new rows refuses the state of a run with
+`--out`, `--latest` or a table, and the reverse: it would never print the rows the other one
+read. A state saved by the library (`JSON.stringify(feed.toJSON())`) is accepted, and the library accepts
+one of `cadf export`. The state of `cadf validate` is another file.
+
+Do not run two exports on the same files at once; in cron, wrap the command in `flock`.
+
+### Corrections and withdrawn items
+
+Rows are only appended, so the output is a log:
+
+- **A correction** is a new row with the same metric and `as_of`, a higher `revision`, and `replaces`
+  naming the row it corrects. The corrected row stays in a file. Read the row with the highest `revision`
+  ([a view that does](data-platform-mapping.md#corrections-and-revisions)). A run that reads an item and its
+  correction together writes only the correction, so `replaces` can name an id that is in no row.
+- **A withdrawn item** has no replacement: the publisher signed two different items under one id, or under
+  the id of its correction, and the value is unknown. The run that finds it lists the id on stderr
+  under `withdrawn` and exits 1. This should never happen; tell the publisher.
+
+`--retired <file>` holds both kinds of id, so that a loader needs no rule of its own: the rows whose
+`item_id` is not in it are the effective items. It is written after the rows and before the state. Only
+a reader that kept its items can tell that an item changed, so it needs `--state`.
+
+## cadf serve
+
+```text
+cadf serve
+```
+
+Runs the reference publisher service until SIGINT or SIGTERM. It takes no options: `CADF_*` environment
+variables configure it, and `cadf serve --help` lists them. It exits 0 when it was stopped, and 2 when its
+configuration is not valid or it could not start. The guide is [`publishing.md`](publishing.md).
+
+## cadf check
+
+<!-- TODO-INTEGRATE: usage, options and exit codes, once the command is here. -->
+
+Checks a methodology file and its sources before they are deployed. See [`publishing.md`](publishing.md).
+
+## cadf correct, cadf freeze and cadf unfreeze
+
+<!-- TODO-INTEGRATE: usage, options and exit codes, once the commands are here. -->
+
+Request a correction of a published value, and freeze or release a metric, on a publisher run by
+`cadf serve`. See [`publishing.md`](publishing.md), and [`operating.md`](operating.md) for what they do to
+the feed.

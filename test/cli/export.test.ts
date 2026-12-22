@@ -1,0 +1,365 @@
+/** `cadf export`: which rows it writes, what each run repeats, and what its exit code says. */
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type CadfItem,
+  type FollowState,
+  followFeed,
+  ITEM_CSV_COLUMNS,
+  ItemStore,
+  itemCsvHeader,
+  itemCsvRow,
+  itemJsonlLine,
+} from "../../src/consumer/index.js";
+import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
+import { cadf, serve, withoutRetryDelays } from "./run.js";
+
+const METRIC = "example.com/companies_onboarded_count";
+
+let feed: TestFeed;
+let dir: string;
+const file = (name: string) => join(dir, name);
+const read = (name: string) => readFileSync(file(name), "utf8");
+const rowsOf = (text: string): CadfItem[] =>
+  text
+    .split("\n")
+    .filter((l) => l !== "")
+    .map((l) => JSON.parse(l));
+const ids = (items: readonly { item_id: string }[]) => items.map((i) => i.item_id);
+const run = (...options: string[]) => cadf(["export", feed.baseUrl, ...options]);
+
+beforeEach(async () => {
+  feed = await createTestFeed({ days: 3 });
+  serve(feed);
+  dir = mkdtempSync(join(tmpdir(), "cadf-export-"));
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("cadf export to stdout", () => {
+  it("prints every verified item as JSONL, and nothing but rows", async () => {
+    const { code, stdout, stderr } = await run();
+    expect(code).toBe(0);
+    expect(stdout).toBe(feed.items().map(itemJsonlLine).join(""));
+    expect(stderr).toMatch(/^18 row\(s\) written; 18 verified item\(s\) read from example-equity/);
+  });
+
+  it("prints CSV with its header, also when no row is new", async () => {
+    const argv = ["--format", "csv", "--state", file("state.json")];
+    expect((await run(...argv)).stdout).toBe(
+      itemCsvHeader() + feed.items().map(itemCsvRow).join(""),
+    );
+    expect(await run(...argv)).toMatchObject({ code: 0, stdout: itemCsvHeader() });
+  });
+
+  it("prints only what is new since --state, a correction as a new row", async () => {
+    const state = ["--state", file("state.json")];
+    expect(rowsOf((await run(...state)).stdout)).toHaveLength(18);
+    expect((await run(...state)).stdout).toBe("");
+    const day = await feed.publishDay();
+    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    const { code, stdout } = await run(...state);
+    expect(code).toBe(0);
+    const rows = rowsOf(stdout);
+    expect(ids(rows)).toEqual(expect.arrayContaining([...ids(day), corrected?.item_id]));
+    expect(rows.find((r) => r.item_id === corrected?.item_id)?.replaces).toBe(
+      corrected?.item_id.replace(/:r2$/, ""),
+    );
+  });
+
+  it("repeats rows, and loses none, when it stops between the rows and the state", async () => {
+    const state = file("state.json");
+    // The state's temporary file cannot be created: the run ends after the rows went out.
+    mkdirSync(`${state}.tmp`);
+    const stopped = await run("--state", state);
+    expect(stopped.code).toBe(2);
+    expect(stopped.stderr).toMatch(/--state .*state.json could not be written/);
+    rmdirSync(`${state}.tmp`);
+    expect((await run("--state", state)).stdout).toBe(stopped.stdout);
+    expect(rowsOf(stopped.stdout)).toHaveLength(18);
+  });
+
+  it("saves no state and exits 141, saying nothing, when the reader closed the pipe", async () => {
+    const state = file("state.json");
+    const closed = async () => {
+      throw Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    };
+    const { code, stderr } = await cadf(["export", feed.baseUrl, "--state", state], closed);
+    expect(code).toBe(141);
+    expect(stderr).toBe("");
+    expect(rowsOf((await run("--state", state)).stdout)).toHaveLength(18);
+  });
+
+  it("writes the rows and the state after each --max-pages pages", async () => {
+    // Pages of one day; the second does not answer in the first run.
+    withoutRetryDelays();
+    let pages = 0;
+    let lasting = 1;
+    vi.stubGlobal("fetch", async (text: string, init?: RequestInit) => {
+      const url = new URL(text);
+      if (!url.searchParams.has("since")) return feed.fetch(url, init);
+      url.searchParams.set("limit", "6");
+      return ++pages > lasting ? new Response(null, { status: 503 }) : feed.fetch(url, init);
+    });
+    const state = file("state.json");
+    const argv = ["--state", state, "--max-pages", "1"];
+    const first = await run(...argv);
+    expect(first.code).toBe(3);
+    expect(first.stderr).toMatch(/cannot read the feed: .*503/);
+    expect(first.stderr).toMatch(/row\(s\) written/);
+    const before = rowsOf(first.stdout);
+    expect(before).toHaveLength(6);
+    lasting = 100;
+    const second = await run(...argv);
+    expect(second.code).toBe(0);
+    expect(ids([...before, ...rowsOf(second.stdout)])).toEqual(ids(feed.items()));
+  });
+});
+
+describe("cadf export --out", () => {
+  it("appends new rows and keeps the corrected one", async () => {
+    const argv = ["--out", file("items.jsonl"), "--state", file("state.json")];
+    expect(await run(...argv)).toMatchObject({ code: 0, stdout: "" });
+    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    expect((await run(...argv)).code).toBe(0);
+    expect((await run(...argv)).stderr).toMatch(/^0 row\(s\) written/);
+    const rows = rowsOf(read("items.jsonl"));
+    expect(ids(rows).sort()).toEqual(ids(feed.items()).sort());
+    expect(ids(rows)).toContain(corrected?.replaces);
+  });
+
+  it("is whole after a run that lost the file, its tail or the state", async () => {
+    const argv = ["--out", file("items.csv"), "--state", file("state.json")];
+    await run(...argv);
+    const whole = read("items.csv");
+    expect(whole).toBe(itemCsvHeader() + feed.items().map(itemCsvRow).join(""));
+    rmSync(file("items.csv"));
+    await run(...argv);
+    expect(read("items.csv")).toBe(whole);
+    // The rows a power cut took, although the state was saved.
+    writeFileSync(file("items.csv"), whole.slice(0, whole.length / 2));
+    await run(...argv);
+    expect(read("items.csv")).toBe(whole);
+    rmSync(file("state.json"));
+    await run(...argv);
+    expect(read("items.csv")).toBe(whole);
+  });
+
+  it("leaves a file to load when the feed has no items yet", async () => {
+    feed = await createTestFeed({ days: 0 });
+    serve(feed);
+    expect((await run("--out", file("items.csv"))).code).toBe(0);
+    expect(read("items.csv")).toBe(itemCsvHeader());
+  });
+
+  it("replaces the file with --latest", async () => {
+    const argv = ["--latest", "--out", file("latest.jsonl"), "--state", file("state.json")];
+    await run(...argv);
+    await feed.publishDay();
+    expect((await run(...argv)).code).toBe(0);
+    const reader = followFeed(feed.baseUrl, { fetch: feed.fetch });
+    await reader.sync();
+    expect(read("latest.jsonl")).toBe(reader.latest().map(itemJsonlLine).join(""));
+  });
+
+  it("keeps the state as it was when the file cannot be written", async () => {
+    const argv = ["--out", join(dir, "missing", "items.jsonl"), "--state", file("state.json")];
+    const { code, stderr } = await run(...argv);
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/^--out .*items.jsonl could not be written: ENOENT/);
+    expect(() => read("state.json")).toThrow();
+  });
+});
+
+describe("cadf export: items that are not in effect", () => {
+  it("lists the corrected ids in --retired: the rows left are the effective items", async () => {
+    const argv = ["--out", file("items.jsonl"), "--state", file("state.json")];
+    argv.push("--retired", file("retired.csv"));
+    await run(...argv);
+    expect(read("retired.csv")).toBe("item_id\r\n");
+    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    expect((await run(...argv)).code).toBe(0);
+    expect(read("retired.csv")).toBe(`item_id\r\n${corrected?.replaces}\r\n`);
+  });
+
+  it("says which row to drop, once, when the publisher signed an id twice", async () => {
+    const state = file("state.json");
+    const argv = ["--out", file("items.jsonl"), "--state", state, "--retired", file("retired.csv")];
+    await run(...argv);
+    // A state that verified other content under the first item's id, before the feed's copy arrives.
+    const [first] = feed.items() as [CadfItem];
+    const saved = JSON.parse(readFileSync(state, "utf8")) as FollowState;
+    const store = new ItemStore();
+    store.add({ ...first, value: "7" }, { status: "verified", signed: true });
+    writeFileSync(state, JSON.stringify({ ...saved, poll: null, store: store.toJSON() }));
+    const { code, stderr } = await run(...argv);
+    expect(code).toBe(1);
+    expect(stderr).toContain(`drop its row\n  ${first.item_id}\n`);
+    expect((await run(...argv)).code).toBe(0);
+    expect(read("retired.csv")).toBe(`item_id\r\n${first.item_id}\r\n`);
+    expect(ids(rowsOf(read("items.jsonl")))).toContain(first.item_id);
+  });
+
+  it("writes no altered item, holds back its day, says so and exits 1", async () => {
+    const [fresh] = (await feed.publishDay()) as [CadfItem];
+    feed.tamper(fresh.item_id);
+    const argv = ["--state", file("state.json")];
+    const { code, stdout, stderr } = await run(...argv);
+    expect(code).toBe(1);
+    expect(ids(rowsOf(stdout))).not.toContain(fresh.item_id);
+    expect(stderr).toMatch(/^held back: \d+ item\(s\) not verified yet/);
+    expect(stderr).toMatch(new RegExp(`refused: .*\n  ${fresh.item_id}: .*signature`));
+  });
+
+  it("writes what an outage held back on the next run", async () => {
+    withoutRetryDelays();
+    serve(feed, (url) => url.includes("2027-01-01"));
+    const state = ["--state", file("state.json")];
+    const first = await run(...state);
+    expect(first.code).toBe(1);
+    expect(first.stderr).toMatch(/held back: .*\n {2}archive 2027-01-01: .*503/);
+    serve(feed);
+    const second = await run(...state);
+    expect(second.code).toBe(0);
+    const all = ids([...rowsOf(first.stdout), ...rowsOf(second.stdout)]);
+    expect(all.sort()).toEqual(ids(feed.items()).sort());
+  });
+});
+
+describe("cadf export --latest and --format table", () => {
+  it("prints the newest value of each series, whatever the state holds", async () => {
+    const argv = ["--latest", "--state", file("state.json")];
+    const first = await run(...argv);
+    expect(first.code).toBe(0);
+    expect(rowsOf(first.stdout)).toHaveLength(6);
+    expect((await run(...argv)).stdout).toBe(first.stdout);
+  });
+
+  it("aligns a table, with a flow's period and no control characters", async () => {
+    const { stdout } = await run("--latest", "--format", "table");
+    const [header = "", ...rows] = stdout.trimEnd().split("\n");
+    expect(header).toMatch(/^metric +value +unit +period +as_of +value_as_of$/);
+    expect(rows).toHaveLength(6);
+    for (const row of rows) expect(row.slice(header.indexOf("as_of"))).toMatch(/^2027-01-02T/);
+    expect(rows.some((r) => /2027-01-02\/2027-01-03/.test(r))).toBe(true);
+  });
+});
+
+describe("cadf export: exit codes", () => {
+  it("exits 3 when the host does not answer, and when it is another publisher", async () => {
+    withoutRetryDelays();
+    serve(feed, () => true);
+    const down = await run("--out", file("items.jsonl"));
+    expect(down).toMatchObject({ code: 3, stdout: "" });
+    expect(down.stderr).toMatch(/^cannot read the feed: .*503/);
+    serve(feed);
+    const other = await run("--party", "other::1220");
+    expect(other).toMatchObject({ code: 3, stdout: "" });
+    expect(other.stderr).toMatch(/expected other::1220/);
+    expect((await run("--network", "mainnet")).code).toBe(3);
+    expect((await run("--feed", "typo")).stderr).toMatch(/lists example-equity/);
+  });
+
+  it("ends at --timeout with 3", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    const { code, stderr } = await run("--timeout", "0.02");
+    expect(code).toBe(3);
+    expect(stderr).toMatch(/not finished after 0.02 second/);
+  });
+
+  it("refuses a state another kind of run saved: rows would be missed", async () => {
+    const state = file("state.json");
+    await run("--state", state);
+    const table = await run("--state", state, "--latest");
+    expect(table.code).toBe(2);
+    expect(table.stderr).toMatch(/prints new rows.*state file of its own/);
+    rmSync(state);
+    await run("--state", state, "--out", file("items.jsonl"));
+    expect((await run("--state", state)).code).toBe(2);
+    expect((await run("--state", state, "--latest")).code).toBe(0);
+  });
+
+  it("goes on from a state the library saved, and the library from its own", async () => {
+    const reader = followFeed(feed.baseUrl, { fetch: feed.fetch });
+    await reader.sync();
+    writeFileSync(file("state.json"), JSON.stringify(reader.toJSON()));
+    expect(await run("--state", file("state.json"))).toMatchObject({ code: 0, stdout: "" });
+    const state = JSON.parse(read("state.json")) as FollowState;
+    const next = followFeed(feed.baseUrl, { fetch: feed.fetch, state });
+    expect((await next.sync()).ok).toBe(true);
+    expect(next.items()).toHaveLength(18);
+  });
+
+  it("writes nothing the ledger did not confirm, with --ledger", async () => {
+    withoutRetryDelays();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      url.startsWith("https://ledger.example")
+        ? new Response("no", { status: 500 })
+        : feed.fetch(url, init),
+    );
+    const env = { CADF_LEDGER_JSON_API_URL: "https://ledger.example" };
+    const argv = ["export", feed.baseUrl, "--ledger"];
+    const { code, stdout, stderr } = await cadf(argv, undefined, env);
+    expect({ code, stdout }).toEqual({ code: 1, stdout: "" });
+    expect(stderr).toMatch(/held back: 18 item/);
+    expect((await cadf(argv)).stderr).toMatch(/--ledger needs CADF_LEDGER_JSON_API_URL/);
+  });
+
+  it("starts from a CNS name, and reports one that is not there", async () => {
+    const entry = { name: "x.unverified.cns", user: "example::1220", url: feed.baseUrl };
+    let status = 200;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      url.startsWith("https://scan.example")
+        ? new Response(JSON.stringify({ entry }), { status })
+        : feed.fetch(url, init),
+    );
+    const cns = ["export", "--cns", entry.name, "--scan-url", "https://scan.example/api/scan"];
+    const other = await cadf(cns);
+    expect(other.code).toBe(3);
+    expect(other.stderr).toMatch(/owned by example::1220/);
+    const reader = followFeed(feed.baseUrl, { fetch: feed.fetch });
+    await reader.sync();
+    entry.user = reader.discovery?.document.publisher.party_id ?? "";
+    expect(rowsOf((await cadf(cns)).stdout)).toHaveLength(18);
+    status = 404;
+    expect((await cadf(cns)).code).toBe(3);
+  });
+
+  it.each<[string, string[], RegExp]>([
+    ["an unknown format", ["--format", "xml"], /--format must be jsonl, csv, table/],
+    ["a table in a file", ["--format", "table", "--out", "x"], /table is for reading/],
+    ["--retired alone", ["--retired", "x"], /--retired needs --state/],
+    ["one file twice", ["--out", "x", "--state", "./x"], /--out and --state name the same file/],
+    ["--disclosure alone", ["--disclosure"], /--disclosure needs --ledger/],
+    ["--max-pages 0", ["--max-pages", "0"], /--max-pages must be/],
+    ["a directory as --out", ["--out", tmpdir()], /--out .*not a regular file/],
+    ["an unknown option", ["--jsn"], /Unknown option '--jsn'\nrun cadf export --help/],
+  ])("exits 2 for %s", async (_, options, message) => {
+    const { code, stdout, stderr } = await run(...options);
+    expect(code).toBe(2);
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(message);
+  });
+
+  it.each([
+    ["is not JSON", "{", /state.json is not JSON/],
+    ["is validate's", '{"heads":[]}', /is not a state cadf export saved/],
+    ["is of another version", '{"store":{},"version":9}', /unknown follow state version 9/],
+  ])("exits 2 for a --state that %s, and leaves it", async (_, text, message) => {
+    writeFileSync(file("state.json"), text);
+    const { code, stderr } = await run("--state", file("state.json"));
+    expect(code).toBe(2);
+    expect(stderr).toMatch(message);
+    expect(read("state.json")).toBe(text);
+  });
+
+  it("writes the CSV columns the sinks do", async () => {
+    const { stdout } = await run("--format", "csv", "--latest");
+    expect(stdout.split("\r\n")[0]).toBe(ITEM_CSV_COLUMNS.join(","));
+  });
+});

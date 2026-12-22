@@ -108,6 +108,6 @@ describe("cadf validate --cns usage", () => {
   ])("exits 2 for %s", async (_, argv) => {
     const { code, stderr } = await usage(argv);
     expect(code).toBe(2);
-    expect(stderr).toMatch(/usage/);
+    expect(stderr).toMatch(/^[^\n]*(--cns|--scan-url)[^\n]*\nrun cadf validate --help\n$/);
   });
 });

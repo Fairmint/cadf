@@ -1,0 +1,154 @@
+/** `cadf` itself: choosing the command, help, the version, and how it is started and piped. */
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Writable } from "node:stream";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { describe, expect, it } from "vitest";
+import { EXPORT_OPTIONS } from "../../src/cli/export.js";
+import { isStarted, streamOutput } from "../../src/cli/process.js";
+import { VALIDATE_OPTIONS } from "../../src/cli/validate.js";
+import { LEDGER_ENV } from "../../src/cli-env.js";
+import { SERVICE_ENV } from "../../src/service/config.js";
+import { cadf } from "./run.js";
+
+const root = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
+
+describe("cadf", () => {
+  it("prints package.json's version for --version and -V", async () => {
+    const { version } = JSON.parse(readFileSync(root("package.json"), "utf8"));
+    for (const flag of ["--version", "-V"])
+      expect(await cadf([flag])).toEqual({ code: 0, stdout: `${version}\n`, stderr: "" });
+  });
+
+  it("lists the commands for --help, -h and help", async () => {
+    for (const argv of [["--help"], ["-h"], ["help"]]) {
+      const { code, stdout } = await cadf(argv);
+      expect(code).toBe(0);
+      expect(stdout).toMatch(/^usage: cadf <command>/);
+      for (const name of ["validate", "export", "serve"])
+        expect(stdout).toMatch(new RegExp(`^  ${name} `, "m"));
+    }
+  });
+
+  it("prints one command's help for help <command> and <command> --help", async () => {
+    for (const name of ["validate", "export", "serve"]) {
+      const help = await cadf(["help", name]);
+      expect(help.code).toBe(0);
+      expect(help.stdout).toMatch(new RegExp(`^usage: cadf ${name}`));
+      expect(help.stdout).toMatch(/Exit codes:/);
+      expect(await cadf([name, "--help"])).toEqual(help);
+      expect(await cadf(["--help", name])).toEqual(help);
+    }
+  });
+
+  it("lists every variable of the service in the help of serve", async () => {
+    const { stdout } = await cadf(["serve", "--help"]);
+    for (const name of [...Object.values(SERVICE_ENV), LEDGER_ENV.url])
+      expect(stdout).toContain(name);
+  });
+
+  it.each([
+    ["an unknown command", ["frob"], /^unknown command frob: one of .*\nrun cadf --help\n$/],
+    ["help for one", ["help", "frob"], /^unknown command frob: one of .*\nrun cadf --help\n$/],
+    ["options and no command", ["--json", "https://x.example"], /^name a command: one of /],
+    ["nothing", [], /^usage: cadf <command>/],
+  ])("exits 2 for %s", async (_, argv, message) => {
+    const { code, stdout, stderr } = await cadf(argv);
+    expect(code).toBe(2);
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(message);
+  });
+
+  it("takes a command's options before its name, as it always did", async () => {
+    const { code, stderr } = await cadf(["--json", "validate", "x.example"]);
+    expect(code).toBe(2);
+    expect(stderr).toMatch(/did you mean https:\/\/x.example/);
+  });
+});
+
+describe("docs/cli.md and --help", () => {
+  const docs = readFileSync(root("docs/cli.md"), "utf8");
+  const section = (name: string) => docs.split(/^## /m).find((s) => s.startsWith(`cadf ${name}`));
+
+  it.each([
+    ["validate", VALIDATE_OPTIONS],
+    ["export", EXPORT_OPTIONS],
+  ])("list every option of %s", async (name, options) => {
+    const { stdout } = await cadf([name, "--help"]);
+    for (const option of Object.keys(options)) {
+      expect(stdout, option).toMatch(new RegExp(`^  --${option}\\b`, "m"));
+      expect(section(name), option).toMatch(new RegExp(`^\\| \`--${option}[ \`]`, "m"));
+    }
+    // And none that is not one.
+    const known = new Set([...Object.keys(options), "help"]);
+    for (const [, option = ""] of `${section(name)}`.matchAll(/^\| `--([a-z-]+)/gm))
+      expect(known, option).toContain(option);
+  });
+
+  it("documents every ledger variable", () => {
+    for (const name of Object.values(LEDGER_ENV)) expect(docs).toContain(`\`${name}\``);
+  });
+});
+
+describe("isStarted", () => {
+  it("knows its own path, a link to it under any name, and no other script", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-bin-"));
+    const script = join(dir, "cli.js");
+    writeFileSync(script, "");
+    writeFileSync(join(dir, "other.js"), "");
+    const link = join(dir, "cadf-0.15");
+    symlinkSync(script, link);
+    const url = pathToFileURL(script).href;
+    expect(isStarted(url, script)).toBe(true);
+    expect(isStarted(url, link)).toBe(true);
+    expect(isStarted(pathToFileURL(link).href, script)).toBe(true);
+    expect(isStarted(url, join(dir, "cli"))).toBe(true);
+    // Another program that imports this module, whatever its name.
+    expect(isStarted(url, join(dir, "other.js"))).toBe(false);
+    expect(isStarted(url, join(dir, "gone", "cli.js"))).toBe(false);
+    expect(isStarted(url, undefined)).toBe(false);
+  });
+});
+
+describe("streamOutput", () => {
+  const stream = (error: Error | null) =>
+    new Writable({ write: (_chunk, _encoding, done) => setImmediate(done, error) });
+
+  it("waits for what was written", async () => {
+    const chunks: string[] = [];
+    const slow = new Writable({
+      write(chunk, _, done) {
+        setImmediate(() => {
+          chunks.push(String(chunk));
+          done();
+        });
+      },
+    });
+    const out = streamOutput(slow, stream(null));
+    out.stdout("a");
+    out.stdout("b");
+    await out.flush?.();
+    expect(chunks).toEqual(["a", "b"]);
+  });
+
+  it("gives the error of a write to flush, and writes nothing after it", async () => {
+    const epipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    const out = streamOutput(stream(epipe), stream(null));
+    out.stdout("a");
+    await expect(out.flush?.()).rejects.toBe(epipe);
+    out.stdout("b");
+    await expect(out.flush?.()).rejects.toBe(epipe);
+  });
+
+  it("names a full disk, also when the stream throws at once, as a redirected file's does", async () => {
+    const full = new Writable({
+      write() {
+        throw new Error("ENOSPC: no space left on device");
+      },
+    });
+    const out = streamOutput(full, stream(null));
+    out.stdout("a");
+    await expect(out.flush?.()).rejects.toThrow(/^standard output could not be written: ENOSPC/);
+  });
+});

@@ -1,10 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CliOutput } from "../src/cli/command.js";
 import { main } from "../src/cli.js";
+import { LEDGER_ENV } from "../src/cli-env.js";
 import type { ValidationReport } from "../src/validate/index.js";
+import * as validator from "../src/validate/validator.js";
+import { withoutRetryDelays } from "./cli/run.js";
 import {
   buildModel,
   type FixtureServer,
@@ -31,6 +34,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await server.close();
 });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 beforeEach(async () => {
   stdout = "";
   stderr = "";
@@ -40,6 +47,7 @@ beforeEach(async () => {
 describe("cadf validate", () => {
   it("exits 0 and prints PASS for a conforming feed", async () => {
     expect(await run(["validate", server.base, "--since", "start"])).toBe(0);
+    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.3\n/);
     expect(stdout).toMatch(/RESULT: PASS/);
     expect(stderr).toBe("");
   });
@@ -68,8 +76,68 @@ describe("cadf validate", () => {
     const invalid = join(dir, "invalid.json");
     writeFileSync(invalid, '{"name": 1}');
     expect(await run(["validate", server.base, "--profile", invalid])).toBe(2);
+    expect(stderr).toMatch(/--profile .*invalid.json: .*numbers are not allowed/);
+    stderr = "";
     expect(await run(["validate", server.base, "--profile", join(dir, "missing.json")])).toBe(2);
-    expect(stderr).not.toBe("");
+    expect(stderr).toMatch(/--profile .*missing.json could not be read: ENOENT/);
+  });
+
+  it("fails a feed of another party or network than --party and --network name", async () => {
+    const { publisher, network } = must(server.model).discovery;
+    const same = ["--party", publisher.party_id, "--network", network];
+    expect(await run(["validate", server.base, ...same])).toBe(0);
+    stdout = "";
+    expect(await run(["validate", server.base, "--party", "other::1220"])).toBe(1);
+    expect(stdout).toMatch(/names publisher .*expected other::1220/);
+    stdout = "";
+    expect(await run(["validate", server.base, "--network", "mainnet-2"])).toBe(1);
+    expect(stdout).toMatch(/names network .*expected mainnet-2/);
+  });
+
+  it("fails a feed with fewer items than --min-items, in the text and the JSON", async () => {
+    expect(await run(["validate", server.base, "--min-items", "1"])).toBe(0);
+    stdout = "";
+    expect(await run(["validate", server.base, "--min-items", "1000", "--json"])).toBe(1);
+    const report = JSON.parse(stdout) as ValidationReport;
+    expect(report.ok).toBe(false);
+    expect(report.counts["feed.paging"].fail).toBe(1);
+    expect(report.findings.at(-1)?.message).toMatch(/fewer than --min-items 1000/);
+    stdout = "";
+    await run(["validate", server.base, "--min-items", "1000"]);
+    expect(stdout).toMatch(/RESULT: FAIL/);
+  });
+
+  it("passes --max-log-pages on", async () => {
+    const seen = vi.spyOn(validator, "validateFeed");
+    await run(["validate", server.base, "--max-log-pages", "7"]);
+    expect(seen.mock.lastCall?.[0].maxLogPages).toBe(7);
+  });
+
+  it("ends the whole run at --timeout, records nothing and exits 1", async () => {
+    vi.stubGlobal("fetch", (_: string, init: RequestInit) => {
+      return new Promise((_, reject) => {
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    });
+    const file = join(mkdtempSync(join(tmpdir(), "cadf-cli-")), "heads.json");
+    const argv = ["validate", server.base, "--timeout", "0.02", "--state", file];
+    expect(await run(argv)).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(/not finished after 0.02 second/);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("tells a host that does not answer from a feed that fails, in the text and the JSON", async () => {
+    withoutRetryDelays();
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
+    });
+    expect(await run(["validate", server.base])).toBe(1);
+    expect(stdout).toMatch(/ECONNREFUSED/);
+    expect(stdout).toMatch(/RESULT: FAIL .*this may be an outage/);
+    stdout = "";
+    expect(await run(["validate", server.base, "--json"])).toBe(1);
+    expect(JSON.parse(stdout).reachable).toBe(false);
   });
 
   it("reads the heads recorded in --state and writes them back, creating the file", async () => {
@@ -133,20 +201,47 @@ describe("cadf validate", () => {
     writeFileSync(wrong, JSON.stringify({ heads: [{ size: 1 }] }));
     expect(await run(["validate", server.base, "--state", wrong])).toBe(2);
     expect(stderr).toMatch(/--state .*wrong.json is not/);
+    // It holds heads too, but writing this command's over it would lose the rest.
+    const other = join(dir, "export.json");
+    writeFileSync(other, JSON.stringify({ version: 2, store: {}, heads: [] }));
+    expect(await run(["validate", server.base, "--state", other])).toBe(2);
+    expect(stderr).toMatch(/is the state of cadf export/);
     expect(stdout).toBe("");
   });
 
-  it("prints usage and exits 0 for --help", async () => {
-    expect(await run(["--help"])).toBe(0);
+  it("lists the ledger variables and the exit codes in its help", async () => {
     expect(await run(["validate", "-h"])).toBe(0);
     expect(stdout).toMatch(/^usage: cadf validate/);
-    expect(stdout).toMatch(/CADF_LEDGER_OAUTH_AUDIENCE\/CADF_LEDGER_OAUTH_SCOPE/);
-    expect(stdout).toMatch(/--state names a JSON file of the heads/);
+    for (const name of Object.values(LEDGER_ENV)) expect(stdout).toContain(name);
+    expect(stdout).toMatch(/Exit codes:\n {2}0 .*\n {2}1 [\s\S]*\n {2}2 /);
+  });
+
+  it("answers a mistake with the message and where the help is, and no more", async () => {
+    expect(await run(["validate", "https://x.example", "--profle", "x"])).toBe(2);
+    expect(stderr).toBe("Unknown option '--profle'\nrun cadf validate --help\n");
   });
 
   it.each<[string, string[], Record<string, string>, RegExp]>([
-    ["no base URL", ["validate"], {}, /usage:/],
-    ["an unknown command", ["check", "https://x.example"], {}, /usage:/],
+    ["no base URL", ["validate"], {}, /needs the feed's base URL/],
+    [
+      "a base URL without scheme",
+      ["validate", "x.example"],
+      {},
+      /did you mean https:\/\/x.example/,
+    ],
+    ["a local one", ["validate", "localhost:4000"], {}, /did you mean http:\/\/localhost:4000/],
+    ["no URL at all", ["validate", "feed"], {}, /"feed" is not an http\(s\) URL/],
+    ["another scheme", ["validate", "ftp://x.example"], {}, /is not an http\(s\) URL/],
+    ["two base URLs", ["validate", "https://x.example", "https://y.example"], {}, /takes one/],
+    ["an empty value", ["validate", "https://x.example", "--feed", ""], {}, /--feed needs a value/],
+    ["--timeout 0", ["validate", "https://x.example", "--timeout", "0"], {}, /--timeout/],
+    ["--min-items x", ["validate", "https://x.example", "--min-items", "x"], {}, /--min-items/],
+    [
+      "--max-log-pages 0",
+      ["validate", "https://x.example", "--max-log-pages", "0"],
+      {},
+      /--max-log/,
+    ],
     ["an unknown option", ["validate", "https://x.example", "--bogus"], {}, /bogus/],
     ["a malformed --date", ["validate", "https://x.example", "--date", "27-1-1"], {}, /--date/],
     ["--max-pages 0", ["validate", "https://x.example", "--max-pages", "0"], {}, /--max-pages/],
