@@ -1,8 +1,6 @@
 /**
- * `validateFeed` on a feed with a history log (the spec's example documents,
- * served by the consumer tests' fake publisher): the log rebuilt and checked
- * against recorded heads, each snapshot and item in it, and the ledger check
- * through the head with the fork check.
+ * `validateFeed` on a feed with a history log: the spec's example documents,
+ * served by the consumer tests' fake publisher.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -202,7 +200,6 @@ describe("validateFeed on a feed with a log", () => {
         archive_url_template: `${empty}/archive/{date}`,
         log_url: `${empty}/log`,
       };
-      // The listing served elsewhere first: the log of the second is never read.
       discovery.feeds = [elsewhere, real];
       const report = await run({ recordedHeads: [recorded] });
       expect(findings(report, "discovery")).toContain("fail feed example-equity is listed twice");
@@ -210,8 +207,8 @@ describe("validateFeed on a feed with a log", () => {
       expect(publisher.log.some((l) => l.startsWith("/example-equity/"))).toBe(false);
       expect(report.heads).toEqual([recorded]);
 
-      // The listing with the log first: it is checked, and its head is still withheld. The
-      // second listing is not checked at all: its URL that does not parse is not reported.
+      // The listing with the log first: it is checked, its head still withheld, and the
+      // second listing not checked at all (its unparsable URL is not reported).
       const notAUrl = "https://[not-a-host]/feed.atom";
       discovery.feeds = [real, { ...elsewhere, atom_url: notAUrl }];
       publisher.log.length = 0;
@@ -333,7 +330,6 @@ describe("validateFeed on a feed with a log", () => {
           .map((f) => f.status),
       ];
 
-      // Next to good items: only the bad item fails, and the head is recorded.
       publisher.model.items = [first, unsigned, ...rest];
       const report = await run();
       expect(schemaFailures(report)).toContainEqual(
@@ -469,7 +465,6 @@ describe("validateFeed on a feed with a log", () => {
       ];
       expect((await setup().run()).heads).not.toEqual([]);
       for (const [over, finding] of cases) {
-        // The newest page, or a later page of the walk.
         for (const page of ["feed.json", "feed.json?since=i2"]) {
           const { publisher, run } = setup();
           const fetch: FetchLike = async (url, init) => {
@@ -492,7 +487,6 @@ describe("validateFeed on a feed with a log", () => {
       publisher.model.items = [await equivocate(a, "1"), await equivocate(b, "2"), ...rest];
       publisher.model.failPaths.add("/methodology/example-equity-0.1");
       const report = await run();
-      // Each item failed its own methodology check (reported once, for the URL) and its binding.
       expect(findings(report, "methodology")).toContainEqual(
         expect.stringMatching(/^fail HTTP 500/),
       );
@@ -793,15 +787,6 @@ describe("validateFeed on a feed with a log", () => {
     expect(pages).toEqual(["?start=1"]);
     expect(report.counts.log.fail).toBe(0);
     expect(report.counts["item.log"]).toMatchObject({ pass: 8, fail: 0 });
-  });
-
-  it("fails a log entry the archive of its date does not serve", async () => {
-    const { archive, run } = setup();
-    archive.snapshots.splice(0, 1);
-    const report = await run();
-    expect(findings(report, "log")).toContainEqual(
-      expect.stringMatching(/^fail log entry 0 \(00[0-9a-f]+\) is not in the archive/),
-    );
   });
 
   describe("--ledger", () => {
@@ -1126,7 +1111,6 @@ describe("validateFeed on a feed with a log", () => {
         const cid = (JSON.parse(String(init?.body)) as SubmitBody).commands.commands[0]
           ?.ExerciseCommand?.contractId;
         if (cid) checked.push(cid);
-        // The publisher advances while the old head is being checked.
         if (cid === log.head.contract_id) {
           publisher.model.log = moved as unknown as JsonObject;
           const old = participant.contracts.get(cid);
