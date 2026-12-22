@@ -614,7 +614,7 @@ interface Chain {
 
 interface EarlierReleases {
   readonly candidates: readonly Candidates[];
-  /** Releases of earlier dates recorded only after the item: it cannot repeat one (SPEC 4.2). */
+  /** Revisions of earlier dates recorded only after the item: it cannot repeat one (SPEC 4.2). */
   readonly late: Candidates;
   /** False when an item that was not read could be the last release. */
   readonly settled: boolean;
@@ -694,7 +694,7 @@ function earlierReleases(
       continue;
     }
     for (const o of day.revisions)
-      if (o.revision === 1 && compareUtcTimestamps(o.recordTime, recorded.at) > 0) late.add(o);
+      if (compareUtcTimestamps(o.recordTime, recorded.at) > 0) late.add(o);
     const replaced = replacedAt(day);
     const readable = day.revisions.filter((o, k) => {
       const next = replaced[k] ?? null;

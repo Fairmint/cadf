@@ -124,7 +124,12 @@ const V3 = changed(
   { [STOCK]: { lag_days: "2", round_down: "100" } },
   { [STOCK]: "2027-01-02" },
 );
-const VERSIONS = [V1, V2, V3];
+const V4 = changed(
+  "point-vectors-0.4",
+  "The point vectors' methodology, with widgets_value lagged by one day.",
+  { [VALUE]: { lag_days: "1" } },
+);
+const VERSIONS = [V1, V2, V3, V4];
 
 interface ItemSpec {
   revision?: number;
@@ -209,6 +214,13 @@ const quarterly = release(VALUE, "2026-12-31", "1200");
 const correctedQuarter = release(VALUE, "2026-12-31", "1300", {
   revision: 2,
   releasedAt: "2027-01-02T12:00:00Z",
+});
+/** A correction of `quarterly` under a methodology with another lag. */
+const laterLag = release(VALUE, "2026-12-31", "1300", {
+  revision: 2,
+  releasedAt: "2027-01-02T12:00:00Z",
+  valueAsOf: "2026-12-30",
+  version: V4,
 });
 const madeCorrected = release(MADE, "2027-01-01", "80", {
   revision: 2,
@@ -644,6 +656,15 @@ const cases: {
       day("2027-01-03", hold(quarterly, "2027-01-03")),
     ],
     warnings: [{ subject: release(VALUE, "2027-01-03", "0").item_id, message: HELD(VALUE) }],
+    checks: ["P5"],
+  },
+  {
+    name: "P5: a hold repeats a correction that is recorded only after it, and has another value date",
+    archives: [
+      day("2026-12-31", quarterly, laterLag),
+      day("2027-01-01", hold(laterLag, "2027-01-01", { version: V1 })),
+    ],
+    warnings: [{ subject: hold(laterLag, "2027-01-01").item_id, message: HELD(VALUE) }],
     checks: ["P5"],
   },
   {

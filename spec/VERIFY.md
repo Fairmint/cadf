@@ -778,8 +778,8 @@ the item's own. The first of these that applies says what the item is:
   snapshot date minus `lag_days` is a release;
 - any other item with the `released_at` or the `value_as_of` of its last
   release is a hold, which must repeat all of it (P5). So is one that repeats
-  a release of an earlier date recorded only after the item: that is not its
-  last release, so the hold breaks P5;
+  a release of an earlier date, or its correction, that was recorded only
+  after the item: that is not its last release, so the hold breaks P5;
 - the rest are releases.
 
 Each is checked under the methodology it cites. `<series>` is the metric,
