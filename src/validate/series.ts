@@ -614,10 +614,26 @@ interface Chain {
 
 interface EarlierReleases {
   readonly candidates: readonly Candidates[];
-  /** Revisions of earlier dates recorded only after the item: it cannot repeat one (SPEC 4.2). */
-  readonly late: Candidates;
   /** False when an item that was not read could be the last release. */
   readonly settled: boolean;
+}
+
+/** The releases of the dates before an item, corrections included, by when each was last recorded. */
+class RecordTimes {
+  private readonly newest = new Map<string, string>();
+
+  add({ item, recordTime }: Observed): void {
+    const key = releaseKey(item);
+    const newest = this.newest.get(key);
+    if (newest === undefined || compareUtcTimestamps(recordTime, newest) > 0)
+      this.newest.set(key, recordTime);
+  }
+
+  /** True when `item` repeats one that was recorded only after it: it cannot have read that (SPEC 4.2). */
+  repeatsLater({ item, recordTime }: Observed): boolean {
+    const newest = this.newest.get(releaseKey(item));
+    return newest !== undefined && compareUtcTimestamps(newest, recordTime) > 0;
+  }
 }
 
 /** True when a part of the rule can release the value published before again, rounded or not. */
@@ -678,7 +694,6 @@ function earlierReleases(
 ): EarlierReleases {
   const own = new Candidates();
   const candidates = [own];
-  const late = new Candidates();
   let undecided = 0;
   for (let i = range.last; i >= range.first; i--) {
     const day = days[i];
@@ -693,8 +708,6 @@ function earlierReleases(
       i = chain.first;
       continue;
     }
-    for (const o of day.revisions)
-      if (compareUtcTimestamps(o.recordTime, recorded.at) > 0) late.add(o);
     const replaced = replacedAt(day);
     const readable = day.revisions.filter((o, k) => {
       const next = replaced[k] ?? null;
@@ -712,11 +725,11 @@ function earlierReleases(
       else if (found !== "hold") own.add(o);
       if (found !== "release") decided = false;
     }
-    if (unknown) return { candidates, late, settled: false };
-    if (decided) return { candidates, late, settled: true };
-    if (++undecided > LONGEST_UNDECIDED) return { candidates, late, settled: false };
+    if (unknown) return { candidates, settled: false };
+    if (decided) return { candidates, settled: true };
+    if (++undecided > LONGEST_UNDECIDED) return { candidates, settled: false };
   }
-  return { candidates, late, settled: range.fromFeedStart };
+  return { candidates, settled: range.fromFeedStart };
 }
 
 /** Puts `day`, at `i`, in the chain that ends before it, or starts one. */
@@ -793,6 +806,7 @@ function judgePoint(
   date: string,
   rule: { m: Methodology; entry: MethodologyMetric },
   earlier: EarlierReleases,
+  recordTimes: RecordTimes,
 ): { found: PointClass; warnings: string[] } {
   const { item } = o;
   const series = seriesName(item);
@@ -810,7 +824,7 @@ function judgePoint(
         : `${text} is on ${date}, ${reason}`,
     ]);
   }
-  const { candidates, late, settled } = earlier;
+  const { candidates, settled } = earlier;
   const releasesToday =
     reason === null && item.release.value_as_of === ruleValueDate(rule.entry, date);
   if (candidates.some((c) => c.repeats(item)))
@@ -824,7 +838,7 @@ function judgePoint(
       ? release([])
       : { found: "either", warnings: [] };
   if (!settled) return { found: "hold", warnings: [] };
-  const holds = late.repeats(item) || candidates.some((c) => c.sharesDate(item));
+  const holds = recordTimes.repeatsLater(o) || candidates.some((c) => c.sharesDate(item));
   if (holds) return { found: "hold", warnings: [notRepeated(series)] };
   if (reason === null) return release([]);
   return release([
@@ -879,6 +893,7 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
   }
   for (const name of [...series.keys()].sort()) {
     const days = series.get(name) ?? [];
+    const recordTimes = new RecordTimes();
     for (const [i, day] of days.entries()) {
       const date = read[i] as string;
       const first = runStart[i] as number;
@@ -889,7 +904,7 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
         const at = o.recordTime;
         if (day && rule?.entry.kind === "point" && !isFlowItem(o.item)) {
           const earlier = earlierReleases(days, range, { at, since });
-          const judged = judgePoint(o, date, rule, earlier);
+          const judged = judgePoint(o, date, rule, earlier, recordTimes);
           if (o.revision === 1) day.found = judged.found;
           if (day.found === "hold" && day.revisions.length === 1) {
             const last = days[i - 1];
@@ -901,7 +916,9 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
         }
         since = at;
       }
-      if (day) chainDay(days, range, i, day);
+      if (!day) continue;
+      chainDay(days, range, i, day);
+      for (const o of day.revisions) if (o.revision > 1 || day.found !== "hold") recordTimes.add(o);
     }
   }
   return warnings;

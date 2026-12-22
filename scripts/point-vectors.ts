@@ -236,6 +236,11 @@ const correctedStock = release(STOCK, "2027-01-01", "355", {
   revision: 2,
   releasedAt: "2027-01-03T12:00:00Z",
 });
+/** A correction of `stock1` recorded after the snapshot for 3 January. */
+const correctedLate = release(STOCK, "2027-01-01", "360", {
+  revision: 2,
+  releasedAt: "2027-01-05T12:00:00Z",
+});
 const stock2 = release(STOCK, "2027-01-02", "340");
 const weight1 = release(WEIGHT, "2027-01-01", "5000");
 const recalled = release(RECALLED, "2026-12-31", "7", { next: null });
@@ -665,6 +670,16 @@ const cases: {
       day("2027-01-01", hold(laterLag, "2027-01-01", { version: V1 })),
     ],
     warnings: [{ subject: hold(laterLag, "2027-01-01").item_id, message: HELD(VALUE) }],
+    checks: ["P5"],
+  },
+  {
+    name: "P5: a hold repeats a correction that is recorded only after it, of a release before the last one",
+    archives: [
+      day("2027-01-01", stock1, correctedLate),
+      day("2027-01-02", stock2),
+      day("2027-01-03", hold(correctedLate, "2027-01-03")),
+    ],
+    warnings: [{ subject: hold(correctedLate, "2027-01-03").item_id, message: HELD(STOCK) }],
     checks: ["P5"],
   },
   {
