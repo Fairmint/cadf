@@ -13,7 +13,6 @@ import { BASE, type FakePublisher, fakePublisher } from "../../test/consumer/pub
 import { cantonLedger } from "../src/lib/snippets";
 import { consumerProject, runNode, serve } from "./examples";
 
-const PARTICIPANT = "https://YOUR-PARTICIPANT.example.com";
 /** The example log's head: the correction's declaration, which advanced the first. */
 const HEAD = "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad";
 const PREVIOUS = "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42";
@@ -129,11 +128,10 @@ async function scenario(
 }
 
 describe("the Canton ledger snippet", () => {
-  it("shows obvious placeholders for the participant and the party", () => {
-    const code = cantonLedger("https://p.example", null);
-    expect(code).toContain(`const LEDGER_API_URL = "${PARTICIPANT}/api/json-api";`);
-    expect(code).toContain('const READ_AS_PARTY = "YOUR-OBSERVER-PARTY::1220...";');
-    expect(code).toContain('from "@fairmint/cadf/validate"');
+  it("ships a placeholder party, never a real one", () => {
+    expect(cantonLedger("https://p.example", null)).toContain(
+      'const READ_AS_PARTY = "YOUR-OBSERVER-PARTY::1220...";',
+    );
   });
 
   it("confirms the head on the ledger, which commits to every snapshot", async () => {

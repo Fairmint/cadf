@@ -1,8 +1,8 @@
 /**
- * Serves a fetch-style handler on a local HTTP server, on a free port.
- * `node:http` is reached through `process.getBuiltinModule` (Node.js 22.3+),
- * not an import, so the test feed still bundles for a browser. Only the few
- * members used are typed here, so it needs no Node.js types.
+ * Serves a fetch-style handler on a free local port. `node:http` is reached
+ * through `process.getBuiltinModule` (Node.js 22.3+), not an import, so the test
+ * feed still bundles for a browser. Only the few members used are typed here, so
+ * it needs no Node.js types.
  */
 
 interface IncomingMessage {

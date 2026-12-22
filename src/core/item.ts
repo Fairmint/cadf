@@ -1,6 +1,4 @@
-/**
- * Item commitment, anchoring and signing (SPEC.md sections 4 to 6).
- */
+/** Item commitment, anchoring and signing (SPEC.md sections 5 to 7). */
 import { ALGORITHM_SIZES, isSignatureAlgorithm } from "./algorithms.js";
 import { fromBase64, toBase64, utf8 } from "./bytes.js";
 import { canonicalize } from "./canonical-json.js";

@@ -1,7 +1,7 @@
 // npm install @fairmint/cadf, then: node canton-ledger.mjs
-// Checks the feed on Canton. One declaration stays active, the head: its history log commits to
-// every snapshot, so the check confirms the head is on the ledger, active, and holds the log the
-// feed serves.
+// Checks the feed on Canton. Only its newest declaration, the head, stays active, and the head's
+// history log commits to every snapshot, so the check confirms the head is active on the ledger and
+// holds the log the feed serves.
 import { followFeed } from "@fairmint/cadf";
 import { clientCredentialsToken, jsonApiDeclarationFetcher } from "@fairmint/cadf/validate";
 

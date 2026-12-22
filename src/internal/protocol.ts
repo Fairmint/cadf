@@ -1,7 +1,6 @@
 /**
- * Fixed names of the protocol (SPEC.md): the discovery path, the start
- * cursor, and the declaration template with its released packages. Each is
- * written here once; the public entries re-export what users need.
+ * Fixed names of the protocol (SPEC.md), each written once here; the public
+ * entries re-export what users need.
  */
 
 /** Where a publisher serves its discovery document, under its base URL (SPEC.md 9.1). */
@@ -23,10 +22,10 @@ export function isDeclarationPackageTemplateId(id: string): boolean {
 }
 
 /**
- * The released build of `cadf-declaration` (SPEC.md section 15). Its
- * `CadfDeclaration_Check` returns the declaration unchanged (`pure this`), so a
- * disclosure check may run through it. A list, so a future release is added
- * here when it is published: the publisher pins the last one.
+ * The released builds of `cadf-declaration` (SPEC.md section 15); the
+ * publisher pins the last one. Disclosure checks run through these, so each
+ * one's `CadfDeclaration_Check` must return the declaration unchanged
+ * (`pure this`).
  */
 export const DECLARATION_RELEASES: ReadonlyArray<{
   readonly version: string;

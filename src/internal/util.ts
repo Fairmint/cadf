@@ -1,6 +1,5 @@
 /** Small helpers shared across modules; not part of the public API. */
 
-/** The message of a thrown value. */
 export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }

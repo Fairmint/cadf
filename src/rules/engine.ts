@@ -1,8 +1,8 @@
 /**
  * The CADF release-rule engine (SPEC.md section 4). Pure: it decides, for one
  * metric series and one snapshot date, whether the published value changes,
- * and to what. Every rule part is generic and configured in the methodology;
- * no metric is named here.
+ * and to what. Every rule part is configured in the methodology; no metric is
+ * named here.
  */
 
 import type { Release } from "../core/types.js";
@@ -174,10 +174,9 @@ export function countContributors(
   rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
   const holdout = rule.large_change_holdout;
-  // `max_share` uses the holdout's exemption list; with no holdout configured,
-  // no contributor is exempt from it. A disclosed contributor (its figure is
-  // already public, or it agreed) may exceed the share: the cap protects
-  // contributors whose figure is not disclosed.
+  // `max_share` uses the holdout's exemption list (empty without a holdout): a
+  // disclosed contributor's figure is already public, or it agreed, and the cap
+  // protects contributors whose figure is not disclosed.
   const exemptList: readonly Disclosure[] = holdout?.exempt ?? [];
   const isExempt = (r: Row) => r.disclosure !== null && exemptList.includes(r.disclosure);
   const threshold = holdout ? holdoutThreshold(holdout, thresholdByValue) : null;
@@ -382,10 +381,10 @@ function decidePoint(input: RuleInput): RuleResult {
 }
 
 /**
- * SPEC.md 4.4: an amount over `[period_start, period_end)`. A release
- * publishes the value over the period the source computed, unrounded so
- * adjacent periods add up (`round_down` is invalid on a flow); a hold repeats the value, period, `value_as_of` and
- * `released_at` of the series' last release.
+ * SPEC.md 4.4: an amount over `[period_start, period_end)`. A release is
+ * unrounded so adjacent periods add up (`round_down` is invalid on a flow); a
+ * hold repeats the value, period, `value_as_of` and `released_at` of the
+ * series' last release.
  */
 function decideFlow(input: RuleInput): RuleResult {
   const { metric, frozen, date, value, previous } = input;

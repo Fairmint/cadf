@@ -1,6 +1,5 @@
 /**
- * Request routing for the public feed routes: request syntax checks, the
- * route table and `FeedHttpError` mapping, so a host serves a whole feed in
+ * Request routing for the public feed routes, so a host serves a whole feed in
  * one line on any Fetch API runtime (Workers, Deno, Bun, Node 22+, Hono,
  * Next.js route handlers):
  *
@@ -8,8 +7,7 @@
  * export default { fetch: createFeedHandler(host) };
  * ```
  *
- * A framework that has its own fallthrough calls `routeFeedRequest`, which
- * answers `null` for a path that is not a feed route.
+ * A framework with its own fallthrough calls `routeFeedRequest` instead.
  */
 import { MAX_LOG_PAGE_SIZE, MAX_PAGE_SIZE } from "./config.js";
 import { type FeedHost, FeedHttpError, type FeedServerContext } from "./context.js";

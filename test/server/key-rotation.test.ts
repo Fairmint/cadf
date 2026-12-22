@@ -1,8 +1,4 @@
-/**
- * A feed that moves from Ed25519 to ML-DSA-65 by key rotation (SPEC 7): the
- * earlier items keep verifying under the retired key, the later ones verify
- * under the new one, for the validator and for a consumer.
- */
+/** A feed that moves from Ed25519 to ML-DSA-65 by key rotation (SPEC.md 7). */
 import { describe, expect, it } from "vitest";
 import { followFeed } from "../../src/consumer/index.js";
 import {

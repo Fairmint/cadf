@@ -3,13 +3,12 @@
  * `@fairmint/cadf/daml-js` so tools that read the ledger through `@daml/types` (ledger explorers,
  * for example) recognize `Cadf.Declaration:CadfDeclaration`.
  *
- * It runs `dpm codegen-js` on the DAR built from `daml/` (`dpm build --all` first), copies the
+ * Runs `dpm codegen-js` on the DAR built from `daml/` (`dpm build --all` first), copies the
  * `cadf-declaration` package and every `@daml.js/*` package it requires, and points those requires
- * at the copies (`daml-js/deps/<name>/`), so the bindings need only `@daml/types` and
- * `@mojotech/json-type-validation`, the consumer's own copies (peer dependencies: the template
- * registry of `@daml/types` is module state, so the bindings must share the consumer's instance).
- * Otherwise the output is codegen's. It refuses a built package that is not under "Released DAR"
- * in `daml/README.md`. The daml workflow regenerates it and fails on a difference.
+ * at the copies (`daml-js/deps/<name>/`). `@daml/types` and `@mojotech/json-type-validation` stay
+ * peer dependencies: the template registry of `@daml/types` is module state, so the bindings must
+ * share the consumer's instance. Refuses a built package that is not under "Released DAR" in
+ * `daml/README.md`. The daml workflow regenerates it and fails on a difference.
  *
  * Usage: bun scripts/codegen-daml-js.ts [path/to/cadf-declaration-<version>.dar]
  */
@@ -96,7 +95,6 @@ try {
       writeFileSync(path, text);
     }
   }
-  // The built package must be the released one (see the header).
   const built = /exports\.packageId = '([0-9a-f]{64})';/.exec(
     readFileSync(join(out, "index.js"), "utf8"),
   )?.[1];

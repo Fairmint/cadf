@@ -1,4 +1,3 @@
-/** ML-DSA-65 as a second signature algorithm (SPEC 7): sizes, key ids, and no confusion with Ed25519. */
 import { describe, expect, it } from "vitest";
 import {
   ed25519PublicKeyFromSeed,

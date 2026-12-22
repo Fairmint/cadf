@@ -1,8 +1,4 @@
-/**
- * The consumer against the reference server (`src/server`) serving two feeds
- * under one base URL: it discovers both, takes every URL from discovery, and
- * verifies and stores each feed's whole history.
- */
+/** The consumer against the reference server (`src/server`). */
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   discover,

@@ -1,7 +1,4 @@
-/**
- * Reading flows (SPEC.md 9.6): one amount per distinct period, the latest
- * revision held (latest `released_at`), and sums over distinct periods only.
- */
+/** Reading flows (SPEC.md 9.6). */
 import { describe, expect, it } from "vitest";
 import { type CadfItem, flowPeriods, latestBySeries, sumFlow } from "../../src/consumer/index.js";
 import { example } from "./publisher.js";
