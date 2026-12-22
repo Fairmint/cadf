@@ -542,6 +542,186 @@
         ]
       },
       "methodology_sha256": "9bbcd48a1d2969ae6f21ba9fb5a39f438fd9a538b278b9d056e156d2994b87e7"
+    },
+    {
+      "url": "https://feed.example.com/methodology/point-vectors-0.4",
+      "methodology": {
+        "cadf_methodology": "0.2",
+        "name": "point-vectors-0.4",
+        "feed_id": "example-points",
+        "spec_version": "0.3",
+        "description": "The point vectors' methodology, with widgets_value lagged by one day.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "freeze_tags": [],
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_in_stock, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_weight",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_weight, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": "1000",
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_price",
+            "kind": "point",
+            "unit": "usd",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_price, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "2",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_value",
+            "kind": "point",
+            "unit": "usd",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_value, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "quarter_start",
+              "lag_days": "1",
+              "round_down": "100",
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_made_total, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": true,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_buyers_count",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_buyers_count, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": "2",
+              "freeze": false
+            }
+          },
+          {
+            "key": "example.com/widgets_recalled",
+            "kind": "point",
+            "unit": "count",
+            "profile": "equity/0.1",
+            "source_key": "example.widgets",
+            "source_params": {},
+            "description": "example.com/widgets_recalled, for the point vectors.",
+            "dimensions": {},
+            "trust": "declared",
+            "aggregation": "publisher",
+            "tags": ["publisher"],
+            "rule": {
+              "schedule": "daily",
+              "lag_days": "0",
+              "round_down": null,
+              "never_decrease": false,
+              "large_change_holdout": null,
+              "max_share": null,
+              "min_contributors": null,
+              "freeze": true
+            }
+          }
+        ]
+      },
+      "methodology_sha256": "f0b6df5f3228b8ed83f48baa2f72096640c66435371ba5bbee208458b1475b68"
     }
   ],
   "series_checks": [
@@ -4496,6 +4676,147 @@
       ],
       "checks": ["P5"],
       "snapshot_dates": ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]
+    },
+    {
+      "name": "P5: a hold repeats a correction that is recorded only after it, and has another value date",
+      "archives": [
+        {
+          "date": "2026-12-31",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-01T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-points:example.com/widgets_value:all:2026-12-31",
+                  "feed_id": "example-points",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1200",
+                  "unit": "usd",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "quarter_start",
+                    "value_as_of": "2026-12-31",
+                    "released_at": "2027-01-01T00:31:00Z",
+                    "next_release_not_before": "2027-04-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "quarter_start; round_down-100"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/point-vectors-0.1",
+                    "methodology_sha256": "b03fa72164f877afdd70e4f6f371b3241892d9dd530699674faa945ed3ba949c"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "declaration": {
+                "record_time": "2027-01-02T12:00:30Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-points:example.com/widgets_value:all:2026-12-31:r2",
+                  "feed_id": "example-points",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1300",
+                  "unit": "usd",
+                  "as_of": "2026-12-31T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "quarter_start",
+                    "value_as_of": "2026-12-30",
+                    "released_at": "2027-01-02T12:00:00Z",
+                    "next_release_not_before": "2027-04-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "quarter_start; lag_days-1; round_down-100"
+                  },
+                  "replaces": "example-points:example.com/widgets_value:all:2026-12-31",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/point-vectors-0.4",
+                    "methodology_sha256": "f0b6df5f3228b8ed83f48baa2f72096640c66435371ba5bbee208458b1475b68"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "date": "2027-01-01",
+          "snapshots": [
+            {
+              "revision": "1",
+              "declaration": {
+                "record_time": "2027-01-02T00:31:10Z"
+              },
+              "items": [
+                {
+                  "item_id": "example-points:example.com/widgets_value:all:2027-01-01",
+                  "feed_id": "example-points",
+                  "profile": "equity/0.1",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:all-registers",
+                    "asset_class": "equity"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1300",
+                  "unit": "usd",
+                  "as_of": "2027-01-01T23:59:59Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "schedule": "quarter_start",
+                    "value_as_of": "2026-12-30",
+                    "released_at": "2027-01-02T12:00:00Z",
+                    "next_release_not_before": "2027-04-01"
+                  },
+                  "privacy": {
+                    "visibility": "public",
+                    "aggregation": "publisher",
+                    "suppression": "quarter_start; round_down-100"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/point-vectors-0.1",
+                    "methodology_sha256": "b03fa72164f877afdd70e4f6f371b3241892d9dd530699674faa945ed3ba949c"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "warnings": [
+        {
+          "subject": "example-points:example.com/widgets_value:all:2027-01-01",
+          "message": "held point example.com/widgets_value does not repeat the latest revision of its last release published before it"
+        }
+      ],
+      "checks": ["P5"],
+      "snapshot_dates": ["2026-12-31", "2027-01-01"]
     },
     {
       "name": "P5: a hold repeats a release that is recorded only after it",
