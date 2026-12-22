@@ -146,7 +146,7 @@ export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string
 const CLOCK_TOLERANCE_MS = 2_000;
 
 /**
- * Refuses to decide while the local clock is ahead of the ledger's. The local
+ * Refuses to compute or decide while the local clock is ahead of the ledger's. The local
  * time is read before the ledger is asked, so a slow answer never makes the
  * local clock look ahead. A ledger that cannot tell the time, or a failed
  * call, skips the check: it is an aid, and `releasedAfterRecord` still reports

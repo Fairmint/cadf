@@ -290,7 +290,7 @@ Changed:
 - A run is refused (`store_behind_ledger`) when the feed's active declaration commits to more log
   entries than the store holds: a restored old copy, or an empty store.
 - When the ledger client reports its time, a local clock more than 2 seconds ahead stops a day
-  before it is decided (`clock_skew`). A `released_at` after the record time is alerted
+  before its sources are asked, and again before it is decided (`clock_skew`). A `released_at` after the record time is alerted
   (`released_after_record`).
 - `published_at` never goes before the newest published snapshot's; a move of more than a minute is
   alerted (`published_at_moved`).
