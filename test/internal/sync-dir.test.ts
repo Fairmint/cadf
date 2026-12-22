@@ -78,9 +78,11 @@ describe("makeDirectory", () => {
   });
 
   it.each([
-    ["missing/../owned/deep", [".", "owned"]],
-    ["missing/../owned/deep/new", [".", "owned/deep"]],
-  ])("syncs the name of %s, also when only a part of the path is new", (path, parents) => {
+    ["missing/../owned/deep", "owned"],
+    ["missing/../owned/deep/new", "owned/deep"],
+  ])("syncs the name of %s, also when only a part of the path is new", (path, parent) => {
+    // Windows takes `missing/..` away before it looks, so `missing` is not made there.
+    const parents = process.platform === "win32" ? [parent] : [".", parent];
     mkdirSync(join(root, "owned", "deep"), { recursive: true });
     const synced: string[] = [];
     makeDirectory(`${root}/${path}`, (dir) => void synced.push(realpathSync.native(dir)));
