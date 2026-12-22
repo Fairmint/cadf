@@ -218,7 +218,8 @@ async function finished(from: Store, key: SnapshotKey): Promise<SnapshotState> {
 /**
  * Copies a finished snapshot's steps into `store` up to and including
  * `through`, in the publisher's order: its log entry is reserved after the
- * commit step.
+ * commit step. Past that step, replay the snapshots in log order: a store may
+ * refuse a log step that does not name the position it gave.
  */
 async function replay(store: Store, state: SnapshotState, through: StepName): Promise<void> {
   await store.openSnapshot(state.key, state.supersedes);
@@ -320,7 +321,7 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
     }),
 
     withFeed("saves a step again when it is the same, and refuses another", async (store, feed) => {
-      const state = await finished(feed, dayKey(LAST));
+      const state = await finished(feed, dayKey(START));
       await replay(store, state, "compute");
       // Each step is tried right after it is saved, and once more when all are.
       const check = async (step: StepName) => {
@@ -427,7 +428,7 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
         (await finished(feed, key)).decide?.decisions.find((d) => d.metric_key === DAILY)
           ?.published_value;
       const correction = await finished(feed, CORRECTION);
-      await replay(store, await finished(feed, dayKey(START)), "publish");
+      for (const date of DAYS) await replay(store, await finished(feed, dayKey(date)), "publish");
       await replay(store, correction, "log");
       equal(await value(), await published(dayKey(START)), "with the correction not anchored");
       await store.saveStep(CORRECTION, "anchor", must(correction.anchor, "anchor"));

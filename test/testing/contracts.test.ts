@@ -2,7 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { MemoryArchive, MemoryStore, type Store } from "../../src/publisher/index.js";
+import {
+  MemoryArchive,
+  MemoryStore,
+  newestDeclaration,
+  type SnapshotKey,
+  type StepName,
+  type StepOutputs,
+  type Store,
+} from "../../src/publisher/index.js";
 import { FileArchive, FileStore } from "../../src/service/file-adapters.js";
 import { archiveContract, type ContractCase, storeContract } from "../../src/testing/index.js";
 import { storeWith } from "../helpers/delegate.js";
@@ -11,8 +19,35 @@ const root = mkdtempSync(join(tmpdir(), "cadf-contracts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const dir = () => mkdtempSync(join(root, "case-"));
 
+/**
+ * A store that checks a log step against its own log, as one over a database
+ * may: the position `appendLog` gave, the log's size, and the declaration it follows.
+ */
+class CheckingStore extends MemoryStore {
+  override async saveStep<S extends StepName>(
+    key: SnapshotKey,
+    step: S,
+    output: StepOutputs[S],
+  ): Promise<void> {
+    if (step === "log") {
+      const { log_index, declaration_history: history } = output as StepOutputs["log"];
+      const log = await this.loadLog(key.feed_id);
+      const reserved = (await this.loadSnapshot(key))?.log_index;
+      if (log_index !== reserved)
+        throw new Error(`the log step names position ${log_index}, appendLog gave ${reserved}`);
+      if (history.size !== String(log_index + 1))
+        throw new Error(`the log step names a log of ${history.size} at position ${log_index}`);
+      const before = log[log_index - 1];
+      if (history.previous !== (before ? newestDeclaration(before) : null))
+        throw new Error(`the log step follows ${history.previous}, which is not the entry before`);
+    }
+    return super.saveStep(key, step, output);
+  }
+}
+
 const SUITES: Record<string, ContractCase[]> = {
   MemoryStore: storeContract(() => new MemoryStore()),
+  "a store that checks its log steps": storeContract(() => new CheckingStore()),
   FileStore: storeContract(() => new FileStore(dir())),
   MemoryArchive: archiveContract(() => new MemoryArchive()),
   FileArchive: archiveContract(() => new FileArchive(dir())),
