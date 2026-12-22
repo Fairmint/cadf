@@ -380,6 +380,14 @@ describe("cadf export --keep-days", () => {
     expect(read("few.json").length).toBeLessThan(read("all.json").length * 0.7);
   });
 
+  it.each(["2147483647", "1e300"])("keeps every item when n is %s", async (days) => {
+    const kept = await run("--state", file("kept.json"), "--keep-days", days);
+    expect(kept).toEqual(await run("--state", file("all.json")));
+    expect(kept.code).toBe(0);
+    expect(JSON.parse(read("kept.json")).store).toMatchObject({ items: expect.any(Array) });
+    expect(JSON.parse(read("kept.json")).store.compacted).toBeUndefined();
+  });
+
   it("works with --latest, and refuses an output that needs every item", async () => {
     const state = ["--state", file("state.json")];
     const latest = await run(...state, "--latest", "--keep-days", "1");

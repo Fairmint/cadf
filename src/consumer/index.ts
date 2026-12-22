@@ -87,6 +87,7 @@ export {
 } from "./http.js";
 export { type LogContext, type LogVerification, verifyLog } from "./log.js";
 export {
+  type FailingEntry,
   type FeedPoll,
   initialPollState,
   type PollOptions,

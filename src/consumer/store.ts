@@ -46,7 +46,12 @@ import { canonicalize, type JsonValue } from "../core/canonical-json.js";
 import type { CadfItem, SigningKey, Supersession } from "../core/types.js";
 import { addDays } from "../rules/dates.js";
 import { parseRevision } from "../validate/checks.js";
-import { isRecordedKey, type RecordedKey, withRecordedKeys } from "../validate/keys.js";
+import {
+  isRecordedKey,
+  type RecordedKey,
+  verifiesUnder,
+  withRecordedKeys,
+} from "../validate/keys.js";
 import { parseDocument } from "../validate/schemas.js";
 import { isJsonObject, type JsonObject } from "./http.js";
 import { latestBySeries } from "./series.js";
@@ -142,7 +147,10 @@ export interface CompactedItem {
 
 /** Options of `ItemStore.compact`. */
 export interface CompactOptions {
-  /** Days kept in full, counted back from the newest effective item's date; a whole number, 1 or more. */
+  /**
+   * Days kept in full, counted back from the newest effective item's date; a
+   * whole number, 1 or more. More days than the store spans keep everything.
+   */
   readonly keepDays: number;
 }
 
@@ -168,6 +176,42 @@ const MAX_UNVERIFIED_COPIES = 8;
 const MAX_UNSIGNED_TOTAL = 1000;
 /** Supersessions no verified correction confirms, kept in the whole store: nothing signs them either. */
 const MAX_UNCONFIRMED_SUPERSESSIONS = 1000;
+
+/** More days than there are dates (years 0000 to 9999): so many kept drop nothing. */
+const ALL_DAYS = 4_000_000;
+
+/** The verified items held of these feeds that have no recorded key, by feed and key id. For `syncFeed`. */
+export const itemsWithoutKey: unique symbol = Symbol("itemsWithoutKey");
+/**
+ * Records keys as `ItemStore.recordKeys` does, without checking the items under them:
+ * `syncFeed` checked those held before (`fittingKeys`) and each one it added.
+ */
+export const recordCheckedKeys: unique symbol = Symbol("recordCheckedKeys");
+
+/**
+ * Held items that failed a listed key. The next check of the same store tries these
+ * first, so that it finds the failure again without verifying every item held.
+ */
+const failedItems = new WeakSet<CadfItem>();
+
+/** The keys of `listed`, without those that fail an item of `held` (`itemsWithoutKey`) under their id. */
+export function fittingKeys(
+  listed: ReadonlyMap<string, SigningKey>,
+  held: ReadonlyMap<string, readonly CadfItem[]>,
+): Map<string, SigningKey> {
+  const out = new Map(listed);
+  for (const [id, items] of held) {
+    const key = listed.get(id);
+    if (!key) continue;
+    const failed = [...items.filter((i) => failedItems.has(i)), ...items].find(
+      (item) => !verifiesUnder(item, key),
+    );
+    if (!failed) continue;
+    failedItems.add(failed);
+    out.delete(id);
+  }
+  return out;
+}
 
 /** Puts a store back to an earlier `toJSON`, in place; `syncFeed` uses it to undo a failed sync. */
 export const restoreStore: unique symbol = Symbol("restoreStore");
@@ -568,16 +612,38 @@ export class ItemStore {
 
   /**
    * Records the key of every verified item held that has none yet, from the
-   * keys by id that the discovery document of `feedIds` lists. Items of other
-   * feeds are left alone: another publisher may use the same id for a key of its own.
+   * keys by id that the discovery document of `feedIds` lists. Discovery is not
+   * signed, so a key is recorded for a feed only when every verified item of
+   * the feed held under its id verifies with it. Items of other feeds are left
+   * alone: another publisher may use the same id for a key of its own.
    */
   recordKeys(listed: ReadonlyMap<string, SigningKey>, feedIds: ReadonlySet<string>): void {
-    const used = new Map<string, Set<string>>();
-    for (const { item } of this.verified())
-      if (item.signature && feedIds.has(item.feed_id))
-        link(used, item.feed_id, item.signature.key_id);
-    for (const [feedId, ids] of used)
-      this.recordedKeys = withRecordedKeys(this.recordedKeys, feedId, ids, listed);
+    for (const [feedId, held] of this[itemsWithoutKey](feedIds)) {
+      const fitting = fittingKeys(listed, held);
+      this.recordedKeys = withRecordedKeys(this.recordedKeys, feedId, held.keys(), fitting);
+    }
+  }
+
+  [recordCheckedKeys](feedId: string, listed: ReadonlyMap<string, SigningKey>): void {
+    for (const held of this[itemsWithoutKey](new Set([feedId])).values())
+      this.recordedKeys = withRecordedKeys(this.recordedKeys, feedId, held.keys(), listed);
+  }
+
+  [itemsWithoutKey](feedIds: ReadonlySet<string>): Map<string, Map<string, CadfItem[]>> {
+    const known = new Map<string, Set<string>>();
+    for (const k of this.recordedKeys) link(known, k.feed_id, k.key_id);
+    const out = new Map<string, Map<string, CadfItem[]>>();
+    for (const { item } of this.verified()) {
+      const id = item.signature?.key_id;
+      const feedId = item.feed_id;
+      if (id === undefined || !feedIds.has(feedId) || known.get(feedId)?.has(id)) continue;
+      const byKey = out.get(feedId) ?? new Map<string, CadfItem[]>();
+      out.set(feedId, byKey);
+      const items = byKey.get(id);
+      if (items) items.push(item);
+      else byKey.set(id, [item]);
+    }
+    return out;
   }
 
   /**
@@ -657,13 +723,13 @@ export class ItemStore {
    * lack the dropped values.
    */
   compact({ keepDays }: CompactOptions): number {
-    if (!Number.isSafeInteger(keepDays) || keepDays < 1)
+    if (!Number.isInteger(keepDays) || keepDays < 1)
       throw new TypeError(`keepDays must be a whole number, 1 or more, not ${keepDays}`);
     const effective = this.items();
     const dateOf = (item: CadfItem) => item.as_of.slice(0, 10);
     const newest = effective.reduce((max, i) => (dateOf(i) > max ? dateOf(i) : max), "");
     if (newest === "") return 0;
-    const cutoff = addDays(newest, -keepDays);
+    const cutoff = addDays(newest, -Math.min(keepDays, ALL_DAYS));
     const older = effective.filter((i) => dateOf(i) <= cutoff);
     const keep = new Set(latestBySeries(older).map((i) => i.item_id));
     // The items of a key not recorded yet are what tells it from one a host lists under its id.

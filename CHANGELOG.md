@@ -62,8 +62,10 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   could make a reader forget a correction for good.
   Keys are kept per feed, so one `ItemStore` can hold feeds of publishers that use the same key id. A state saved
   before 0.16 gets a key once every item held under its id verifies with it; until then `compact` keeps those items.
-- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week,
-  also when only the archive holds it.
+  `ItemStore.recordKeys` makes the same check for a store you fill yourself.
+- A copy that fails for good under a key no item of the feed was accepted under yet settles its log entry only a week
+  after the reader first read it from the archive, also when only the archive holds it. The state keeps that time per log entry
+  (`PollState.failing`, `FailingEntry`), so it counts for a snapshot of any size.
 - `cadf export` no longer cuts a last record without its line break off the `--out` file in a run that is refused or
   cannot read the feed. It cuts it once a sync succeeded.
   `jsonlFileSink` and `csvFileSink` cut it at the first `write`, not when they open the file.
