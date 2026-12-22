@@ -242,7 +242,13 @@ describe("methodologyWithHash", () => {
 });
 
 describe("methodologyWithHash after the clock was set back", () => {
-  it("finds the freezes a day was decided under, though no time of the history gives them", async () => {
+  it.each([
+    ["another target was frozen", change()],
+    [
+      "the freeze was cleared",
+      change({ kind: "series", target: ONBOARDED, frozen: false, expectedVersion: 1 }),
+    ],
+  ])("finds the freezes a day was decided under, though no time gives them once %s", async (_what, later) => {
     const base = exampleMethodology();
     let at = new Date("2026-06-15T00:00:00Z");
     const freezes = new MemoryFreezeStore(() => at);
@@ -250,7 +256,7 @@ describe("methodologyWithHash after the clock was set back", () => {
     const decided = effectiveMethodology(base, await freezes.load(FEED));
     // Recorded as earlier than the first: from then on every time has both.
     at = new Date("2026-06-14T00:00:00Z");
-    await freezes.record(change());
+    await freezes.record(later);
     const find = methodologyWithHash(freezes, base);
     expect(await find(methodologyHash(decided))).toEqual(decided);
   });

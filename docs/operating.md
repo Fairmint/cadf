@@ -231,7 +231,9 @@ A store's `loadPreviousRelease` returns, for a flow, its first released period's
 `series_start`. Its `latestDecidedDate(feedId)` names the latest decided date: a date is decided
 only after every earlier one, so lowering `feedStart` below a decided date makes the run refuse
 the earlier dates (their flow periods would overlap). A past date changes only through a
-correction.
+correction. Do not raise `feedStart` past a decided day that is not published, since the run no longer
+visits that day. While it is not anchored, every later day waits for it (`log_entry_held`); once it is,
+the later days go on and readers find it missing.
 
 A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
 example as one indexed query on the step each snapshot reached. With it, a run reads only the days
@@ -556,10 +558,12 @@ anchored or not, before any later day, also when the queue lost its request. Whi
 finished, the days wait. They go on when a later snapshot is published already (by 0.14, or by a host
 that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
 five newest log entries. The publisher does not check that itself: a host that calls
-`runCorrection` and `runSnapshot` directly finishes the correction first. It does check two cases, and
+`runCorrection` and `runSnapshot` directly finishes the correction first. It does check three cases, and
 throws `LogEntryHeldError` with nothing decided: a correction is not started while a later day is
-decided and not published, and no snapshot is decided while another holds a position it has not
-anchored. A held item could otherwise repeat a value that was corrected before it.
+decided and not published, a day is not started while the day decided before it is not in the log
+(for example because the ledger was down), and no snapshot is decided while another holds a position
+it has not anchored. A held item could otherwise repeat a value that was corrected before it, or be
+recorded before the release it repeats. The message names the snapshot to finish first.
 
 The server lists `history` `log` and `log_url` for every feed in discovery and serves
 `/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`

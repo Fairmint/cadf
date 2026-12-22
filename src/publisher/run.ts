@@ -4,15 +4,15 @@
  *
  * Each step saves its output through the `Store` before the next begins, and
  * every step reads its inputs from what was saved, so a rerun resumes where
- * the last attempt stopped and never recomputes a saved result (one
- * exception: a correction refused at its decide step is computed again, see
- * `runCorrection`). The sign step uses the key the anchor step recorded, so a
- * snapshot is never re-keyed on resume. The ledger
- * command id is derived from feed, date and revision, so a retried anchor
- * cannot create a second declaration. The `log` step
- * first gives the head the configured observers (observer changes, each its
- * own ledger command), then fixes the snapshot's log position and the
- * head it advances before the anchor submits anything (see `log.ts`).
+ * the last attempt stopped and never recomputes a saved result, except a
+ * compute step that nothing was decided from and that no longer holds
+ * (`Store.discardCompute`). The sign step uses the key the anchor step
+ * recorded, so a snapshot is never re-keyed on resume. The ledger command id
+ * is derived from feed, date and revision, so a retried anchor cannot create a
+ * second declaration. The `log` step first gives the head the configured
+ * observers (observer changes, each its own ledger command), then fixes the
+ * snapshot's log position and the head it advances before the anchor submits
+ * anything (see `log.ts`).
  *
  * Nothing here names a metric: the methodology lists the metrics and their
  * rules, and each metric's `source_key` selects a registered `MetricSource`.
@@ -67,6 +67,7 @@ import {
 import {
   archiveMethodology,
   assertClockNotAhead,
+  assertEarlierDayLogged,
   assertItemsReadable,
   assertLaterDaysPublished,
   assertMethodologyReadable,
@@ -234,6 +235,26 @@ async function computePeriod(
   }
   const previous = await ctx.adapters.store.loadPreviousRelease(key.feed_id, series, key.date);
   return flowPeriod(metric.rule, metric.series_start, key.date, previous);
+}
+
+/**
+ * Whether each flow's saved value still covers the period this date releases
+ * now. It does not when an earlier date was released after the compute step:
+ * the new release has taken the start of that period.
+ */
+async function periodsStand(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+  compute: ComputeOutput,
+): Promise<boolean> {
+  const saved = new Map(compute.values.map((v) => [v.metric_key, v]));
+  for (const metric of ctx.methodology.metrics) {
+    if (metric.kind !== "flow") continue;
+    const period = await computePeriod(ctx, key, metric, null);
+    const value = saved.get(seriesKey(metric));
+    if (period?.start !== value?.period_start || period?.end !== value?.cutoff) return false;
+  }
+  return true;
 }
 
 /**
@@ -652,6 +673,7 @@ async function runKey(
         { code: "date_order" },
       );
     }
+    if (latest !== null && !before?.decide) await assertEarlierDayLogged(ctx, key, latest);
   }
   if (!before?.decide) {
     assertMethodologyReadable(ctx);
@@ -683,11 +705,17 @@ async function runKey(
     });
 
   const hash = methodologyHash(ctx.methodology);
-  if (state.compute && state.compute.methodology_sha256 !== hash && !state.decide) {
-    // The methodology changed (a deploy) after this snapshot was computed and
-    // before anything was decided from it. Nothing was decided, committed or
-    // published, so compute again under the current methodology rather than
-    // leaving the day, and every later day, stuck.
+  if (
+    state.compute &&
+    !state.decide &&
+    (state.compute.methodology_sha256 !== hash ||
+      // A correction keeps its item's period, whatever was released since.
+      (key.revision === 1 && !(await periodsStand(ctx, key, state.compute))))
+  ) {
+    // The methodology changed (a deploy), or an earlier date was released, after
+    // this snapshot was computed and before anything was decided from it. Nothing
+    // was decided, committed or published, so compute again rather than leaving
+    // the day, and every later day, stuck or releasing an earlier period twice.
     await store.discardCompute(key);
     const { compute: _discarded, ...rest } = state;
     state = rest;
@@ -777,7 +805,9 @@ async function runKey(
  * Runs (or resumes) revision 1 of the snapshot for `date`. A late run
  * publishes the missed day: `as_of` is the day described, and the
  * declaration's record time shows when it was made. Refused once a later date
- * is decided: dates are decided oldest first.
+ * is decided: dates are decided oldest first. Throws `LogEntryHeldError`,
+ * with nothing decided, while the day decided before it is not in the log or
+ * another snapshot holds a log entry it has not anchored.
  */
 export async function runSnapshot(ctx: PublisherContext, date: string): Promise<SnapshotResult> {
   return runKey(ctx, { feed_id: ctx.methodology.feed_id, date, revision: 1 }, null);
