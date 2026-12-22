@@ -9,6 +9,11 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
+## Unreleased
+
+- `storeContract` has a case for `ComputeOutput.frozen` (new in 0.16.0): a store of your own that keeps
+  steps in columns must keep it too. The migration notes of 0.16.0 now say so.
+
 ## 0.18.0
 
 - **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release from this one on has
@@ -223,6 +228,8 @@ No document that follows the specification is refused, and none that was refused
   more on its next day in the corrected unit; a new key avoids that.
 - A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
   `cadf check` lists what is wrong.
+- A store of your own that keeps steps in columns needs a place for the compute step's optional `frozen`.
+  One that drops it, and compares what it saved with what it is given, refuses to save the same step again.
 - A host that calls `runSnapshot` itself must finish a day that was decided and then failed before it runs
   a later one, as `runThrough` and `runJob` do.
 - A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not

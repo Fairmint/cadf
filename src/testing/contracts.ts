@@ -320,6 +320,16 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       }
     }),
 
+    withFeed("keeps what a compute step says is frozen", async (store, feed) => {
+      const { key, compute } = await finished(feed, dayKey(START));
+      const frozen = { series: [DAILY], tags: ["contract-tag"] };
+      const output = { ...must(compute, "compute"), frozen };
+      await store.openSnapshot(key, null);
+      await store.saveStep(key, "compute", output);
+      equal((await store.loadSnapshot(key))?.compute, output, "the saved step");
+      await store.saveStep(key, "compute", structuredClone(output));
+    }),
+
     withFeed("saves a step again when it is the same, and refuses another", async (store, feed) => {
       const state = await finished(feed, dayKey(START));
       await replay(store, state, "compute");
