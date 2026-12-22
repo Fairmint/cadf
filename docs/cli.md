@@ -216,13 +216,13 @@ line with the number of rows.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Every item read is verified and written |
-| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused or withdrew an item, or (with `--ledger`) the host is behind Canton. stderr says which |
+| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused or withdrew an item, the pages are behind the feed's log, or (with `--ledger`) the host is behind Canton. stderr says which |
 | 2 | A usage error, or a file or stdout could not be written |
 | 3 | The feed could not be read: no answer, not a CADF feed, `--timeout`, or another publisher than the one asked for. Rows written before it stay; run again |
 | 141 | The program reading stdout closed it (`cadf export ... \| head`). The state is not saved for rows it may not have read |
 
 A job should load the rows on 0 and on 1, and alert on everything but 0. One 1 after an outage is usual, and
-clears on the next run.
+clears on the next run. So does one in the minutes after a publication, before the pages serve it.
 
 ### What is written, and what can repeat
 

@@ -29,6 +29,8 @@ export interface LogComparison {
   readonly from: number;
   /** The last one: the newest snapshot the pages served. -1 when nothing was compared. */
   readonly upTo: number;
+  /** The newest entry received in this sync, or -1. */
+  readonly newest: number;
   /** Earlier entries still unresolved (`PollState.unresolved`), compared again. */
   readonly unresolved: ReadonlySet<number>;
   /** The oldest entry this reader follows: nothing older is taken from an archive. */
@@ -102,9 +104,8 @@ export function compareWithLog(
   for (const i of held) oldest = Math.min(oldest, i);
   const before = comparedOf(state);
   const from = before ?? oldest;
-  const unresolved = new Set(
-    (state?.unresolved ?? []).map(Number).filter((i) => i < log.entries.length),
-  );
+  // One past the end of this log stays too: an older copy of the log must not make it forgotten.
+  const unresolved = new Set((state?.unresolved ?? []).map(Number));
   // The pages had moved past these when an earlier sync compared them.
   const upTo = complete ? Math.max(newest, (before ?? 0) - 1, ...unresolved) : -1;
   const missing = new Set([...unresolved].filter((i) => i <= upTo));
@@ -113,7 +114,7 @@ export function compareWithLog(
   const dates = new Set([...missing].map((i) => (log.entries[i]?.as_of ?? "").slice(0, 10)));
   dates.delete("");
   const floor = Math.min(from, oldest, ...unresolved);
-  return { log, from, upTo, unresolved, floor, missingDates: [...dates] };
+  return { log, from, upTo, newest, unresolved, floor, missingDates: [...dates] };
 }
 
 /** Where a comparison starts: 0 for a reader at the feed's start, null for a cursor never compared. */
@@ -159,9 +160,14 @@ export function itemsNotReceived(
   received: ReadonlySet<string>,
   receivedIds: ReadonlySet<string>,
 ): ArchivedItems {
-  const { from, upTo, floor, unresolved } = comparison;
+  const { log, from, upTo, floor, unresolved } = comparison;
   const items: ArchivedItem[] = [];
   const refused: string[] = [];
+  const cut = [...unresolved].filter((i) => i >= log.size);
+  if (cut.length > 0)
+    refused.push(
+      `log: it has ${log.size} entries, and an earlier read listed entry ${Math.min(...cut)}, whose snapshot is still missing`,
+    );
   const inFull = new Map<number, boolean>();
   for (const a of archives)
     for (const [i, s] of (a.archive?.snapshots ?? []).entries()) {
@@ -216,7 +222,7 @@ export function nextComparison(
   store: ItemStore,
   inFull: ReadonlyMap<number, boolean>,
 ): Required<Pick<PollState, "compared" | "unresolved">> {
-  const { log, from, upTo, unresolved } = comparison;
+  const { log, from, upTo, newest, unresolved } = comparison;
   const verified = entriesNamed(log, store.verified().map(anchorOf));
   const settled = (i: number) => inFull.get(i) ?? (verified.has(i) && !unresolved.has(i));
   const open = new Set([...unresolved].filter((i) => !settled(i)));
@@ -226,13 +232,20 @@ export function nextComparison(
     if (!open.has(next) && open.size >= MAX_UNRESOLVED) break;
     open.add(next);
   }
-  // Stopped early: the newest entry served stays in the list too, so the next sync goes on up to it.
-  if (next <= upTo) open.add(upTo);
+  if (next <= upTo) {
+    // Stopped early: the newest entry served stays in the list too, so the next sync goes on up
+    // to it. It takes the place of the ones that did so before, or each publication would add one.
+    // An older copy of the log cannot say which entries past its end have verified items.
+    for (const i of open) if (i > next && i < log.size && !verified.has(i)) open.delete(i);
+    open.add(upTo);
+  }
   // With some of its items verified, the next comparison would take one of these for settled.
   // They are not limited: each stands for verified items, which the store holds anyway.
   for (const [i, full] of inFull) if (!full && i >= next && verified.has(i)) open.add(i);
   // Newer than the pages, and taken from the archive already.
   if (next > upTo) while (next < log.entries.length && settled(next)) next++;
+  // An unfinished walk passed an entry: were the rest of it empty, no later sync would compare.
+  if (next > upTo && next < newest) open.add(next);
   return {
     compared: String(next),
     unresolved: [...open].sort((a, b) => a - b).map(String),

@@ -37,10 +37,11 @@ export interface PollState {
    */
   readonly compared?: string;
   /**
-   * The entries before `compared` (log indexes) whose snapshot `syncFeed` has
-   * not got in full: the pages left it out, or items of it, and its archive
-   * could not be read, or did not pass, yet. Each sync reads their archives
-   * again, one that received nothing too. Absent when there are none.
+   * The log entries (indexes) whose snapshot `syncFeed` has not got in full:
+   * the pages left it out, or items of it, and its archive could not be read,
+   * or did not pass, yet, or was not asked for before the last page. Each sync
+   * reads their archives again, one that received nothing too. Absent when
+   * there are none.
    */
   readonly unresolved?: readonly string[];
 }

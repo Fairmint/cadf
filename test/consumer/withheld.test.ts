@@ -305,6 +305,78 @@ describe("an item left out of the pages that cannot be checked yet", () => {
     expect(feed.items()).toHaveLength(60 * 6);
   });
 
+  it("adds nothing to the state per publication while a long feed is left out", async () => {
+    const test = await createTestFeed({ days: 40 });
+    const newest = test.lastDate ?? "";
+    const page = await test.fetch(`${test.baseUrl}/${test.feedId}/feed.json`);
+    const doc = (await page.json()) as { items: CadfItem[] };
+    doc.items = doc.items.filter((i) => i.as_of.startsWith(newest));
+    const host = hostOf(test);
+    host.answer = (path) => {
+      if (path.endsWith("since=start")) return json(JSON.stringify(doc));
+      return path.includes("/archive/") && path.slice(-10) < newest
+        ? new Response("", { status: 404 })
+        : undefined;
+    };
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    for (let i = 0; i < 5; i++) {
+      expect((await feed.sync()).ok).toBe(false);
+      expect(feed.toJSON().poll?.unresolved).toHaveLength(25);
+      await test.publishDay();
+    }
+    host.answer = () => undefined;
+    for (let i = 0; i < 3; i++) await feed.sync();
+    expect(await feed.sync()).toMatchObject({ ok: true, stale: null, log: null });
+    expect(feed.items()).toHaveLength(45 * 6);
+  });
+
+  it("is not forgotten when the host then serves an older copy of its log", async () => {
+    const test = await createTestFeed({ days: 2 });
+    const host = hostOf(test);
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0 });
+    await feed.sync();
+    const old = await (await test.fetch(`${test.baseUrl}/${test.feedId}/log`)).text();
+    await test.correct(START, METRIC, "99");
+    await test.publishDay();
+    host.edit = hideItems(isCorrection);
+    let shown = "whole";
+    host.answer = (path) => {
+      if (path.endsWith(`/archive/${START}`)) return new Response("", { status: 503 });
+      return shown === "old" && path.endsWith("/log") ? json(old) : undefined;
+    };
+    expect(await feed.sync()).toMatchObject({ ok: false, pending: 6 });
+    // That sync failed, so its longer log is not recorded: the old copy passes the check of the heads.
+    shown = "old";
+    const held = await feed.sync();
+    expect(held.log?.ok).toBe(true);
+    expect(held.ok).toBe(false);
+    expect(held.blocked).toContain(
+      "log: it has 2 entries, and an earlier read listed entry 2, whose snapshot is still missing",
+    );
+    host.answer = () => undefined;
+    const healed = await feed.sync();
+    expect(healed).toMatchObject({ ok: true, unserved: [correctionOf(test)] });
+    expect(countOf(feed)).toBe("99");
+    expect(feed.toJSON().poll?.unresolved).toBeUndefined();
+  });
+
+  it("is found when the walk stopped early and the rest of it was empty", async () => {
+    const test = await createTestFeed({ days: 3 });
+    const host = hostOf(test);
+    host.edit = (path, doc) => {
+      if (!path.endsWith("since=start")) return;
+      hideItems((id) => id.includes(START))(path, doc);
+      doc.has_more = true;
+    };
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch, maxPages: 1 });
+    expect(await feed.sync()).toMatchObject({ complete: false, unserved: [] });
+    const rest = await feed.sync();
+    expect(rest).toMatchObject({ complete: true, items: [], ok: true });
+    expect(rest.unserved).toHaveLength(6);
+    expect(feed.items()).toHaveLength(18);
+    expect(await feed.sync()).toMatchObject({ ok: true, stale: null, log: null });
+  });
+
   it("is not reported when the pages served it before, however the host failed", async () => {
     const test = await createTestFeed({ days: 1 });
     const host = hostOf(test);
