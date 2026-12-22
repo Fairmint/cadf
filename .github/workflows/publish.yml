@@ -235,7 +235,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ts-v${{ needs.publish.outputs.released }}
+          # The full name: a branch called ts-v<version> would win over the tag.
+          ref: refs/tags/ts-v${{ needs.publish.outputs.released }}
           persist-credentials: false
 
       - name: Log in to the registry
@@ -246,9 +247,15 @@ jobs:
       - name: Is it there already
         id: there
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null; then
+          # Only a clear answer counts as absent (before the first push, the registry may refuse the
+          # name): after an outage read that way, a published version would be replaced.
+          if answer="$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1)"; then
             echo "$IMAGE:$VERSION is published."
             echo "published=true" >> "$GITHUB_OUTPUT"
+          elif ! grep -qiE 'not found|(manifest|name) unknown|denied|forbidden' <<<"$answer"; then
+            echo "$answer"
+            echo "::error::could not look up $IMAGE:$VERSION; re-run this job"
+            exit 1
           fi
 
       # As the publish job does: a patch's version is in its tag, not in the tagged commit.
@@ -279,7 +286,7 @@ jobs:
       - name: Point latest to the newest release
         run: |
           tags="$(git ls-remote --refs --tags origin 'refs/tags/ts-v*')"
-          newest="$(sed 's|.*refs/tags/ts-v||' <<<"$tags" | sort -V | tail -n 1)"
+          newest="$(sed -nE 's|.*refs/tags/ts-v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' <<<"$tags" | sort -V | tail -n 1)"
           if [ "$VERSION" = "$newest" ]; then
             docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
           else

@@ -15,6 +15,8 @@ cleanup() {
   docker logs "$name" 2>&1 | tail -50
   docker rm --force --volumes "$name" > /dev/null
 }
+# Before the start: a container whose port is taken is left behind, too.
+trap cleanup EXIT
 
 # GNU date, then the BSD one.
 start="$(date -u -d '3 days ago' +%F 2> /dev/null || date -u -v-3d +%F)"
@@ -28,7 +30,6 @@ docker run --detach --name "$name" --publish "$port:$port" \
   --env CADF_BASE_URL="$url" \
   --env CADF_FEED_START="$start" \
   "$image" > /dev/null
-trap cleanup EXIT
 
 # until_ok <what> <command...>: runs the command every second until it succeeds.
 until_ok() {
