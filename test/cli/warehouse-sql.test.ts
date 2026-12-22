@@ -47,15 +47,19 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Runs every marked block in page order: a reader pastes them from the top. */
 function database(items: (string | null)[][], retired: (string | null)[][]) {
   const db = new DatabaseSync(":memory:");
+  const names = [...page.matchAll(/^<!-- sql: (\w+) -->$/gm)].map(([, name = ""]) => name);
+  expect(names[0]).toBe("schema");
+  expect(names).toHaveLength(5);
   // As the page says for SQLite, whose numeric is a float.
   db.exec(sql("schema").replace("value numeric", "value text"));
   const marks = ITEM_CSV_COLUMNS.map(() => "?").join(",");
   const insert = db.prepare(`insert into cadf_item values (${marks})`);
   for (const row of items) insert.run(...row);
   for (const row of retired) db.prepare("insert into cadf_retired values (?)").run(...row);
-  for (const view of ["cadf_effective", "cadf_flow_period", "cadf_latest"]) db.exec(sql(view));
+  for (const name of names) if (name !== "schema") db.exec(sql(name));
   return {
     ids: (query: string) =>
       db

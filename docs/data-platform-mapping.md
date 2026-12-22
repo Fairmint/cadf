@@ -199,6 +199,28 @@ The columns hold what a chart, a filter and a lineage link need. The JSONL line 
 item, including the signature and the inclusion path: keep it as a raw column if the platform will
 re-verify or show the evidence itself.
 
+### `cadf_effective`: the rows in effect
+
+A corrected row stays in the table, so read values through these views, which leave it out
+([Corrections](#corrections-and-revisions)). The other SQL on this page reads them, so create them first:
+
+<!-- sql: cadf_effective -->
+```sql
+create view cadf_effective as
+select * from (
+  select i.*, row_number() over (
+    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, as_of
+    order by revision desc
+  ) as revision_rank
+  from cadf_item i
+  where not exists (select 1 from cadf_retired r where r.item_id = i.item_id)
+) ranked where revision_rank = 1;
+
+-- Points: a level per day. Flows are in cadf_flow_period.
+create view cadf_metric_value as
+select * from cadf_effective where period_start is null;
+```
+
 ### Other tables
 
 | Table | Key | Source | Notes |
@@ -206,7 +228,7 @@ re-verify or show the evidence itself.
 | `cadf_feed` | `feed_id` | Discovery (`feeds`) and each feed page (`publisher`, `network`, `spec_version`) | One row per feed followed. `network` (`mainnet`, `devnet`, ...) belongs here, not on every item, and a platform must not mix networks in one series |
 | `cadf_series` | the series key | Derived from `cadf_item` | One row per asset, metric, dimensions and unit; hold the display name and any platform entity id here |
 | `cadf_retired` | `item_id` | `cadf export --retired` | The rows no longer in effect; replace it on each load |
-| `cadf_metric_value` | series key, `as_of` | A view over `cadf_effective` | Points: the effective value per day ([Corrections](#corrections-and-revisions)) |
+| `cadf_metric_value` | series key, `as_of` | A view over `cadf_effective` | Points: the effective value per day ([its definition](#cadf_effective-the-rows-in-effect)) |
 | `cadf_flow_period` | series key, `period_start` | A view over `cadf_effective` | Flows: one amount per distinct period, that of its item with the latest `released_at` ([Points and flows](#points-and-flows)) |
 | `cadf_snapshot` (optional) | `feed_id`, date, `revision` | The archive document (`archive_url_template`) | Only to show a snapshot's declaration (`contract_id`, `update_id`, `record_time`, `merkle_root`, `tree_size`, `supersedes`) beyond what the items' anchor columns carry. The consumer has already checked it |
 
@@ -324,24 +346,8 @@ rows with different dimensions are different series.
 
 Items are never changed. A correction is a new item with the same `as_of` and metric, a higher
 `revision` and `replaces` naming the item it corrects ([SPEC 8](../spec/SPEC.md#8-corrections)). The
-effective value of a series on a day is its highest `revision`:
-
-<!-- sql: cadf_effective -->
-```sql
-create view cadf_effective as
-select * from (
-  select i.*, row_number() over (
-    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, as_of
-    order by revision desc
-  ) as revision_rank
-  from cadf_item i
-  where not exists (select 1 from cadf_retired r where r.item_id = i.item_id)
-) ranked where revision_rank = 1;
-
--- Points: a level per day. Flows are in cadf_flow_period.
-create view cadf_metric_value as
-select * from cadf_effective where period_start is null;
-```
+effective value of a series on a day is its highest `revision`, the one that
+[`cadf_effective`](#cadf_effective-the-rows-in-effect) keeps.
 
 Rank by `revision`, not by following `replaces`: a consumer that was away while two corrections were
 published loads only the last one, whose `replaces` names a revision that is not in the table. A

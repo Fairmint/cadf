@@ -256,7 +256,7 @@ Rows are only appended, so the output is a log:
 
 - **A correction** is a new row with the same metric and `as_of`, a higher `revision`, and `replaces`
   naming the row it corrects. The corrected row stays in a file. Read the row with the highest `revision`
-  ([a view that does](data-platform-mapping.md#corrections-and-revisions)). A run that reads an item and its
+  ([a view that does](data-platform-mapping.md#cadf_effective-the-rows-in-effect)). A run that reads an item and its
   correction together writes only the correction, so `replaces` can name an id that is in no row.
 - **A withdrawn item** has no replacement: the publisher signed two different items under one id, or under
   the id of its correction, and the value is unknown. The run that finds it lists the id on stderr
