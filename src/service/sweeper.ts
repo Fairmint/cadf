@@ -24,7 +24,7 @@ export function watchRun(log: AlertLog, minutes = STILL_RUNNING_MINUTES): () => 
 }
 
 /** Whether `run` ended within `ms`. */
-async function endsWithin(run: Promise<unknown>, ms: number): Promise<boolean> {
+export async function endsWithin(run: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((done) => {
     timer = setTimeout(() => done(false), ms);

@@ -50,6 +50,9 @@ export interface StartOptions {
   configuredKeys?: readonly SigningKey[];
   /** The time runs and the server go by. Default: the system's. */
   clock?: Clock;
-  /** How long `close` waits for the run in progress. Default 8,000: Docker kills after 10 s. */
+  /**
+   * How long `close` waits for the run in progress and then for the sources
+   * module's `close`, together. Default 8,000: Docker kills after 10 s.
+   */
   shutdownWaitMs?: number;
 }

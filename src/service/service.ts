@@ -22,6 +22,7 @@ import {
 } from "../publisher/index.js";
 import {
   effectiveMethodologyAt,
+  errorLogFields,
   type JobDeps,
   type JobResult,
   methodologyWithHash,
@@ -45,7 +46,7 @@ import { checkProfiles, logTimes, profilesWith, warnUnknownFreezes } from "./sta
 import { fileState, memoryState, type ServiceState } from "./state.js";
 import { type ServiceFile, writeServiceFile } from "./state-dir.js";
 import { StatusTracker } from "./status.js";
-import { Sweeper } from "./sweeper.js";
+import { endsWithin, Sweeper } from "./sweeper.js";
 
 export interface RunningService {
   /** The URL the feed is served at (`CADF_BASE_URL`). */
@@ -56,8 +57,10 @@ export interface RunningService {
   sweep(now?: Date): Promise<JobResult | null>;
   /**
    * Stops: asks the run in progress to end, waits for it (`shutdownWaitMs` at
-   * most), then closes the server and the sources module. A run that did not
-   * end in time goes on until the process exits; the next start resumes it.
+   * most), then closes the server and the sources module, which gets
+   * what is left of that time. A run that did not end in time goes on until the
+   * process exits; the next start resumes it. A sources module that fails to
+   * close is logged.
    */
   close(): Promise<void>;
 }
@@ -218,6 +221,25 @@ async function listen(prepared: Prepared, tracker: StatusTracker): Promise<Serve
   return server;
 }
 
+/**
+ * Closes the sources module, for `ms` at most: a pool waits for its queries,
+ * and Docker kills a process that takes 10 seconds. Never rejects: whatever
+ * the module does, everything of the service's own is done by now.
+ */
+async function closeSources(
+  loaded: LoadedSources,
+  { logErrorDetail }: ServiceConfig,
+  { log, shutdownWaitMs = DEFAULT_SHUTDOWN_WAIT_MS }: StartOptions,
+  ms = shutdownWaitMs,
+): Promise<void> {
+  const closed = loaded.close().catch((error: unknown) => {
+    const errorDetail = logErrorDetail === true;
+    log.error("cadf sources module did not close", { ...errorLogFields(error, { errorDetail }) });
+  });
+  if (!(await endsWithin(closed, ms)))
+    log.warn("cadf stopped before the sources module had closed");
+}
+
 async function closeServer(server: Server): Promise<void> {
   server.closeAllConnections();
   await new Promise<void>((done, fail) => server.close((e) => (e ? fail(e) : done())));
@@ -248,7 +270,8 @@ export async function startService(
     const prepared = await prepare(config, options, clock, methodology, loaded.sources);
     return await run(prepared, loaded);
   } catch (error) {
-    await loaded.close();
+    // Neither its own error nor its wait may hide why the start failed.
+    await closeSources(loaded, config, options);
     throw error;
   }
 }
@@ -284,10 +307,12 @@ async function run(prepared: Prepared, loaded: LoadedSources): Promise<RunningSe
   const close = async (): Promise<void> => {
     if (timer) clearInterval(timer);
     stop.abort();
-    if (!(await sweeper.endsWithin(options.shutdownWaitMs ?? DEFAULT_SHUTDOWN_WAIT_MS)))
+    const wait = options.shutdownWaitMs ?? DEFAULT_SHUTDOWN_WAIT_MS;
+    const deadline = performance.now() + wait;
+    if (!(await sweeper.endsWithin(wait)))
       options.log.warn("cadf stopped before the run in progress ended; the next start resumes it");
     await closeServer(server);
-    await loaded.close();
+    await closeSources(loaded, config, options, deadline - performance.now());
   };
   let closed: Promise<void> | null = null;
   return {

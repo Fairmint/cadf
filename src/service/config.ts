@@ -9,7 +9,8 @@ import {
   SIGNATURE_ALGORITHMS,
   type SignatureAlgorithm,
 } from "../core/algorithms.js";
-import { DATE_RE, type Network, type PublicationMode } from "../core/types.js";
+import type { Network, PublicationMode } from "../core/types.js";
+import { isCalendarDate } from "../internal/time.js";
 import { DEFAULT_SETTLE_SECONDS } from "../server/config.js";
 
 export const SERVICE_ENV = {
@@ -123,8 +124,8 @@ export function serviceConfigFromEnv(env: Env, provided: ProvidedParts = {}): Se
   if (baseUrl !== "" && !/^https?:\/\/[^/\s]/.test(baseUrl))
     problems.push(`${SERVICE_ENV.baseUrl} must be an http(s) URL`);
   const feedStart = required(SERVICE_ENV.feedStart);
-  if (feedStart !== "" && !DATE_RE.test(feedStart))
-    problems.push(`${SERVICE_ENV.feedStart} must be YYYY-MM-DD`);
+  if (feedStart !== "" && !isCalendarDate(feedStart))
+    problems.push(`${SERVICE_ENV.feedStart} must be a calendar date, YYYY-MM-DD`);
 
   const network = (text(SERVICE_ENV.network) ?? "devnet") as Network;
   if (!NETWORKS.includes(network))

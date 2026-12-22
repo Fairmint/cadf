@@ -420,4 +420,49 @@ describe("a slow source and a stop", () => {
     await running.close();
     expect(s.log.lines.at(-1)?.message).toMatch(/stopped before the run in progress ended/);
   });
+
+  it("does not wait for ever for a sources module that does not close", async () => {
+    const s = service({ logErrorDetail: true });
+    s.config.sourcesModule = join(s.dir, "sources.mjs");
+    writeFileSync(
+      s.config.sourcesModule,
+      `const source = (kind) => ({ kinds: [kind], compute() { throw new Error("unused"); } });
+export const sources = { stock: source("point"), shipments: source("flow") };
+export const close = () => new Promise(() => {});
+`,
+    );
+    const running = await s.start({ shutdownWaitMs: 20 });
+    await running.close();
+    const left = {
+      level: "warn",
+      message: "cadf stopped before the sources module had closed",
+      data: undefined,
+    };
+    expect(s.log.lines.at(-1)).toEqual(left);
+
+    // A start that fails says why, not that the module did not close.
+    writeFileSync(join(s.config.stateDir, "corrections.json"), '{"format": 9}');
+    await expect(s.start({ shutdownWaitMs: 20 })).rejects.toThrow("corrections.json");
+    expect(s.log.lines.filter((l) => l.message === left.message)).toHaveLength(2);
+  });
+
+  it("logs a sources module that fails to close, and stops", async () => {
+    const s = service();
+    s.config.sourcesModule = join(s.dir, "sources.mjs");
+    writeFileSync(
+      s.config.sourcesModule,
+      `const source = (kind) => ({ kinds: [kind], compute() { throw new Error("unused"); } });
+export const sources = { stock: source("point"), shipments: source("flow") };
+export const close = () => { throw new TypeError("Acme"); };
+`,
+    );
+    await (await s.start()).close();
+    expect(s.log.lines.at(-1)).toEqual({
+      level: "error",
+      message: "cadf sources module did not close",
+      data: { error: "TypeError" },
+    });
+    writeFileSync(join(s.config.stateDir, "corrections.json"), '{"format": 9}');
+    await expect(s.start()).rejects.toThrow("corrections.json");
+  });
 });

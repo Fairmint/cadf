@@ -216,6 +216,9 @@ Fixed:
 - `cadf serve` answers 405 to `TRACE` and other methods and 400 to `*`, where it logged a failure
   and answered 500; `/healthz` takes a query; a `HEAD` answer has no body framing of its own.
 - An empty archive file is an interrupted write, not a conflict, and a conflict names the file.
+- `cadf serve` refuses a `CADF_FEED_START` that no calendar has (`2027-02-30`); every run failed.
+- A log line that cannot be written (a full disk) no longer ends `cadf serve`. It says so on stderr
+  and logs again when it can.
 
 Added:
 
@@ -250,7 +253,8 @@ Changed:
   a name already published with other content, a signing key that published items still need.
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
-- On SIGTERM the service asks the run to stop and waits 8 seconds at most.
+- On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources
+  module's `close`.
 - The example publishes a commodity under a profile of its own, not widgets under `equity/0.1`.
 
 ### Demo site and docs

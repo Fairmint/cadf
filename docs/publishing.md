@@ -413,7 +413,9 @@ After a change of the key, the methodology or the state, run `cadf validate --si
 - **The log** is JSON lines: `cadf snapshot` for each snapshot, an error line that names a failure
   by its [code](operating.md#error-codes), step, source and series, and `cadf sweep still running`
   every ten minutes of a long run. It never holds error messages, which can quote source data. To
-  see them, set `CADF_LOG_ERROR_DETAIL=1` where the log is as protected as the data.
+  see them, as `errorMessage`, set `CADF_LOG_ERROR_DETAIL=1` where the log is as protected as the data.
+  A line that cannot be written (a full disk) is lost, stderr says so, and the service goes on and logs
+  again when it can.
 
 ## Docker
 
@@ -431,18 +433,18 @@ docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/a
 docker exec cadf cadf requests
 ```
 
-On SIGTERM the service asks the run in progress to end, waits up to 8 seconds, and exits; the next
-start goes on from the last saved step. `docker stop` waits 10 seconds by default.
+On SIGTERM the service asks the run in progress to end, waits up to 8 seconds for it and for the
+sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
 
 ## Configuration
 
 | Variable | Meaning |
 | --- | --- |
 | `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
-| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops |
+| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up; if it fails, that is only logged |
 | `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
-| `CADF_FEED_START` | First snapshot date, `YYYY-MM-DD` (required) |
+| `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |
 | `CADF_NETWORK` | `devnet` (default), `testnet`, `mainnet` or `localnet` |
 | `CADF_MODE` | `root` (default) or `full` ([SPEC 6](../spec/SPEC.md#6-declaration-and-anchor)) |
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |

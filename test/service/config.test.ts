@@ -36,6 +36,16 @@ describe("serviceConfigFromEnv", () => {
       );
   });
 
+  it("refuses a feed start that is no calendar date, with the other problems", () => {
+    for (const day of ["2026-02-30", "2027-02-29", "2027-1-1"])
+      expect(() => serviceConfigFromEnv({ ...base, CADF_FEED_START: day, CADF_PORT: "x" })).toThrow(
+        /CADF_FEED_START must be a calendar date, YYYY-MM-DD\n- CADF_PORT must be a port number/,
+      );
+    expect(serviceConfigFromEnv({ ...base, CADF_FEED_START: "2028-02-29" }).feedStart).toBe(
+      "2028-02-29",
+    );
+  });
+
   it("does not ask for the variables of parts the host gives", () => {
     const { CADF_SOURCES: _, ...env } = { ...base, CADF_PUBLISHER_PARTY: "p::1220ab" };
     const config = serviceConfigFromEnv(env, { sources: {}, ledger: {}, signer: {} });
