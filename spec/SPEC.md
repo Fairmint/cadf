@@ -424,16 +424,18 @@ published total. These are restricted data and are never published.
    - W is not known: the smallest `threshold` of any step.
 
    For each contributor that is not exempt, when `v[i] - c[i] > T`, set
-   `n[i] = c[i]`. The change is signed and the comparison is strict: a rise
-   of exactly T counts, and a fall counts whatever its size.
+   `n[i] = c[i]`: this part **holds out** the contributor. The change is
+   signed and the comparison is strict: a rise of exactly T counts, and a
+   fall counts whatever its size.
 4. **`max_share` F.** Repeat: let S be the sum of all `n[i]`, and stop when S
    is 0 or less. Take every contributor that is not exempt with
    `n[i] != c[i]` and `n[i] > F * S`, and stop when there is none. Set
-   `n[i] = c[i]` for all of them, then repeat.
+   `n[i] = c[i]` for all of them: this part holds them out. Then repeat.
 5. **`min_contributors` N.** When fewer than N contributors have
    `n[i] != c[i]`, nothing moves: the item is a release with the last
-   release's value, the last release's counted values are kept, and steps 6
-   and 7 do not run. A point that was never released stays absent.
+   release's value, the last release's counted values are kept, no
+   contributor counts as held out, and steps 6 and 7 do not run. A point
+   that was never released stays absent.
 6. **Sum and `round_down` S.** The total is the sum of all `n[i]`. With
    `round_down`, it becomes the largest multiple of S that is not more than
    it, so -12.5 becomes -20 when S is 10.
@@ -441,7 +443,10 @@ published total. These are restricted data and are never published.
    value, the last release's value is published instead.
 
 The counted values of this release are the `n[i]`, whatever steps 6 and 7
-did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped.
+did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped. The
+publisher also keeps which part held out each contributor that step 3 or 4
+held out. A held item has the counted values of the last release, and holds
+out no one.
 
 What follows from these steps:
 
@@ -1163,9 +1168,10 @@ cadf validate <base-url> [--since <cursor>] [--date <YYYY-MM-DD>]... [--state <f
 
 It exits 0 when every check passes, 1 when one fails and 2 on a usage
 error. `--since start` walks the whole history. `--state` names a file of
-recorded heads: each run checks every feed's log against them, then adds
-the head of every feed that passed
-[VERIFY, Check the log, step 4](VERIFY.md#check-the-log): an archive that
+recorded heads: each run checks every feed's log against them. The head of
+a feed that passed [VERIFY, Check the log, step 4](VERIFY.md#check-the-log)
+then takes the place of its earlier ones, and a feed that did not pass keeps
+its earlier heads. An archive that
 cannot be read holds a head back when it was asked for with `--date` or the
 log has an entry of its date. `--ledger` adds step 7 as a reader of the
 declarations; `--ledger --disclosure` adds it as any party, through
@@ -1216,9 +1222,9 @@ order with dimensions, flow and point series, and the values a point's rule
 publishes. A conforming implementation reproduces all of them that concern
 what it does: a reader needs no publisher's rule engine.
 
-A case that breaks a rule names the check or the step of
-[VERIFY](VERIFY.md) that reports it (`checks`, `steps`), and gives the
-reference validator's text. The checks and steps, and the item or series each
+A case that breaks a rule of [VERIFY](VERIFY.md) names the check or the step
+that reports it (`checks`, `steps`), and `checks` come with the reference
+validator's text. The checks and steps, and the item or series each
 is about, are normative. The texts are informative: another implementation
 may word its messages differently.
 
@@ -1393,14 +1399,14 @@ for it:
 
 ## 17. Changes to the standard
 
-Every change so far kept `spec_version` `0.3`, including two that a reader of
-an earlier text does not accept. "Package" is the version of `@fairmint/cadf`
-that carried the change.
+Every change so far kept `spec_version` `0.3`, including three that change
+what a validator accepts (0.12.0, 0.13.0 and 0.14.0). "Package" is the
+version of `@fairmint/cadf` that carried the change.
 
 | Date | Package | Change | Who is affected |
 | --- | --- | --- | --- |
 | 2026-12-10 | 0.11.0 | First public text of 0.3 | |
-| 2026-12-11 | 0.12.0 | Editorial: the text names one released declaration package, `cadf-declaration` 0.5.0, and drops the earlier ones | None |
+| 2026-12-11 | 0.12.0 | The list of released declaration packages holds only `cadf-declaration` 0.5.0: 0.1.0 to 0.4.0 are dropped (section 15). The rest is editorial | A feed with a declaration created under 0.1.0 to 0.4.0. A validator accepts only the listed packages and the one discovery pins, so its check of that declaration on Canton now fails. The checks of the public routes are unchanged, and so is a feed anchored only under 0.5.0 |
 | 2026-12-17 | 0.13.0 | Every feed keeps a history log: discovery's `history` is always `log` and `log_url` is required, and every archived snapshot carries `log_index`, `history`, `log_proof` and `consistency_proof` (sections 6, 9.1 and 9.4). `keep-active` is gone. New declaration package `cadf-declaration` 0.6.0, not an upgrade of 0.5.0 (section 15) | A feed that kept every declaration active is no longer valid. A feed anchored under 0.5.0 starts a new log under 0.6.0, and its readers drop the heads they recorded |
 | 2026-12-21 | 0.14.0 | A second signature algorithm, `ml-dsa-65`, for items and published keys (section 7) | A reader of an earlier text refuses a discovery document that lists an `ml-dsa-65` key. A feed with only Ed25519 keys is unchanged |
 | 2026-12-22 | After 0.15.0 | Clarifications of what was already so: whole-string patterns (1), series and asset ids (3.1, 3.4, 10), cadence (3.3), `next_release_not_before` (4.1), when a point is held and what it repeats (4.2, 8), how a point's rule parts apply (4.5), what a feed serves before its first declaration (9), an unknown profile (11). More vectors, whose checks are normative and texts informative (14). The reference validator warns about points that break their release rule | None: no document changes between valid and invalid. A feed that breaks a point's rule now gets warnings |

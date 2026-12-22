@@ -20,10 +20,14 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   that patterns match the whole string (1), what a feed serves before its first declaration (9) and
   what a validator does with a profile it does not know (11). A dated table lists the changes made
   under 0.3 (17).
-- VERIFY states every check of an item that the reference validator makes: the comparison with its
-  methodology entry (step 7), the release block (step 10) and the profile (step 11).
-- VERIFY "Check the log" says what the reference tools do when a head changes while they read, that only
-  the newest recorded head needs keeping, and that a long read may be accepted by date.
+- VERIFY states every check of an item that the reference validator makes: which items have `replaces`
+  (step 2), the comparison with its methodology entry (step 7), with its archived snapshot (step 9), the
+  release block (step 10) and the profile (step 11).
+- VERIFY "Check the log" says what the reference tools do when a head changes while they read, which
+  snapshots the feed's pages may leave out, that only the newest recorded head needs keeping, and that a
+  long read may be accepted in batches of dates.
+- VERIFY "Check the release rules" says how to tell a point's release from a hold, after a new
+  methodology raised `lag_days` too, and what is checked when the last release was not read.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
   not collide, and how to publish about many assets.
 - New vectors: `points.json` (series that break or respect P1 to P6), `rules.json` (what a rule

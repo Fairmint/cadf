@@ -21,9 +21,9 @@ no check here can detect.
 The reference tool runs every public check of this page and, with
 `--ledger`, the declaration check. A check that fails makes the feed fail.
 A **warning** does not: it changes neither the exit code nor whether a head
-is recorded. Warnings are the checks a feed could break before they existed
-(P1 to P6 of [Check the release rules](#check-the-release-rules)), the
-SHOULDs, and what the tool could not check. A message quoted here is the
+is recorded. Warnings are, among others, the checks a feed could break before
+they existed (P1 to P6 of [Check the release rules](#check-the-release-rules)),
+the SHOULDs, and what the tool could not check. A message quoted here is the
 tool's text; another implementation may word its own.
 
 ```bash
@@ -73,8 +73,18 @@ content of an Atom entry, never its text) and the publisher's signing keys
 1. **Parse strictly.** Reject a duplicate member name and any JSON number
    (section 1). Validate against
    [`schema/item.schema.json`](schema/item.schema.json)`#/$defs/served`.
-2. **Check the id.** `item_id` follows section 3.1 for its `feed_id`,
-   `metric`, `dimensions` and the UTC date of `as_of`.
+2. **Check the id.** `feed_id` is the feed's, and `item_id` follows section
+   3.1 for its `feed_id`, `metric`, `dimensions` and the UTC date of `as_of`.
+   An item whose id has a revision suffix names the item it corrects, and no
+   other item does (section 8):
+   - with a suffix, it has `replaces`:
+     `a revision <n> item must name the item it replaces`;
+   - without one, it has none: `a revision 1 item replaces nothing`;
+   - `replaces` is the id of an earlier revision for the same feed, metric,
+     dimensions and date:
+     `replaces <id>, which is not an earlier revision of the same metric and date`.
+     That it is the latest one needs the archive
+     ([Check a snapshot](#check-a-snapshot), step 4).
 3. **Recompute the leaf** (section 5). Remove `signature` and
    `evidence.anchor`; take the UTF-8 bytes of the RFC 8785 canonical JSON of
    what remains; compute
@@ -170,7 +180,10 @@ content of an Atom entry, never its text) and the publisher's signing keys
    checks of the item are not run.
 9. **Check the item's root in the log** (section 5.7).
    From the archive for the item's date, take the snapshot whose
-   `declaration.contract_id` is the anchor's `contract_id`. Build the entry
+   `declaration.contract_id` is the anchor's `contract_id`. The anchor's
+   `merkle_root`, `tree_size`, `update_id`, `record_time` and `mode` are the
+   declaration's, and the snapshot holds the same item, with the same
+   canonical JSON, under its id. Build the entry
    from the item's `feed_id` and `as_of`, the revision in its `item_id`
    (1 without a suffix), and `anchor.merkle_root`, and its leaf
    `SHA-256(0x00 || canonical(entry))`. Fold `log_proof.inclusion_path` from
@@ -197,8 +210,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
       [P6](#check-the-release-rules).
 11. **Check the profile** (SPEC section 11), with the definition of the
     profile version that `profile` names (`profiles/<name>/profile.json`).
-    The item's `asset.asset_class` is the profile's. For a key of the
-    profile: the profile declares it, `unit` is the declared one, a period is
+    The item's `asset.asset_class` is the profile's. What comes before the
+    `/` in `metric` is the profile's name or, for an extension key, a DNS
+    name. For a key of the profile: the profile declares it, `unit` is the declared one, a period is
     present exactly when the declared kind is `flow`, every declared
     dimension is present, and no other dimension or value is. In a public
     aggregate profile every item, extension items too, has
@@ -206,6 +220,15 @@ content of an Atom entry, never its text) and the publisher's signing keys
     `privacy.suppression`, no dimension whose name says it identifies a
     company, register, holder or position, and no asset with the scheme
     `isin`, `cusip` or `cip0056-instrument`, which names one security.
+    Warning: a key of the profile with a `sunset` date is not in a snapshot
+    after it, else `<metric> was sunset on <date>`.
+
+    The reference validator reads a dimension name as words separated by
+    `_`, `.` or `-`, and refuses `company`, `companies`, `issuer`, `issuers`,
+    `corp`, `corporation`; `register`, `registers`, `cap_table`, `captable`,
+    `registry_entry`; `holder`, `holders`, `investor`, `investors`,
+    `stakeholder`, `shareholder`, `owner`; `position`, `positions`,
+    `account`, `wallet`, `party` and `contributor`.
 
     A verifier without that definition cannot do this step. It says so
     (`profile <profile> is not known to this validator; its rules were not checked`),
@@ -214,7 +237,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
     Warning, whatever the profile: an `isin` or `cusip` asset id has the
     form of SPEC section 3.4, else
     `asset id <id> is not an ISIN (12 characters, upper case)` or
-    `asset id <id> is not a CUSIP (9 characters, upper case)`.
+    `asset id <id> is not a CUSIP (9 characters, upper case)`. The reference
+    validator checks the shape (`^[A-Z]{2}[A-Z0-9]{9}[0-9]$` and
+    `^[A-Z0-9*@#]{8}[0-9]$`) and does not compute the check digit.
 
 [`../vectors/items.json`](../vectors/items.json) has an item that fails each
 of steps 1, 2, 4 to 8, 10 and 11.
@@ -301,7 +326,8 @@ reference layout). For each snapshot in it:
 
 1. Validate against [`schema/archive.schema.json`](schema/archive.schema.json).
 2. Check every item as above. All of them carry the snapshot's root,
-   `tree_size`, contract id and signing key id, and the feed's `feed_id`:
+   `tree_size`, contract id, signing key id, methodology hash and `as_of`,
+   and the feed's `feed_id`:
    the root commits to every item it holds, so an item of another feed
    fails the snapshot, not only that item.
 3. **Rebuild the root.** Compute each item's leaf hash, order the leaves by
@@ -310,12 +336,14 @@ reference layout). For each snapshot in it:
    section 5.4 (odd leaves are never duplicated). It must equal
    `declaration.merkle_root`, and the leaf count must equal `tree_size`.
    Each item's `leaf_index` must be its position in that order.
-4. **Check the revisions** (section 8). Every snapshot in the archive has
-   an `as_of` on the archive's date. Revision 1 has `supersedes` null.
+4. **Check the revisions** (section 8). The archive's snapshots are
+   revisions 1, 2 and so on, in order. Each has at least one item, and an
+   `as_of` on the archive's date. Revision 1 has `supersedes` null.
    Each later revision's `supersedes` is the contract id of the revision
-   before it (archived or not), holds only items whose ids end in
-   `:r<revision>`, and each of them `replaces` the previous revision's id
-   for the same metric and dimensions. Feed pages list the same pairs in
+   before it (archived or not). It holds only items whose ids end in
+   `:r<revision>`, and each of them `replaces` the id of the latest earlier
+   revision that has its metric and dimensions (revision 1, when revision 2
+   corrected other items). Feed pages list the same pairs in
    `supersessions`.
 5. **Full mode** (section 5.6). When `mode` is `full` and the created-event
    blob is served, decode the declaration's `items`: entry `i` is
@@ -351,7 +379,7 @@ Input: a feed listed in discovery, or any feed with heads recorded before
    `feed_id` is the feed's. Follow `next_start` (`?start=`) until it is
    absent: each page continues at the index the one before ended, every
    page names the same head (another head: start again; the reference tools
-   do so up to three times), and the pages joined are the document's
+   read a log at most three times), and the pages joined are the document's
    `entries`.
 2. **Rebuild the log.** `entries` has `head.history.size` entries, and entry
    i has `log_index` i. Compute each leaf
@@ -366,9 +394,17 @@ Input: a feed listed in discovery, or any feed with heads recorded before
 3. **Match the archive.** Every snapshot served for any date checked has the
    entry at its `log_index` (see [Check a snapshot](#check-a-snapshot),
    step 6). A log entry that no archive date serves, or a served snapshot
-   that has no entry, is a failure. After a walk of the feed's pages from
-   the start, so is a log entry whose items the pages did not serve, except
-   of a snapshot published so recently that the pages do not show it yet.
+   that has no entry, is a failure.
+
+   The log also shows what the feed's pages left out (section 9.2). After a
+   walk of the pages from `start` to the end, with every item on them valid by
+   its schema, take the newest snapshot in the log that the walk served an
+   item of. The walk served every item of that snapshot and of every snapshot
+   before it in the log: one that is missing is a failure, or only a warning
+   while its snapshot's `record_time` is less than an hour old. Snapshots
+   later in the log than any the pages served are never a failure, because a
+   server holds a new snapshot back from its pages for a moment. They are a
+   warning once the head's `record_time` is more than an hour old.
 4. **Check against recorded heads.** For every head recorded for the feed,
    size m and root r: m is at most the current size, and the root of the
    current log's first m entries is r. Rebuilding the prefix is the same
@@ -415,9 +451,11 @@ Input: a feed listed in discovery, or any feed with heads recorded before
    unknown key, a methodology that cannot be read) does not hold the head
    back, and neither does an archive that cannot be read for a date with no
    log entry (an item with a made-up `as_of`), or a failure in another feed.
-   A long read may be divided by date, oldest first: once every check
-   passed for the dates up to one, their items are accepted, and the head of
-   the log's first entries through that date is recorded.
+   A long read may be divided into batches of dates, oldest first. Each
+   batch is then one read in the sense of this step: when it passes, its
+   items are accepted and the current head, that of the whole log, is
+   recorded. The first batch that does not pass ends the read: its items and
+   those of every later date stay pending.
    When the head is not recorded, no item of the feed checked in this read
    is accepted as verified through it: each stays pending, as when the log
    fails, until a later read records a head.
@@ -480,8 +518,8 @@ them:
    was read usually means the publisher advanced: read the log again; when
    the new log extends the one read first (step 4 of
    [Check the log](#check-the-log)), check its head instead. When the log
-   still names the archived head, the host is behind Canton: report it as
-   stale.
+   still names the archived head, the host is behind Canton, and the check of
+   the head fails.
    While the participant still holds the archived declaration
    `head.history.previous`, read it too: its `history` must be a prefix of
    the head's log as in step 5 below. `CadfDeclaration_Advance` does not
@@ -721,13 +759,21 @@ The suppression is checked per item
 ([Check an item](#check-an-item), step 7) and the first release by S6 below,
 for points and flows alike.
 
-For a point (SPEC sections 4.2 and 4.5), each item is a release or a hold:
+For a point (SPEC sections 4.2 and 4.5), each item is a release or a hold.
+An item's **last release** is the newest release of its series on an earlier
+date, in its latest revision whose declaration's `record_time` is not after
+the item's own. The first of these that applies says what the item is:
 
 - a correction (an item with `replaces`) is a release;
+- an item that repeats the `value`, `value_as_of` and `released_at` of its
+  last release is a hold, or cannot be told from one. P1 to P5 report nothing
+  about it, even when its `value_as_of` is the snapshot date minus
+  `lag_days`: a held item reaches that date after a new methodology raised
+  `lag_days`;
 - on a snapshot its rule releases on, an item whose `value_as_of` is the
   snapshot date minus `lag_days` is a release;
-- any other item with the `released_at` or the `value_as_of` of the series'
-  last release is a hold, which must repeat all of it (P5);
+- any other item with the `released_at` or the `value_as_of` of its last
+  release is a hold, which must repeat all of it (P5);
 - the rest are releases.
 
 Each is checked under the methodology it cites. `<series>` is the metric,
@@ -736,20 +782,44 @@ is the snapshot date:
 
 | Check | What must hold in the published items |
 | --- | --- |
-| P1, rounding | Under `round_down-S` a release's `value` is a multiple of S: `point <series> released <v> on <d>, which is not a multiple of <S>`. Not reported when the value is that of the release before it and the rule has `never_decrease` or `min_contributors`: these keep a value released under an earlier rule. A hold is never checked, for the same reason |
+| P1, rounding | Under `round_down-S` a release's `value` is a multiple of S: `point <series> released <v> on <d>, which is not a multiple of <S>`. Not reported when the value is that of its last release and the rule has `never_decrease` or `min_contributors`: these keep a value released under an earlier rule. A hold is never checked, for the same reason |
 | P2, value date | A release's `value_as_of` is the snapshot date minus `lag_days`: `point <series> released the value of <value_as_of> on <d>, but its rule releases the value of <date>` |
 | P3, release day | A release is on a snapshot its rule releases on: `point <series> released on <d> while frozen`; `point <series> released on <d>, which its schedule <s> does not release on`; for a correction, `correction <id> of <series> was published while frozen` and `correction <id> of <series> is on <d>, which its schedule <s> does not release on` |
-| P4, never decrease | Under `never_decrease` a release is not below the series' release before it: `point <series> released <v> on <d>, below the <p> released before it, but its rule never decreases`. A correction of D is compared with the release before D, not with the item it replaces, so it can be lower than that item |
-| P5, hold | A hold repeats `value`, `release.value_as_of` and `release.released_at` of the latest revision of the series' last release whose declaration's `record_time` is not after the hold's own: `held point <series> does not repeat the latest revision of its last release published before it` |
+| P4, never decrease | Under `never_decrease` a release is not below its last release: `point <series> released <v> on <d>, below the <p> released before it, but its rule never decreases`. A correction of D is compared with the last release before D, not with the item it replaces, so it can be lower than that item. Values of another `unit` are not compared (S9 reports the change) |
+| P5, hold | A hold repeats `value`, `release.value_as_of` and `release.released_at` of its last release. When that one was not read, two holds in consecutive snapshots with the same `value_as_of` and `released_at` have the same `value` (below). Otherwise: `held point <series> does not repeat the latest revision of its last release published before it` |
 | P6, next release | `next_release_not_before` is `null` exactly while the metric is frozen: `next_release_not_before is <x>, but the metric is frozen`, or `next_release_not_before is null, but the metric is not frozen` |
 
 The reference validator reports P1 to P6 as **warnings**: a feed that breaks
-one still passes. It leaves two doubts to the publisher. A snapshot is
-decided a little before it is recorded, so when a correction was recorded
-after the snapshot before an item and before the item's own, P4 and P5
-accept both the corrected and the earlier value. And when a snapshot between
-two it read was not read, it leaves out, without a message, the checks that
-need it. [`../vectors/points.json`](../vectors/points.json) has series that
+one still passes. Where the feed does not say which of two releases was an
+item's last one, it reports only what is wrong with both.
+
+A snapshot is decided a little before it is recorded. So a correction
+recorded between the snapshot before an item (for a correction, the revision
+before it) and the item itself may have come too late for it: the item's last
+release is either the corrected or the earlier revision. In the same way, an
+item under the second rule above that the third would call a release may be
+either, so for a later item the last release is that item or the one it
+repeats.
+
+An item's last release is known only when every snapshot from that release to
+the item was read, with the methodologies the series' items cite. That an
+item has none is known only when every snapshot since the feed's first one
+was. Otherwise the validator leaves out, without a message, the checks that
+need it:
+
+- P4 is left out, and so is P1 under a rule with `never_decrease` or
+  `min_contributors`;
+- a correction is still checked for P1, P2 and P3;
+- an item that the third rule above calls a release may be a hold under a
+  raised `lag_days`. It is checked for P1 only when that cannot be: its
+  `lag_days` is 0, or its `released_at` is after the `record_time` of the
+  feed's snapshot before it;
+- any other item is taken for a hold. It is compared only with its series'
+  revision 1 item in the snapshot before it: when the two have the same
+  `value_as_of` and `released_at`, a different `value` is a P5;
+- P6 needs the item alone, and is always checked.
+
+[`../vectors/points.json`](../vectors/points.json) has series that
 break each check, and series that look as if they do.
 
 For a flow (section 4.4), each item is either a release or a hold. A
@@ -853,7 +923,7 @@ Steps:
    [`../vectors/rules.json`](../vectors/rules.json) has inputs and results to
    check an implementation of 4.5 with. With the reference library this is `decideMetric` from the `rules` module, given
    the stored `released_at`. The published value, counted values and
-   held-out contributors must equal the stored decision. A replay over every
+   held-out contributors (SPEC section 4.5) must equal the stored decision. A replay over every
    date in order checks the whole history.
 4. **Recompute the true value from source data.** Run the series' metric
    source, as the methodology names it (`source_key`, `source_params`),
