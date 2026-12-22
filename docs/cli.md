@@ -155,7 +155,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.15 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.17 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -173,7 +173,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.15 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.17 because a minor version may change the checks.
 
 ## cadf export
 

@@ -9,7 +9,27 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
-## Unreleased
+## 0.17.0
+
+One `cadf serve` can publish several feeds.
+
+### Publisher service
+
+- `cadf serve` publishes several feeds from one process under one base URL: `CADF_FEEDS` names a JSON
+  file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
+  state directory and job, so one that fails or is stuck stops no other. A service without it runs as
+  before, and one that gets a second feed keeps the first one's state where it is
+  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+- `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
+  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
+
+### Migrating
+
+Nothing to do.
+
+## 0.16.0
+
+The publisher refuses what readers would refuse for good, and a reader keeps the signing keys it knows.
 
 ### Specification (text revised 2026-12-22, `spec_version` stays 0.3)
 
@@ -42,7 +62,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   snapshot, items to refuse by step). Cases in `flows.json` name the check that reports each problem
   (`checks`), and `vectors/README.md` describes every file.
 
-### SDK
+### Consumer and validator
 
 - `cadf validate` and `validateFeed` compare points with their release rule over consecutive
   snapshots (VERIFY P1 to P6): rounding, value date, release day, `never_decrease`, held values and
@@ -50,6 +70,22 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
+  one ending in `:r1`, as VERIFY says. New vector in `items.json`.
+- **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A
+  discovery document that lists another key under one of those ids is refused: `syncFeed`, `followFeed` and
+  `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
+  (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
+  could make a reader forget a correction for good.
+- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
+- `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
+  keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
+  reader still applies corrections and finds conflicts of dropped items
+  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
+  `compactedIds` and `hasVerified`.
+
+### Publisher library and service
+
 - The publisher refuses more that readers would refuse for good, before anything is decided or anchored:
   - A day whose clock is behind a flow's last release, or behind the release time a held item repeats
     (`ReleaseTooEarlyError`, new code `release_too_early`; retried). A snapshot decided while the clock ran
@@ -76,34 +112,12 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - A correction that waits for its own release time no longer holds back the other requests.
 - `methodologyWithHash` also finds the freezes of a day decided before the clock was set back, when a freeze
   was changed after that; the day could never be finished.
-- `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
-  one ending in `:r1`, as VERIFY says. New vector in `items.json`.
-- **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A
-  discovery document that lists another key under one of those ids is refused: `syncFeed`, `followFeed` and
-  `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
-  (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
-  could make a reader forget a correction for good.
-- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
-- `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
-  keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
-  reader still applies corrections and finds conflicts of dropped items
-  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
-  `compactedIds` and `hasVerified`.
-- `cadf serve` publishes several feeds from one process under one base URL: `CADF_FEEDS` names a JSON
-  file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
-  state directory and job, so one that fails or is stuck stops no other. A service without it runs as
-  before, and one that gets a second feed keeps the first one's state where it is
-  ([guide](docs/publishing.md#several-feeds-in-one-service)).
-- `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
-  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 
 ### Migrating
 
-Nothing to do. No document that was valid is refused, and none that was refused is accepted. A feed
-whose points break their rule now shows warnings; a monitor that alerts on any warning, not on
-`ok`, will see them.
+No document that follows the specification is refused, and none that was refused is accepted.
 
-For a publisher:
+**Whoever publishes**
 
 - An alert on `release_too_early` means a wrong clock. A feed that holds items with a release time still
   to come stops at the next day until that time is corrected; those items failed validation before too.
@@ -116,9 +130,12 @@ For a publisher:
 - A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not
   `correction_refused`.
 
-For a reader: a saved state or `--state` file without keys still loads, and gets them on the next run. If a
-publisher did list another key under a used key id, its readers now refuse the feed until they start with a
-new state.
+**Whoever reads or validates**
+
+- A saved state or `--state` file without keys still loads, and gets them on the next run. If a publisher did
+  list another key under a used key id, its readers now refuse the feed until they start with a new state.
+- A feed whose points break their rule now shows warnings. A monitor that alerts on any warning, not on `ok`,
+  will see them.
 
 ## 0.15.0
 

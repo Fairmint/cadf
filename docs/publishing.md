@@ -404,6 +404,9 @@ publishes, were signed with a key it would no longer list. To change the key, al
    entry; one that you list must have a `valid_from` that is not later than the start.
 4. `cadf validate --since start`: old and new items verify.
 
+Never give another key an id that was used before, on any feed: a reader that keeps its state refuses
+the feed for it ([SPEC 7](../spec/SPEC.md#7-signatures)).
+
 A changed seed is never taken for a rotation by itself, because a mistyped one looks the same. If
 the old key leaked, rotate in the same way: what protects the items it signed is their anchor on
 Canton, not its signature ([SPEC 7](../spec/SPEC.md#7-signatures)).
