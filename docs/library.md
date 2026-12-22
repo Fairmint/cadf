@@ -6,7 +6,7 @@ is for a host that has its own process, scheduler or web framework: it shows the
 
 [`examples/publish-and-serve.ts`](../examples/publish-and-serve.ts) puts all of them together in one file
 that runs with no ledger: a methodology, a point and a flow source, a week of snapshots over the in-memory
-adapters, the feed served on `node:http`, and the consumer reading it back.
+adapters, the feed served on `node:http`, and the consumer reading it back. The [API reference](https://fairmint.github.io/cadf/api/) has every option and type of the parts below.
 
 ## Write a metric source
 

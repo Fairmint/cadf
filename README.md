@@ -57,6 +57,7 @@ and lets you tamper with an item to see the check fail. It also reads any publis
 | Publish a feed | [Run a publisher](docs/publishing.md): a quickstart, then your own data |
 | Publish about another kind of asset | [Publish your own asset class](docs/publishing.md#publish-your-own-asset-class) |
 | Build a publisher into your own service | [Publish from your own code](docs/library.md) |
+| Look up a function or a type | [API reference](https://fairmint.github.io/cadf/api/), one page per entry point |
 | Operate a feed: corrections, freezes, errors | [Operating a feed](docs/operating.md) |
 | Implement CADF in another language | [SPEC](spec/SPEC.md), [VERIFY](spec/VERIFY.md) and the [test vectors](vectors/README.md) |
 | Know which versions work together | [Compatibility](docs/compatibility.md) |
@@ -152,7 +153,7 @@ runs in `@noble/post-quantum`.
 | [`src/`](src/), [`examples/`](examples/) | The SDK and the command, and runnable examples |
 | [`daml/`](daml/), [`daml-js/`](daml-js/) | The `CadfDeclaration` contract with its tests, and its generated JavaScript bindings |
 | [`extensions/`](extensions/) | The registry of metric keys outside the profiles |
-| [`demo/`](demo/README.md) | The [demo site](https://fairmint.github.io/cadf/) |
+| [`demo/`](demo/README.md), [`api-docs/`](api-docs/) | The [demo site](https://fairmint.github.io/cadf/), and the build of the [API reference](https://fairmint.github.io/cadf/api/) on it |
 
 ## Status and releases
 

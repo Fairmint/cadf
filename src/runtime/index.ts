@@ -2,6 +2,8 @@
  * `@fairmint/cadf/runtime`: the scheduled feed job around the publisher
  * (`runJob`), with corrections, freezes, release previews and alerts behind
  * store and sink interfaces.
+ *
+ * @module @fairmint/cadf/runtime
  */
 export {
   type AlertLog,

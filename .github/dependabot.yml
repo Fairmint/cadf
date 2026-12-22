@@ -23,3 +23,12 @@ updates:
     schedule: { interval: monthly }
     groups:
       demo: { patterns: ['*'] }
+  - package-ecosystem: bun
+    directory: /api-docs
+    schedule: { interval: monthly }
+    groups:
+      api-docs: { patterns: ['*'] }
+    # TypeDoc uses the JavaScript API of the compiler, which TypeScript 7 does not have.
+    ignore:
+      - dependency-name: typescript
+        versions: ['>=7']

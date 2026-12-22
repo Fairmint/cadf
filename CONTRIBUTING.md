@@ -46,6 +46,10 @@ sandbox you keep (`dpm sandbox --json-api-port 7575 --dar <the DAR>`), set
 The demo site has its own checks: `cd demo && bun install && bun run typecheck && bun run test &&
 bun run build` (see [`demo/README.md`](demo/README.md)).
 
+The API reference is built from the comments in `src/`: `cd api-docs && bun install && bun run build`, then
+open `api-docs/dist/index.html`. The build fails on a `{@link}` that names nothing. It is a package of its own
+because TypeDoc needs TypeScript 6. A merge to `main` publishes it with the demo site.
+
 CI ([`.github/workflows/node.yml`](.github/workflows/node.yml)) runs all of these (the tests on
 Node 22 and 24, and on Windows and macOS), checks the generated files, and installs the packed tarball into an empty project.
 

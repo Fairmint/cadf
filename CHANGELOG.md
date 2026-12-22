@@ -53,6 +53,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release has
   its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
   the build's own tools, which makes it about 230 MB smaller.
+- **An [API reference](https://fairmint.github.io/cadf/api/)**, one page per entry point, built from the comments in the source.
 - **Windows and macOS are tested on every change.** On Windows, a file that another program has open for a
   moment (a virus scanner, a backup) no longer fails the write of a state file: the rename is tried again for
   about a second.
