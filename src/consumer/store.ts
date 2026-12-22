@@ -119,8 +119,16 @@ export interface ItemStoreState {
   readonly supersessions: readonly Supersession[];
   /** Verified items kept by id and hash only (`ItemStore.compact`); absent when there are none. */
   readonly compacted?: readonly CompactedItem[];
+  /** The snapshots those items came in (`ItemStore.verifiedAnchors`), each once. */
+  readonly compacted_anchors?: readonly NamedAnchor[];
   /** The signing keys items were verified under (`ItemStore.keys`); absent in a state saved before 0.16. */
   readonly keys?: readonly RecordedKey[];
+}
+
+/** What names a snapshot's log entry in an item's anchor. */
+interface NamedAnchor {
+  readonly contract_id: string;
+  readonly merkle_root: string;
 }
 
 /** What stays of a verified item that `ItemStore.compact` dropped. */
@@ -308,6 +316,10 @@ function verifiedCount(copies: readonly StoredItem[] | undefined): number {
   return copies?.filter((c) => c.status === "verified").length ?? 0;
 }
 
+function isNamedAnchor(a: unknown): a is NamedAnchor {
+  return isJsonObject(a) && typeof a.contract_id === "string" && typeof a.merkle_root === "string";
+}
+
 export class ItemStore {
   private readonly copies = new Map<string, StoredItem[]>();
   /** Replaced id to the ids of held items whose `replaces` names it. */
@@ -318,6 +330,8 @@ export class ItemStore {
   private readonly droppable = new Set<UnverifiedCopy>();
   /** What is left of the verified items `compact` dropped, by id. */
   private readonly compacted = new Map<string, CompactedItem>();
+  /** Their snapshots, by declaration and root. */
+  private readonly compactedAnchors = new Map<string, NamedAnchor>();
   private recordedKeys: readonly RecordedKey[] = [];
 
   /**
@@ -612,6 +626,16 @@ export class ItemStore {
   }
 
   /**
+   * The declaration and root of the snapshot of each verified item, those of
+   * dropped items included: which entries of the feed's log this reader has
+   * items of. One may come more than once.
+   */
+  verifiedAnchors(): NamedAnchor[] {
+    const held = this.verified().flatMap((c) => c.item.evidence.anchor ?? []);
+    return [...this.compactedAnchors.values(), ...held];
+  }
+
+  /**
    * Makes the store smaller: a verified item older than the newest `keepDays`
    * days keeps only its id, the hash of its bytes and its `replaces`. Returns
    * how many items it dropped. Call it after the items were delivered
@@ -619,8 +643,9 @@ export class ItemStore {
    *
    * Kept in full: every pending and rejected copy, both copies of a conflict,
    * the newest value of each series, also when it is older (`latestBySeries`),
-   * the first item received, which says where in the log this reader began, and
-   * the recorded keys. So a store that was compacted takes the same
+   * the first item received, the first one signed with a key that is not
+   * recorded yet, and the recorded keys. Each snapshot's declaration and root is
+   * kept once. So a store that was compacted takes the same
    * decisions as one that was not: which copy is a replay, which ids conflict,
    * and what a correction retires. `effective()` and everything read from it
    * lack the dropped values.
@@ -635,7 +660,14 @@ export class ItemStore {
     const cutoff = addDays(newest, -keepDays);
     const older = effective.filter((i) => dateOf(i) <= cutoff);
     const keep = new Set(latestBySeries(older).map((i) => i.item_id));
-    for (const { itemId } of this.verified().slice(0, 1)) keep.add(itemId);
+    // The first item of a key not recorded yet is what tells the key a host lists under its id from it.
+    const known = new Set(this.recordedKeys.map((k) => k.key_id));
+    for (const [n, { itemId, item }] of this.verified().entries()) {
+      const id = item.signature?.key_id;
+      const isFirst = id !== undefined && !known.has(id);
+      if (isFirst) known.add(id);
+      if (isFirst || n === 0) keep.add(itemId);
+    }
     let dropped = 0;
     for (const [id, copies] of [...this.copies]) {
       const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");
@@ -645,11 +677,16 @@ export class ItemStore {
       const { replaces } = only.item;
       const sha256 = hashOf(only.canonical);
       this.compacted.set(id, { item_id: id, sha256, ...(replaces ? { replaces } : {}) });
+      if (only.item.evidence.anchor) this.addCompactedAnchor(only.item.evidence.anchor);
       this.drop(copies, copies.indexOf(only));
       if (copies.length === 0) this.copies.delete(id);
       dropped++;
     }
     return dropped;
+  }
+
+  private addCompactedAnchor({ contract_id, merkle_root }: NamedAnchor): void {
+    this.compactedAnchors.set(`${contract_id} ${merkle_root}`, { contract_id, merkle_root });
   }
 
   /** The effective items, typed (`effective()` without the copy metadata). */
@@ -667,6 +704,7 @@ export class ItemStore {
     refill(this.replacedBy, back.replacedBy);
     refill(this.listed, back.listed);
     refill(this.compacted, back.compacted);
+    refill(this.compactedAnchors, back.compactedAnchors);
     this.recordedKeys = back.recordedKeys;
     this.droppable.clear();
     for (const c of back.droppable) this.droppable.add(c);
@@ -683,7 +721,12 @@ export class ItemStore {
             : { item: c.raw, status: c.status, since: c.since, signed: c.signed },
         ),
       supersessions: this.supersessions(),
-      ...(this.compacted.size > 0 ? { compacted: [...this.compacted.values()] } : {}),
+      ...(this.compacted.size > 0
+        ? {
+            compacted: [...this.compacted.values()],
+            compacted_anchors: [...this.compactedAnchors.values()],
+          }
+        : {}),
       ...(this.recordedKeys.length > 0 ? { keys: this.recordedKeys } : {}),
     };
   }
@@ -705,6 +748,10 @@ export class ItemStore {
     const store = new ItemStore();
     // Before the items: a copy held under a compacted id is told apart by it.
     store.loadCompacted(state.compacted, fail);
+    const anchors: unknown = state.compacted_anchors ?? [];
+    if (!Array.isArray(anchors) || !anchors.every(isNamedAnchor))
+      return fail("compacted_anchors is not a list of { contract_id, merkle_root }");
+    for (const a of anchors) store.addCompactedAnchor(a);
     if (state.keys !== undefined) {
       const keys: unknown = state.keys;
       if (!Array.isArray(keys) || !keys.every(isRecordedKey))

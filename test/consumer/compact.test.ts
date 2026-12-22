@@ -321,6 +321,61 @@ describe("compact", () => {
     expect(await read(true)).toEqual(await read(false));
   });
 
+  it("reads no archive again for dropped items while the pages leave out a correction", async () => {
+    const read = async (compact: boolean) => {
+      const test = await createTestFeed({ days: 3 });
+      const host = hostOf(test);
+      const paged = (url: string, init?: RequestInit) =>
+        host.fetch(url.includes("since=") ? `${url}&limit=12` : url, init);
+      const options = { fetch: paged, maxPages: 1, retries: 0 };
+      let feed = followFeed(host.baseUrl, options);
+      while (!(await feed.sync()).complete);
+      const [hidden] = await test.correct("2026-12-31", METRIC, "99");
+      for (let i = 0; i < 10; i++) await test.publishDay();
+      host.edit = hideItems((id) => id === hidden?.item_id);
+      let result = await feed.sync();
+      let archives: string[] = [];
+      // A day that was read and accepted some syncs before the last.
+      host.answer = (path) =>
+        path.endsWith("/archive/2027-01-04") && idsOf(feed.store.items()).some(isLate)
+          ? new Response("", { status: 503 })
+          : undefined;
+      while (!result.complete) {
+        if (compact) feed.store.compact({ keepDays: 1 });
+        const state = json<FollowState>(feed.toJSON());
+        feed = followFeed(host.baseUrl, { ...options, state });
+        host.log.length = 0;
+        result = await feed.sync();
+        archives = host.log.filter((path) => path.includes("/archive/"));
+      }
+      expect(result).toMatchObject({ ok: true, blocked: [], unserved: [hidden?.item_id] });
+      return archives;
+    };
+    const isLate = (id: string) => id.endsWith("2027-01-06");
+    expect(await read(true)).toEqual(await read(false));
+  });
+
+  it("keeps the first item of each signing key that is not recorded yet", async () => {
+    const test = await createTestFeed({ days: 8 });
+    const listed = (await discover(test.baseUrl, { fetch: test.fetch })).keys;
+    const [key] = listed.values();
+    if (!key) throw new Error("expected a key");
+    const store = new ItemStore();
+    const isNew = (i: CadfItem) => i.as_of >= "2027-01-03";
+    for (const i of test.items()) {
+      const signature = i.signature && { ...i.signature, key_id: isNew(i) ? "new" : key.key_id };
+      expect(store.add({ ...i, signature }, { status: "verified" }).outcome).toBe("added");
+    }
+    const first = test.items().find(isNew)?.item_id;
+    const held = () => store.verified().map((c) => c.itemId);
+    store.compact({ keepDays: 1 });
+    expect(held()).toContain(first);
+    // Recorded, it is an old item like another.
+    store.recordKeys(new Map([...listed, ["new", { ...key, key_id: "new" }]]));
+    store.compact({ keepDays: 1 });
+    expect(held()).not.toContain(first);
+  });
+
   it("still gets back what was left out before the reader compared its first log", async () => {
     const test = await createTestFeed({ days: 3 });
     const host = hostOf(test);
@@ -404,6 +459,8 @@ describe("compact", () => {
     const state = { version: 2, items: [], supersessions: [] } as const;
     for (const compacted of [{}, [1], [{ item_id: "a", sha256: "b" }]])
       expect(() => ItemStore.fromJSON({ ...state, compacted } as never)).toThrow(/compacted/);
+    for (const compacted_anchors of [{}, [1], [{ contract_id: "00" }]])
+      expect(() => ItemStore.fromJSON({ ...state, compacted_anchors } as never)).toThrow(/anchors/);
     expect(() => ItemStore.fromJSON({ ...state, keys: [{ key_id: "a" }] } as never)).toThrow(
       /keys/,
     );
