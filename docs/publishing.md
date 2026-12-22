@@ -124,7 +124,7 @@ carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a
 
 | Variable | Meaning |
 | --- | --- |
-| `CADF_METHODOLOGY` | Path of the methodology JSON file (required) |
+| `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
 | `CADF_SOURCES` | Path of the sources module (required). It exports `sources`, or a default export, either an object of sources or a function of the environment returning one |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, `YYYY-MM-DD` (required) |
@@ -151,8 +151,17 @@ The state directory holds the store (`store.json`, rewritten after every write, 
 survives a crash, and a write it cannot save is rolled back before the next sweep retries) and the
 archive (one file per object, never overwritten). That fits one instance
 and a feed of years of daily snapshots. A publisher that runs several instances, or wants the
-store in its own database, implements `Store` over it, as the in-memory one models
-([Operating, "The job"](operating.md#the-job)) and passes it to `runJob` in its own service.
+store in its own database, implements `Store` for the job and `PublicFeedReader` for the server over
+it, as the in-memory ones model, tests them with `storeContract`
+([Operating, "The job"](operating.md#the-job)), and passes them to `runJob` and `createFeedHandler`
+in its own service.
+
+Back up the state directory after each run. The store holds the only copy of the salts and the log's
+saved steps, and an older copy cannot continue a feed: the run then fails with `store_behind_ledger`
+([Restoring the store](operating.md#restoring-the-store)). Keep the host's clock synchronized (NTP):
+an item released after its declaration's record time fails validation for good
+([Clocks](operating.md#clocks)). After a change of the key, the methodology or the state, run
+`cadf validate --since start` against the feed.
 
 It leaves out what a deployment decides for itself:
 
@@ -161,7 +170,8 @@ It leaves out what a deployment decides for itself:
   console that files freezes and corrections wraps `FreezeStore` and `CorrectionQueue`
   ([Operating, "Freezes"](operating.md#freezes)).
 - **Alert delivery.** Alerts go to the log through `logAlertSink`, which leaves restricted values
-  out. Route the log to your channel, or wrap `AlertSink` for one.
+  and error messages out and names each failure by its
+  [code](operating.md#error-codes), step, source and series. Route the log to your channel, or wrap `AlertSink` for one.
 - **A small active set.** Before every write the anchor lists the publisher party's active
   declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an
   answer longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413).

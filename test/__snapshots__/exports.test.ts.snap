@@ -248,6 +248,7 @@ exports[`package entries > ./runtime exports its documented names 1`] = `
 [
   "CorrectionRequestError",
   "FreezeConflictError",
+  "MemoryCorrectionQueue",
   "MemoryFreezeStore",
   "MemoryPreviewLog",
   "assertFreezeChange",
@@ -255,6 +256,7 @@ exports[`package entries > ./runtime exports its documented names 1`] = `
   "checkFreezeTarget",
   "effectiveMethodology",
   "effectiveMethodologyAt",
+  "errorLogFields",
   "freezeStatus",
   "lastFullDay",
   "logAlertSink",

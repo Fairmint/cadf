@@ -16,18 +16,21 @@
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
+import type { CadfErrorCode } from "../publisher/errors.js";
 import { methodologyHash } from "../publisher/methodology.js";
 import type { Methodology } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
 
 export type FreezeTargetKind = "series" | "tag";
 
+/** What a freeze holds: one series, or every metric with a tag. */
 export interface FreezeTarget {
   kind: FreezeTargetKind;
   /** A series key (`seriesKey`) or a metric tag. */
   target: string;
 }
 
+/** One version of a target's switch, as a `FreezeStore` keeps it. Restricted. */
 export interface FreezeRecord extends FreezeTarget {
   feedId: string;
   version: number;
@@ -38,6 +41,7 @@ export interface FreezeRecord extends FreezeTarget {
   createdAt: string;
 }
 
+/** A change of a target's switch, as an operator asks for it. */
 export interface FreezeChange extends FreezeTarget {
   feedId: string;
   frozen: boolean;
@@ -48,7 +52,10 @@ export interface FreezeChange extends FreezeTarget {
   expectedVersion: number;
 }
 
+/** The target changed since the version the change was based on. Read it again. */
 export class FreezeConflictError extends Error {
+  readonly code: CadfErrorCode = "freeze_conflict";
+
   constructor(target: FreezeTarget, expectedVersion: number) {
     super(
       `freeze of ${target.kind} ${target.target} changed since version ${expectedVersion}; read it again before changing it`,
@@ -100,42 +107,98 @@ export function assertFreezeChange(change: FreezeChange): void {
   }
 }
 
+export interface EffectiveMethodologyOptions {
+  /**
+   * Also apply the freezes in force when the methodology is asked for, on top
+   * of those in force at `asOf`. A failing source is noticed after its day's
+   * cutoff, so by default the freeze made in response never covers the stuck
+   * day, and every later day waits behind it. With this, a freeze covers every
+   * day not yet decided. Clearing one never reaches back: a freeze in force at
+   * a day's cutoff still holds that day. Default false.
+   */
+  includeCurrent?: boolean;
+}
+
 /**
  * The job's `effectiveMethodology(asOf)`: the file plus the freezes the
- * store held at `asOf`.
+ * store held at `asOf`, and, with `includeCurrent`, those it holds now.
  */
 export function effectiveMethodologyAt(
   store: Pick<FreezeStore, "load">,
   base: Methodology,
+  options: EffectiveMethodologyOptions = {},
 ): (asOf: Date) => Promise<Methodology> {
-  return async (asOf) => effectiveMethodology(base, await store.load(base.feed_id, { asOf }));
+  return async (asOf) => {
+    const atCutoff = await store.load(base.feed_id, { asOf });
+    const current = options.includeCurrent ? await store.load(base.feed_id) : [];
+    return effectiveMethodology(base, [...atCutoff, ...current]);
+  };
 }
 
 /**
  * The job's `methodologyFor(sha256)`: the file plus the freezes the store
- * held at some time (none, or as each change left them), whichever hashes to
+ * held at some time (none, or as each change left them), or at two times
+ * together (`EffectiveMethodologyOptions.includeCurrent`), whichever hashes to
  * `sha256`; null when none does. A snapshot already decided finishes only
  * under the methodology it was decided with, whatever the freezes are now.
+ *
+ * `earlier` lists the feed's earlier methodology files, newest first, tried
+ * after `base` in the same way: a day decided before a new file was deployed
+ * then still finishes. Pass every file a snapshot may have been decided under
+ * and not finished.
  */
 export function methodologyWithHash(
   store: Pick<FreezeStore, "history" | "load">,
   base: Methodology,
+  earlier: readonly Methodology[] = [],
 ): (sha256: string) => Promise<Methodology | null> {
+  const files = [base, ...earlier];
   return async (sha256) => {
-    if (methodologyHash(base) === sha256) return base;
-    const changes = [
-      ...new Set((await store.history(base.feed_id)).map((r) => Date.parse(r.createdAt))),
-    ].sort((a, b) => b - a);
-    for (const t of changes) {
-      // `load` excludes `asOf` itself; a millisecond later includes the change at t.
-      const m = effectiveMethodology(
-        base,
-        await store.load(base.feed_id, { asOf: new Date(t + 1) }),
-      );
-      if (methodologyHash(m) === sha256) return m;
+    const unfrozen = files.find((m) => methodologyHash(m) === sha256);
+    if (unfrozen) return unfrozen;
+    const feeds = new Map<string, FreezeRecord[][]>();
+    for (const file of files) {
+      const states = feeds.get(file.feed_id) ?? (await freezeStates(store, file.feed_id));
+      feeds.set(file.feed_id, states);
+      for (const freezes of states) {
+        const m = effectiveMethodology(file, freezes);
+        if (methodologyHash(m) === sha256) return m;
+      }
     }
     return null;
   };
+}
+
+/** The targets a list of records freezes, as a key. */
+function frozenTargets(freezes: readonly FreezeRecord[]): string {
+  const active = freezes.filter((f) => f.frozen).map((f) => `${f.kind}\u0000${f.target}`);
+  return [...new Set(active)].sort().join("\u0001");
+}
+
+/**
+ * Every set of freezes a snapshot can have been decided under, each once: as
+ * each change left them, newest first, then every two of those together (at a
+ * day's cutoff and at the run that decided it).
+ */
+async function freezeStates(
+  store: Pick<FreezeStore, "history" | "load">,
+  feedId: string,
+): Promise<FreezeRecord[][]> {
+  const changes = [
+    ...new Set((await store.history(feedId)).map((r) => Date.parse(r.createdAt))),
+  ].sort((a, b) => b - a);
+  const single = new Map<string, FreezeRecord[]>();
+  const add = (to: Map<string, FreezeRecord[]>, freezes: FreezeRecord[]): void => {
+    const key = frozenTargets(freezes);
+    if (!to.has(key)) to.set(key, freezes);
+  };
+  for (const t of changes) {
+    // `load` excludes `asOf` itself; a millisecond later includes the change at t.
+    add(single, await store.load(feedId, { asOf: new Date(t + 1) }));
+  }
+  const all = new Map(single);
+  for (const a of single.values()) for (const b of single.values()) add(all, [...a, ...b]);
+  return [...all.values()];
 }
 
 /**
@@ -144,9 +207,15 @@ export function methodologyWithHash(
  * what the store holds.
  */
 export class MemoryFreezeStore implements FreezeStore {
-  private readonly records: FreezeRecord[] = [];
+  private readonly records: FreezeRecord[];
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  /** `records` is an earlier store's whole `history`, for one kept in a file. */
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    records: readonly FreezeRecord[] = [],
+  ) {
+    this.records = records.map(copyOf);
+  }
 
   async load(feedId: string, options: { asOf?: Date } = {}): Promise<FreezeRecord[]> {
     const asOf = options.asOf?.getTime();

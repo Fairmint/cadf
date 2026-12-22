@@ -31,11 +31,17 @@
  * Which metrics exist and how they release is the methodology's business:
  * nothing here names a metric. Operator freezes are applied on top of the
  * methodology as they stood at each snapshot's cutoff (for a correction, when
- * it was requested). A snapshot computed but not yet decided when the
+ * it was requested), and, if the host chose so, as they stand now
+ * (`effectiveMethodologyAt`). A snapshot computed but not yet decided when the
  * methodology changes is computed again under the new one; one already
  * decided finishes only under the methodology it was decided with, which
  * `methodologyFor` finds by its hash (none found fails the run).
+ *
+ * `JobDeps.signal` stops a run early: between days and before each step, never
+ * while a declaration is being submitted. Everything saved is kept, so the
+ * next run goes on from there.
  */
+import { RunStoppedError } from "../publisher/errors.js";
 import {
   isSnapshotComplete,
   type Methodology,
@@ -49,6 +55,7 @@ import {
   runSnapshot,
   type SnapshotKey,
   type SnapshotResult,
+  type SnapshotState,
   snapshotReport,
 } from "../publisher/index.js";
 import { SourceNotReadyError } from "../publisher/source-helpers.js";
@@ -67,6 +74,14 @@ export interface CorrectionTask {
   revision?: number;
 }
 
+/**
+ * Where people's correction requests wait for the job. One request is worked
+ * on at a time: `claim` (pending to running), `assign`, then `complete` or
+ * `fail`; a run that stopped in between finds it in `running`. Keep it in your
+ * own database, beside the audit trail of who asked and why;
+ * `MemoryCorrectionQueue` models it. How a request is filed and checked is up
+ * to the host (`checkCorrectionRequest`).
+ */
 export interface CorrectionQueue {
   /** Requests claimed earlier and not finished (a crashed run), oldest first. */
   running(): Promise<CorrectionTask[]>;
@@ -79,15 +94,25 @@ export interface CorrectionQueue {
    * revision instead of correcting the date again.
    */
   assign(id: string, revision: number): Promise<void>;
+  /** The correction is published as `revision`. A run that stopped just after may call it again. */
   complete(id: string, revision: number): Promise<void>;
   /** Called only for a `PublisherError`: a refusal that running again cannot change. */
   fail(id: string, error: string): Promise<void>;
 }
 
+/**
+ * What a publisher gives the feed job: the methodology and how freezes change
+ * it, the publisher's adapters, and where alerts, corrections and previews go.
+ * Only `corrections`, `previews` and the settings below them are optional.
+ */
 export interface JobDeps {
   /** The methodology file, before operator freezes. */
   methodology: Methodology;
-  /** The methodology with the operator freezes in force at `asOf` applied. */
+  /**
+   * The methodology with the operator freezes in force at `asOf` applied
+   * (`effectiveMethodologyAt`): `asOf` is a day's cutoff, or when a correction
+   * was requested.
+   */
   effectiveMethodology(asOf: Date): Promise<Methodology>;
   /**
    * The methodology, freezes included, whose hash is `sha256`, or null
@@ -102,7 +127,9 @@ export interface JobDeps {
    * for the run: the job reads the store and `config.feedStart` from it.
    */
   context(methodology: Methodology): PublisherContext;
+  /** Where the job reports. What reaches it is restricted (`AlertSink`). */
   alerts: AlertSink;
+  /** The correction requests. Without it the job runs none. */
   corrections?: CorrectionQueue;
   /**
    * Errors that mean "inputs not ready yet, retry on the next sweep".
@@ -118,18 +145,33 @@ export interface JobDeps {
    * without it, only the run that completes the day sends it (at most once).
    */
   previews?: PreviewLog;
+  /**
+   * Asks the run to stop, for example on SIGTERM: it is read between days and
+   * before each step, and a source being waited for is abandoned. A write to
+   * the ledger is always waited for. The run then returns what it did with
+   * `JobResult.stopped`; nothing is alerted, and the next run resumes. Set on
+   * every context (`PublisherContext.signal`).
+   */
+  signal?: AbortSignal;
 }
 
+/** What one run did. */
 export interface JobResult {
+  /** The last date the run was asked for: the last full UTC day. */
   through: string;
+  /** The snapshots it finished, oldest first. */
   snapshots: { date: string; status: SnapshotResult["status"] }[];
+  /** The day whose inputs are not ready; later days wait for it. `reason` is restricted. */
   waiting: { date: string; reason: string } | null;
   /**
    * The correction this run worked on: `done`, `failed` (refused, the queue
    * was told) or `retrying` (an infrastructure error; the next run resumes it).
    */
   correction: { id: string; status: "done" | "failed" | "retrying"; revision?: number } | null;
+  /** The quarter end whose release preview the run sent, or null. */
   preview: string | null;
+  /** True when `JobDeps.signal` ended the run before it was done; absent otherwise. */
+  stopped?: true;
 }
 
 /** The UTC date before `now`: the last full day. */
@@ -154,6 +196,61 @@ function notReady(deps: JobDeps, error: unknown): boolean {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The host's context for `methodology`, stopped by the job's signal. */
+function contextFor(deps: JobDeps, methodology: Methodology): PublisherContext {
+  const context = deps.context(methodology);
+  return deps.signal ? { ...context, signal: deps.signal } : context;
+}
+
+/** Whether `error` only says that the run was asked to stop; records it in `result`. */
+function isStop(error: unknown, result: JobResult): boolean {
+  if (!(error instanceof RunStoppedError)) return false;
+  result.stopped = true;
+  return true;
+}
+
+/** Whether the run was asked to stop; records it in `result`. */
+function stopping(deps: JobDeps, result: JobResult): boolean {
+  if (deps.signal?.aborted) result.stopped = true;
+  return result.stopped === true;
+}
+
+/** Alerts what a run found wrong with a snapshot it published all the same. */
+function alertWarnings(deps: JobDeps, what: string, snapshot: SnapshotResult): void {
+  for (const warning of snapshot.warnings ?? []) {
+    if (deps.alerts.warning) deps.alerts.warning(what, warning);
+    // A sink with no `warning` still hears of it.
+    else deps.alerts.failed(what, warning);
+  }
+}
+
+/**
+ * The methodology a snapshot runs under: the one in force at `asOf`, or, once
+ * it is decided, the one it was decided with, whatever changed since (the
+ * freezes, the methodology file). Only that one may finish it.
+ */
+async function methodologyOf(
+  deps: JobDeps,
+  asOf: Date,
+  state: SnapshotState | null,
+  what: string,
+): Promise<Methodology> {
+  const methodology = await deps.effectiveMethodology(asOf);
+  // A finished one is only reported, and needs no methodology to be found.
+  if (isSnapshotComplete(state)) return methodology;
+  // One computed but not decided is computed again under the effective methodology.
+  const decided = state?.decide ? state.compute?.methodology_sha256 : undefined;
+  if (decided === undefined || methodologyHash(methodology) === decided) return methodology;
+  const found = await deps.methodologyFor(decided);
+  if (found === null) {
+    throw new PublisherError(
+      `${what} was decided under methodology ${decided}, which the freeze history does not reproduce; bring back the methodology file it was decided with until it is finished`,
+      { code: "methodology_mismatch" },
+    );
+  }
+  return found;
 }
 
 /** The first preview failure of a run, rethrown once the days and the correction ran. */
@@ -203,11 +300,16 @@ async function runDays(
   failure: PreviewFailure,
 ): Promise<void> {
   const feedId = deps.methodology.feed_id;
-  const base = deps.context(deps.methodology);
+  const base = contextFor(deps, deps.methodology);
   const feedStart = base.config.feedStart;
-  if (!feedStart) throw new PublisherError("config.feedStart is required to run the feed job");
+  if (!feedStart) {
+    throw new PublisherError("config.feedStart is required to run the feed job", {
+      code: "config_invalid",
+    });
+  }
   if (through < feedStart) return;
   for (const date of await datesToVisit(deps, base, feedStart, through)) {
+    if (stopping(deps, result)) return;
     const key = { feed_id: feedId, date, revision: 1 };
     const state = await base.adapters.store.loadSnapshot(key);
     if (isSnapshotComplete(state)) {
@@ -217,29 +319,17 @@ async function runDays(
       }
       continue;
     }
-    let methodology = await deps.effectiveMethodology(dayCutoff(date));
+    let methodology: Methodology;
     let snapshot: SnapshotResult;
     try {
-      // Decided but not finished (its anchor failed, say): only the
-      // methodology the decision used may finish it, as far as methodologyFor
-      // can give it (the service's resolves freeze changes; a host that bundles
-      // earlier methodology files can resolve those too). One computed but not
-      // decided is computed again under the effective methodology instead.
-      const decided = state?.decide ? state.compute?.methodology_sha256 : undefined;
-      if (decided !== undefined && methodologyHash(methodology) !== decided) {
-        const found = await deps.methodologyFor(decided);
-        if (found === null)
-          throw new PublisherError(
-            `snapshot ${date} was decided under methodology ${decided}, which the freeze history does not reproduce`,
-          );
-        methodology = found;
-      }
-      snapshot = await runSnapshot(deps.context(methodology), date);
+      methodology = await methodologyOf(deps, dayCutoff(date), state, `snapshot ${date}`);
+      snapshot = await runSnapshot(contextFor(deps, methodology), date);
     } catch (error) {
+      if (isStop(error, result)) return;
       if (notReady(deps, error)) {
         // Later days' rules read this day's release, so they wait too.
         result.waiting = { date, reason: errorMessage(error) };
-        deps.alerts.waiting(date, errorMessage(error));
+        deps.alerts.waiting(date, errorMessage(error), error);
         return;
       }
       deps.alerts.failed(`snapshot ${date}`, error);
@@ -247,13 +337,14 @@ async function runDays(
     }
     result.snapshots.push({ date, status: snapshot.status });
     deps.alerts.snapshot(snapshotReport(snapshot.state), snapshot.status, schedules(methodology));
+    alertWarnings(deps, `snapshot ${date}`, snapshot);
     await sendPreview(deps, date, through, result, failure);
   }
 }
 
 /** Whether the correction `date` r`revision` holds the feed's reserved, unanchored log entry. */
 async function holdsLogEntry(deps: JobDeps, date: string, revision: number | undefined) {
-  const pending = await pendingLogEntry(deps.context(deps.methodology));
+  const pending = await pendingLogEntry(contextFor(deps, deps.methodology));
   return pending !== null && pending.date === date && pending.revision === revision;
 }
 
@@ -264,19 +355,31 @@ async function runOneCorrection(deps: JobDeps, result: JobResult): Promise<void>
   if (!task) return;
   let revision = task.revision;
   try {
-    const methodology = await deps.effectiveMethodology(task.requestedAt);
-    const ctx = deps.context(methodology);
     if (revision === undefined) {
-      revision = await nextCorrectionRevision(ctx, task.date);
+      revision = await nextCorrectionRevision(contextFor(deps, deps.methodology), task.date);
       await queue.assign(task.id, revision);
     }
+    const key = { feed_id: deps.methodology.feed_id, date: task.date, revision };
+    const { store } = contextFor(deps, deps.methodology).adapters;
+    const methodology = await methodologyOf(
+      deps,
+      task.requestedAt,
+      await store.loadSnapshot(key),
+      `correction ${task.date} r${revision}`,
+    );
+    const ctx = contextFor(deps, methodology);
     const done = await runCorrection(ctx, task.date, task.series, { revision });
     await queue.complete(task.id, done.key.revision);
     result.correction = { id: task.id, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
+    alertWarnings(deps, `correction ${task.id} of ${task.date}`, done);
   } catch (error) {
+    if (isStop(error, result)) {
+      result.correction = { id: task.id, status: "retrying" };
+      return;
+    }
     if (notReady(deps, error)) {
-      deps.alerts.waiting(task.date, errorMessage(error));
+      deps.alerts.waiting(task.date, errorMessage(error), error);
       return;
     }
     deps.alerts.failed(`correction ${task.id} of ${task.date}`, error);
@@ -317,18 +420,9 @@ async function resumeHeldCorrection(
   );
   const held = `correction ${key.date} r${key.revision}`;
   try {
-    const state = await deps.context(deps.methodology).adapters.store.loadSnapshot(key);
-    let methodology = await deps.effectiveMethodology(task?.requestedAt ?? now);
-    const decided = state?.compute?.methodology_sha256;
-    if (decided !== undefined && methodologyHash(methodology) !== decided) {
-      const found = await deps.methodologyFor(decided);
-      if (found === null)
-        throw new PublisherError(
-          `the held correction was decided under methodology ${decided}, which the freeze history does not reproduce`,
-        );
-      methodology = found;
-    }
-    const ctx = deps.context(methodology);
+    const state = await contextFor(deps, deps.methodology).adapters.store.loadSnapshot(key);
+    const methodology = await methodologyOf(deps, task?.requestedAt ?? now, state, held);
+    const ctx = contextFor(deps, methodology);
     const series = [
       ...new Set(
         (state?.decide?.items ?? []).map((i) =>
@@ -340,11 +434,16 @@ async function resumeHeldCorrection(
     if (task && queue) await queue.complete(task.id, done.key.revision);
     result.correction = { id: task?.id ?? held, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
+    alertWarnings(deps, held, done);
   } catch (error) {
+    if (isStop(error, result)) {
+      if (task) result.correction = { id: task.id, status: "retrying" };
+      return;
+    }
     const reason = `${held} holds the feed's log entry and is not anchored: ${errorMessage(error)}`;
     result.waiting = { date: key.date, reason };
     if (task) result.correction = { id: task.id, status: "retrying" };
-    if (notReady(deps, error)) deps.alerts.waiting(key.date, reason);
+    if (notReady(deps, error)) deps.alerts.waiting(key.date, reason, error);
     else deps.alerts.failed(`${held}; every later snapshot waits for it`, error);
   }
 }
@@ -384,7 +483,7 @@ async function sendPreview(
   try {
     if (deps.previews && (await deps.previews.sent(feedId, quarterEnd))) return;
     const methodology = await deps.effectiveMethodology(dayCutoff(date));
-    const previews = (await previewNextReleases(deps.context(methodology), date)).filter(
+    const previews = (await previewNextReleases(contextFor(deps, methodology), date)).filter(
       (p) => p.releaseDate === quarterEnd,
     );
     const quarterly = schedules(methodology);
@@ -396,6 +495,7 @@ async function sendPreview(
     // Nothing to preview is settled too: later runs do not ask again.
     await deps.previews?.markSent(feedId, quarterEnd, date);
   } catch (error) {
+    if (isStop(error, result)) return;
     // The snapshot is already published; a failed preview alerts, the run goes
     // on, and runJob fails it once the days and the correction ran.
     deps.alerts.failed(`preview ${date}`, error);
@@ -417,13 +517,14 @@ export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<Job
     preview: null,
   };
   const failure: PreviewFailure = {};
-  const pending = await pendingLogEntry(deps.context(deps.methodology));
+  if (stopping(deps, result)) return result;
+  const pending = await pendingLogEntry(contextFor(deps, deps.methodology));
   if (pending !== null && pending.revision > 1) {
     await resumeHeldCorrection(deps, pending, now, result);
     if (result.correction?.status === "done") await runDays(deps, through, result, failure);
   } else {
     await runDays(deps, through, result, failure);
-    if (result.waiting === null) await runOneCorrection(deps, result);
+    if (result.waiting === null && !stopping(deps, result)) await runOneCorrection(deps, result);
   }
   if (failure.error) throw failure.error.cause;
   return result;

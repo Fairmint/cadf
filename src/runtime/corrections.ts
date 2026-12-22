@@ -8,13 +8,21 @@
  * records the request never computes, decides or publishes a value.
  *
  * Where requests are kept is the publisher's business; this module is the
- * check every store applies before recording one.
+ * check every store applies before recording one, and `MemoryCorrectionQueue`,
+ * the queue a persistent one is modelled on.
  */
+import type { CadfErrorCode } from "../publisher/errors.js";
 import type { Methodology } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
+import type { CorrectionQueue, CorrectionTask } from "./run.js";
 
+/**
+ * `pending` until the job claims it, `running` until it is `done` (published)
+ * or `failed` (refused); a person may turn a `pending` one `cancelled`.
+ */
 export type CorrectionStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
+/** A recorded request, with what became of it. Restricted. */
 export interface CorrectionRequest {
   id: string;
   feedId: string;
@@ -25,11 +33,14 @@ export interface CorrectionRequest {
   status: CorrectionStatus;
   statusChangedBy: string | null;
   statusChangedAt: string | null;
+  /** The revision it is published as, once a run assigned one. */
   revision: number | null;
+  /** Why it was refused. Restricted: it can quote a source's answer. */
   error: string | null;
   createdAt: string;
 }
 
+/** What a person asks for. */
 export interface NewCorrectionRequest {
   feedId: string;
   date: string;
@@ -39,7 +50,10 @@ export interface NewCorrectionRequest {
   requestedBy: string;
 }
 
+/** A request that cannot be recorded, or a change its status does not allow. */
 export class CorrectionRequestError extends Error {
+  readonly code: CadfErrorCode = "correction_refused";
+
   constructor(message: string) {
     super(message);
     this.name = "CorrectionRequestError";
@@ -74,4 +88,140 @@ export function checkCorrectionRequest(
   for (const s of series) if (!known.has(s)) problems.push(`unknown series ${s}`);
   if (problems.length > 0) throw new CorrectionRequestError(problems.join("; "));
   return { ...request, series };
+}
+
+/** Who `MemoryCorrectionQueue` records for a status the job changed. */
+const JOB = "job";
+
+/**
+ * A `CorrectionQueue` in memory: for tests, for a single-process publisher,
+ * and as the model for one over a database or file. `request` files a
+ * request, `cancel` withdraws one the job has not claimed, and `list` returns
+ * every request, which `records` takes back, so a host can keep it in a file.
+ *
+ * One feed, and at most one open request (pending or running) per date: two
+ * would race for the same next revision. Whether the date has a published
+ * snapshot is checked when the job runs it; a host that can read its store
+ * should refuse earlier.
+ */
+export class MemoryCorrectionQueue implements CorrectionQueue {
+  private readonly requests: CorrectionRequest[];
+
+  constructor(
+    private readonly methodology: Methodology,
+    private readonly now: () => Date = () => new Date(),
+    records: readonly CorrectionRequest[] = [],
+  ) {
+    this.requests = records.map(copyOf);
+  }
+
+  /** Files a request after `checkCorrectionRequest`. Refuses a second open one for the date. */
+  async request(request: NewCorrectionRequest): Promise<CorrectionRequest> {
+    const checked = checkCorrectionRequest(this.methodology, request);
+    const open = this.requests.find(
+      (r) => r.date === checked.date && (r.status === "pending" || r.status === "running"),
+    );
+    if (open) {
+      throw new CorrectionRequestError(
+        `request ${open.id} for ${checked.date} is ${open.status}; wait until it is done, or cancel it`,
+      );
+    }
+    const created: CorrectionRequest = {
+      id: `correction-${this.requests.length + 1}`,
+      feedId: checked.feedId,
+      date: checked.date,
+      series: checked.series,
+      reason: checked.reason.trim(),
+      requestedBy: checked.requestedBy.trim(),
+      status: "pending",
+      statusChangedBy: null,
+      statusChangedAt: null,
+      revision: null,
+      error: null,
+      createdAt: this.now().toISOString(),
+    };
+    this.requests.push(created);
+    return copyOf(created);
+  }
+
+  /** Withdraws a pending request. One the job claimed is finished, never withdrawn. */
+  async cancel(id: string, cancelledBy: string): Promise<CorrectionRequest> {
+    if (cancelledBy.trim() === "") throw new CorrectionRequestError("cancelledBy is required");
+    return this.change(id, "pending", "cancelled", cancelledBy.trim());
+  }
+
+  /** Every request, oldest first. */
+  async list(): Promise<CorrectionRequest[]> {
+    return this.requests.map(copyOf);
+  }
+
+  async running(): Promise<CorrectionTask[]> {
+    return this.requests.filter((r) => r.status === "running").map(taskOf);
+  }
+
+  async claim(): Promise<CorrectionTask | null> {
+    const next = this.requests.find((r) => r.status === "pending");
+    if (!next) return null;
+    this.change(next.id, "pending", "running", JOB);
+    return taskOf(next);
+  }
+
+  async assign(id: string, revision: number): Promise<void> {
+    const request = this.find(id, "running");
+    if (request.revision !== null && request.revision !== revision) {
+      throw new CorrectionRequestError(
+        `request ${id} already runs as revision ${request.revision}, not ${revision}`,
+      );
+    }
+    request.revision = revision;
+  }
+
+  async complete(id: string, revision: number): Promise<void> {
+    const done = this.requests.find((r) => r.id === id && r.status === "done");
+    // The run that published it may have stopped before it saw this succeed.
+    if (done?.revision === revision) return;
+    await this.assign(id, revision);
+    this.change(id, "running", "done", JOB);
+  }
+
+  async fail(id: string, error: string): Promise<void> {
+    this.find(id, "running").error = error;
+    this.change(id, "running", "failed", JOB);
+  }
+
+  private find(id: string, status: CorrectionStatus): CorrectionRequest {
+    const request = this.requests.find((r) => r.id === id);
+    if (!request) throw new CorrectionRequestError(`no correction request ${id}`);
+    if (request.status !== status) {
+      throw new CorrectionRequestError(`request ${id} is ${request.status}, not ${status}`);
+    }
+    return request;
+  }
+
+  private change(
+    id: string,
+    from: CorrectionStatus,
+    to: CorrectionStatus,
+    by: string,
+  ): CorrectionRequest {
+    const request = this.find(id, from);
+    request.status = to;
+    request.statusChangedBy = by;
+    request.statusChangedAt = this.now().toISOString();
+    return copyOf(request);
+  }
+}
+
+function copyOf(request: CorrectionRequest): CorrectionRequest {
+  return { ...request, series: [...request.series] };
+}
+
+function taskOf(request: CorrectionRequest): CorrectionTask {
+  return {
+    id: request.id,
+    date: request.date,
+    series: [...request.series],
+    requestedAt: new Date(request.createdAt),
+    ...(request.revision === null ? {} : { revision: request.revision }),
+  };
 }
