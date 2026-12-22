@@ -75,12 +75,16 @@ function memberProblem(member: string, value: unknown): string | null {
   return null;
 }
 
-/** The environment of a service of this one feed. */
+/**
+ * The environment of a service of this one feed. `CADF_STATE_DIR` stays as it
+ * is: a feed's `state_dir` is taken from it, once every feed is known.
+ */
 function envOf(env: Env, entry: Entry, resolved: (path: string) => string): Env {
   const out: Record<string, string | undefined> = { ...env };
   for (const member of ONE_FEED_ONLY) delete out[MEMBERS[member] as string];
   for (const [member, value] of Object.entries(entry)) {
     const variable = MEMBERS[member] as string;
+    if (member === "state_dir") continue;
     if (member === "signing_seed_env") out[variable] = env[String(value)];
     else if (["methodology", "sources", "retired_keys"].includes(member))
       out[variable] = resolved(String(value));

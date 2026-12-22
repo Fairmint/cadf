@@ -282,11 +282,12 @@ its feed to `"."`. To bring in a feed that another service published, stop that 
 feed its directory as `state_dir`; items keep naming the base URL they were published with, so keep
 that one answering. To go back to one feed, start it with `CADF_STATE_DIR` set to that feed's own
 directory. A start that would leave a feed's state behind, or give a feed another one's directory, is
-refused.
+refused, also after starts that left the feed out.
 
 **Operate one of them.** `cadf correct`, `freeze`, `unfreeze` and `requests` take `--feed <feed_id>`,
 which is required when there are several. They find its directory from `service-feeds.json`, which the
-service writes in `CADF_STATE_DIR`. Log lines have a `feedId`, and `/status` a list:
+service writes in `CADF_STATE_DIR` (its `left_out` lists feeds with a `state_dir` that the last start did
+not publish). Log lines have a `feedId`, and `/status` a list:
 `{ "feeds": [{ "feed_id": "coffee", ... }, { "feed_id": "tea", ... }] }`, each member as in
 [Monitoring](#monitoring). Back up `CADF_STATE_DIR` whole, and each `state_dir` outside it.
 

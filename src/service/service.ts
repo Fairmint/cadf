@@ -20,7 +20,7 @@ import {
   run,
 } from "./process.js";
 import { assertSources, GIVEN, importSources, type SourcesModule } from "./sources-module.js";
-import { assertFeedIsAt, forgetFeedDirs } from "./state-dir.js";
+import { assertFeedIsAt, writeFeedDirs } from "./state-dir.js";
 
 export type { RunningService } from "./process.js";
 
@@ -57,7 +57,7 @@ export async function startService(
       stop,
       saveStart: async () => {
         await saveStart(feed);
-        if (!config.demo) await forgetFeedDirs(nodeFiles, config.stateDir);
+        if (!config.demo) await writeFeedDirs(nodeFiles, config.stateDir);
       },
       status: () => job.tracker.status(),
       closeSources: close,

@@ -23,9 +23,12 @@ One `cadf serve` can publish several feeds.
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
   take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 
+- A `cadf serve` of one feed refuses a `CADF_STATE_DIR` that holds the state of another feed.
+
 ### Migrating
 
-Nothing to do.
+Nothing to do, unless you changed the `feed_id` of a service and kept its `CADF_STATE_DIR`: the next change
+of that kind needs a directory of its own.
 
 ## 0.16.0
 
