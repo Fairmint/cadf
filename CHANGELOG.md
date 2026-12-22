@@ -22,8 +22,24 @@ One `cadf serve` can publish several feeds.
   ([guide](docs/publishing.md#several-feeds-in-one-service)).
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
   take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
+- With several feeds, a sources module's `close` is also called after each call of its factory that failed,
+  before the next call. So the factory must open anew, in each call, what `close` ends: `pool = new Pool()`,
+  not `pool ??= new Pool()` and not when the module is imported.
+- A start with several feeds is refused when items of two feeds cite one methodology name, or would: when a
+  feed's methodology has a name that another feed decided a day under, or `<name>.freeze-` and 12 hex digits,
+  which an operator freeze can give another feed's. `/methodology/<name>` serves one document.
+- `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
+  takes longer than two seconds (null when it knew none), and logs a warning.
 
 - A `cadf serve` of one feed refuses a `CADF_STATE_DIR` that holds the state of another feed.
+
+### Server
+
+- On a `FeedHost` of several feeds, one feed whose reader fails or takes longer than two seconds no longer
+  holds up discovery and `/keys/<key_id>`. It stays listed with what its reader said last, and with the keys
+  it has now; keep the same contexts from one request to the next. The new optional
+  `FeedServerContext.onRepeated` is told of it; `cadf serve` logs a warning
+  ([Routes](docs/operating.md#routes)).
 
 ### Migrating
 

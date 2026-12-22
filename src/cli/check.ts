@@ -5,6 +5,7 @@
  * only here. It reads files and computes no value.
  */
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Env } from "../cli-env.js";
 import { canonicalize, parseStrictJson } from "../core/canonical-json.js";
 import { errorText } from "../internal/util.js";
@@ -14,7 +15,7 @@ import {
   methodologyHash,
   parseMethodology,
 } from "../publisher/methodology.js";
-import type { Methodology, MethodologyMetric } from "../publisher/types.js";
+import type { Methodology, MethodologyMetric, MetricSourceRegistry } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
 import { SERVICE_ENV } from "../service/config.js";
 import { feedsProblems, problemText, readFeedsFile } from "../service/feeds-config.js";
@@ -58,6 +59,16 @@ function profilesFor(files: readonly string[]): Map<string, ProfileDefinition> {
   }
 }
 
+/** What `read` gives, or null with the reason in `errors`: a file of one feed must not end the check of the others. */
+function readOr<T>(errors: string[], read: () => T): T | null {
+  try {
+    return read();
+  } catch (e) {
+    errors.push(errorText(e));
+    return null;
+  }
+}
+
 function previousFrom(file: string): Methodology {
   try {
     return parseMethodology(readText("--previous", file));
@@ -80,23 +91,41 @@ function methodologyFrom(text: string, errors: string[]): Methodology | null {
   return problems.length === 0 ? (value as Methodology) : null;
 }
 
-async function checkSourcesModule(
-  file: string,
-  env: Env,
-  methodology: Methodology,
-  { errors, warnings }: Findings,
-): Promise<void> {
-  let module: SourcesModule | undefined;
-  try {
-    module = await importSources(file, env);
-    errors.push(...sourceProblems(methodology, await module.build(), file));
-  } catch (e) {
-    errors.push(`the sources module does not load: ${errorText(e)}`);
+/** The sources modules of one check: each is opened once, however many feeds name it, as the service does. */
+class CheckedModules {
+  private readonly opened = new Map<
+    string,
+    { module: Promise<SourcesModule>; registry: Promise<MetricSourceRegistry>; users: Findings[] }
+  >();
+
+  constructor(private readonly env: Env) {}
+
+  async check(file: string, methodology: Methodology, findings: Findings): Promise<void> {
+    const path = resolve(file);
+    let opened = this.opened.get(path);
+    if (!opened) {
+      const module = importSources(file, this.env);
+      opened = { module, registry: module.then((m) => m.build()), users: [] };
+      this.opened.set(path, opened);
+    }
+    opened.users.push(findings);
+    try {
+      findings.errors.push(...sourceProblems(methodology, await opened.registry, file));
+    } catch (e) {
+      findings.errors.push(`the sources module does not load: ${errorText(e)}`);
+    }
   }
-  // The service only logs this when it stops.
-  await module?.close().catch((e: unknown) => {
-    warnings.push(`the sources module does not close: ${errorText(e)}`);
-  });
+
+  /** Closes them once nothing is left to check. The service only logs one that fails when it stops. */
+  async close(): Promise<void> {
+    for (const { module, users } of this.opened.values()) {
+      const loaded = await module.catch(() => null);
+      await loaded?.close().catch((e: unknown) => {
+        for (const { warnings } of users)
+          warnings.push(`the sources module does not close: ${errorText(e)}`);
+      });
+    }
+  }
 }
 
 function compareSeries(
@@ -175,31 +204,29 @@ function print(
 }
 
 interface CheckedWith {
-  profiles: ReadonlyMap<string, ProfileDefinition>;
+  /** Null when they could not be read. */
+  profiles: ReadonlyMap<string, ProfileDefinition> | null;
   previous: Methodology | null;
-  sources: string | undefined;
+  sources: string | null;
+  modules: CheckedModules;
 }
 
-/** Checks one methodology file; `findings` may hold problems of it already. */
-async function checkFile(
-  file: string,
-  { profiles, previous, sources }: CheckedWith,
-  env: Env,
+/** Checks the text of one methodology, null when it could not be read; `findings` may hold problems of it already. */
+async function checkText(
+  text: string | null,
+  { profiles, previous, sources, modules }: CheckedWith,
   findings: Findings = { errors: [], warnings: [] },
 ): Promise<{ report: CheckReport; methodology: Methodology | null }> {
-  const text = readText("the methodology", file);
-  // Loading a module that is not there would count as an error of the publisher's.
-  if (sources !== undefined) readText("--sources", sources);
-  const methodology = methodologyFrom(text, findings.errors);
+  const methodology = text === null ? null : methodologyFrom(text, findings.errors);
   if (methodology) {
     const add = (more: Findings) => {
       findings.errors.push(...more.errors);
       findings.warnings.push(...more.warnings);
     };
-    add(checkMethodologyProfiles(methodology, profiles));
+    if (profiles) add(checkMethodologyProfiles(methodology, profiles));
     if (previous)
       add(compareMethodologies(previous, methodology, new Date().toISOString().slice(0, 10)));
-    if (sources !== undefined) await checkSourcesModule(sources, env, methodology, findings);
+    if (sources !== null) await modules.check(sources, methodology, findings);
   }
   const report = {
     ok: findings.errors.length === 0,
@@ -233,27 +260,25 @@ async function checkFeeds(
     throw new UsageError(`${file} has no feed ${only}; it has ${known.join(", ")}`);
   const reports = new Map<string, CheckReport>();
   const methodologies = new Map<string, Methodology>();
+  const modules = new CheckedModules(env);
   for (const [feedId, { methodologyFile, sourcesModule, profileFiles = [] }] of feeds) {
     if (only !== undefined && feedId !== only) continue;
     const errors = problems.filter((p) => p.feedId === feedId).map((p) => p.text);
-    const findings: Findings = { errors, warnings: [] };
-    if (methodologyFile === "") {
-      reports.set(feedId, { ok: false, methodology: null, ...findings });
-      continue;
-    }
-    const checked = await checkFile(
-      methodologyFile,
-      {
-        profiles: profilesFor(profileFiles),
-        previous,
-        sources: sourcesModule === "" ? undefined : sourcesModule,
-      },
-      env,
-      findings,
+    // One that the file does not name is a problem already.
+    const read = (what: string, name: string) =>
+      name === "" ? null : readOr(errors, () => readText(what, name));
+    const text = read("the methodology", methodologyFile);
+    const profiles = readOr(errors, () => profilesWith(nodeFiles, profileFiles));
+    const sources = read("the sources module", sourcesModule) === null ? null : sourcesModule;
+    const checked = await checkText(
+      text,
+      { profiles, previous, sources, modules },
+      { errors, warnings: [] },
     );
     reports.set(feedId, checked.report);
     if (checked.methodology) methodologies.set(feedId, checked.methodology);
   }
+  await modules.close();
   const errors = [
     // Each is a member that no feed can have, or an entry that is none.
     ...problems.filter((p) => p.feedId !== null && !reports.has(p.feedId) && only === undefined),
@@ -265,10 +290,12 @@ async function checkFeeds(
     errors,
   };
   const lines = [
-    ...[...reports].flatMap(([feedId, r]) => [
-      ...linesOf(feeds.get(feedId)?.methodologyFile || `feed ${feedId}`, r),
-      "",
-    ]),
+    ...[...reports].flatMap(([feedId, r]) => {
+      const name = feeds.get(feedId)?.methodologyFile;
+      // A methodology that was read names its feed itself.
+      const known = name && r.methodology;
+      return [...linesOf(known ? name : `feed ${feedId}${name ? `, ${name}` : ""}`, r), ""];
+    }),
     ...errors.map((e) => `error: ${e}`),
   ];
   return { report, lines };
@@ -298,8 +325,8 @@ kind, dimensions, asset class, disclosure rules). No value is computed.
 
 Exit codes:
   0  no errors (there can be warnings)
-  1  errors
-  2  not called as above, a file it needs could not be read, or the sources module never finishes
+  1  errors. With --feeds, a file of one feed that cannot be read is an error of that feed
+  2  not called as above, a file it needs could not be read, or a sources module never finishes
 
 Example:
   cadf check methodology.json --sources sources.mjs --profile profile.json --previous live.json`,
@@ -328,15 +355,15 @@ Example:
     if (feed !== undefined) throw new UsageError("--feed needs --feeds <file>");
     if (file === undefined || rest.length > 0)
       throw new UsageError("cadf check takes one methodology file");
-    const { report } = await checkFile(
-      file,
-      {
-        profiles: profilesFor(values.profile ?? []),
-        previous: previous(),
-        sources: values.sources,
-      },
-      env,
-    );
+    const { sources = null } = values;
+    const modules = new CheckedModules(env);
+    const profiles = profilesFor(values.profile ?? []);
+    const before = previous();
+    const text = readText("the methodology", file);
+    // Loading a module that is not there would count as an error of the publisher's.
+    if (sources !== null) readText("--sources", sources);
+    const { report } = await checkText(text, { profiles, previous: before, sources, modules });
+    await modules.close();
     return print(report, linesOf(file, report), json, out);
   },
 };

@@ -83,7 +83,10 @@ export class SourcesUnavailableError extends Error {
 export interface ReopenedSources {
   /** What the module exports, checked; one that is there already is not built again. */
   open(): Promise<MetricSourceRegistry>;
-  /** Closes the module when its factory was called, also one that failed. */
+  /**
+   * Closes the module, once a call of its factory that still runs has ended:
+   * what that opens is closed too. After it, `open` calls the factory no more.
+   */
   close(): Promise<void>;
 }
 
@@ -91,30 +94,42 @@ export interface ReopenedSources {
  * Imports `file` for a service of several feeds, where a feed whose sources
  * cannot be opened must not hold back the others: `open` throws
  * `SourcesUnavailableError` when the factory fails, and may be called again.
+ * The module is closed after each call that failed, before the next one: it may
+ * remember only the last pool it opened. So the factory must open anew what
+ * `close` ends (`pool = new Pool()`, not `pool ??= new Pool()`). `closeFailed` runs that `close`,
+ * decides how long to wait for it, and never rejects.
  */
-export async function reopenedSources(file: string, env: Env): Promise<ReopenedSources> {
+export async function reopenedSources(
+  file: string,
+  env: Env,
+  closeFailed: (close: () => Promise<void>) => Promise<void>,
+): Promise<ReopenedSources> {
   const { make, close } = await importModule(file, env);
-  let called = false;
+  /** The one call that all who share the module wait for, its cleanup included; null after one that failed. */
   let opening: Promise<unknown> | null = null;
-  let opened = false;
+  let closed = false;
+  const call = async (): Promise<unknown> => {
+    try {
+      return await make();
+    } catch (cause) {
+      await closeFailed(close);
+      opening = null;
+      throw new SourcesUnavailableError(file, { cause });
+    }
+  };
   return {
     async open() {
-      called = true;
-      opening ??= make();
-      const mine = opening;
-      try {
-        const value = await mine;
-        opened = true;
-        return registryOf(file, value);
-      } catch (cause) {
-        if (opened) throw cause;
-        // Another feed with this module may have called the factory again.
-        if (opening === mine) opening = null;
-        throw new SourcesUnavailableError(file, { cause });
-      }
+      if (closed) throw new SourcesUnavailableError(file);
+      opening ??= call();
+      return registryOf(file, await opening);
     },
-    close: async () => {
-      if (called) await close();
+    async close() {
+      closed = true;
+      const opened = await opening?.then(
+        () => true,
+        () => false,
+      );
+      if (opened) await close();
     },
   };
 }
