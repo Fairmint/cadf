@@ -30,6 +30,7 @@ import type { Methodology, MethodologyMetric } from "../src/publisher/types.js";
 import {
   bundledProfiles,
   checkItemProfile,
+  correctionErrors,
   itemIdErrors,
   itemPeriodErrors,
   itemSignatureErrors,
@@ -203,7 +204,7 @@ function failedSteps(item: unknown): string[] {
   const i = item as CadfItem;
   const folds = foldsToRoot(i);
   const failed: Record<string, boolean> = {
-    "2": itemIdErrors(i, FEED).length > 0,
+    "2": itemIdErrors(i, FEED).length + (correctionErrors(i)?.length ?? 0) > 0,
     "4": !folds,
     "5": folds && !verifyItemAnchor(i).ok,
     "6": itemSignatureErrors(i, new Map([[KEY_ID, signingKey]])).length > 0,
@@ -255,6 +256,24 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       name: "a dimension the id leaves out",
       steps: ["2"],
       item: await committed(two, { item_id: `${FEED}:${WIDGETS}:region=north:${DATE}` }),
+    },
+    {
+      name: "a revision 1 item that names an item it replaces",
+      steps: ["2"],
+      item: await committed(common, { replaces: common.item_id }),
+    },
+    {
+      name: "a revision 2 item that names no item it replaces",
+      steps: ["2"],
+      item: await committed(common, id(":r2")),
+    },
+    {
+      name: "a correction that names an item of another date",
+      steps: ["2"],
+      item: await committed(common, {
+        ...id(":r2"),
+        replaces: common.item_id.replace(DATE, "2026-12-30"),
+      }),
     },
     {
       name: "a value changed after signing",

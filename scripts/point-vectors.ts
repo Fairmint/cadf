@@ -89,12 +89,24 @@ const V1 = version(
   ],
 );
 
-/** V1 with some rules replaced. */
-const changed = (name: string, description: string, rules: Record<string, Partial<ReleaseRule>>) =>
+/** V1 with some rules replaced, and some series given a `series_start`. */
+const changed = (
+  name: string,
+  description: string,
+  rules: Record<string, Partial<ReleaseRule>>,
+  seriesStart: Record<string, string> = {},
+) =>
   version(
     name,
     description,
-    V1.methodology.metrics.map((m) => ({ ...m, rule: { ...m.rule, ...rules[m.key] } })),
+    V1.methodology.metrics.map((m) => {
+      const start = seriesStart[m.key];
+      return {
+        ...m,
+        ...(start !== undefined ? { series_start: start } : {}),
+        rule: { ...m.rule, ...rules[m.key] },
+      };
+    }),
   );
 const V2 = changed(
   "point-vectors-0.2",
@@ -106,7 +118,13 @@ const V2 = changed(
     [BUYERS]: { round_down: "10" },
   },
 );
-const VERSIONS = [V1, V2];
+const V3 = changed(
+  "point-vectors-0.3",
+  "The point vectors' methodology, with widgets_in_stock lagged by two days, rounded, and not computed for a value date before 2027-01-02.",
+  { [STOCK]: { lag_days: "2", round_down: "100" } },
+  { [STOCK]: "2027-01-02" },
+);
+const VERSIONS = [V1, V2, V3];
 
 interface ItemSpec {
   revision?: number;
@@ -196,6 +214,7 @@ const madeCorrected = release(MADE, "2027-01-01", "80", {
   revision: 2,
   releasedAt: "2027-01-02T12:00:00Z",
 });
+const stock1 = release(STOCK, "2027-01-01", "340");
 const stock2 = release(STOCK, "2027-01-02", "340");
 const weight1 = release(WEIGHT, "2027-01-01", "5000");
 const recalled = release(RECALLED, "2026-12-31", "7", { next: null });
@@ -330,6 +349,18 @@ const cases: {
     checks: [],
   },
   {
+    name: "valid: a new methodology raises lag_days and rounds; a hold that reaches the raised value date is still a hold, not a release that is not rounded",
+    archives: [
+      day("2027-01-01", stock1),
+      day("2027-01-02", hold(stock1, "2027-01-02", { version: V3 })),
+      // The value date is 2027-01-01 here, the date of the value held.
+      day("2027-01-03", hold(stock1, "2027-01-03", { version: V3 })),
+      day("2027-01-04", release(STOCK, "2027-01-04", "300", { version: V3 })),
+    ],
+    warnings: [],
+    checks: [],
+  },
+  {
     name: "not checked: a hold whose last release is in a snapshot that was not read",
     snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
     archives: [
@@ -356,6 +387,21 @@ const cases: {
       {
         subject: release(WEIGHT, "2027-01-01", "0").item_id,
         message: `point ${WEIGHT} released 1234.5 on 2027-01-01, which is not a multiple of 1000`,
+      },
+    ],
+    checks: ["P1"],
+  },
+  {
+    name: "P1: a value under a raised lag that does not repeat the last release",
+    archives: [
+      day("2027-01-01", stock1),
+      day("2027-01-02", hold(stock1, "2027-01-02", { version: V3 })),
+      day("2027-01-03", release(STOCK, "2027-01-03", "340", { version: V3 })),
+    ],
+    warnings: [
+      {
+        subject: release(STOCK, "2027-01-03", "0").item_id,
+        message: `point ${STOCK} released 340 on 2027-01-03, which is not a multiple of 100`,
       },
     ],
     checks: ["P1"],

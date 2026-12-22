@@ -18,8 +18,10 @@ In every file:
   starts with `not checked:` is a case a validator cannot decide from what
   it read.
 - `errors` and `warnings` are the texts of VERIFY. `checks` names the check
-  of each of them, in the same order. The checks are normative and the texts
-  are informative (section 14): compare `checks` when your messages differ.
+  of each error in `flows.json`, and of each warning in `points.json`, in the
+  same order. The warnings of `flows.json` say what was not checked, so no
+  check is named for them. The checks are normative and the texts are
+  informative (section 14): compare `checks` when your messages differ.
 
 ## `canonical-json.json`
 
@@ -49,7 +51,7 @@ One root-mode snapshot, committed, anchored and signed with Ed25519
 | --- | --- | --- |
 | `methodology` | The `file` it names | `sha256` of its canonical JSON |
 | `leaves`, `padding` | Each `hashed_item` and `salt` | `hashed_text`, `leaf_hash`, `leaf_index`, `inclusion_path`, and over all of them `root` and `tree_size` |
-| `served_items` | `item`, with `key` | It passes [Check an item](../spec/VERIFY.md#check-an-item), steps 1 to 6; `signing_input_sha256` is the hash of the signed bytes |
+| `served_items` | `item`, with `key` | It passes [Check an item](../spec/VERIFY.md#check-an-item), steps 1 to 6 (the file gives no validity for `key`: take it as valid at `record_time`); `signing_input_sha256` is the hash of the signed bytes |
 | `non_canonical_base64` | `value` in place of `field` | A verifier refuses it |
 
 ## `correction.json`
@@ -98,9 +100,9 @@ Methodologies, items and series of flows (sections 3.3, 4.4, 8 and 9.6).
 
 | Member | Input | Expected |
 | --- | --- | --- |
-| `methodology_checks` | `methodology` | `errors` of M1 to M3 |
-| `item_checks` | `item`, `replaced` for a correction, with the file's `methodology` | `errors` of I1 to I5 |
-| `series_checks` | `archives` by date, `snapshot_dates` when the log is known, `methodology` and `methodology_versions` by URL | `errors` and `warnings` of S1 to S9 |
+| `methodology_checks` | `methodology` | `errors` of M1 to M3, and their `checks` |
+| `item_checks` | `item`, `replaced` for a correction, with the file's `methodology` | `errors` of I1 to I5, and their `checks` |
+| `series_checks` | `archives` by date, `snapshot_dates` when the log is known, `methodology` and `methodology_versions` by URL | `errors` of S1 to S9 and their `checks`, and `warnings`: the series not checked |
 | `reading_checks` | `items` a reader holds | `periods`, and `sums` over ranges (`null`: the range is refused) |
 
 ## `points.json`
@@ -109,7 +111,7 @@ Series of points (sections 4.1, 4.2 and 8).
 
 | Member | Input | Expected |
 | --- | --- | --- |
-| `series_checks` | `archives` by date, `snapshot_dates`, `methodologies` by URL | `warnings` of P1 to P6 |
+| `series_checks` | `archives` by date, `snapshot_dates`, `methodologies` by URL | `warnings` of P1 to P6, and their `checks` |
 
 ## `rules.json`
 
@@ -119,4 +121,4 @@ a reviewer who replays its decisions
 
 | Member | Input | Expected |
 | --- | --- | --- |
-| `cases` | `date`, `rule`, `true_value`, `contributors`, `threshold_by_value`, `previous`, and the file's `released_at` | `expected`: `action`, the item's `value` and release members, each contributor's `counted` value, and who was `held_out` by which part |
+| `cases` | `date`, `rule`, `true_value`, `contributors`, `threshold_by_value`, `previous`, and the file's `released_at` | `expected`: `action`, the item's `value` and release members, each contributor's `counted` value, and who was `held_out` by which part (none when the release was stopped by `min_contributors`) |

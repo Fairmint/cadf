@@ -31,6 +31,7 @@ import { decideMetric } from "../src/rules/engine.js";
 import {
   bundledProfiles,
   checkItemProfile,
+  correctionErrors,
   correctionPeriodErrors,
   flowSeriesProblems,
   itemIdErrors,
@@ -736,7 +737,7 @@ describe("item vectors", () => {
     const folds = root === anchor.merkle_root;
     const keys = new Map([[v.key.key_id, { ...v.key, status: "active" } as SigningKey]]);
     const steps: [string, boolean][] = [
-      ["2", itemIdErrors(item, v.feed_id).length > 0],
+      ["2", itemIdErrors(item, v.feed_id).length + (correctionErrors(item)?.length ?? 0) > 0],
       ["4", !folds],
       ["5", folds && !verifyItemAnchor(item).ok],
       ["6", itemSignatureErrors(item, keys).length > 0],
