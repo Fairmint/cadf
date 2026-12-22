@@ -129,6 +129,8 @@ Fixed:
   named `cli.js` imports it.
 - A closed pipe (`cadf validate ... | head`) ends the command quietly with exit code 141, and a full
   disk with a message, not with a stack trace.
+- `cadf validate --state` follows a link and writes the file it names. It put a file in place of the
+  link, so heads meant for another volume were not kept there.
 - `jsonlFileSink` refuses a file that holds one line of something else without a line break. It
   took the line for the torn end of a row and emptied the file.
 

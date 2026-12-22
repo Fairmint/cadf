@@ -12,10 +12,10 @@ export interface CliOutput {
    */
   log?(text: string): void;
   /**
-   * Waits until everything written so far was handed to the system, and
-   * rejects when it could not be (`EPIPE`: the reader closed the pipe). A
-   * command that records what it delivered awaits it first. Absent where a
-   * write is done when it returns.
+   * Waits until everything written so far was handed to the system, or is on
+   * the disk when stdout is a file, and rejects when that failed (`EPIPE`: the
+   * reader closed the pipe). A command that records what it delivered awaits it
+   * first. Absent where a write is done when it returns.
    */
   flush?(): Promise<void>;
 }

@@ -1,5 +1,5 @@
 /** What `cadf` needs of the process it runs in: its output streams, and whether it was started. */
-import { realpathSync } from "node:fs";
+import { fstatSync, fsyncSync, realpathSync } from "node:fs";
 import type { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { errorText } from "../internal/util.js";
@@ -50,6 +50,11 @@ function logTo(stream: Writable, report: (text: string) => void): (line: string)
     });
 }
 
+/** Waits until the file `stream` is redirected to is on the disk. A pipe or a terminal has none. */
+function syncFile(stream: Writable & { readonly fd?: unknown }): void {
+  if (typeof stream.fd === "number" && fstatSync(stream.fd).isFile()) fsyncSync(stream.fd);
+}
+
 /**
  * `CliOutput` over two streams. A failed write of data to stdout is kept and
  * thrown by `flush`, not raised as an uncaught stream error: a closed pipe as
@@ -88,6 +93,11 @@ export function streamOutput(stdout: Writable, stderr: Writable): CliOutput {
     async flush() {
       await written;
       await reported;
+      try {
+        if (!failure && !logs) syncFile(stdout);
+      } catch (e) {
+        failure = e instanceof Error ? e : new Error(String(e));
+      }
       if (failure)
         throw isBrokenPipe(failure)
           ? failure
