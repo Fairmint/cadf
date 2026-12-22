@@ -71,17 +71,17 @@ One `cadf serve` can publish several feeds.
   each of the two lists the same entry for it. An entry that is not listed follows the feed's first
   publication, and discovery serves one for a key id. A key that both feeds only list is fine, with
   the same entry in both.
-- A start with several feeds fails, and names the feed, when a feed's storage or signer does not answer within
-  60 seconds.
+- A start with several feeds that waits for a feed's storage or signer logs an error every minute that names
+  the feed. Nothing is served before each has answered.
 - `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
-  takes longer than two seconds (null when it knew none), and logs a warning.
+  takes longer than two seconds (null when it knew none), and logs a warning, once a minute at most for one kind of error.
 - A start is refused when a feed would have the state directory of another, or when a feed's directory or
   `CADF_STATE_DIR` is inside what a feed keeps in its own (`requests/`, `store/` and so on), also when that
   other feed is left out of this start and `service.json` or `service-feeds.json` there says where it is.
-  So is one where two feeds have links to one `store/`, `requests/` or state file (one `archive/`,
-  `methodologies/` or `keys/` is fine), or one has a link to a place inside what the other keeps, such as a
+  So is one where two feeds have links to one `store/`, `requests/`, `keys/` or state file (one
+  `archive/` or `methodologies/` is fine), or one has a link to a place inside what the other keeps, such as a
   `store/` or another `archive/` inside its `archive/`; where a `state_dir` is in the place of a file such as `service.json` in
-  `CADF_STATE_DIR`; and where two directories that are not there yet differ only in case or Unicode form.
+  `CADF_STATE_DIR`; and where two directories that are not there yet differ only in case, Unicode form, or dots and spaces at the end.
   A `cadf serve` of one feed refuses the same.
 - A start is refused when `service-feeds.json`, in `CADF_STATE_DIR` or in the directory of a feed of the
   start, names a feed and nothing of its state is there, such as when its volume is not mounted: it would

@@ -37,6 +37,28 @@ export interface RunningService {
 
 export const DEFAULT_SHUTDOWN_WAIT_MS = 8_000;
 
+/** How often one kind of error of a storage is logged, at most: requests come as often as readers like. */
+const MISSED_EVERY_MS = 60_000;
+
+/**
+ * Logs `message` with the error for the first request that a storage failed,
+ * then once a minute for each kind of error, with how many it left out.
+ */
+export function warnOfMissed(log: AlertLog, message: string): (error: unknown) => void {
+  const kinds = new Map<string, { at: number; left_out: number }>();
+  return (error) => {
+    const fields = errorLogFields(error);
+    const now = performance.now();
+    const before = kinds.get(fields.error);
+    if (before && now - before.at < MISSED_EVERY_MS) {
+      before.left_out += 1;
+      return;
+    }
+    kinds.set(fields.error, { at: now, left_out: 0 });
+    log.warn(message, before?.left_out ? { ...fields, left_out: before.left_out } : { ...fields });
+  };
+}
+
 /**
  * The feed's reader for the `/status` of several feeds, which must not fail
  * with the storage of one: it repeats what that said last, null when it never
@@ -45,10 +67,10 @@ export const DEFAULT_SHUTDOWN_WAIT_MS = 8_000;
 export function statusReader(feed: Feed): PublicFeedReader {
   const { reader } = feed.state.storage;
   const newest = new LastKnown<FeedPosition | null, Feed>({ value: null });
-  const missed = (error: unknown) =>
-    feed.options.log.warn("cadf status repeats what the storage said last, if anything", {
-      ...errorLogFields(error),
-    });
+  const missed = warnOfMissed(
+    feed.options.log,
+    "cadf status repeats what the storage said last, if anything",
+  );
   const newestSnapshotStart: PublicFeedReader["newestSnapshotStart"] = (feedId, settledBefore) =>
     newest.read(feed, async () => reader.newestSnapshotStart(feedId, settledBefore), missed);
   // Defined, not assigned: the reader may be a frozen object.

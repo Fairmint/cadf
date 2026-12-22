@@ -432,38 +432,64 @@ describe("the methodology names of the feeds", () => {
   });
 });
 
-describe("a storage that never answers", () => {
+describe("a storage that does not answer at a start", () => {
   it.each([
-    "latestPublication",
-    "keyFirstUse",
-  ] as const)("in %s, ends the start and is named", async (method) => {
+    ["reader", "latestPublication", "first"],
+    // The one for discovery of all feeds: no feed is known then.
+    ["reader", "latestPublication", "last"],
+    ["reader", "keyFirstUse", "first"],
+    ["store", "loadLog", "first"],
+    ["store", "incompleteDates", "first"],
+  ] as const)("in %s.%s, the %s call, is in the log until it does", async (part, method, which) => {
     const f = feeds();
     const store = new MemoryStore();
     const reader = MemoryFeedReader.fromStore(store, "tea");
     const parts = (id: string) => (id === "tea" ? { storage: { store, reader } } : {});
     await (await f.start({ parts })).sweep("tea");
     await f.stop();
-    const hangs = vi.spyOn(reader, method).mockReturnValue(new Promise<never>(() => {}));
+    let answer = (_: unknown): void => {};
+    const waiting = new Promise<never>((done) => {
+      answer = done as typeof answer;
+    });
+    const target = (part === "store" ? store : reader) as unknown as Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+    const real = (target[method] as (typeof target)[string]).bind(target);
+    let calls = 0;
+    target[method] = (...args) => {
+      calls += 1;
+      return real(...args);
+    };
+    await f.start({ parts });
+    await f.stop();
+    let left = which === "first" ? 1 : calls;
+    target[method] = (...args) => {
+      left -= 1;
+      return left <= 0 ? waiting.then(() => real(...args)) : real(...args);
+    };
+    f.log.lines.length = 0;
     const { setTimeout: realTimeout } = globalThis;
+    const waits = () => f.log.lines.filter(({ message }) => message.startsWith("cadf start still"));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      let ended = false;
-      const start = f.start({ parts }).finally(() => {
-        ended = true;
-      });
-      const refused = expect(start).rejects.toThrow(
-        /^feed tea: its storage or its signer did not answer within 60 seconds$/,
-      );
-      while (!ended) {
-        await vi.advanceTimersByTimeAsync(1_000);
-        await new Promise((done) => realTimeout(done, 20));
+      const start = f.start({ parts });
+      while (waits().length < 3) {
+        await vi.advanceTimersByTimeAsync(5_000);
+        await new Promise((done) => realTimeout(done, 5));
       }
-      await refused;
+      expect(waits()).toEqual(
+        [60, 120, 180].map((seconds) =>
+          expect.objectContaining({
+            data: which === "first" ? { feedId: "tea", seconds } : { seconds },
+          }),
+        ),
+      );
+      answer(null);
+      await start;
     } finally {
       vi.useRealTimers();
     }
-    hangs.mockRestore();
-    await f.start({ parts });
   });
 });
 

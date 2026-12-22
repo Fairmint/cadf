@@ -35,11 +35,23 @@ export function itemSeries(item: Pick<HashedItem, "metric" | "dimensions">): str
 }
 
 /** The ledger's time, or null when it cannot tell it. */
-export async function ledgerTime(ctx: PublisherContext): Promise<number | null> {
+async function ledgerTime(ctx: PublisherContext): Promise<number | null> {
   const { ledger } = ctx.adapters;
   const time = (await ledger.now?.().catch(() => null))?.getTime();
   // An invalid `Date` (a header that does not parse) has the time NaN.
   return time === undefined || Number.isNaN(time) ? null : time;
+}
+
+/**
+ * The time that a snapshot decided now states as its release: the earlier of
+ * the local clock and the ledger's, so that a difference within the tolerance
+ * puts no release after its record time. The local time is read before the
+ * ledger is asked, so a slow answer never makes the local clock look `ahead`.
+ */
+export async function releaseTime(ctx: PublisherContext): Promise<{ at: Date; ahead: number }> {
+  const local = ctx.adapters.clock.now().getTime();
+  const ledger = (await ledgerTime(ctx)) ?? local;
+  return { at: new Date(Math.min(local, ledger)), ahead: local - ledger };
 }
 
 /**

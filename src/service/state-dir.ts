@@ -28,9 +28,13 @@ export function stateFiles(stateDir: string) {
 /** The files that say that there is a store: of an earlier version, and of this one. */
 const STORE_FILES = ["store.json", join("store", "index.json")];
 /** The directories that the service makes in `stateDir` for the feed alone. */
-const OWN_DIRECTORIES = ["store", "requests"];
-/** Those that two feeds can share through links: no feed reads or removes there what is another's. */
-const SHAREABLE_DIRECTORIES = ["archive", "methodologies", "keys"];
+const OWN_DIRECTORIES = ["store", "requests", "keys"];
+/**
+ * Those that two feeds can share through links: no feed reads or removes there
+ * what is another's, and no two write one file. Not `keys/`: its files are
+ * named by key ids, which may differ only in case.
+ */
+const SHAREABLE_DIRECTORIES = ["archive", "methodologies"];
 
 /** What an operator command must know of the service. */
 export interface ServiceFile {
@@ -119,9 +123,10 @@ function realDir(dir: string): string {
   return target === null ? join(realParent, basename(path)) : realDir(resolve(realParent, target));
 }
 
-/** What some volumes take for one name: without case, and in one Unicode form. */
+/** What some volumes take for one name: without case, in one Unicode form, and (Windows) without dots and spaces at its end. */
 function foldedName(name: string): string {
-  return name.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+  const folded = name.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+  return folded.replace(/[. ]+$/, "") || folded;
 }
 
 /**
@@ -273,7 +278,7 @@ function leftOutPlaces(ops: FileOps, at: string, dirs: ReadonlyMap<string, strin
 const ownerOf = ({ feedId }: Place): string =>
   feedId === null ? SERVICE_ENV.stateDir : `feed ${feedId}`;
 
-/** Whether two feeds have one `archive/`, `methodologies/` or `keys/`: the same one, not one inside the other. */
+/** Whether two feeds have one `archive/` or `methodologies/`: the same one, not one inside the other. */
 const isShared = (a: Part, b: Part): boolean =>
   a.shared !== null && a.shared === b.shared && a.ids[0] === b.ids[0];
 
@@ -305,7 +310,7 @@ function clash(own: Place, other: Place, bothStart: boolean): string | null {
  * the feeds of this start, `root` itself and the feeds left out: neither the
  * directory of one nor a part of it is a part of the other, or inside one.
  * Beside the other's parts, in its directory, is fine, and so are links of
- * both to one `archive/`, `methodologies/` or `keys/`.
+ * both to one `archive/` or `methodologies/`.
  */
 function assertApart(ops: FileOps, root: string, dirs: ReadonlyMap<string, string>): void {
   const written = [...[...dirs].map(([id, dir]) => placeOf(id, dir)), placeOf(null, root)];
