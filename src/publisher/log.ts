@@ -116,6 +116,24 @@ export function holdsEntry(declaration: ActiveDeclaration, record: LogRecord): b
   );
 }
 
+/** Throws while another snapshot holds an entry of `log` that is not anchored yet. */
+function assertNoneHeld(log: readonly LogRecord[], key: SnapshotKey): void {
+  const held = log.find((r) => r.contract_id === null && !sameKey(r.key, key));
+  if (held === undefined) return;
+  throw new LogEntryHeldError(
+    `snapshot ${describe(held.key)} holds log entry ${held.log_index} but is not anchored; finish it before ${describe(key)}`,
+  );
+}
+
+/**
+ * Refuses to decide a snapshot while another one may be on the ledger with its
+ * reply lost. The store does not count that one's items yet, so a hold decided
+ * now could repeat a release that a correction recorded before it replaced.
+ */
+export async function assertNoEntryHeld(ctx: PublisherContext, key: SnapshotKey): Promise<void> {
+  assertNoneHeld(await ctx.adapters.store.loadLog(key.feed_id), key);
+}
+
 /** Reserves the snapshot's log position, or finds the one an interrupted run reserved. */
 async function reservePosition(
   ctx: PublisherContext,
@@ -125,12 +143,7 @@ async function reservePosition(
   let log = await store.loadLog(key.feed_id);
   let index = log.findIndex((r) => sameKey(r.key, key));
   if (index >= 0) return { log, index };
-  const unanchored = log.find((r) => r.contract_id === null);
-  if (unanchored) {
-    throw new LogEntryHeldError(
-      `snapshot ${describe(unanchored.key)} holds log entry ${unanchored.log_index} but is not anchored; finish it before ${describe(key)}`,
-    );
-  }
+  assertNoneHeld(log, key);
   await store.appendLog(key.feed_id, log.length, [key]);
   log = await store.loadLog(key.feed_id);
   index = log.findIndex((r) => sameKey(r.key, key));

@@ -67,14 +67,23 @@ import {
 import {
   archiveMethodology,
   assertClockNotAhead,
-  assertReleasedLater,
+  assertItemsReadable,
+  assertMethodologyReadable,
+  assertNewestDayPublished,
   assertRunning,
+  assertSeriesKept,
   assertStoreNotBehind,
   publicationTime,
   releasedAfterRecord,
 } from "./guards.js";
-import { archiveLogMembers, planLog, settleLog } from "./log.js";
+import { archiveLogMembers, assertNoEntryHeld, planLog, settleLog } from "./log.js";
 import { archiveMethodologyKey, declarationCommandId, methodologyHash } from "./methodology.js";
+import {
+  assertAnchorable,
+  assertNotBeforeLastRelease,
+  assertReleasedLater,
+  type NextItem,
+} from "./release-times.js";
 import { askSource, type Expected, sourceTimeout } from "./source-call.js";
 import type {
   AnchorOutput,
@@ -325,27 +334,11 @@ async function stepDecide(
   const replaces = key.revision > 1 ? await earlierItems(ctx, key) : new Map<string, EarlierItem>();
   const decisions: MetricDecision[] = [];
   const items: HashedItem[] = [];
+  const next: NextItem[] = [];
   for (const metric of metricsOf(m, only)) {
     const series = seriesKey(metric);
     const thresholdBy = metric.rule.large_change_holdout?.threshold_by ?? null;
     const previous = await adapters.store.loadPreviousRelease(key.feed_id, series, key.date);
-    if (metric.kind === "flow" && previous?.period_start !== undefined) {
-      // SPEC.md 4.4: a flow's series_start never changes once it is released,
-      // and its first release started at it.
-      const first = previous.first_period_start;
-      if (first === undefined) {
-        throw new PublisherError(
-          `${series}: the store returned a flow release without its first_period_start`,
-          { code: "store_invalid" },
-        );
-      }
-      if (first !== `${metric.series_start}T00:00:00Z`) {
-        throw new PublisherError(
-          `${series}: series_start ${metric.series_start} differs from its first released period, which starts ${first}; a released flow keeps its series_start`,
-          { code: "methodology_invalid" },
-        );
-      }
-    }
     const result = decideMetric({
       metric,
       frozen: isFrozen(m, metric),
@@ -365,6 +358,7 @@ async function stepDecide(
       );
     }
     if (!result.release || result.decision.published_value === null) continue;
+    if (previous) next.push({ series, previous, hold: result.decision.action === "hold" });
     const item: HashedItem = {
       item_id: makeItemId({
         feedId: m.feed_id,
@@ -420,6 +414,9 @@ async function stepDecide(
       code: "correction_refused",
     });
   }
+  // A correction has its own rule: later than the item it replaces.
+  if (key.revision === 1) await assertNotBeforeLastRelease(ctx, key.feed_id, next, releasedAt);
+  assertItemsReadable(m, items);
   return { decisions, items };
 }
 
@@ -642,19 +639,25 @@ async function runKey(
   only?: ReadonlySet<string>,
 ): Promise<SnapshotResult> {
   const { store } = ctx.adapters;
+  const before = await store.loadSnapshot(key);
   if (key.revision === 1) {
     // The rules read the releases before this date; a later date decided
     // already would leave this one's flow periods overlapping it (SPEC.md 4.4).
     // A past date changes only through a correction. Checked before opening,
     // so a refused date leaves nothing behind.
     const latest = await store.latestDecidedDate(key.feed_id);
-    if (latest !== null && latest > key.date && !(await store.loadSnapshot(key))?.decide) {
+    if (latest !== null && latest > key.date && !before?.decide) {
       throw new PublisherError(
         `snapshot ${key.date}: ${latest} is already decided; a date is decided only after every earlier one, and a past date changes only through a correction`,
         { code: "date_order" },
       );
     }
   }
+  if (!before?.decide) {
+    assertMethodologyReadable(ctx);
+    await assertSeriesKept(store, ctx.methodology);
+  }
+  if (key.revision > 1 && !before?.log) await assertNewestDayPublished(ctx, key);
   let state = await store.openSnapshot(key, supersedes);
   /** Runs part of a step unless the run was asked to stop, and says which step an error came from. */
   const within = async <T>(step: StepName, work: () => Promise<T>): Promise<T> => {
@@ -714,6 +717,7 @@ async function runKey(
   }
   if (!state.decide) {
     await run("decide", async () => {
+      await assertNoEntryHeld(ctx, key);
       await assertClockNotAhead(ctx);
       const output = await stepDecide(ctx, key, compute, only);
       // Before the decision is saved: a refused name leaves the day free to be computed again.
@@ -737,6 +741,15 @@ async function runKey(
   }
   if (decide.items.length === 0) return { key, status: "empty", state };
   if (!state.commit) await run("commit", async () => stepCommit(ctx, decide));
+  if (before?.decide && !state.anchor) {
+    // Decided by an earlier run, so by another reading of the clock, or by an earlier version.
+    await within(state.log ? "anchor" : "log", async () => {
+      const earlier =
+        key.revision > 1 ? await earlierItems(ctx, key) : new Map<string, EarlierItem>();
+      const replaced = decide.items.flatMap((i) => earlier.get(itemSeries(i))?.item ?? []);
+      await assertAnchorable(ctx, state, replaced);
+    });
+  }
   if (!state.log && !state.anchor) {
     const plan = await run("log", async () => {
       // The last point before an entry is reserved, so the ledger must answer here.
@@ -848,7 +861,8 @@ export interface CorrectionOptions {
  * through the same release rules, whose declaration supersedes the latest
  * earlier one. A person starts it; nothing calls it automatically. Throws
  * `CorrectionTooEarlyError`, with no revision opened, while the clock does not
- * read later than the `released_at` of a flow item it replaces.
+ * read later than the `released_at` of a flow item it replaces, and
+ * `LogEntryHeldError` while the feed's newest day is decided and not published.
  */
 export async function runCorrection(
   ctx: PublisherContext,

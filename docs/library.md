@@ -150,6 +150,10 @@ const result = await runJob({
 });
 ```
 
+Set `profiles` in the context's `config` (`bundledProfiles()` from `@fairmint/cadf/validate`, and your
+own from `parseProfile`) and a methodology that breaks its profile's rules is refused before a day is
+computed under it.
+
 Runs of one feed must not overlap. Operator freezes, corrections and the store's concurrency
 contract are in [Operating a feed](operating.md#the-job).
 

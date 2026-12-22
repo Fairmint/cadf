@@ -541,7 +541,7 @@ describe("publishing a flow", () => {
     delete flow.series_start;
     const ctx = { ...env.ctx, methodology: parseMethodology(JSON.stringify(file)) };
     await expect(runCorrection(ctx, key.date, [FLOW])).rejects.toMatchObject({
-      code: "correction_refused",
+      code: "methodology_invalid",
     });
     expect((await env.store.loadSnapshot({ ...key, revision: 2 }))?.anchor).toBeUndefined();
   });

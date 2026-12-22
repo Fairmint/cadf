@@ -24,6 +24,7 @@ import type {
   PublicationMode,
   Trust,
 } from "../core/types.js";
+import type { ProfileDefinition } from "../validate/profiles.js";
 
 export type { Signer } from "../core/signing.js";
 
@@ -711,7 +712,9 @@ export interface LedgerClient {
    * the `Date` header of a cheap read). With it the publisher refuses to
    * decide a day while the local clock is more than 2 seconds ahead, since the
    * items would state a `released_at` after their declaration's record time.
-   * One-second resolution is enough. A failed call skips the check.
+   * A held item and a snapshot decided by an earlier run are compared with it
+   * too, instead of with the local clock (`ReleaseTooEarlyError`). One-second
+   * resolution is enough. A failed call skips the first check.
    */
   now?(): Promise<Date | null>;
 }
@@ -780,6 +783,15 @@ export interface PublisherConfig {
    * once the feed's readers accept these members.
    */
   serveDisclosureReference?: boolean;
+  /**
+   * Profiles by `<profile>/<version>`, for example `bundledProfiles()` and your
+   * own (`parseProfile`). With them the publisher refuses a methodology that
+   * breaks its profile's rules before it computes a day under it
+   * (`checkMethodologyProfiles`); a profile not among them is not checked.
+   * Absent (the default): the rules are not checked, and a host calls
+   * `checkMethodologyProfiles` itself.
+   */
+  profiles?: ReadonlyMap<string, ProfileDefinition>;
 }
 
 /**

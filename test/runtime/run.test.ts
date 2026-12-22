@@ -5,6 +5,7 @@ import {
   type Methodology,
   methodologyHash,
   PublisherError,
+  ReleaseTooEarlyError,
   runCorrection,
   runSnapshot,
 } from "../../src/publisher/index.js";
@@ -960,7 +961,8 @@ describe("feed job: a flow's correction asked for too early", () => {
     expect(await statuses()).toEqual(["2026-12-30 done", "2026-12-31 running"]);
     expect(failures()).toEqual(["correction_too_early"]);
 
-    // The next day is published although the correction still waits.
+    // The next day is published although the correction still waits: it must come a second later.
+    h.env.clock.set("2027-01-01T01:31:00Z");
     const second = await runJob(h.deps, new Date("2027-01-02T00:00:00Z"));
     expect(second.snapshots.map((x) => x.date)).toEqual(["2027-01-01"]);
     expect(second.correction).toMatchObject({ status: "retrying" });
@@ -994,6 +996,79 @@ describe("feed job: a flow's correction asked for too early", () => {
     const result = await runJob(h.deps, new Date("2027-01-01T00:40:00Z"));
     expect(result.correction).toEqual({ id: "c1", status: "retrying" });
     expect(claims).toBe(2);
+  }, 60_000);
+});
+
+describe("feed job: a clock that was wrong", () => {
+  const request = (corrections: MemoryCorrectionQueue, date: string, ...series: string[]) =>
+    corrections.request({
+      feedId: "example-equity",
+      date,
+      series,
+      reason: "wrong",
+      requestedBy: "ops@example.com",
+    });
+
+  it("runs the correction that puts a release time right, though the day is refused", async () => {
+    // Without the flow, which no correction can put right.
+    const m = exampleMethodology();
+    const points = { ...m, metrics: m.metrics.filter((x) => x.kind === "point") };
+    const corrections = new MemoryCorrectionQueue(points);
+    const h = harness({ corrections });
+    h.deps.methodology = points;
+    h.deps.effectiveMethodology = async () => points;
+    h.env.ctx.config = { ...h.env.ctx.config, feedStart: "2026-12-31" };
+    h.env.clock.set("2036-01-01T00:31:00Z");
+    await runJob(h.deps, new Date("2027-01-01T00:31:00Z"));
+
+    const next = new Date("2027-01-02T00:31:00Z");
+    h.env.clock.set(next);
+    await request(corrections, "2026-12-31", "equity/valuation_usd", "equity/holders_count");
+    await expect(runJob(h.deps, next)).rejects.toBeInstanceOf(ReleaseTooEarlyError);
+    const failed = h.alerts.flatMap((a) =>
+      a.kind === "failed" ? [`${a.what}: ${errorContext(a.error).code}`] : [],
+    );
+    expect(failed).toEqual([
+      "snapshot 2027-01-01: release_too_early",
+      // Published all the same: `published_at` stays after the first day's.
+      "correction correction-1 of 2026-12-31: published_at_moved",
+    ]);
+    expect((await corrections.list())[0]?.status).toBe("done");
+
+    const after = await runJob(h.deps, next);
+    expect(after.snapshots).toEqual([{ date: "2027-01-01", status: "published" }]);
+  }, 60_000);
+
+  it("finishes a day begun after midnight before a correction, though the clock is back before it", async () => {
+    const corrections = new MemoryCorrectionQueue(exampleMethodology());
+    const h = harness({ corrections });
+    await runJob(h.deps, new Date("2026-06-04T00:30:00Z"));
+    const { archive } = h.env;
+    h.env.ctx.adapters.archive = {
+      put: async (key, body, type) => {
+        if (key.includes("2026-06-04")) throw new Error("archive unavailable");
+        return archive.put(key, body, type);
+      },
+    };
+    await expect(runJob(h.deps, new Date("2026-06-05T00:30:00Z"))).rejects.toThrow("archive");
+    await request(corrections, "2026-06-02", "example.com/companies_onboarded_count");
+
+    // Set back by three hours: the job is asked for 2026-06-03 again.
+    const back = new Date("2026-06-04T21:30:00Z");
+    await expect(runJob(h.deps, back)).rejects.toThrow("archive");
+    expect((await corrections.list())[0]?.status).toBe("pending");
+    h.env.ctx.adapters.archive = archive;
+    const done = await runJob(h.deps, back);
+    expect(done.snapshots).toEqual([{ date: "2026-06-04", status: "published" }]);
+    expect(done.correction).toMatchObject({ status: "done", revision: 2 });
+  }, 60_000);
+
+  it("finishes a day begun before the feed's start, by the clock", async () => {
+    const h = harness();
+    h.env.ledger.loseNextReply = true;
+    await expect(runJob(h.deps, new Date("2026-06-02T00:30:00Z"))).rejects.toThrow("socket");
+    const done = await runJob(h.deps, new Date("2026-06-01T21:30:00Z"));
+    expect(done.snapshots).toEqual([{ date: "2026-06-01", status: "published" }]);
   }, 60_000);
 });
 
@@ -1142,8 +1217,16 @@ describe("feed job over a store without incompleteDates", () => {
       return load(k);
     };
     await runJob(h.deps, new Date("2026-06-25T00:30:00Z"));
-    // The two days, then 06-23 again as the head 06-24 follows: its observers, its published_at.
-    expect(read).toEqual(["2026-06-23", "2026-06-24", "2026-06-23", "2026-06-23"]);
+    // The two days (06-24 again as it is run), then 06-23 as the last release, whose unit is kept,
+    // and as the head 06-24 follows: its observers, its published_at.
+    expect(read).toEqual([
+      "2026-06-23",
+      "2026-06-24",
+      "2026-06-24",
+      "2026-06-23",
+      "2026-06-23",
+      "2026-06-23",
+    ]);
   }, 60_000);
 });
 

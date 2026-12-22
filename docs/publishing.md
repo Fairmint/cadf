@@ -83,8 +83,9 @@ checks what must hold between the two: changed content has a new `name`, a serie
 unit, and a released flow keeps its `series_start`. Exit code 0 means no errors, 1 errors, 2 that it
 could not check; `--json` prints one document for CI ([every option](cli.md#cadf-check)).
 
-The service checks the same at its start, except for `--previous`, and refuses to serve when a check
-fails. A profile it does not know is only a warning, so name yours in `CADF_PROFILES`.
+The service checks the same at its start, and refuses to serve when a check fails. In place of
+`--previous` it compares the file with what the feed has published: its name, and each series' kind,
+unit and `series_start`. A profile it does not know is only a warning, so name yours in `CADF_PROFILES`.
 
 ## Run it for real
 

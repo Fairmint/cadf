@@ -18,6 +18,11 @@
  *    waits until its release time may come (`CorrectionTooEarlyError`) holds
  *    back neither the days nor the next request.
  *
+ * A day refused because a release time has not come (`ReleaseTooEarlyError`)
+ * does not stop the correction, which may put that time right; the run then
+ * throws the day's error. A day anchored and not published is finished first
+ * even when the clock was set back to before its end.
+ *
  * A snapshot's log entry is reserved before its declaration is submitted. No
  * later snapshot can take an entry until that one is anchored, and none may be
  * published before it: readers take a snapshot missing from the pages, while a
@@ -45,7 +50,12 @@
  * while a declaration is being submitted. Everything saved is kept, so the
  * next run goes on from there.
  */
-import { CorrectionTooEarlyError, RunStoppedError } from "../publisher/errors.js";
+import {
+  CorrectionTooEarlyError,
+  errorContext,
+  ReleaseTooEarlyError,
+  RunStoppedError,
+} from "../publisher/errors.js";
 import {
   isSnapshotComplete,
   type LogRecord,
@@ -259,8 +269,8 @@ async function methodologyOf(
   return found;
 }
 
-/** The first preview failure of a run, rethrown once the days and the correction ran. */
-interface PreviewFailure {
+/** A run's first failure that does not stop its corrections, rethrown once they ran. */
+interface LateFailure {
   error?: { cause: unknown };
 }
 
@@ -299,11 +309,31 @@ async function datesToVisit(
   return [...new Set([...incomplete, ...previews])].sort();
 }
 
+/** Whether a day was refused, with nothing of it decided, because a release time has not come. */
+function undecidedForNow(error: unknown): boolean {
+  return error instanceof ReleaseTooEarlyError && errorContext(error).step === "decide";
+}
+
+/**
+ * Days after `through` that have their log entry and are not published: the
+ * clock was set back over midnight after they were decided. They are finished
+ * like any other day, so that no correction is published before them.
+ */
+async function daysBegunAfter(deps: JobDeps, through: string): Promise<string[]> {
+  const { store } = contextFor(deps, deps.methodology).adapters;
+  const dates: string[] = [];
+  for (const { key } of (await logOf(deps)).slice(-RECENT_ENTRIES)) {
+    if (key.revision !== 1 || key.date <= through) continue;
+    if (!(await store.loadSnapshot(key))?.publish) dates.push(key.date);
+  }
+  return dates.sort();
+}
+
 async function runDays(
   deps: JobDeps,
   through: string,
   result: JobResult,
-  failure: PreviewFailure,
+  failure: LateFailure,
 ): Promise<void> {
   const feedId = deps.methodology.feed_id;
   const base = contextFor(deps, deps.methodology);
@@ -313,8 +343,8 @@ async function runDays(
       code: "config_invalid",
     });
   }
-  if (through < feedStart) return;
-  for (const date of await datesToVisit(deps, base, feedStart, through)) {
+  const due = through < feedStart ? [] : await datesToVisit(deps, base, feedStart, through);
+  for (const date of [...due, ...(await daysBegunAfter(deps, through))]) {
     if (stopping(deps, result)) return;
     const key = { feed_id: feedId, date, revision: 1 };
     const state = await base.adapters.store.loadSnapshot(key);
@@ -339,7 +369,10 @@ async function runDays(
         return;
       }
       deps.alerts.failed(`snapshot ${date}`, error);
-      throw error;
+      if (!undecidedForNow(error)) throw error;
+      // The next days wait too, but a correction may be what puts the wrong time right.
+      failure.error ??= { cause: error };
+      return;
     }
     result.snapshots.push({ date, status: snapshot.status });
     deps.alerts.snapshot(snapshotReport(snapshot.state), snapshot.status, schedules(methodology));
@@ -444,7 +477,7 @@ async function waitsAfterRun(
   return false;
 }
 
-/** How many of the newest log entries are searched for an unfinished correction. */
+/** How many of the newest log entries are searched for an unfinished snapshot. */
 const RECENT_ENTRIES = 5;
 
 /** A correction with a log entry that is not published yet. */
@@ -563,7 +596,7 @@ async function sendPreview(
   date: string,
   through: string,
   result: JobResult,
-  failure: PreviewFailure,
+  failure: LateFailure,
 ): Promise<void> {
   if (!previewDue(deps, date, through)) return;
   const quarterEnd = nextQuarterEnd(date);
@@ -604,7 +637,7 @@ export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<Job
     correction: null,
     preview: null,
   };
-  const failure: PreviewFailure = {};
+  const failure: LateFailure = {};
   if (stopping(deps, result)) return result;
   let resumed = false;
   for (const unfinished of await unfinishedCorrections(deps)) {

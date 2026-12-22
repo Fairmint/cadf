@@ -173,7 +173,10 @@ describe("history log: root mode", () => {
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/ledger down/);
     env.ctx.adapters.ledger = ledger;
     await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow(
-      new RegExp(`${day(1)} r1 holds log entry 1 but is not anchored`),
+      `snapshot ${day(1)} r1 is decided and not published; finish it before the correction ${day(0)} r2`,
+    );
+    await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(
+      `snapshot ${day(1)} r1 holds log entry 1 but is not anchored`,
     );
     await runThrough(env.ctx, day(2));
     await checkChain(env);
