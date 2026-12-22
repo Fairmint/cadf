@@ -4,7 +4,9 @@
  * when that would stop being true, and says what to configure.
  */
 import { join } from "node:path";
-import type { SigningKey } from "../core/types.js";
+import { fromBase64 } from "../core/bytes.js";
+import { verifyItemSignature } from "../core/item.js";
+import type { CadfItem, SigningKey } from "../core/types.js";
 import { compareUtcTimestamps } from "../internal/time.js";
 import type { SnapshotState, Store } from "../publisher/types.js";
 import { parseSigningKeys } from "../server/config.js";
@@ -68,17 +70,23 @@ async function assertNothingUnfinished(check: KeyCheck): Promise<void> {
   }
 }
 
-/** The record time of the last declaration each of `keyIds` signed for. */
+/** The last snapshot each key signed: its record time and one of its items. */
+interface LastUse {
+  at: string;
+  item: CadfItem | undefined;
+}
+
 async function lastUses(
   { store, feedId }: KeyCheck,
   keyIds: ReadonlySet<string>,
-): Promise<Map<string, string>> {
-  const last = new Map<string, string>();
+): Promise<Map<string, LastUse>> {
+  const last = new Map<string, LastUse>();
   for (const { key } of (await store.loadLog(feedId)).reverse()) {
     if (last.size === keyIds.size) break;
-    const anchor = (await store.loadSnapshot(key))?.anchor;
-    if (anchor && keyIds.has(anchor.signing_key_id) && !last.has(anchor.signing_key_id))
-      last.set(anchor.signing_key_id, anchor.record_time);
+    const state = await store.loadSnapshot(key);
+    const id = state?.anchor?.signing_key_id;
+    if (id !== undefined && keyIds.has(id) && !last.has(id))
+      last.set(id, { at: state?.anchor?.record_time ?? "", item: state?.sign?.items[0] });
   }
   return last;
 }
@@ -91,13 +99,47 @@ function publicPart({ saved }: KeyCheck, keyId: string): { alg: unknown; public_
   };
 }
 
-/** What is wrong with the validity of a listed key, given when it signed. */
-function validityProblem(key: SigningKey, first: string, last: string | undefined): string | null {
+type PublicPart = Pick<SigningKey, "alg" | "public_key">;
+
+/** Whether `key` verifies what was signed under its id; true when nothing is there to check. */
+function verifies(key: PublicPart, use: LastUse | undefined): boolean {
+  const { item } = use ?? {};
+  if (!item?.signature) return true;
+  return item.signature.alg === key.alg && verifyItemSignature(item, fromBase64(key.public_key));
+}
+
+/** What is wrong with a listed key, given when it signed, and what. */
+function keyProblem(key: SigningKey, first: string, use: LastUse | undefined): string | null {
+  if (!verifies(key, use))
+    return `${key.key_id}: its public_key or alg is not the one published items were signed with`;
   if (compareUtcTimestamps(key.valid_from, first) > 0)
     return `${key.key_id}: valid_from ${key.valid_from} is after ${first}, when it first signed`;
-  if (key.valid_until !== null && last && compareUtcTimestamps(key.valid_until, last) < 0)
-    return `${key.key_id}: valid_until ${key.valid_until} is before ${last}, when it last signed`;
+  if (key.valid_until !== null && use && compareUtcTimestamps(key.valid_until, use.at) < 0)
+    return `${key.key_id}: valid_until ${key.valid_until} is before ${use.at}, when it last signed`;
   return null;
+}
+
+/** What is wrong with the list itself: a key id twice, or another key under the active key's id. */
+function listProblems({ active, configured }: KeyCheck): string[] {
+  const ids = configured.map((k) => k.key_id);
+  const twice = ids.filter((id, i) => ids.indexOf(id) !== i);
+  const problems = [...new Set(twice)].map((id) => `${id} is listed twice`);
+  for (const key of configured) {
+    if (key.key_id !== active.keyId) continue;
+    if (key.status === "retired")
+      problems.push(
+        `${key.key_id} is listed as retired and is still the key the service signs with; set the new key, or take the entry out`,
+      );
+    else if (key.alg !== active.alg || key.public_key !== active.publicKey)
+      problems.push(
+        `${key.key_id} is listed with another public_key or alg than the key the service signs with; take the entry out`,
+      );
+    else if (key.valid_until !== null)
+      problems.push(
+        `${key.key_id} is listed with a valid_until and is still the key the service signs with; set it to null`,
+      );
+  }
+  return problems;
 }
 
 /**
@@ -107,21 +149,23 @@ function validityProblem(key: SigningKey, first: string, last: string | undefine
  */
 export async function assertKeysKnown(check: KeyCheck): Promise<void> {
   const { feedId, active, configured, reader } = check;
-  if (configured.some((k) => k.key_id === active.keyId && k.status === "retired"))
-    throw new Error(
-      `${active.keyId} is listed as retired and is still the key the service signs with; set the new key, or take the entry out`,
-    );
+  const wrong = listProblems(check);
+  if (wrong.length > 0) throw new Error(`signing keys: ${wrong.join("; ")}`);
   await assertNothingUnfinished(check);
   const firstUse = await reader.keyFirstUse(feedId);
-  firstUse.delete(active.keyId);
   const lastUse = await lastUses(check, new Set(firstUse.keys()));
+  if (!verifies({ alg: active.alg, public_key: active.publicKey }, lastUse.get(active.keyId)))
+    throw new Error(
+      `${active.keyId} is the id of another key: published items under it do not verify with the key the service now signs with. Set the old key again, or give the new one an id of its own`,
+    );
   const listed = new Map(configured.map((k) => [k.key_id, k]));
   const problems = [...firstUse].flatMap(([id, first]) => {
     const key = listed.get(id);
-    return (key && validityProblem(key, first, lastUse.get(id))) ?? [];
+    return (key && keyProblem(key, first, lastUse.get(id))) ?? [];
   });
   if (problems.length > 0)
     throw new Error(`${problems.join("; ")}; its items would no longer verify`);
+  firstUse.delete(active.keyId);
   const missing = [...firstUse].filter(([id]) => !listed.has(id));
   if (missing.length === 0) return;
   const entries = missing.map(([key_id, valid_from]) => ({
@@ -129,7 +173,7 @@ export async function assertKeysKnown(check: KeyCheck): Promise<void> {
     ...publicPart(check, key_id),
     status: "retired",
     valid_from,
-    valid_until: lastUse.get(key_id) ?? null,
+    valid_until: lastUse.get(key_id)?.at ?? null,
   }));
   throw new Error(
     `published items are signed with ${missing.map(([id]) => id).join(", ")}, and the service now signs with ${active.keyId}. If you did not mean to change the key, set the old one again. If you did, readers need the old public key: save this as a file, and name the file in ${SERVICE_ENV.retiredKeys} (add the entry to the array when you have one):\n${JSON.stringify(entries, null, 2)}`,

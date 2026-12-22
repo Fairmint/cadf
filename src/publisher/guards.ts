@@ -14,6 +14,7 @@ import {
   ClockSkewError,
   CorrectionTooEarlyError,
   errorContext,
+  LogEntryHeldError,
   PublisherError,
   RunStoppedError,
   SnapshotWarning,
@@ -159,6 +160,29 @@ export async function assertClockNotAhead(ctx: PublisherContext): Promise<void> 
   if (!(ahead > CLOCK_TOLERANCE_MS)) return;
   throw new ClockSkewError(
     `the local clock is ${(ahead / 1000).toFixed(1)} s ahead of the ledger's; an item released now would state a release after its declaration's record time. Correct the clock (NTP); nothing was decided`,
+  );
+}
+
+/**
+ * Refuses to go on with a correction while a later day is decided and has no
+ * log entry. That day may repeat the value from before the correction, and a
+ * hold recorded after a correction must repeat the corrected one (SPEC.md 4.2,
+ * 4.4), so the day enters the log first. A correction with an entry of its own
+ * goes on: the day waits for it.
+ */
+export async function assertNoDecidedDayAhead(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+): Promise<void> {
+  const { store } = ctx.adapters;
+  const latest = await store.latestDecidedDate(key.feed_id);
+  if (latest === null || latest <= key.date) return;
+  const log = await store.loadLog(key.feed_id);
+  const holds = (date: string, revision: number) =>
+    log.some((r) => r.key.date === date && r.key.revision === revision);
+  if (holds(latest, 1) || holds(key.date, key.revision)) return;
+  throw new LogEntryHeldError(
+    `snapshot ${latest} is decided and not anchored; finish it before correcting ${key.date}`,
   );
 }
 

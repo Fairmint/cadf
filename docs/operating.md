@@ -328,7 +328,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `signature_invalid` | The signer returned a signature its own public key does not verify; nothing was saved or archived | Fix the signer: its key and its public key must belong together. The next sweep signs again |
 | `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
 | `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
-| `log_entry_held` | An earlier snapshot must be finished first | Fix what stops that one |
+| `log_entry_held` | Another snapshot must be finished first; the message names it | Fix what stops that one |
 | `ledger_unavailable` | The ledger's JSON API could not be reached, gave no answer in time, or refused a request (from `jsonApiLedger`) | Nothing at first: the next sweep retries. If it goes on, check the participant, its URL and the token, and read the message: it holds the ledger's answer, for example that an observer's participant has not vetted the package |
 | `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, a declaration or an observer change made by hand, or an old copy of the store |
 | `ledger_command_invalid`, `ledger_answer_invalid` | A declaration cannot be written, or the answer cannot be read | Check the configuration and the API client |

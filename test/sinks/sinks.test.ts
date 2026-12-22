@@ -15,8 +15,14 @@ import {
   itemJsonlLine,
 } from "../../src/consumer/index.js";
 import { canonicalize } from "../../src/core/canonical-json.js";
+import { syncDirectory } from "../../src/internal/sync-dir.js";
 import { csvFileSink, jsonlFileSink } from "../../src/sinks/index.js";
 import { BASE, fakePublisher } from "../consumer/publisher.js";
+
+vi.mock("../../src/internal/sync-dir.js", async (original) => {
+  const real = await original<typeof import("../../src/internal/sync-dir.js")>();
+  return { ...real, syncDirectory: vi.fn(real.syncDirectory) };
+});
 
 async function verifiedItems(): Promise<CadfItem[]> {
   const feed = followFeed(BASE, { fetch: fakePublisher().fetch });
@@ -224,4 +230,18 @@ describe("csvFileSink", () => {
     await expect(csvFileSink(path)).rejects.toThrow(/header is not the CADF item columns/);
     expect(await readFile(path, "utf8")).toBe("item_id,value");
   });
+});
+
+it.each([
+  ["JSONL", jsonlFileSink],
+  ["CSV", csvFileSink],
+])("puts the name of a new %s file on the disk, once", async (_name, openSink) => {
+  vi.mocked(syncDirectory).mockClear();
+  const [first, second] = await verifiedItems();
+  if (!first || !second) throw new Error("the example feed has too few items");
+  const sink = await openSink(join(dir, "items"));
+  await sink.write([first]);
+  expect(vi.mocked(syncDirectory).mock.calls).toEqual([[dir]]);
+  await sink.write([second]);
+  expect(syncDirectory).toHaveBeenCalledTimes(1);
 });

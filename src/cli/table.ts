@@ -50,7 +50,7 @@ export function itemTable(items: readonly CadfItem[]): string {
     columns.map((c) => c.title),
     ...items.map((i) => columns.map((c) => printable(c.of(i)))),
   ];
-  const widths = columns.map((_, n) => Math.max(...rows.map((r) => (r[n] ?? "").length)));
+  const widths = columns.map((_, n) => rows.reduce((w, r) => Math.max(w, (r[n] ?? "").length), 0));
   return rows
     .map(
       (r) =>
