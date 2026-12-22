@@ -256,6 +256,27 @@ export async function assertLaterDaysPublished(
   }
 }
 
+/**
+ * Refuses to start a day while the latest decided one before it (`latest`) has
+ * items and no log step: that step failed, or the process stopped there.
+ * The new day would hold what that one released and be recorded before it,
+ * which readers refuse for good (SPEC.md 4.2, 4.4). No day before `latest` can
+ * be in that state, since this check stopped `latest` until it was not.
+ */
+export async function assertEarlierDayLogged(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+  latest: string,
+): Promise<void> {
+  if (latest >= key.date) return;
+  const state = await ctx.adapters.store.loadSnapshot({ ...key, date: latest });
+  // With its log step it has its entry, which `assertNoEntryHeld` checks.
+  if (!state?.decide?.items.length || state.log) return;
+  throw new LogEntryHeldError(
+    `snapshot ${latest} r1 is decided and not in the feed's log; finish it before ${key.date} r1`,
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Store against ledger                                                */
 /* ------------------------------------------------------------------ */

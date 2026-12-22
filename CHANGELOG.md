@@ -63,6 +63,12 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
   - A correction while a later day is decided and not published, and any snapshot while another one
     holds a log entry it has not anchored (`LogEntryHeldError`; retried).
+  - A day while the day decided before it is not in the feed's log (`LogEntryHeldError`; retried). After a
+    ledger outage, a host that called `runSnapshot` for the newest day only could record a held item before
+    the release it repeats.
+- A flow is computed again when an earlier day was released between the day's compute and decide steps (a
+  skipped day run late, or `feedStart` lowered). The saved amount covered the earlier day's period too, so
+  that period was published twice.
 - `runJob` finishes a day that is anchored and not published before any correction, also when the clock was
   set back over midnight.
 - A correction that waits for its own release time no longer holds back the other requests.
@@ -85,6 +91,8 @@ For a publisher:
   unit of the last release, or a new key; readers refuse that series already (VERIFY S9).
 - A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
   `cadf check` lists what is wrong.
+- A host that calls `runSnapshot` itself finishes a day that failed before it runs the next one, as
+  `runThrough` and `runJob` do.
 - A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not
   `correction_refused`.
 
