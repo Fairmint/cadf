@@ -314,7 +314,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
 | `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
 | `log_entry_held` | An earlier snapshot must be finished first | Fix what stops that one |
-| `ledger_unavailable` | The ledger's JSON API could not be reached, gave no answer in time, or refused a request (from `jsonApiLedger`) | Nothing at first: the next sweep retries. If it goes on, check the participant, its URL and the token |
+| `ledger_unavailable` | The ledger's JSON API could not be reached, gave no answer in time, or refused a request (from `jsonApiLedger`) | Nothing at first: the next sweep retries. If it goes on, check the participant, its URL and the token, and read the message: it holds the ledger's answer, for example that an observer's participant has not vetted the package |
 | `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, a declaration or an observer change made by hand, or an old copy of the store |
 | `ledger_command_invalid`, `ledger_answer_invalid` | A declaration cannot be written, or the answer cannot be read | Check the configuration and the API client |
 | `archive_conflict` | The archive holds other bytes at a key; with `cadf serve` the message names the file | Look for a second writer; nothing is overwritten |
@@ -468,7 +468,11 @@ were anchored.
   (`LedgerClient.activeDeclarations`), records the change that made it, and goes on from there to
   the observers configured now. A client without that method resumes a change only while the
   observers stay as the interrupted run had them. A copy that no change of the publisher made stops
-  the run (`ledger_conflict`) before the snapshot is planned. The copy adds no log entry; the log
+  the run (`ledger_conflict`) before the snapshot is planned. One case no run can see: a change
+  that was submitted and has not committed yet. After a run stops or times out in an observer
+  change, keep the observers as they are until a run succeeds, or wait a few minutes before you set
+  them back. A snapshot planned while such a change is under way can never be anchored
+  (`ledger_head_inactive`), and the feed must start a new log. A copy adds no log entry; the log
   document lists it in the entry's `observer_changes`. As the contract does, the publisher refuses an
   observer configured twice and the ledger client refuses the publisher as an observer.
 - Once a snapshot is anchored, the publisher archives any earlier declaration of its own log still
