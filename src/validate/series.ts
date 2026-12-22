@@ -654,6 +654,13 @@ function replacedAt(day: PointDay): readonly (string | null)[] {
 }
 
 /**
+ * How many corrected dates that decide nothing one item is walked back over.
+ * A correction ends the shared `Chain`, so without a limit a host that
+ * corrects every date would make the walk of each item as long as the feed.
+ */
+const LONGEST_UNDECIDED = 20;
+
+/**
  * The releases one point item can follow: walks back from `days[last]` to
  * `days[first]`, the start of the run of consecutive snapshots, to the newest
  * release. Holds and dates without the series are passed over.
@@ -672,6 +679,7 @@ function earlierReleases(
   const own = new Candidates();
   const candidates = [own];
   const late = new Candidates();
+  let undecided = 0;
   for (let i = range.last; i >= range.first; i--) {
     const day = days[i];
     if (!day) continue;
@@ -706,6 +714,7 @@ function earlierReleases(
     }
     if (unknown) return { candidates, late, settled: false };
     if (decided) return { candidates, late, settled: true };
+    if (++undecided > LONGEST_UNDECIDED) return { candidates, late, settled: false };
   }
   return { candidates, late, settled: range.fromFeedStart };
 }

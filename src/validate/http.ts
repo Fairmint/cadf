@@ -11,6 +11,7 @@ import {
   isRetryStatus,
   readBody,
   retryAfterMs,
+  untilAborted,
   withRetries,
 } from "../internal/request.js";
 
@@ -89,14 +90,17 @@ export function fetchHttpClient(options: FetchHttpClientOptions = {}): HttpClien
           ...(stop ? [stop] : []),
           ...(Number.isFinite(timeoutMs) ? [AbortSignal.timeout(timeoutMs)] : []),
         ];
-        const res = await doFetch(url, {
-          method: "GET",
-          headers: { accept: "application/json", "user-agent": userAgent, ...headers },
-          redirect,
-          signal: AbortSignal.any(limits),
+        const signal = AbortSignal.any(limits);
+        return untilAborted(signal, async () => {
+          const res = await doFetch(url, {
+            method: "GET",
+            headers: { accept: "application/json", "user-agent": userAgent, ...headers },
+            redirect,
+            signal,
+          });
+          const body = await readBody(res, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
+          return { status: res.status, header: (name) => res.headers.get(name), body };
         });
-        const body = await readBody(res, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
-        return { status: res.status, header: (name) => res.headers.get(name), body };
       };
       return withRetries({ ...options, ...(stop ? { signal: stop } : {}) }, attempt, (outcome) => {
         if ("value" in outcome)

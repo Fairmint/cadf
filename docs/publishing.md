@@ -445,7 +445,9 @@ Everything the service must not lose is in `CADF_STATE_DIR`:
 | `service.json` | What the running service was started with, for the operator commands |
 | `service-feeds.json`, `feeds/` | Only with [several feeds](#several-feeds-in-one-service): where each feed is, and the feeds' own directories, each with all of the above |
 
-It is **restricted**: the store holds true values. It holds no private key.
+It is **restricted**: the store holds true values. It holds no private key. Let only the service's user
+read the directory (`chmod 700`): each write makes new files, with the permissions the process gives
+(`umask`), so a file you restrict by itself does not stay so.
 
 - **Writes.** A file is written beside its place, synced and renamed, and the index comes last, so
   a crash or a power cut at any point leaves a state the next start continues from. A `.tmp` file

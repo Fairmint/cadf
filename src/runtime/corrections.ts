@@ -126,8 +126,12 @@ export class MemoryCorrectionQueue implements CorrectionQueue {
         `request ${open.id} for ${checked.date} is ${open.status}; wait until it is done, or cancel it`,
       );
     }
+    // `records` can hold ids of the host's own choice, also of this form.
+    const used = new Set(this.requests.map((r) => r.id));
+    let n = this.requests.length + 1;
+    while (used.has(`correction-${n}`)) n++;
     const created: CorrectionRequest = {
-      id: `correction-${this.requests.length + 1}`,
+      id: `correction-${n}`,
       feedId: checked.feedId,
       date: checked.date,
       series: checked.series,
