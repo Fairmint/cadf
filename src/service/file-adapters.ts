@@ -92,7 +92,7 @@ export class FileStore extends MemoryStore {
   private readonly known = new Map<string, string>();
   /** False until the directory holds an index. */
   private ready = false;
-  /** Makes sure that what `load` read is on the disk. A run may go on from it only then. */
+  /** Makes sure that what `load` read is on the disk. A run may go on from it, or skip it, only then. */
   private settle: () => Promise<void> = async () => {};
   /** One write at a time: each is checked against the memory, then saved, then made there. */
   private readonly inTurn = oneAtATime();
@@ -243,6 +243,17 @@ export class FileStore extends MemoryStore {
       throw error;
     }
     super.write(change);
+  }
+
+  /** A caller that finds a snapshot done here writes that down elsewhere, or does not run it again. */
+  override async loadSnapshot(key: SnapshotKey) {
+    await this.settle();
+    return super.loadSnapshot(key);
+  }
+
+  override async incompleteDates(feedId: string, from: string, through: string) {
+    await this.settle();
+    return super.incompleteDates(feedId, from, through);
   }
 
   /** Every run and every resumed one starts here, and goes on from the steps that were saved. */

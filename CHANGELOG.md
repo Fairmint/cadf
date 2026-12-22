@@ -139,9 +139,9 @@ Added:
 - Items the feed's pages leave out are found through the log, taken from the archive and listed in
   `recovered` and `unserved`. What the archive cannot give yet is held pending or named in `blocked`,
   and tried again on every sync (`PollState.unresolved`). `validateFeed` with `since: "start"` fails
-  such a feed. An item whose signature was altered in the pages and in the archive, or fails under
-  the keys discovery lists later, is read again in the same way; one the publisher itself signed with
-  a mistake is `rejected`, and holds back nothing.
+  such a feed. An item the host altered in the pages, or in the pages and in the archive, or one that
+  fails under the keys discovery lists later, is read again in the same way; one the publisher itself
+  signed with a mistake is `rejected`, and holds back nothing.
 - A sync that receives nothing sets `stale` when the recorded log lists a snapshot the pages have not
   served. It also looks up the recorded head when `ledger` reads archived declarations, and sets
   `stale` when the feed moved on (`checkIdleHead`; off by default for the disclosure check).

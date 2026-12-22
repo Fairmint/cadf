@@ -27,9 +27,9 @@ export interface LogComparison {
   readonly log: FeedLog;
   /** The first entry compared. */
   readonly from: number;
-  /** The last one: the newest snapshot the pages served. -1 when nothing was compared. */
+  /** The last one: the newest snapshot the pages served, altered or not. -1 when nothing was compared. */
   readonly upTo: number;
-  /** The newest entry received in this sync, or -1. */
+  /** The newest entry a copy of this sync names, or -1. */
   readonly newest: number;
   /** Earlier entries still unresolved (`PollState.unresolved`), or again (`isDoubted`), compared again. */
   readonly unresolved: ReadonlySet<number>;
@@ -45,10 +45,19 @@ interface Named {
   readonly merkle_root?: unknown;
 }
 
-/** The declaration a held copy says anchors its snapshot. */
+/** The declaration a copy says anchors its snapshot, whatever else is wrong with it. */
+function anchorIn(raw: JsonValue): Named | undefined {
+  return (raw as { evidence?: { anchor?: Named } | null } | null)?.evidence?.anchor;
+}
+
+/** The same of a held copy. */
 function anchorOf(copy: StoredItem): Named | undefined {
-  if (copy.status === "verified") return copy.item.evidence.anchor;
-  return (copy.raw as { evidence?: { anchor?: Named } }).evidence?.anchor;
+  return copy.status === "verified" ? copy.item.evidence.anchor : anchorIn(copy.raw);
+}
+
+/** True for a copy that names a log entry, so that a read of the log says more about it. */
+export function namesEntry(raw: JsonValue): boolean {
+  return typeof anchorIn(raw)?.contract_id === "string";
 }
 
 /**
@@ -72,7 +81,7 @@ function entriesNamed(log: FeedLog, anchors: Iterable<Named | undefined>): Set<n
  * copy may be the publisher's own. Rejecting it must not make its log entry
  * forgotten. False when the item is held verified too.
  */
-export function isDoubted(verification: ItemVerification, store: ItemStore): boolean {
+function isDoubted(verification: ItemVerification, store: ItemStore): boolean {
   const { itemId, canonical, checks } = verification;
   if (itemId === null || checks.signature.status === "pass") return false;
   const copies = store.copiesOf(itemId);
@@ -92,12 +101,14 @@ export function isDoubted(verification: ItemVerification, store: ItemStore): boo
  * for two snapshots published in the same second, so an unfinished walk
  * (`complete` false) compares nothing. An item counts as received when its
  * snapshot's root includes it, even when another check of it fails: the pages
- * did serve the snapshot. The entry of a held copy that is in doubt
- * (`isDoubted`) is unresolved again.
+ * did serve the snapshot. One the root does not include, which a host altered,
+ * is not received, but the pages did get as far as the entry it names (`raws`).
+ * The entry of a held copy that is in doubt (`isDoubted`) is unresolved again.
  */
 export function compareWithLog(
   log: FeedLog,
   store: ItemStore,
+  raws: readonly JsonValue[],
   verifications: readonly ItemVerification[],
   state: PollState | null,
   complete: boolean,
@@ -115,7 +126,7 @@ export function compareWithLog(
   );
   let oldest = Number.POSITIVE_INFINITY;
   let newest = -1;
-  for (const i of received) {
+  for (const i of entriesNamed(log, raws.map(anchorIn))) {
     oldest = Math.min(oldest, i);
     newest = Math.max(newest, i);
   }
@@ -267,20 +278,19 @@ export function nextComparison(
     if (!open.has(next) && open.size >= MAX_UNRESOLVED) break;
     open.add(next);
   }
-  if (next <= upTo) {
-    // Stopped early: the newest entry served stays in the list too, so the next sync goes on up
-    // to it. It takes the place of the ones that did so before, or each publication would add one.
+  // Newer than the pages, and taken from the archive already.
+  if (next > upTo) while (next < log.entries.length && settled(next)) next++;
+  const last = Math.max(upTo, newest);
+  if (next <= last) {
+    // Stopped early, or before an unfinished walk went on: the newest entry served stays in the
+    // list too, so the next sync goes on up to it, also when the rest of the walk is empty. It takes the place of the ones that did so before, or each publication would add one.
     // An older copy of the log cannot say which entries past its end have verified items.
     for (const i of open) if (i > next && i < log.size && !verified.has(i)) open.delete(i);
-    open.add(upTo);
+    open.add(last);
   }
   // With some of its items verified, the next comparison would take one of these for settled.
   // They are not limited: each stands for verified items, which the store holds anyway.
   for (const [i, full] of inFull) if (!full && i >= next && verified.has(i)) open.add(i);
-  // Newer than the pages, and taken from the archive already.
-  if (next > upTo) while (next < log.entries.length && settled(next)) next++;
-  // An unfinished walk passed an entry: were the rest of it empty, no later sync would compare.
-  if (next > upTo && next < newest) open.add(next);
   return {
     compared: String(next),
     unresolved: [...open].sort((a, b) => a - b).map(String),

@@ -9,6 +9,7 @@ import {
   type FollowEvent,
   type FollowState,
   followFeed,
+  ItemStore,
   type SyncResult,
 } from "../../src/consumer/index.js";
 import { ed25519SeedSigner, signItem } from "../../src/core/index.js";
@@ -305,6 +306,70 @@ describe("an item left out of the pages that cannot be checked yet", () => {
       expect(feed.toJSON().poll?.unresolved).toBeUndefined();
       expect(healed.ok).toBe(rejected === 1);
     });
+
+  for (const [how, damage] of [
+    ["another value", { value: "98" }],
+    ["no valid value", { value: "ninety-nine" }],
+  ] as [string, object][])
+    for (const down of ["/archive/", "/log"])
+      for (const maxPages of [undefined, 1])
+        it(`is not forgotten when the pages last served two with ${how} while ${down} was down, ${maxPages ? "one page a sync" : "all pages at once"}`, async () => {
+          const test = await createTestFeed({ days: 3 });
+          const host = hostOf(test);
+          const options = { fetch: host.fetch, retries: 0, ...(maxPages ? { maxPages } : {}) };
+          let feed = followFeed(host.baseUrl, options);
+          for (let i = 0; i < 3; i++) await feed.sync();
+          await test.correct(START, METRIC, "99");
+          await test.correct("2027-01-01", METRIC, "100");
+          host.edit = (path, doc) => {
+            if (!path.includes("/feed.json")) return;
+            for (const i of doc.items as ServedItem[])
+              if (isCorrection(i.item_id)) Object.assign(i, damage);
+          };
+          host.answer = (path) =>
+            path.includes(down) ? new Response("", { status: 503 }) : undefined;
+          // The cursor is past them, so every later page is empty.
+          for (let i = 0; i < 4; i++) {
+            const held = await feed.sync();
+            expect(held).toMatchObject({ ok: false, unserved: [] });
+            expect(held.pending + held.rejected).toBe(2);
+            feed = followFeed(host.baseUrl, { ...options, state: saved(feed) });
+          }
+          host.answer = () => undefined;
+          const healed = await feed.sync();
+          expect(healed.recovered.map((i) => i.verification.itemId)).toEqual(
+            [START, "2027-01-01"].map((d) => correctionOf(test).replace(START, d)),
+          );
+          expect(healed).toMatchObject({ ok: true, blocked: [], pending: 0, rejected: 2 });
+          expect(countOf(feed)).toBe("99");
+          expect(feed.toJSON().poll?.unresolved).toBeUndefined();
+        });
+
+  it("is taken from the archive by a reader that starts from a cursor and got only altered copies", async () => {
+    const test = await createTestFeed({ days: 2 });
+    const host = hostOf(test);
+    const first = followFeed(host.baseUrl, { fetch: host.fetch });
+    await first.sync();
+    const cursor = first.toJSON().poll?.cursor as string;
+    await test.correct(START, METRIC, "99");
+    host.edit = (path, doc) => {
+      if (!path.includes("/feed.json")) return;
+      for (const i of doc.items as ServedItem[]) Object.assign(i, { value: "98" });
+    };
+    let down = true;
+    host.answer = (path) =>
+      down && path.includes("/archive/") ? new Response("", { status: 503 }) : undefined;
+    const feed = followFeed(host.baseUrl, {
+      fetch: host.fetch,
+      retries: 0,
+      state: { ...saved(first), poll: { cursor, etag: null }, store: new ItemStore().toJSON() },
+    });
+    expect((await feed.sync()).ok).toBe(false);
+    down = false;
+    const healed = await feed.sync();
+    expect(healed.recovered.map((i) => i.verification.itemId)).toContain(correctionOf(test));
+    expect(countOf(feed)).toBe("99");
+  });
 
   for (const [how, edit, log] of [
     ["the wrong public key", { public_key: btoa("x".repeat(32)) }, 200],
