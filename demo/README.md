@@ -33,8 +33,9 @@ feed and a new consumer.
 | Status button | What the store holds (verified, with warnings, how many items are not verified, or that the feed has no items yet). It opens the consumer's steps, live, as `syncFeed` reports them through its `onEvent` hook: discovery, the feed and its signing keys, a poll following `next` while `has_more`, every item verified (schema, id, signature, inclusion, methodology, release, profile), the feed's history log rebuilt to its head's root and checked to extend every head an earlier poll saw, each archive date checked (each snapshot's entry and proofs against the log), the items stored (deduplicated on `item_id`) and the cursor stored, each with its HTTP requests. A held copy that did not pass is checked again on every poll, as `syncFeed` does. The last step, "Check on Canton", is not done by the page, which has no Canton node: it says who can check the feed's head on the ledger (`cadf validate --ledger`, or `--ledger --disclosure` for a party that is not an observer) and links to the Code tab's Canton ledger option, as the metric detail's anchor section does. "Check for new items" polls from the stored cursor; "Start over" starts a new consumer (and, on the sample, a new sample feed). A feed that cannot be read says why; one on another spec version names the version it serves and the one the page reads. |
 
 When a sync holds values back (`SyncResult.ok` is false), a notice above the metrics says so and lists
-its `blocked` reasons; another names the items a feed's pages left out (`unserved`). `stale` is never
-set here: it takes a ledger check.
+its `blocked` reasons; another names the items a feed's pages left out (`unserved`), and a third says
+that the log lists a snapshot the pages have not served yet (`stale`). Whether the log itself is behind
+Canton takes a ledger check, which the page does not make.
 
 The page uses [Mantine](https://mantine.dev) components with their defaults and no custom CSS, in Fairmint's colors ([`src/theme.ts`](src/theme.ts)).
 

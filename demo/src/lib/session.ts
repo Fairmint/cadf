@@ -217,6 +217,8 @@ interface SyncLog {
   /** The feed's history log, once read. */
   logCheck: LogVerification | null;
   readonly stored: { readonly item: SyncedItem; readonly recheck: boolean }[];
+  /** Items taken from an archive: verified, or held until a check that can still pass does. */
+  readonly recovered: SyncedItem[];
 }
 
 export class ConsumerSession {
@@ -233,8 +235,8 @@ export class ConsumerSession {
   heads: readonly RecordedHead[] = [];
   /** Items the store could not take (no string item_id), by their JSON: never records, kept across polls. */
   readonly rejected = new Map<string, ItemVerification>();
-  /** What the last sync held back, and why; null before the first. */
-  sync: Pick<SyncResult, "ok" | "blocked" | "pending"> | null = null;
+  /** What the last sync held back, and why, and whether the pages lag; null before the first. */
+  sync: Pick<SyncResult, "ok" | "blocked" | "pending" | "stale"> | null = null;
   /** Ids the feed's pages left out although its log lists them, kept across polls. */
   readonly unserved = new Set<string>();
   private readonly methodologies: ShownMethodologies;
@@ -371,6 +373,7 @@ export class ConsumerSession {
       archives: [],
       logCheck: null,
       stored: [],
+      recovered: [],
     };
     let at: SyncStep = "poll";
     const endSync = (id: SyncStep) => {
@@ -416,7 +419,7 @@ export class ConsumerSession {
             // They come together at the end: the archive step reads them all, to
             // say whether the log's head was recorded.
             log.stored.push(event);
-          }
+          } else if (event.type === "recovered") log.recovered.push(event.item);
         },
       });
     } catch (e) {
@@ -490,7 +493,7 @@ export class ConsumerSession {
       else conflicts++;
     }
     // Items the pages left out, taken from the archive: shown, and not counted as received.
-    for (const item of result.recovered)
+    for (const item of log.recovered)
       if (item.added.outcome === "added" || item.added.outcome === "conflict")
         this.addRecord(item, item.added.outcome, run);
     return {

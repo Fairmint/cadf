@@ -116,4 +116,50 @@ describe("syncNotice", () => {
       reasons: [hidden.item_id],
     });
   });
+
+  it("says when the pages lag behind the log, until they catch up", async () => {
+    const feed = await createTestFeed({ days: 2 });
+    let withheld = true;
+    const session = new ConsumerSession(feed.baseUrl, null, async (url, init) => {
+      const response = await feed.fetch(url, init);
+      if (!withheld || !url.includes("since=") || response.status !== 200) return response;
+      const page = (await response.json()) as { items: { item_id: string }[] };
+      const items = page.items.filter((i) => !i.item_id.endsWith(":r2"));
+      return new Response(JSON.stringify({ ...page, items, supersessions: [] }), response);
+    });
+    await session.run("first");
+    await feed.publishDay();
+    await feed.correct("2026-12-31", "example.com/companies_onboarded_count", "99");
+    await session.run("again");
+    await session.run("again");
+    expect(syncNotice(session)?.title).toBe("The feed's pages are behind");
+    withheld = false;
+    await feed.publishDay();
+    await session.run("again");
+    await session.run("again");
+    expect(syncNotice(session)?.title).toBe("The feed left items out");
+    expect(session.sync?.stale).toBeNull();
+  });
+
+  it("shows an item left out whose methodology cannot be read, and follows it", async () => {
+    const pub = fakePublisher();
+    const hidden = pub.model.items[1]?.item_id;
+    const session = new ConsumerSession(BASE, null, async (url, init) => {
+      const response = await pub.fetch(url, init);
+      if (!url.includes("since=") || response.status !== 200) return response;
+      const page = JSON.parse(await response.text()) as { items: { item_id: string }[] };
+      const items = page.items.filter((i) => i.item_id !== hidden);
+      const text = JSON.stringify({ ...page, items });
+      return { status: 200, headers: response.headers, text: async () => text };
+    });
+    pub.model.failPaths.add("/methodology/example-equity-0.1");
+    await session.run("first");
+    expect([...session.unserved]).toEqual([hidden]);
+    const left = () =>
+      session.records.filter((r) => r.raw.item_id === hidden).map((r) => r.verification.ok);
+    expect(left()).toEqual([false]);
+    pub.model.failPaths.clear();
+    await session.run("again");
+    expect(left()).toEqual([true]);
+  });
 });

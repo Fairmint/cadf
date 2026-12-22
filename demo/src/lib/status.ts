@@ -54,8 +54,8 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
 /**
  * What a sync could not settle, for a reader: a sentence that says what it
  * means, and the reasons as the consumer gave them. Null when nothing is held
- * back. `SyncResult.stale` has no place here: only a ledger check sets it, and
- * this page has no Canton node to ask.
+ * back. This page has no Canton node to ask, so `SyncResult.stale` says only
+ * that the feed's own log is ahead of its pages.
  */
 export interface Notice {
   readonly title: string;
@@ -79,6 +79,12 @@ export function syncNotice(session: ConsumerSession): Notice | null {
       title: "The feed left items out",
       text: `${plural(unserved.size, "item")} missing from the feed's pages ${unserved.size === 1 ? "was" : "were"} found through its history log and verified. A correct publisher leaves none out, so tell this one.`,
       reasons: [...unserved],
+    };
+  if (sync?.stale)
+    return {
+      title: "The feed's pages are behind",
+      text: "Its history log lists a newer snapshot than its pages have served. For a few minutes after a publication that is normal. If it stays, tell the publisher.",
+      reasons: [sync.stale],
     };
   return null;
 }
