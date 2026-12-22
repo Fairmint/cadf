@@ -133,7 +133,7 @@ import no Node.js built-in.
 | `@fairmint/cadf/server` | The public routes (SPEC 9): `createFeedHandler`, the router and each handler, for one or several feeds under one base URL |
 | `@fairmint/cadf/canton` | `CantonDeclarationLedger`: anchors each snapshot as a `CadfDeclaration` through any Ledger JSON API v2 client; `jsonApiLedger` is one |
 | `@fairmint/cadf/runtime` | The feed job (`runJob`), `AlertSink` and `logAlertSink`, operator freezes and the correction queue |
-| `@fairmint/cadf/service` | `startService`: the service `cadf serve` runs, with parts you can replace, and its file store and archive. Node.js |
+| `@fairmint/cadf/service` | `startService`: the service `cadf serve` runs, and `startFeeds` for several feeds, with parts you can replace, and its file store and archive. Node.js |
 | `@fairmint/cadf/validate` | The document schemas, the item, snapshot, log and declaration checks, the ledger fetchers and `validateFeed` |
 | `@fairmint/cadf/daml-js` | The `cadf-declaration` DAR's Daml JS bindings (CommonJS), for tools that read contracts through `@daml/types` (optional peer dependencies) |
 | `@fairmint/cadf/spec/*`, `@fairmint/cadf/vectors/*` | The spec files and test vectors as shipped, for example `@fairmint/cadf/spec/examples/methodology.json` |

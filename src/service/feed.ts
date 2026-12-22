@@ -1,0 +1,180 @@
+/** One feed of the service: the checks before it is published or served, its job, and what its routes answer from. */
+import { LEDGER_ENV } from "../cli-env.js";
+import { toBase64 } from "../core/bytes.js";
+import type { SigningKey } from "../core/types.js";
+import {
+  assertMethodologyName,
+  assertSeriesKept,
+  type Clock,
+  type Methodology,
+  type MetricSourceRegistry,
+  type PublisherContext,
+  parseMethodology,
+  type Signer,
+} from "../publisher/index.js";
+import {
+  type AlertLog,
+  effectiveMethodologyAt,
+  type JobDeps,
+  methodologyWithHash,
+} from "../runtime/index.js";
+import {
+  type ActiveKey,
+  bundledMethodologyFrom,
+  DEFAULT_PAGE_SIZE,
+  type FeedServerContext,
+  feedUrls,
+} from "../server/index.js";
+import { DEFAULT_SOURCE_TIMEOUT_SECONDS, type ServiceConfig } from "./config.js";
+import { nodeFiles } from "./files.js";
+import type { StartOptions } from "./options.js";
+import { defaultAlerts, ledgerFromEnv, seedSignerOf } from "./parts.js";
+import { assertKeysKnown, readRetiredKeys, saveKey } from "./signing-keys.js";
+import { checkProfiles, logTimes, profilesWith, warnUnknownFreezes } from "./start-checks.js";
+import { fileState, memoryState, type ServiceState } from "./state.js";
+import { type ServiceFile, writeServiceFile } from "./state-dir.js";
+
+/** The methodology file of `config`, checked by itself and against its profile. */
+export function readFeedMethodology(config: ServiceConfig, log: AlertLog): Methodology {
+  const file = nodeFiles.read(config.methodologyFile);
+  if (file === null) throw new Error(`${config.methodologyFile} does not exist`);
+  const methodology = parseMethodology(new TextDecoder().decode(file));
+  checkProfiles(methodology, profilesWith(nodeFiles, config.profileFiles ?? []), log);
+  return methodology;
+}
+
+/** A feed whose checks passed: what the service publishes and serves it with. */
+export interface Feed {
+  config: ServiceConfig;
+  options: StartOptions;
+  clock: Clock;
+  methodology: Methodology;
+  /** Asked at each run: a service of several feeds may open a feed's sources after its start. */
+  sources: () => MetricSourceRegistry;
+  state: ServiceState;
+  signer: Signer;
+  active: ActiveKey;
+  configuredKeys: SigningKey[];
+  publisherParty: string;
+}
+
+/** Runs the checks that need the state directory and the signer. Publishes nothing. */
+export async function prepareFeed(
+  config: ServiceConfig,
+  options: StartOptions,
+  clock: Clock,
+  methodology: Methodology,
+  sources: () => MetricSourceRegistry,
+): Promise<Feed> {
+  const { log } = options;
+  const { demo, stateDir } = config;
+  if (demo)
+    log.warn(
+      "no ledger configured: demo mode, nothing is anchored on Canton or kept after a restart",
+      { variable: LEDGER_ENV.url },
+    );
+  const state = demo
+    ? memoryState(methodology, clock, options)
+    : await fileState(stateDir, methodology, clock, options);
+  await assertMethodologyName(state.archive, methodology);
+  await assertSeriesKept(state.storage.store, methodology);
+  await warnUnknownFreezes(methodology, state.freezes, log);
+
+  const feedId = methodology.feed_id;
+  const signer = options.signer ?? (await seedSignerOf(config, feedId));
+  const publicKey = toBase64(await signer.publicKey());
+  const active: ActiveKey = { keyId: signer.keyId, alg: signer.alg, publicKey };
+  const configuredKeys = [
+    ...(config.retiredKeysFile ? readRetiredKeys(nodeFiles, config.retiredKeysFile) : []),
+    ...(options.configuredKeys ?? []),
+  ];
+  const saved = demo ? null : { ops: nodeFiles, stateDir };
+  await assertKeysKnown({ feedId, active, configured: configuredKeys, ...state.storage, saved });
+  if (!demo) {
+    await saveKey(nodeFiles, stateDir, active);
+    const file: ServiceFile = {
+      methodology,
+      sweepMinutes: config.sweepMinutes,
+      takesCorrections: !options.corrections,
+      takesFreezes: !options.freezes,
+      fileStore: !options.storage,
+    };
+    await writeServiceFile(nodeFiles, stateDir, file, clock.now());
+  }
+  logTimes(config, clock.now(), log);
+  const publisherParty = config.publisherParty ?? `demo-publisher::1220${"0".repeat(64)}`;
+  return {
+    config,
+    options,
+    clock,
+    methodology,
+    sources,
+    state,
+    signer,
+    active,
+    configuredKeys,
+    publisherParty,
+  };
+}
+
+export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
+  const { config, options, clock, methodology, sources, state, signer, publisherParty } = feed;
+  const timeout = config.sourceTimeoutSeconds ?? DEFAULT_SOURCE_TIMEOUT_SECONDS;
+  const publisher: PublisherContext["config"] = {
+    network: config.network,
+    mode: config.mode,
+    padToTreeSize: 0,
+    methodologyUrl: feedUrls(config.baseUrl, methodology.feed_id).methodology,
+    observers: config.observers,
+    publisherParty,
+    feedStart: config.feedStart,
+    ...(timeout > 0 ? { sourceTimeoutMs: timeout * 1000 } : {}),
+  };
+  const adapters: Omit<PublisherContext["adapters"], "sources"> = {
+    store: state.storage.store,
+    ledger: options.ledger ?? ledgerFromEnv(options.env, publisherParty, clock, config.demo),
+    signer,
+    archive: state.archive,
+    clock,
+  };
+  return {
+    methodology,
+    // A freeze made to get a stuck day going must hold for that day too.
+    effectiveMethodology: effectiveMethodologyAt(state.freezes, methodology, {
+      includeCurrent: true,
+    }),
+    methodologyFor: methodologyWithHash(state.freezes, methodology, state.earlier),
+    context: (m) => ({
+      methodology: m,
+      config: publisher,
+      adapters: { ...adapters, sources: sources() },
+    }),
+    alerts: options.alerts ?? defaultAlerts(options.log, config.logErrorDetail === true),
+    corrections: state.corrections,
+    signal,
+  };
+}
+
+/** What the public routes of the feed answer from. */
+export function serverContextOf(feed: Feed): FeedServerContext {
+  const { config, clock, methodology, state, active, configuredKeys, publisherParty } = feed;
+  return {
+    config: {
+      network: config.network,
+      publisher: { partyId: publisherParty, displayName: config.displayName, cnsName: null },
+      feedTitle: config.feedTitle ?? methodology.name,
+      mode: config.mode,
+      observers: config.observers,
+      configuredKeys,
+      pageSize: DEFAULT_PAGE_SIZE,
+      settleSeconds: config.settleSeconds,
+    },
+    bundled: bundledMethodologyFrom(methodology),
+    reader: state.storage.reader,
+    archive: state.archive,
+    activeKey: async () => active,
+    baseUrl: config.baseUrl,
+    feedStart: config.feedStart,
+    now: () => clock.now(),
+  };
+}

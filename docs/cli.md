@@ -288,6 +288,7 @@ writes every item, refuses the option, and a state it was used on.
 
 ```text
 cadf check <methodology.json> [options]
+cadf check --feeds <file> [--feed <feed_id>] [options]
 ```
 
 Checks a methodology file as `cadf serve` does at its start, without starting it: the schema, the rules
@@ -299,7 +300,9 @@ before you deploy a new version. It computes no value.
 | `--sources <module>` | Also load the sources module and check that it computes every series. This runs the module's code |
 | `--profile <file>` | A profile the package does not ship (repeatable). Without its file, a series of such a profile is only warned about |
 | `--previous <file>` | The methodology version this one replaces: new content needs a new name, a series keeps its kind and unit, and a flow its `series_start` |
-| `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings` |
+| `--feeds <file>` | Check every feed of a [feeds file](publishing.md#several-feeds-in-one-service), each with the sources and profiles it names there, and that they can be under one base URL |
+| `--feed <feed_id>` | With `--feeds`: only this feed. `--previous` needs it |
+| `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings`. With `--feeds`: `ok`, `feeds` (that document for each feed id) and `errors` |
 
 | Exit code | Meaning |
 | --- | --- |
@@ -320,10 +323,10 @@ configuration is not valid or it could not start. The guide is [`publishing.md`]
 ## Operating a running service
 
 ```text
-cadf correct <YYYY-MM-DD> --series <key>... --reason <text> --author <who> [--state-dir <dir>]
-cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>]
-cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>]
-cadf requests [--state-dir <dir>] [--json]
+cadf correct <YYYY-MM-DD> --series <key>... --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf requests [--state-dir <dir>] [--feed <feed_id>] [--json]
 ```
 
 - **`cadf correct`** asks for a correction of one date: the service computes the named series again from the
@@ -345,6 +348,7 @@ the machine that holds the volume, as the user the service runs as: it must be a
 | `--reason <text>` | Why. Kept in the state directory, never published |
 | `--author <who>` | Who asks. Kept with it |
 | `--state-dir <dir>` | The service's state directory (default `CADF_STATE_DIR`, else `./cadf-state`) |
+| `--feed <feed_id>` | The feed. Required when the service publishes [several](publishing.md#several-feeds-in-one-service) |
 | `--json` | For `requests`: one JSON document, with every freeze change ever made |
 
 | Exit code | Meaning |
