@@ -1,7 +1,4 @@
-/**
- * The released `cadf-declaration` packages the validator knows, built from
- * the one release list in `src/internal/protocol.ts`.
- */
+/** The released `cadf-declaration` packages, from the list in `src/internal/protocol.ts`. */
 import {
   DECLARATION_PACKAGE_NAME,
   DECLARATION_RELEASES,
@@ -26,10 +23,10 @@ export const CADF_CHECK_CHOICE = "CadfDeclaration_Check";
 
 /**
  * Released versions whose `CadfDeclaration_Check` returns the declaration
- * unchanged, oldest first. A disclosure check exercises the choice through
- * one of these, pinned by package id: by package name alone, the
- * participants would run whichever vetted `cadf-declaration` they prefer,
- * and a custom upgrade's check could return other fields.
+ * unchanged, oldest first. A disclosure check is pinned to one of these by
+ * package id: by package name alone, the participants would run whichever
+ * vetted version they prefer, and a custom upgrade's check could return other
+ * fields.
  */
 export const CADF_CHECK_PACKAGES: ReadonlyArray<{ version: string; package_id: string }> =
   DECLARATION_RELEASES.map((r) => ({

@@ -16,7 +16,7 @@ import {
 } from "./merkle.js";
 import { FEED_ID_RE, TIMESTAMP_RE } from "./types.js";
 
-/** The members of one log entry. `revision` is the snapshot revision, 1 for the first. */
+/** `revision` is the snapshot revision, 1 for the first. */
 export interface LogEntry {
   feedId: string;
   asOf: string;

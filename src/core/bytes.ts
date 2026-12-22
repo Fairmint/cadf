@@ -1,9 +1,6 @@
 /**
- * Byte helpers. Portable: SHA-256 is the platform's native crypto where it
- * has one (Node.js, see `native.ts`) and `@noble/hashes` otherwise,
- * randomness is the Web Crypto `getRandomValues` of the platform (Node.js
- * 22+, browsers, workers), and nothing here imports a Node.js built-in, so
- * `core` runs in a browser.
+ * Byte helpers. Nothing here imports a Node.js built-in, so `core` runs in a
+ * browser: SHA-256 is native where `native.ts` finds it, else `@noble/hashes`.
  */
 import { sha256 as nobleSha256 } from "@noble/hashes/sha2.js";
 import { nativeCrypto } from "./native.js";
@@ -44,11 +41,11 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Decodes standard base64 with padding; rejects any other alphabet or form,
- * and any encoding that is not the canonical one for its bytes (RFC 4648
- * section 3.5: the unused bits of the last character are zero). Otherwise
- * `...BA==` and `...BB==` would decode to the same signature, and anyone
- * could make a second copy of a signed item that still verifies.
+ * Decodes standard padded base64. Rejects any encoding that is not the
+ * canonical one for its bytes (RFC 4648 section 3.5: the unused bits of the
+ * last character are zero): otherwise `...BA==` and `...BB==` would decode to
+ * the same signature, and anyone could make a second copy of a signed item that
+ * still verifies.
  */
 export function fromBase64(text: string): Uint8Array {
   if (!BASE64_RE.test(text)) throw new Error("expected standard padded base64");

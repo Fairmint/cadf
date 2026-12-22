@@ -1,8 +1,3 @@
-/**
- * The history log checks as pure functions: the log document rebuilt,
- * recorded heads, a snapshot's entry, history and proofs, an item's root in
- * the log, the fork check, and the ledger's `history`.
- */
 import { describe, expect, it } from "vitest";
 import { consistencyProof, logInclusionPath, logLeafHash, logRoot } from "../src/core/log.js";
 import type {

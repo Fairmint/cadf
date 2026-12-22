@@ -1,9 +1,7 @@
 /**
- * The module specifiers each source file imports at run time, for the purity
- * tests. esbuild parses the package once (every `.ts` file under `src/` as an
- * entry point) and its metafile lists each file's imports as written, so
- * comments and strings never fake or hide one. Type-only imports are erased
- * by then: they reach nothing at run time.
+ * The module specifiers each source file imports at run time. They come from
+ * esbuild's metafile, so comments and strings never fake or hide one, and
+ * type-only imports are already erased.
  */
 import { readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -13,7 +11,6 @@ import { buildSync } from "esbuild";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const SRC = join(ROOT, "src");
 
-/** Every `.ts` file under `dir`, recursively. */
 export function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory()

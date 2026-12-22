@@ -1,8 +1,7 @@
 /**
  * The signature algorithms of SPEC.md 7: `ed25519` (RFC 8032) and
  * `ml-dsa-65` (FIPS 204, post-quantum), with their raw key and signature
- * sizes. A key or signature is always read together with the `alg` that names
- * it, and one of the wrong size is refused before any arithmetic.
+ * sizes. A key or signature of the wrong size is refused before any arithmetic.
  */
 
 /** Every `alg` value the spec defines, in the order it defines them. */

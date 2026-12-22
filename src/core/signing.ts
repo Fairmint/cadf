@@ -1,13 +1,11 @@
 /**
- * Item signing and verification (SPEC.md 7), in two algorithms.
+ * Item signing and verification (SPEC.md 7).
  *
- * Ed25519 (RFC 8032): through the platform's native crypto where it has one
- * (Node.js, see `native.ts`) and `@noble/curves` otherwise, so signing and
- * verifying give the same bytes and answers in Node.js and in a browser.
- *
- * ML-DSA-65 (FIPS 204): pure ML-DSA with an empty context string, through
- * `@noble/post-quantum` everywhere. Node.js offers it natively only from 24.6
- * on OpenSSL 3.5, and one implementation keeps every runtime's answer the same.
+ * Ed25519 (RFC 8032) is native where `native.ts` finds it and `@noble/curves`
+ * otherwise, with the same bytes and answers. ML-DSA-65 (FIPS 204, pure, with
+ * an empty context string) is `@noble/post-quantum` everywhere: Node.js offers
+ * it natively only from 24.6 on OpenSSL 3.5, and one implementation keeps every
+ * runtime's answer the same.
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";

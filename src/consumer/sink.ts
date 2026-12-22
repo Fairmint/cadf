@@ -1,11 +1,10 @@
 /**
- * Writing verified items to a flat file or a warehouse load: the row and
- * line formats the reference sinks use, and the `ItemSink` they implement.
- * Pass a sink `newlyEffective` (or `items()`) after a sync, never raw feed
- * items: only the consumer's verified, effective items are written.
+ * Row and line formats for writing verified items to a flat file or a warehouse
+ * load, and the `ItemSink` interface. Pass a sink `newlyEffective` (or
+ * `items()`) after a sync, never raw feed items, which are unverified.
  *
- * The formats are pure functions, so they run in a browser too. Appending
- * to files is in `@fairmint/cadf/sinks` (Node.js).
+ * The formats are pure functions, so they run in a browser too. Appending to
+ * files is in `@fairmint/cadf/sinks` (Node.js).
  */
 import { canonicalize } from "../core/canonical-json.js";
 import type { CadfItem } from "../core/types.js";
