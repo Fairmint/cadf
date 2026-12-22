@@ -302,7 +302,7 @@ file that the service reads in `CADF_STATE_DIR`. That holds for the feeds of thi
 leaves out, and `CADF_STATE_DIR` itself, and for a service of one feed too. Symbolic links are followed to
 find it out. Two feeds may have links to one `archive/`, `methodologies/` or `keys/`, but not to one
 `store/`, `requests/` or state file, nor to a place inside what the other feed keeps, such as a `store/`
-inside the other's `archive/`. Two names that differ only in case, or in their Unicode form, count
+or another `archive/` inside the other's `archive/`. Two names that differ only in case, or in their Unicode form, count
 as one directory while neither is there: make them first if your volume tells them apart. A start with
 demo feeds only looks at no directory. The service knows whose a directory is from `service.json` in it
 and from `service-feeds.json` in `CADF_STATE_DIR`, so keep both: under another `CADF_STATE_DIR`, a

@@ -103,6 +103,20 @@ describe("LastKnown, when reads of one feed overlap", () => {
     expect(await known.read(feed, () => Promise.reject(down), vi.fn())).toBe("new");
   });
 
+  it("does not gather waiters on one that never ends", async () => {
+    const feed = {};
+    const known = new LastKnown<string, object>();
+    await known.read(feed, async () => "old", vi.fn());
+    const lost = new Promise<string>(() => {});
+    const waits = vi.spyOn(lost, "then");
+    for (let i = 0; i < 50; i++) {
+      const answer = known.read(feed, () => lost, vi.fn());
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await answer).toBe("old");
+    }
+    expect(waits.mock.calls.length).toBeLessThan(5);
+  });
+
   it("begins few when none ends", async () => {
     const feed = {};
     const known = new LastKnown<string, object>();

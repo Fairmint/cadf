@@ -20,26 +20,31 @@ class StorageTimeoutError extends Error {
   }
 }
 
-/** `reading`; rejects with `StorageTimeoutError` when it takes longer than `WAIT_MS`. */
-async function inTime<T>(reading: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new StorageTimeoutError()), WAIT_MS);
-  });
-  try {
-    return await Promise.race([reading, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** The newest read of a feed, while it runs. */
 interface Running<T> {
   reading: Promise<T>;
+  /** Told when `reading` ends. A set, not handlers on `reading`: those stay on one that never ends. */
+  waiting: Set<() => void>;
   /** By `performance.now`. */
   begun: number;
   /** How long it runs before another may begin. */
   retryMs: number;
+}
+
+/** What `running` reads; rejects with `StorageTimeoutError` when that takes longer than `WAIT_MS`. */
+async function inTime<T>({ reading, waiting }: Running<T>): Promise<T> {
+  await new Promise<void>((ended, fail) => {
+    const done = () => {
+      clearTimeout(timer);
+      ended();
+    };
+    const timer = setTimeout(() => {
+      waiting.delete(done);
+      fail(new StorageTimeoutError());
+    }, WAIT_MS);
+    waiting.add(done);
+  });
+  return reading;
 }
 
 /** One thing read of each feed, by what identifies the feed in the process. */
@@ -54,14 +59,15 @@ export class LastKnown<T, K extends object = FeedServerContext> {
    * The read of `feed` that runs, or a new one. Shared only with something to
    * repeat: without, all who share one that never ends would wait for good.
    */
-  private reading(feed: K, read: () => Promise<T>): Promise<T> {
+  private reading(feed: K, read: () => Promise<T>): Running<T> {
     const before = this.unread || this.last.has(feed) ? this.running.get(feed) : undefined;
     const begun = performance.now();
-    if (before && begun - before.begun < before.retryMs) return before.reading;
+    if (before && begun - before.begun < before.retryMs) return before;
     const retryMs = before ? Math.min(2 * before.retryMs, MAX_RETRY_MS) : FIRST_RETRY_MS;
-    const running: Running<T> = { reading: read(), begun, retryMs };
+    const running: Running<T> = { reading: read(), waiting: new Set(), begun, retryMs };
     this.running.set(feed, running);
     const ended = () => {
+      for (const done of running.waiting) done();
       if (this.running.get(feed) === running) this.running.delete(feed);
     };
     running.reading.then((value) => {
@@ -69,7 +75,7 @@ export class LastKnown<T, K extends object = FeedServerContext> {
       if ((this.last.get(feed)?.begun ?? begun) <= begun) this.last.set(feed, { value, begun });
       ended();
     }, ended);
-    return running.reading;
+    return running;
   }
 
   /**
@@ -79,7 +85,7 @@ export class LastKnown<T, K extends object = FeedServerContext> {
    * itself, waits to the end, and throws the error.
    */
   async read(feed: K, read: () => Promise<T>, missed: (error: unknown) => void): Promise<T> {
-    const reading = this.reading(feed, read);
+    const running = this.reading(feed, read);
     // Looked up when it is needed: another read may have ended while this one waited.
     const instead = (error: unknown): { value: T } | undefined => {
       const last = this.last.get(feed) ?? this.unread;
@@ -87,13 +93,13 @@ export class LastKnown<T, K extends object = FeedServerContext> {
       return last;
     };
     try {
-      return await inTime(reading);
+      return await inTime(running);
     } catch (error) {
       const last = instead(error);
       if (last) return last.value;
     }
     try {
-      return await reading;
+      return await running.reading;
     } catch (error) {
       const last = instead(error);
       if (last) return last.value;

@@ -432,6 +432,41 @@ describe("the methodology names of the feeds", () => {
   });
 });
 
+describe("a storage that never answers", () => {
+  it.each([
+    "latestPublication",
+    "keyFirstUse",
+  ] as const)("in %s, ends the start and is named", async (method) => {
+    const f = feeds();
+    const store = new MemoryStore();
+    const reader = MemoryFeedReader.fromStore(store, "tea");
+    const parts = (id: string) => (id === "tea" ? { storage: { store, reader } } : {});
+    await (await f.start({ parts })).sweep("tea");
+    await f.stop();
+    const hangs = vi.spyOn(reader, method).mockReturnValue(new Promise<never>(() => {}));
+    const { setTimeout: realTimeout } = globalThis;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let ended = false;
+      const start = f.start({ parts }).finally(() => {
+        ended = true;
+      });
+      const refused = expect(start).rejects.toThrow(
+        /^feed tea: its storage or its signer did not answer within 60 seconds$/,
+      );
+      while (!ended) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        await new Promise((done) => realTimeout(done, 20));
+      }
+      await refused;
+    } finally {
+      vi.useRealTimers();
+    }
+    hangs.mockRestore();
+    await f.start({ parts });
+  });
+});
+
 describe("the snapshots read at a start", () => {
   /** The storage of `feedId`, which counts what is read of it. */
   function counted(feedId: string) {

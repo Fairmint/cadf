@@ -55,6 +55,12 @@ export interface RunningFeeds extends Omit<RunningService, "sweep"> {
 /** How long a start waits for a sources factory, at most; then the feed is served, and its first run waits on. */
 const SOURCES_START_WAIT_MS = 10_000;
 
+/**
+ * How long a start waits for a feed's storage and signer, at most, each time
+ * it asks them. Longer than reading years of days from files takes.
+ */
+const START_WAIT_MS = 60_000;
+
 /** How long a call of a sources factory that failed waits for the `close` after it, at most; then the run fails. */
 const FAILED_SOURCES_CLOSE_MS = 5_000;
 
@@ -85,6 +91,14 @@ async function forEachFeed<F extends { feedId: string }, T>(
     ),
   );
   return results.map((r) => (r as PromiseFulfilledResult<T>).value);
+}
+
+/** `asked`, or an error when it does not end: nothing is served before it, so it would look like a slow start. */
+async function answered<T>(asked: Promise<T>): Promise<T> {
+  if (await endsWithin(asked, START_WAIT_MS)) return asked;
+  throw new Error(
+    `its storage or its signer did not answer within ${START_WAIT_MS / 1000} seconds`,
+  );
 }
 
 /** The sources of one feed, which may not be there yet. */
@@ -255,8 +269,24 @@ function keyProblems(feeds: readonly Feed[]): FeedProblem[] {
   });
 }
 
+/**
+ * Throws when a feed's storage does not answer: it has said nothing yet that
+ * discovery could repeat, so every request would wait for it. What else is
+ * wrong with an answer, the check of all feeds together finds.
+ */
+async function assertStoragesAnswer(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
+  const contexts = host.feeds.map((context, i) => ({
+    context,
+    feedId: (feeds[i] as Feed).methodology.feed_id,
+  }));
+  await forEachFeed(contexts, ({ context }) =>
+    answered(discoveryResponse({ feeds: [context] }).catch(() => null)),
+  );
+}
+
 /** Throws when the routes would answer 503 for these feeds together, now or later. */
 async function assertServedTogether(host: FeedHost, feeds: readonly Feed[]): Promise<void> {
+  await assertStoragesAnswer(host, feeds);
   throwFeedProblems([...keyProblems(feeds), ...(await nameProblems(feeds))]);
   await discoveryResponse(host);
 }
@@ -343,8 +373,8 @@ export async function startFeeds(
           ...errorLogFields(error, { errorDetail }),
         });
       });
-      const feed = await prepareFeed(e.config, e.options, clock, methodology, () =>
-        sources.current(),
+      const feed = await answered(
+        prepareFeed(e.config, e.options, clock, methodology, () => sources.current()),
       );
       return { feedId: e.feedId, feed, sources };
     });
