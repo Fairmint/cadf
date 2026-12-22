@@ -78,6 +78,16 @@ describe("makeDirectory", () => {
   });
 
   it.each([
+    ["missing/../owned/deep", [".", "owned"]],
+    ["missing/../owned/deep/new", [".", "owned/deep"]],
+  ])("syncs the name of %s, also when only a part of the path is new", (path, parents) => {
+    mkdirSync(join(root, "owned", "deep"), { recursive: true });
+    const synced: string[] = [];
+    makeDirectory(`${root}/${path}`, (dir) => void synced.push(realpathSync.native(dir)));
+    expect(synced.sort()).toEqual(parents.map((p) => realpathSync.native(join(root, p))).sort());
+  });
+
+  it.each([
     "missing/../owned/new",
     "new/a/../a",
     "new/a/../../b/../owned/c",
