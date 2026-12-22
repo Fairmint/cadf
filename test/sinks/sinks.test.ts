@@ -283,6 +283,28 @@ it("puts the name of a new file on the disk where a link to it leads", async () 
   expect(vi.mocked(syncDirectory).mock.calls).toEqual([[join(dir, "volume")]]);
 });
 
+it.each([
+  ["JSONL", jsonlFileSink, itemJsonlLine, ""],
+  ["CSV", csvFileSink, itemCsvRow, itemCsvHeader()],
+] as const)("cuts a torn last %s record when it writes, not when it opens", async (_name, openSink, row, header) => {
+  const [first, second] = (await verifiedItems()) as [CadfItem, CadfItem];
+  const path = join(dir, "items");
+  const torn = header + row(first) + row(second).trimEnd();
+  await writeFile(path, torn);
+  const sink = await openSink(path);
+  expect(await readFile(path, "utf8")).toBe(torn);
+  expect(await sink.write([first])).toBe(0);
+  expect(await readFile(path, "utf8")).toBe(header + row(first));
+  expect(await sink.write([first, second])).toBe(1);
+  expect(await readFile(path, "utf8")).toBe(header + row(first) + row(second));
+  // Another program finished the record in between: its rows are not cut off.
+  await writeFile(path, torn);
+  const late = await openSink(path);
+  await appendFile(path, "\n");
+  await expect(late.write([second])).rejects.toThrow(/changed since it was opened/);
+  expect(await readFile(path, "utf8")).toBe(`${torn}\n`);
+});
+
 it("syncs rows that are in the file already before it says they are written", async () => {
   const [item] = await verifiedItems();
   if (!item) throw new Error("the example feed has no item");

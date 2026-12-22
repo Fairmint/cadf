@@ -18,7 +18,7 @@ import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { CadfErrorCode } from "../publisher/errors.js";
 import { methodologyHash } from "../publisher/methodology.js";
-import type { Methodology } from "../publisher/types.js";
+import type { ComputeOutput, Methodology } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
 
 export type FreezeTargetKind = "series" | "tag";
@@ -136,7 +136,8 @@ export function effectiveMethodologyAt(
 }
 
 /**
- * The job's `methodologyFor(sha256)`: the file plus the freezes the store
+ * The job's `methodologyFor(sha256, frozen)`: the file plus the freezes the
+ * snapshot saved (`ComputeOutput.frozen`), or else the freezes the store
  * held at some time (none, or as each change left them), or at two times
  * together (`EffectiveMethodologyOptions.includeCurrent`), whichever hashes to
  * `sha256`; null when none does. A snapshot already decided finishes only
@@ -151,11 +152,17 @@ export function methodologyWithHash(
   store: Pick<FreezeStore, "history" | "load">,
   base: Methodology,
   earlier: readonly Methodology[] = [],
-): (sha256: string) => Promise<Methodology | null> {
+): (sha256: string, frozen?: ComputeOutput["frozen"]) => Promise<Methodology | null> {
   const files = [base, ...earlier];
-  return async (sha256) => {
+  return async (sha256, frozen) => {
     const unfrozen = files.find((m) => methodologyHash(m) === sha256);
     if (unfrozen) return unfrozen;
+    if (frozen) {
+      for (const file of files) {
+        const m = effectiveMethodology(file, savedFreezes(file.feed_id, frozen));
+        if (methodologyHash(m) === sha256) return m;
+      }
+    }
     const feeds = new Map<string, FreezePast>();
     for (const { feed_id: feedId } of files)
       if (!feeds.has(feedId)) feeds.set(feedId, await freezePast(store, feedId));
@@ -168,6 +175,20 @@ export function methodologyWithHash(
         }
     return null;
   };
+}
+
+/** What `effectiveMethodology` reads of a freeze. */
+type ActiveFreeze = Pick<FreezeRecord, "feedId" | "kind" | "target" | "frozen">;
+
+/** A snapshot's saved freezes; those of the file itself change nothing on top of it. */
+function savedFreezes(
+  feedId: string,
+  { series, tags }: NonNullable<ComputeOutput["frozen"]>,
+): ActiveFreeze[] {
+  return [
+    ...series.map((target) => ({ feedId, kind: "series" as const, target, frozen: true })),
+    ...tags.map((target) => ({ feedId, kind: "tag" as const, target, frozen: true })),
+  ];
 }
 
 /** The targets a list of records freezes, as a key. */
@@ -227,7 +248,7 @@ const COMBINED_TARGETS = 8;
 /**
  * Any set of the targets frozen last: a change recorded while the clock was
  * set back also changes what earlier times say, so no time may give the set a
- * day was decided under.
+ * day was decided under. For a day that saved no freezes (before version 0.16).
  */
 function* combinationsOf({ frozen }: FreezePast): Generator<FreezeRecord[]> {
   const targets = frozen.slice(0, COMBINED_TARGETS);
@@ -330,7 +351,7 @@ const FREEZE_SUFFIX_LENGTH = ".freeze-".length + 12;
  */
 export function effectiveMethodology(
   base: Methodology,
-  freezes: readonly FreezeRecord[],
+  freezes: readonly ActiveFreeze[],
 ): Methodology {
   const active = freezes.filter((f) => f.frozen && f.feedId === base.feed_id);
   const series = new Set(active.filter((f) => f.kind === "series").map((f) => f.target));

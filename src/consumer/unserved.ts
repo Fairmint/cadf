@@ -190,7 +190,7 @@ export interface ArchivedItem {
 export interface ArchivedItems {
   /**
    * The items to store: verified, held until a check that can still pass does,
-   * or rejected (the publisher signed bytes that fail for good).
+   * or rejected (their signature is valid, and their bytes fail for good).
    */
   readonly items: readonly ArchivedItem[];
   /** Why an item could not be taken from its archive: the copy there fails, as the pages' did if they served one. */
@@ -226,7 +226,8 @@ export interface ReceivedItems {
  * own under a new id: until an item was accepted under a key, a copy
  * it signed that fails for good settles nothing, unless it was held rejected for
  * as long as an unknown key gets (`UNKNOWN_KEY_GRACE_MS`): a publisher may have
- * signed nothing else with that key. A snapshot newer than the pages
+ * signed nothing else with that key. It is stored the first time, so that the
+ * time counts also when no page serves it. A snapshot newer than the pages
  * is taken whole or not at all: they will serve it, or the next comparison
  * finds it.
  */
@@ -274,25 +275,27 @@ export function itemsNotReceived(
           item !== null &&
           canonical !== null &&
           (!retryable || itemDeclarationErrors(item, canonical, s, a.date).length === 0);
-        if (ok || takes)
-          found.push({
-            raw: s.items[k] as unknown as JsonValue,
-            verification,
-            // A copy held under its id came from the pages, or was reported when it was stored.
-            unserved:
-              compared &&
-              itemId !== null &&
-              !received.ids.has(itemId) &&
-              copies.length === 0 &&
-              !store.hasVerified(itemId),
-          });
+        const archived: ArchivedItem = {
+          raw: s.items[k] as unknown as JsonValue,
+          verification,
+          // A copy held under its id came from the pages, or was reported when it was stored.
+          unserved:
+            compared &&
+            itemId !== null &&
+            !received.ids.has(itemId) &&
+            copies.length === 0 &&
+            !store.hasVerified(itemId),
+        };
+        if (ok || takes) found.push(archived);
         else {
           missing = true;
           // A pending copy (its key is not published yet) says itself why it waits.
           if (!compared || held?.status === "pending") continue;
+          // Held rejected from now on, which starts its time; its entry stays unresolved until then.
+          if (verifies && !signed && !served && !held) found.push(archived);
           const what =
             served || held
-              ? "the pages and the archive hold the same copy of an item, and it fails"
+              ? "the archive holds the same copy of an item as received before, and it fails"
               : "the pages leave out an item, and its copy fails";
           const why = [
             ...problemsOf(verification),

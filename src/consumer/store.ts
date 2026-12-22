@@ -560,17 +560,22 @@ export class ItemStore {
   /**
    * The signing keys that verified items were accepted under, as discovery
    * listed them then. `syncFeed` keeps them and refuses a discovery document
-   * that lists another key under one of these ids.
+   * that lists another key under one of these ids for the same feed.
    */
   keys(): readonly RecordedKey[] {
-    return this.recordedKeys;
+    return this.recordedKeys.map((k) => ({ ...k }));
   }
 
-  /** Records the key of every verified item held that has none yet, from discovery's keys by id. */
-  recordKeys(listed: ReadonlyMap<string, SigningKey>): void {
+  /**
+   * Records the key of every verified item held that has none yet, from the
+   * keys by id that the discovery document of `feedIds` lists. Items of other
+   * feeds are left alone: another publisher may use the same id for a key of its own.
+   */
+  recordKeys(listed: ReadonlyMap<string, SigningKey>, feedIds: ReadonlySet<string>): void {
     const used = new Map<string, Set<string>>();
     for (const { item } of this.verified())
-      if (item.signature) link(used, item.feed_id, item.signature.key_id);
+      if (item.signature && feedIds.has(item.feed_id))
+        link(used, item.feed_id, item.signature.key_id);
     for (const [feedId, ids] of used)
       this.recordedKeys = withRecordedKeys(this.recordedKeys, feedId, ids, listed);
   }
@@ -632,7 +637,7 @@ export class ItemStore {
    */
   verifiedAnchors(): NamedAnchor[] {
     const held = this.verified().flatMap((c) => c.item.evidence.anchor ?? []);
-    return [...this.compactedAnchors.values(), ...held];
+    return [...this.copiedAnchors(), ...held];
   }
 
   /**
@@ -643,8 +648,9 @@ export class ItemStore {
    *
    * Kept in full: every pending and rejected copy, both copies of a conflict,
    * the newest value of each series, also when it is older (`latestBySeries`),
-   * the first item received, the first one signed with a key that is not
-   * recorded yet, and the recorded keys. Each snapshot's declaration and root is
+   * the first item received, every item signed with a key that is not
+   * recorded yet (`syncFeed` records them, `recordKeys` does without it), and
+   * the recorded keys. Each snapshot's declaration and root is
    * kept once. So a store that was compacted takes the same
    * decisions as one that was not: which copy is a replay, which ids conflict,
    * and what a correction retires. `effective()` and everything read from it
@@ -660,14 +666,12 @@ export class ItemStore {
     const cutoff = addDays(newest, -keepDays);
     const older = effective.filter((i) => dateOf(i) <= cutoff);
     const keep = new Set(latestBySeries(older).map((i) => i.item_id));
-    // The first item of a key not recorded yet is what tells the key a host lists under its id from it.
-    const known = new Set(this.recordedKeys.map((k) => k.key_id));
-    for (const [n, { itemId, item }] of this.verified().entries()) {
-      const id = item.signature?.key_id;
-      const isFirst = id !== undefined && !known.has(id);
-      if (isFirst) known.add(id);
-      if (isFirst || n === 0) keep.add(itemId);
-    }
+    // The items of a key not recorded yet are what tells it from one a host lists under its id.
+    const nameOf = (feedId: string, keyId: string) => JSON.stringify([feedId, keyId]);
+    const known = new Set(this.recordedKeys.map((k) => nameOf(k.feed_id, k.key_id)));
+    for (const [n, { itemId, item }] of this.verified().entries())
+      if (n === 0 || (item.signature && !known.has(nameOf(item.feed_id, item.signature.key_id))))
+        keep.add(itemId);
     let dropped = 0;
     for (const [id, copies] of [...this.copies]) {
       const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");
@@ -683,6 +687,10 @@ export class ItemStore {
       dropped++;
     }
     return dropped;
+  }
+
+  private copiedAnchors(): NamedAnchor[] {
+    return [...this.compactedAnchors.values()].map((a) => ({ ...a }));
   }
 
   private addCompactedAnchor({ contract_id, merkle_root }: NamedAnchor): void {
@@ -723,11 +731,11 @@ export class ItemStore {
       supersessions: this.supersessions(),
       ...(this.compacted.size > 0
         ? {
-            compacted: [...this.compacted.values()],
-            compacted_anchors: [...this.compactedAnchors.values()],
+            compacted: [...this.compacted.values()].map((c) => ({ ...c })),
+            compacted_anchors: this.copiedAnchors(),
           }
         : {}),
-      ...(this.recordedKeys.length > 0 ? { keys: this.recordedKeys } : {}),
+      ...(this.recordedKeys.length > 0 ? { keys: this.keys() } : {}),
     };
   }
 
@@ -756,7 +764,12 @@ export class ItemStore {
       const keys: unknown = state.keys;
       if (!Array.isArray(keys) || !keys.every(isRecordedKey))
         return fail("keys is not a list of recorded keys");
-      store.recordedKeys = [...keys];
+      store.recordedKeys = keys.map(({ feed_id, key_id, alg, public_key }) => ({
+        feed_id,
+        key_id,
+        alg,
+        public_key,
+      }));
     }
     for (const entry of state.items as readonly unknown[]) {
       if (!isJsonObject(entry)) return fail("an item entry is not an object");

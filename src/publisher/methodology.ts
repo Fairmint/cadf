@@ -41,7 +41,12 @@ function methodologyOf(value: unknown): { methodology: Methodology | null; probl
       problems: [...methodologyRuleErrors(value), ...parsed.problems.map((p) => `schema: ${p}`)],
     };
   const m = parsed.value;
-  const problems = methodologyDocumentErrors(m);
+  return { methodology: m, problems: [...methodologyDocumentErrors(m), ...holdoutErrors(m)] };
+}
+
+/** The holdout rules that only the publisher needs: a step is selected by one value, from ordered steps. */
+export function holdoutErrors(m: Methodology): string[] {
+  const problems: string[] = [];
   for (const metric of m.metrics) {
     const holdout = metric.rule.large_change_holdout;
     if (holdout) {
@@ -67,7 +72,7 @@ function methodologyOf(value: unknown): { methodology: Methodology | null; probl
       }
     }
   }
-  return { methodology: m, problems };
+  return problems;
 }
 
 /** What `checkMethodologyProfiles` found. */

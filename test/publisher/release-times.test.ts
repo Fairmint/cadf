@@ -258,6 +258,17 @@ describe("a held item whose release time has not come", () => {
     expect(problemsOf(env)).toEqual([]);
   });
 
+  it("is refused a second before that time by the ledger's clock", async () => {
+    const env = await setup(scheduled("small-0.1", { [POINT]: "quarter_start" }), true);
+    // Within the tolerance of the local clock, so the first day goes on.
+    env.at("2027-01-01T00:31:00Z", "2027-01-01T00:31:01Z");
+    await runSnapshot(env.ctx, "2026-12-31");
+    expect(await refused(env, "2027-01-01")).toContain("released at 2027-01-01T00:31:01Z");
+    env.at("2027-01-01T00:31:01Z");
+    await runSnapshot(env.ctx, "2027-01-01");
+    expect(problemsOf(env).filter((p) => !p.includes(":2026-12-31: "))).toEqual([]);
+  });
+
   it("asks the ledger for the time once, however many items are held", async () => {
     const held = { [POINT]: "quarter_start", [FLOW]: "quarter_start" } as const;
     const env = await setup(scheduled("small-0.1", held));
@@ -304,6 +315,18 @@ describe("a snapshot decided while the clock ran ahead, and not anchored", () =>
     expect(errorContext(error)).toEqual({ code: "release_too_early", step });
     expect(env.ledger.declarations).toEqual([]);
     env.at("2026-12-02T01:31:00Z");
+    await runSnapshot(env.ctx, "2026-12-01");
+    expect(problemsOf(env)).toEqual([]);
+  });
+
+  it("is not anchored a second before its time by the ledger's clock", async () => {
+    const env = await decided("2026-12-02T00:41:01Z", "createDeclaration");
+    const now = async () => new Date("2026-12-02T00:41:00Z");
+    env.ctx.adapters.ledger = ledgerWith(env.ledger, { now });
+    expect(await failure(runSnapshot(env.ctx, "2026-12-01"))).toBeInstanceOf(ReleaseTooEarlyError);
+    expect(env.ledger.declarations).toEqual([]);
+    env.ctx.adapters.ledger = env.ledger;
+    env.at("2026-12-02T00:41:01Z");
     await runSnapshot(env.ctx, "2026-12-01");
     expect(problemsOf(env)).toEqual([]);
   });

@@ -302,6 +302,57 @@ describe("methodologyWithHash after the clock was set back", () => {
   });
 });
 
+describe("a decided day after its freezes can no longer be found", () => {
+  it.each([
+    ["the file it was decided under", (m: Methodology) => m],
+    ["a newer file", (m: Methodology) => ({ ...m, name: "example-equity-0.2" })],
+  ])("finishes under the freezes it saved, with %s", async (_which, next) => {
+    // More targets than `methodologyWithHash` combines, and one that the file freezes itself.
+    const tags = Array.from({ length: 10 }, (_, n) => `tag-${n}`);
+    const example = exampleMethodology();
+    const base: Methodology = {
+      ...example,
+      freeze_tags: ["frozen-by-file"],
+      metrics: example.metrics.map((m) =>
+        m.key === VALUATION ? { ...m, tags: [...m.tags, ...tags, "frozen-by-file"] } : m,
+      ),
+    };
+    let at = new Date("2026-05-30T00:00:00Z");
+    const freezes = new MemoryFreezeStore(() => at);
+    const last = tags.pop() as string;
+    for (const target of tags) await freezes.record(change({ target }));
+    await freezes.record(change({ kind: "series", target: ONBOARDED }));
+
+    const store = new MemoryStore();
+    const env = feedEnv(store, { methodology: base });
+    const run = (file: Methodology) =>
+      runJob(
+        {
+          methodology: file,
+          effectiveMethodology: effectiveMethodologyAt(freezes, file),
+          methodologyFor: methodologyWithHash(freezes, file, [base]),
+          context: (methodology) => ({ ...env.ctx, methodology }),
+          alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
+        },
+        new Date("2026-06-02T00:30:00Z"),
+      );
+    env.ledger.loseNextReply = true;
+    await expect(run(base)).rejects.toThrow("socket hang up");
+
+    // The clock was set back: from now on every time gives the new target too.
+    at = new Date("2026-05-29T00:00:00Z");
+    await freezes.record(change({ target: last }));
+    const { snapshots } = await run(next(base));
+    expect(snapshots).toEqual([{ date: "2026-06-01", status: "published" }]);
+    const [declaration] = env.ledger.declarations;
+    const decided = effectiveMethodology(base, [
+      ...tags.map((t) => rec("tag", t)),
+      rec("series", ONBOARDED),
+    ]);
+    expect(declaration?.args.methodology_sha256).toBe(methodologyHash(decided));
+  });
+});
+
 describe("job replay under a freeze", () => {
   it("produces the same declarations as the reference publisher did before the move", async () => {
     const base = exampleMethodology();
