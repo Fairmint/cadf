@@ -12,7 +12,7 @@ import {
   isReplayError,
   normalizeRecordTime,
 } from "../../src/canton/ledger.js";
-import type { DeclarationArgs } from "../../src/publisher/index.js";
+import { type DeclarationArgs, errorContext } from "../../src/publisher/index.js";
 import {
   ARGS,
   asksForBlob,
@@ -571,5 +571,37 @@ describe("CantonDeclarationLedger history log", () => {
     expect(isInactiveContractError(new Error("CONTRACT_NOT_FOUND(11,x)"))).toBe(true);
     expect(isInactiveContractError(new Error("LOCAL_VERDICT_INACTIVE_CONTRACTS"))).toBe(true);
     expect(isInactiveContractError(new Error("PERMISSION_DENIED"))).toBe(false);
+  });
+});
+
+describe("CantonDeclarationLedger error codes and time", () => {
+  it("says which problem it was with a code", async () => {
+    const code = (work: Promise<unknown>) =>
+      work.then(
+        () => null,
+        (e: unknown) => errorContext(e).code,
+      );
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    await ledger.createDeclaration(ARGS, "cmd-a");
+    const other = { ...ARGS, merkle_root: "0".repeat(64) };
+    expect(await code(ledger.createDeclaration(other, "cmd-a"))).toBe("ledger_conflict");
+    const observed = { ...ARGS, observers: [PUBLISHER] };
+    expect(await code(ledger.createDeclaration(observed, "cmd-b"))).toBe("ledger_command_invalid");
+    const empty = new FakeLedger();
+    empty.submitAndWaitForTransaction = async () => ({}) as never;
+    const answers = new CantonDeclarationLedger({ api: empty, publisherParty: PUBLISHER });
+    expect(await code(answers.createDeclaration(ARGS, "cmd-c"))).toBe("ledger_answer_invalid");
+    expect(new LedgerAnchorError("x")).not.toHaveProperty("cause");
+    expect(new LedgerAnchorError("x", { cause: 1 }).cause).toBe(1);
+  });
+
+  it("reports the participant's time only when its API client can", async () => {
+    const fake = new FakeLedger();
+    const ledger = (api: typeof fake & { now?(): Promise<Date | null> }) =>
+      new CantonDeclarationLedger({ api, publisherParty: PUBLISHER });
+    expect(await ledger(fake).now()).toBeNull();
+    const at = new Date("2027-01-01T00:00:00Z");
+    expect(await ledger(Object.assign(fake, { now: async () => at })).now()).toBe(at);
   });
 });

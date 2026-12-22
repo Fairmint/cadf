@@ -5,6 +5,7 @@ import { verifyItemAnchor, verifyItemSignature } from "../src/core/item.js";
 import { ed25519SeedSigner, mlDsa65SeedSigner, type Signer } from "../src/core/signing.js";
 import type { ArchiveDocument, ArchiveSnapshot, CadfItem } from "../src/core/types.js";
 import {
+  archiveMethodologyKey,
   archiveSnapshotKey,
   type Contribution,
   dailySumSource,
@@ -31,7 +32,6 @@ import {
   type Store,
   snapshotReport,
 } from "../src/publisher/index.js";
-import { archiveMethodologyKey } from "../src/publisher/run.js";
 import { addDays, daysBetween, decideMetric, isQuarterEnd } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 import { ledgerWith, logMethodsOf } from "./helpers/delegate.js";
@@ -915,8 +915,8 @@ describe("runThrough over a store without incompleteDates", () => {
     expect(b.map((r) => r.state)).toEqual(a.map((r) => r.state));
     reads = 0;
     expect(await runThrough(slow.ctx, "2026-06-12")).toHaveLength(2);
-    // Every day, and the head each new snapshot follows (for its observers).
-    expect(reads).toBe(14);
+    // Every day, and the head each new snapshot follows (for its observers, then its published_at).
+    expect(reads).toBe(16);
     // With incompleteDates, only the two new days and their heads are read.
     const fastStore = fast.store;
     let fastReads = 0;
@@ -926,6 +926,6 @@ describe("runThrough over a store without incompleteDates", () => {
       return load(k);
     };
     expect(await runThrough(fast.ctx, "2026-06-12")).toHaveLength(2);
-    expect(fastReads).toBe(4);
+    expect(fastReads).toBe(6);
   });
 });

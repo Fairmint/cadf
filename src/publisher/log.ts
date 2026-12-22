@@ -35,6 +35,7 @@ function assertPublisherIsNotObserver(ctx: PublisherContext, observers: readonly
   if (publisher !== undefined && observers.includes(publisher)) {
     throw new PublisherError(
       `feed ${ctx.methodology.feed_id}: the publisher ${publisher} cannot also be an observer`,
+      { code: "config_invalid" },
     );
   }
 }
@@ -107,7 +108,10 @@ async function reservePosition(
   await store.appendLog(key.feed_id, log.length, [key]);
   log = await store.loadLog(key.feed_id);
   index = log.findIndex((r) => sameKey(r.key, key));
-  if (index < 0) throw new PublisherError(`log entry of ${describe(key)} missing after append`);
+  if (index < 0)
+    throw new PublisherError(`log entry of ${describe(key)} missing after append`, {
+      code: "store_invalid",
+    });
   return { log, index };
 }
 
@@ -118,7 +122,9 @@ async function observersOf(
 ): Promise<{ observers: string[]; state: SnapshotState }> {
   const state = await ctx.adapters.store.loadSnapshot(record.key);
   if (!state?.log) {
-    throw new PublisherError(`the head ${describe(record.key)} has no log step`);
+    throw new PublisherError(`the head ${describe(record.key)} has no log step`, {
+      code: "store_invalid",
+    });
   }
   const change = record.observer_changes.at(-1);
   return { observers: change ? change.observers : state.log.observers, state };
@@ -151,7 +157,9 @@ async function changeObservers(
   const added = wanted.filter((o) => !kept.includes(o));
   if (added.length > 0) steps.push({ step: "add", observers: [...kept, ...added] });
   if (steps.length > 0 && !state.anchor) {
-    throw new PublisherError(`the head ${describe(record.key)} has no anchor step`);
+    throw new PublisherError(`the head ${describe(record.key)} has no anchor step`, {
+      code: "store_invalid",
+    });
   }
   for (const { step, observers: next } of steps) {
     const commandId = observerChangeCommandId(feedId, head, step);
@@ -178,11 +186,14 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
   const { key } = state;
   const configured = ctx.config.observers ?? [];
   if (new Set(configured).size !== configured.length) {
-    throw new PublisherError(`feed ${key.feed_id}: an observer is configured more than once`);
+    throw new PublisherError(`feed ${key.feed_id}: an observer is configured more than once`, {
+      code: "config_invalid",
+    });
   }
   assertPublisherIsNotObserver(ctx, configured);
   if (!state.commit) throw new PublisherError("the log step needs the commit step");
   const { log, index } = await reservePosition(ctx, key);
+  const submitted = { mode: ctx.config.mode, signing_key_id: ctx.adapters.signer.keyId };
   const root = merkleRoot(leavesOf(log.slice(0, index + 1)));
   const previous = log[index - 1];
   if (!previous) {
@@ -192,6 +203,7 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
       declaration_history: { size: "1", root, previous: null },
       action: "create",
       observers: [...(ctx.config.observers ?? [])],
+      ...submitted,
     };
   }
   if (previous.contract_id === null) {
@@ -210,6 +222,7 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
     declaration_history: { size: String(index + 1), root, previous: head },
     action: "advance",
     observers,
+    ...submitted,
   };
 }
 
@@ -224,7 +237,10 @@ export async function archiveLogMembers(
   consistency_proof: string[] | null;
 }> {
   const plan = state.log;
-  if (!plan) throw new PublisherError(`snapshot ${describe(state.key)} has no log step`);
+  if (!plan)
+    throw new PublisherError(`snapshot ${describe(state.key)} has no log step`, {
+      code: "store_invalid",
+    });
   const log = (await ctx.adapters.store.loadLog(state.key.feed_id)).slice(0, plan.log_index + 1);
   const leaves = leavesOf(log);
   const size = leaves.length;

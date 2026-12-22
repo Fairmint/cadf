@@ -49,6 +49,10 @@ export interface HoldoutStep {
   threshold: string;
 }
 
+/**
+ * The release rule part that keeps one contributor's sudden change out of the
+ * published total until a person marks it as disclosed. Points only.
+ */
 export interface LargeChangeHoldout {
   /**
    * Metric key whose true value at the cutoff selects the step (for example
@@ -84,11 +88,18 @@ export interface ReleaseRule {
   freeze: boolean;
 }
 
+/**
+ * One series of the feed: a metric key with fixed dimensions, the source that
+ * computes it and the rule that releases it. A metric split by a dimension
+ * (one value per currency, say) is one entry per dimension value; each entry's
+ * source is told which one it computes (`ComputeRequest.dimensions`).
+ */
 export interface MethodologyMetric {
   /** Metric key from the profile, or a DNS-prefixed extension key. */
   key: string;
   /** `point` or `flow` (SPEC.md section 3.3). For a profile key, the profile's kind. */
   kind: MetricKind;
+  /** Unit of the value, for example `usd` or `count`. For a profile key, the profile's unit. */
   unit: string;
   /** Profile and version, for example `equity/0.1`. */
   profile: string;
@@ -96,19 +107,29 @@ export interface MethodologyMetric {
   source_key: string;
   /** Opaque parameters passed to the source, for example a dated list. */
   source_params: { [key: string]: CadfJson };
+  /** What the number is, in words. Public. */
   description: string;
+  /** Dimension names and values, part of the series and of each item's id; `{}` for none. */
   dimensions: Record<string, string>;
   /** Overrides the methodology's default asset. */
   asset?: Asset;
+  /** How far a reader can check the value (SPEC.md 3), copied to each item. */
   trust: Trust;
+  /** What the value adds up, copied to each item. A public aggregate profile requires `publisher`. */
   aggregation: Aggregation;
   /** Free labels; `freeze_tags` at file level freezes every metric carrying one. */
   tags: string[];
   /** First date the series has data for, if later than the feed's start. Required for a flow. */
   series_start?: string;
+  /** When its value is released, and what is held back. */
   rule: ReleaseRule;
 }
 
+/**
+ * A methodology file, parsed (`parseMethodology`): the metrics of a feed and
+ * their rules. Its canonical JSON is hashed, served and named by every item
+ * decided under it.
+ */
 export interface Methodology {
   cadf_methodology: typeof METHODOLOGY_FORMAT;
   /** Name it is served under: `/methodology/<name>`. Never reused for different content. */
@@ -162,18 +183,44 @@ export interface Period {
 }
 
 /**
+ * What a request says about the series besides its key. The publisher sets
+ * `dimensions` and `asset` on every request (frozen copies of the methodology
+ * entry's); they are optional so a request built by hand stays valid.
+ */
+export interface ComputeRequestSeries {
+  /**
+   * The entry's dimensions, `{}` for none. `metric_key` is the bare key, so
+   * two entries that split one metric differ only here: a source bound to
+   * such a metric must read this, or it computes the same total for each.
+   */
+  readonly dimensions?: Readonly<Record<string, string>>;
+  /** The entry's asset, or the methodology's default. */
+  readonly asset?: Readonly<Asset>;
+  /**
+   * Aborted when the publisher no longer waits for the answer: the source
+   * passed `PublisherConfig.sourceTimeoutMs`, or the run was asked to stop.
+   * Pass it to a fetch or a query so the work stops too. Set only when one of
+   * the two is in use.
+   */
+  readonly signal?: AbortSignal;
+}
+
+/**
  * What the publisher asks a source for. A point is a level at the exclusive
  * `cutoff` (the start of the day after the value date). A flow is the amount
- * over `period`, start included, end excluded.
+ * over `period`, start included, end excluded. The answer echoes
+ * `metric_key` as given, without dimensions.
  */
-export type ComputeRequest =
-  | { kind: "point"; metric_key: string; cutoff: Date; params: SourceParams }
-  | {
-      kind: "flow";
-      metric_key: string;
-      period: { start: Date; end: Date };
-      params: SourceParams;
-    };
+export type ComputeRequest = ComputeRequestSeries &
+  (
+    | { kind: "point"; metric_key: string; cutoff: Date; params: SourceParams }
+    | {
+        kind: "flow";
+        metric_key: string;
+        period: { start: Date; end: Date };
+        params: SourceParams;
+      }
+  );
 
 /** A metric's true value: a level at a cutoff, or an amount over a period. Restricted. */
 export interface MetricValue {
@@ -208,6 +255,7 @@ export interface MetricSource {
   compute(request: ComputeRequest): Promise<MetricValue>;
 }
 
+/** The publisher's sources by `source_key`, as the methodology names them. */
 export type MetricSourceRegistry = Readonly<Record<string, MetricSource>>;
 
 /* ------------------------------------------------------------------ */
@@ -336,8 +384,17 @@ export interface LogOutput {
    * ones for a feed's first declaration.
    */
   observers: string[];
+  /**
+   * The mode and signing key the declaration is submitted with, fixed here so
+   * a resumed anchor sends the same command after either was changed in the
+   * configuration. Absent on a step an earlier version saved; the configured ones
+   * apply then.
+   */
+  mode?: PublicationMode;
+  signing_key_id?: string;
 }
 
+/** A declaration as the ledger recorded it. */
 export interface DeclarationRef {
   contract_id: string;
   update_id: string;
@@ -378,6 +435,11 @@ export interface ArchiveOutput {
 }
 
 export interface PublishOutput {
+  /**
+   * When the snapshot reached the feed, RFC 3339 UTC. The feed's cursor orders
+   * by it, so it never goes back: a snapshot published while the local clock
+   * is behind the newest published snapshot takes that snapshot's time.
+   */
   published_at: string;
 }
 
@@ -454,7 +516,17 @@ export interface PreviousRelease {
 }
 
 /**
- * Persistence for the run. Every save is idempotent: saving the same step
+ * Persistence for the run: the saved steps of every snapshot and the feed's
+ * log. Implement it over your own database to run several instances or keep
+ * years of days; `MemoryStore` models it, and `storeContract`
+ * (`@fairmint/cadf/testing`) lists the cases an implementation must pass.
+ * Serving the feed reads it through a second interface, `PublicFeedReader`
+ * (`@fairmint/cadf/server`). What it holds is restricted (true values,
+ * contributors, salts), and it must be durable: the salts and release times
+ * exist nowhere else, so a feed whose store is lost or restored from an old
+ * copy cannot be continued.
+ *
+ * Every save is idempotent: saving the same step
  * again with identical content is a no-op, and with different content must
  * throw, so a resumed run can never change what an earlier attempt stored.
  *
@@ -471,7 +543,12 @@ export interface PreviousRelease {
 export interface Store {
   /** Creates the snapshot row if absent; returns its state. */
   openSnapshot(key: SnapshotKey, supersedes: string | null): Promise<SnapshotState>;
+  /** Everything saved for a snapshot, or null when it was never opened. */
   loadSnapshot(key: SnapshotKey): Promise<SnapshotState | null>;
+  /**
+   * Saves a step's output. It must read back with the same members, ones this
+   * version of your store does not know included (a later version may add one).
+   */
   saveStep<S extends StepName>(key: SnapshotKey, step: S, output: StepOutputs[S]): Promise<void>;
   /**
    * The latest release of the series `metricKey` (see `seriesKey`) in snapshots
@@ -595,6 +672,7 @@ export interface ActiveDeclaration {
  * result and never writes twice, also after a lost reply.
  */
 export interface LedgerClient {
+  /** Creates a feed's first declaration. */
   createDeclaration(args: DeclarationArgs, commandId: string): Promise<DeclarationRef>;
   /**
    * Creates `next` from the active declaration `current` through
@@ -621,16 +699,44 @@ export interface LedgerClient {
   ): Promise<DeclarationRef>;
   /** Archives a declaration. A declaration that is no longer active is left as it is. */
   archiveDeclaration(contractId: string, commandId: string): Promise<void>;
-  /** Every active declaration of the feed. */
+  /**
+   * Every active declaration of the feed. Before a new day is computed it also
+   * tells the publisher whether the store is behind the ledger.
+   */
   activeDeclarations(feedId: string): Promise<ActiveDeclaration[]>;
+  /**
+   * Optional. The ledger's time now, or null when it cannot tell (for example
+   * the `Date` header of a cheap read). With it the publisher refuses to
+   * decide a day while the local clock is more than 2 seconds ahead, since the
+   * items would state a `released_at` after their declaration's record time.
+   * One-second resolution is enough. A failed call skips the check.
+   */
+  now?(): Promise<Date | null>;
 }
 
-/** Immutable archive (for example a versioned, object-locked bucket). */
+/**
+ * Immutable archive (for example a versioned, object-locked bucket) of every
+ * methodology version and snapshot the feed published. `archiveContract`
+ * (`@fairmint/cadf/testing`) lists the cases an implementation must pass.
+ */
 export interface ArchiveWriter {
-  /** Writes an object; must not overwrite an existing version. Returns its version id. */
+  /**
+   * Writes an object and returns its version id. Writing the same bytes again
+   * succeeds and returns the stored version (a resumed run does, and each day
+   * writes its methodology again). Different bytes under a key it holds are
+   * refused, never written: throw `ArchiveConflictError`, or an error with
+   * that `name`, so the publisher can say that a methodology name was reused.
+   */
   put(key: string, body: Uint8Array, contentType: string): Promise<{ versionId: string }>;
+  /**
+   * Optional. Reads an object's text back, null when absent. The publisher
+   * uses it only to recognize a conflict that `put` reported with an error of
+   * its own.
+   */
+  get?(key: string): Promise<string | null>;
 }
 
+/** The local clock. It must follow NTP: see `LedgerClient.now`. */
 export interface Clock {
   now(): Date;
 }
@@ -659,6 +765,14 @@ export interface PublisherConfig {
   /** First snapshot date of the feed; `runThrough` starts here. */
   feedStart?: string;
   /**
+   * How long one source may take to answer, in milliseconds. A source that
+   * takes longer fails the run with `SourceTimeoutError`, its request's
+   * `signal` is aborted, and the next run asks again. Absent (the default):
+   * the publisher waits for as long as the source takes, so a source that
+   * never answers holds the feed.
+   */
+  sourceTimeoutMs?: number;
+  /**
    * Serve the declaration's `template_id` and `synchronizer_id` in the archive
    * when the ledger client recorded them (SPEC 9.4). Default false: turn it on
    * once the feed's readers accept these members.
@@ -666,12 +780,23 @@ export interface PublisherConfig {
   serveDisclosureReference?: boolean;
 }
 
+/**
+ * What a publisher supplies to run a feed. The in-memory ones (`MemoryStore`,
+ * `MemoryLedger`, `MemoryArchive`) model the store, ledger and archive and are
+ * enough for a test; a live feed needs durable ones.
+ */
 export interface PublisherAdapters {
+  /** Computes the true values, by the methodology's `source_key`. */
   sources: MetricSourceRegistry;
+  /** Keeps every step of every snapshot. Restricted; back it up after each run. */
   store: Store;
+  /** Writes the declarations as the publisher party (`CantonDeclarationLedger`). */
   ledger: LedgerClient;
+  /** Signs the items. A snapshot submitted under one key is finished with that key. */
   signer: Signer;
+  /** Keeps the published documents for good. */
   archive: ArchiveWriter;
+  /** Gives `released_at` and `published_at`. */
   clock: Clock;
   /** Salt source for the commit step; defaults to the platform CSPRNG. Tests only. */
   salt?: () => string;

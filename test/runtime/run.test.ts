@@ -957,8 +957,8 @@ describe("feed job over a store without incompleteDates", () => {
       return load(k);
     };
     await runJob(h.deps, new Date("2026-06-25T00:30:00Z"));
-    // The two days, then 06-23 again as the head 06-24 follows.
-    expect(read).toEqual(["2026-06-23", "2026-06-24", "2026-06-23"]);
+    // The two days, then 06-23 again as the head 06-24 follows: its observers, its published_at.
+    expect(read).toEqual(["2026-06-23", "2026-06-24", "2026-06-23", "2026-06-23"]);
   }, 60_000);
 });
 

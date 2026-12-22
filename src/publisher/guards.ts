@@ -1,0 +1,227 @@
+/**
+ * Checks around the steps of a snapshot that stop a mistake while it can
+ * still be undone (a reused methodology name, a store that is an old copy, a
+ * clock ahead of the ledger), and the ones that only report it.
+ *
+ * What is decided and anchored is permanent, so each check runs before the
+ * step that would make its problem so.
+ */
+import { utf8 } from "../core/bytes.js";
+import { canonicalize } from "../core/canonical-json.js";
+import { compareUtcTimestamps, isoSeconds } from "../internal/time.js";
+import {
+  ClockSkewError,
+  errorContext,
+  PublisherError,
+  RunStoppedError,
+  SnapshotWarning,
+  StoreBehindLedgerError,
+} from "./errors.js";
+import { newestDeclaration } from "./log.js";
+import { archiveMethodologyKey } from "./methodology.js";
+import type { PublisherContext } from "./run.js";
+import type { ArchiveWriter, Methodology, SnapshotKey, SnapshotState } from "./types.js";
+
+/** Throws `RunStoppedError` once the run's signal is aborted. */
+export function assertRunning(ctx: Pick<PublisherContext, "signal">, before: string): void {
+  if (ctx.signal?.aborted) throw new RunStoppedError(`stopped before ${before}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Methodology name                                                    */
+/* ------------------------------------------------------------------ */
+
+function nameReused(methodology: Methodology, cause?: unknown): PublisherError {
+  return new PublisherError(
+    `methodology ${methodology.name} was already published with different content; give the changed file a new name, or restore the published one`,
+    { code: "methodology_name_reused", cause },
+  );
+}
+
+/**
+ * Refuses a methodology whose name the archive already holds with different
+ * content. A name is published once: every item decided under it names it with
+ * the hash of what it held then. Call it when a service starts, before it
+ * serves the file; the publisher refuses it too, before it decides a day.
+ */
+export async function assertMethodologyName(
+  archive: Pick<Required<ArchiveWriter>, "get">,
+  methodology: Methodology,
+): Promise<void> {
+  const held = await archive.get(archiveMethodologyKey(methodology));
+  if (held !== null && held !== canonicalize(methodology)) throw nameReused(methodology);
+}
+
+/** Whether `put` failed because the archive holds other bytes, whatever error the writer uses. */
+async function isConflict(
+  archive: ArchiveWriter,
+  key: string,
+  text: string,
+  error: unknown,
+): Promise<boolean> {
+  if (errorContext(error).code === "archive_conflict") return true;
+  if (error instanceof Error && error.name === "ArchiveConflictError") return true;
+  // The writer said nothing we know: ask it, if it can be asked. A failure here says nothing either.
+  const held = await archive.get?.(key).catch(() => null);
+  return typeof held === "string" && held !== text;
+}
+
+/**
+ * Archives the methodology before the first decision under it is saved, so a
+ * name reused for different content is refused while nothing depends on it:
+ * the day is computed again under whatever file comes next. Any other failure
+ * of the archive is thrown as it is, and the next run tries again.
+ */
+export async function archiveMethodology(ctx: PublisherContext): Promise<void> {
+  const { archive } = ctx.adapters;
+  const key = archiveMethodologyKey(ctx.methodology);
+  const text = canonicalize(ctx.methodology);
+  try {
+    await archive.put(key, utf8(text), "application/json");
+  } catch (error) {
+    if (await isConflict(archive, key, text, error)) throw nameReused(ctx.methodology, error);
+    throw error;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Store against ledger                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Refuses to go on from a store that misses entries of the feed's log: a day
+ * computed again gets new salts and another release time, so it can never
+ * match the declaration the ledger holds.
+ *
+ * An entry reserved whose anchor reply was lost is in the store already, so
+ * that legitimate case is not "ahead". Nor is a declaration outside this log
+ * (made by hand, or under a retired release) while the store's own head is
+ * still active: the log has not moved past what the store knows.
+ */
+export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string): Promise<void> {
+  const { ledger, store } = ctx.adapters;
+  // A host's partial client: nothing to compare with.
+  if (typeof ledger.activeDeclarations !== "function") return;
+  const active = await ledger.activeDeclarations(feedId);
+  const onLedger = Math.max(0, ...active.map((d) => Number(d.history?.size ?? 0)));
+  if (!(onLedger > 0)) return;
+  const log = await store.loadLog(feedId);
+  if (onLedger <= log.length) return;
+  const anchored = log.filter((r) => r.contract_id !== null).at(-1);
+  const head = anchored ? newestDeclaration(anchored) : null;
+  if (head !== null && active.some((d) => d.contract_id === head)) return;
+  throw new StoreBehindLedgerError(
+    `the ledger is ahead of the store: ${feedId}'s active declaration commits to ${onLedger} log entries and the store holds ${log.length}, so the store is ${log.length === 0 ? "empty" : "an old copy"}. Restore the newest copy; if there is none, start a new log (docs/operating.md, "Restoring the store")`,
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Clocks                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * How far the local clock may be ahead. Twice the resolution of an HTTP
+ * `Date` header, which cuts the ledger's time to the second.
+ */
+const CLOCK_TOLERANCE_MS = 2_000;
+
+/**
+ * Refuses to decide while the local clock is ahead of the ledger's. The local
+ * time is read before the ledger is asked, so a slow answer never makes the
+ * local clock look ahead. A ledger that cannot tell the time, or a failed
+ * call, skips the check: it is an aid, and `releasedAfterRecord` still reports
+ * the damage.
+ */
+export async function assertClockNotAhead(ctx: PublisherContext): Promise<void> {
+  const { ledger, clock } = ctx.adapters;
+  if (!ledger.now) return;
+  const local = clock.now().getTime();
+  const there = await ledger.now().catch(() => null);
+  const ahead = local - (there?.getTime() ?? Number.NaN);
+  if (!(ahead > CLOCK_TOLERANCE_MS)) return;
+  throw new ClockSkewError(
+    `the local clock is ${(ahead / 1000).toFixed(1)} s ahead of the ledger's; an item released now would state a release after its declaration's record time. Correct the clock (NTP); nothing was decided`,
+  );
+}
+
+/** Warns when an item says it was released after its declaration was recorded (SPEC.md 4.1). */
+export function releasedAfterRecord(state: SnapshotState): SnapshotWarning | null {
+  const { decide, anchor, key } = state;
+  if (!decide || !anchor) return null;
+  const latest = decide.items
+    .map((i) => i.release.released_at)
+    .reduce((a, b) => (compareUtcTimestamps(a, b) >= 0 ? a : b), "0000-01-01T00:00:00Z");
+  if (compareUtcTimestamps(latest, anchor.record_time) <= 0) return null;
+  return new SnapshotWarning(
+    "released_after_record",
+    `snapshot ${key.date} r${key.revision}: released_at ${latest} is after the declaration's record time ${anchor.record_time}, so its items fail validation for good; the local clock is ahead of the ledger's`,
+  );
+}
+
+/** How many of the newest log entries are searched for the newest published snapshot. */
+const RECENT_ENTRIES = 5;
+/** A published time moved further than this is worth a warning. */
+const MOVED_WARNING_MS = 60_000;
+
+interface Published {
+  at: string;
+  key: SnapshotKey;
+}
+
+/** The feed's order of snapshots: publication time, then date, then revision (SPEC.md 9.2). */
+function compareInFeed(a: Published, b: Published): number {
+  if (a.at !== b.at) return compareUtcTimestamps(a.at, b.at);
+  if (a.key.date !== b.key.date) return a.key.date < b.key.date ? -1 : 1;
+  return a.key.revision - b.key.revision;
+}
+
+/**
+ * The published snapshot of the feed that sorts last, other than `key`. Reads
+ * the newest published day, and any correction near the end of the log: one
+ * can be published after days that entered the log later.
+ */
+async function newestPublished(ctx: PublisherContext, key: SnapshotKey): Promise<Published | null> {
+  const { store } = ctx.adapters;
+  let newest: Published | null = null;
+  for (const record of (await store.loadLog(key.feed_id)).slice(-RECENT_ENTRIES).reverse()) {
+    if (record.key.date === key.date && record.key.revision === key.revision) continue;
+    if (newest !== null && record.key.revision === 1) continue;
+    const at = (await store.loadSnapshot(record.key))?.publish?.published_at;
+    if (at === undefined) continue;
+    const found = { at, key: record.key };
+    if (newest === null || compareInFeed(found, newest) > 0) newest = found;
+  }
+  return newest;
+}
+
+/**
+ * The snapshot's `published_at`: now, or, when the local clock is behind the
+ * newest published snapshot, that snapshot's time (a second later when the two
+ * would otherwise sort the wrong way round). A reader polls from the last
+ * position it read, so a snapshot sorted before it would never be read.
+ */
+export async function publicationTime(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+): Promise<{ published_at: string; warning: SnapshotWarning | null }> {
+  const now = isoSeconds(ctx.adapters.clock.now());
+  const newest = await newestPublished(ctx, key);
+  if (newest === null || compareInFeed({ at: now, key }, newest) > 0)
+    return { published_at: now, warning: null };
+  const floor = Date.parse(newest.at);
+  const published_at =
+    compareInFeed({ at: newest.at, key }, newest) > 0
+      ? newest.at
+      : isoSeconds(new Date(floor + 1_000));
+  const moved = Date.parse(published_at) - Date.parse(now);
+  return {
+    published_at,
+    warning:
+      moved <= MOVED_WARNING_MS
+        ? null
+        : new SnapshotWarning(
+            "published_at_moved",
+            `snapshot ${key.date} r${key.revision}: published at ${published_at}, not ${now}, to stay after the feed's newest snapshot; the local clock is behind, or was ahead when that one was published. Readers see it from ${published_at} on`,
+          ),
+  };
+}

@@ -13,6 +13,7 @@ import { canonicalize } from "../core/canonical-json.js";
 import type { DeclarationHistory } from "../core/types.js";
 import { addDays } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
+import { ArchiveConflictError, type CadfErrorCode } from "./errors.js";
 import { isSnapshotComplete } from "./run.js";
 import {
   type ActiveDeclaration,
@@ -42,7 +43,10 @@ function same(a: unknown, b: unknown): boolean {
   return canonicalize(a, { numbers: "allow" }) === canonicalize(b, { numbers: "allow" });
 }
 
+/** A saved step was saved again with different content (see `Store.saveStep`). */
 export class StepConflictError extends Error {
+  readonly code: CadfErrorCode = "step_conflict";
+
   constructor(key: SnapshotKey, step: StepName) {
     super(
       `step ${step} of ${key.feed_id} ${key.date} r${key.revision} is already saved with different content`,
@@ -53,6 +57,8 @@ export class StepConflictError extends Error {
 
 /** A second writer tried to append to a feed's log (see `Store.appendLog`). */
 export class LogConflictError extends Error {
+  readonly code: CadfErrorCode = "log_conflict";
+
   constructor(feedId: string, from: number, size: number) {
     super(`log of ${feedId} has ${size} entries, not ${from}: another writer appended first`);
     this.name = "LogConflictError";
@@ -338,6 +344,8 @@ export interface MemoryLedgerOptions {
 
 /** The ledger's rejection of a command on a declaration that is not active. */
 export class InactiveDeclarationError extends Error {
+  readonly code: CadfErrorCode = "ledger_head_inactive";
+
   constructor(contractId: string) {
     super(`CONTRACT_NOT_FOUND: declaration ${contractId} is not active`);
     this.name = "InactiveDeclarationError";
@@ -530,8 +538,7 @@ export class MemoryArchive implements ArchiveWriter {
     const existing = this.objects.get(key);
     const digest = sha256Hex(body);
     if (existing) {
-      if (sha256Hex(existing.body) !== digest)
-        throw new Error(`archive object ${key} already exists`);
+      if (sha256Hex(existing.body) !== digest) throw new ArchiveConflictError(key);
       return { versionId: existing.versionId };
     }
     const versionId = digest.slice(0, 32);

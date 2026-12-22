@@ -56,6 +56,11 @@ export function isMethodologyName(name: string): boolean {
  * `<feed>/methodology/<name>.json` (the key the publisher's archive step
  * writes), served only when its SHA-256 is the methodology hash of a published
  * snapshot.
+ *
+ * The bundled text is served before any snapshot used it. But when snapshots
+ * were published under this name with other content (the file was edited
+ * without a new name), the archived text they name is served instead: every
+ * item under it is checked against that hash.
  */
 export async function methodologyText(args: {
   name: string;
@@ -65,11 +70,16 @@ export async function methodologyText(args: {
   publishedHashes: () => Promise<Set<string>>;
 }): Promise<string | null> {
   if (!isMethodologyName(args.name)) return null;
-  if (args.name === args.bundled.name) return args.bundled.text;
-  if (!args.archive) return null;
-  const text = await args.archive.get(`${args.feedId}/methodology/${args.name}.json`);
-  if (text === null) return null;
-  return (await args.publishedHashes()).has(sha256Hex(utf8(text))) ? text : null;
+  const { archive, bundled } = args;
+  const isPublished = async (text: string): Promise<boolean> =>
+    (await args.publishedHashes()).has(sha256Hex(utf8(text)));
+  const archived = async (): Promise<string | null> => {
+    const text = await archive?.get(`${args.feedId}/methodology/${args.name}.json`);
+    return typeof text === "string" && (await isPublished(text)) ? text : null;
+  };
+  if (args.name !== bundled.name) return archived();
+  if (!archive || (await isPublished(bundled.text))) return bundled.text;
+  return (await archived()) ?? bundled.text;
 }
 
 /** The active signer's public key: its key id, algorithm and padded base64 of the raw key. */
