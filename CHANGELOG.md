@@ -82,10 +82,10 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   could make a reader forget a correction for good.
 - A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
 - `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
-  keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
+  keep their id and hash only. A feed of 20 items a day takes 9.1 MB after five years with 90 days kept, not 71 MB, and the
   reader still applies corrections and finds conflicts of dropped items
   ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
-  `compactedIds` and `hasVerified`.
+  `compactedIds`, `verifiedAnchors` and `hasVerified`.
 
 ### Publisher library and service
 

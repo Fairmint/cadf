@@ -276,6 +276,25 @@ describe("cadf export: items that are not in effect", () => {
     expect(ids(rowsOf(read("items.jsonl")))).toContain(first.item_id);
   });
 
+  it("names no row to drop for an id signed twice whose correction --keep-days dropped", async () => {
+    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    for (let i = 0; i < 4; i++) await feed.publishDay();
+    for (const keep of [[], ["--keep-days", "1"]]) {
+      const state = file(`state-${keep.length}.json`);
+      await run("--state", state, ...keep);
+      // As if other content had been verified under the id of the item that was corrected.
+      const saved = JSON.parse(readFileSync(state, "utf8")) as FollowState;
+      for (const c of saved.store.compacted ?? [])
+        if (c.item_id === corrected?.replaces) Object.assign(c, { sha256: "0".repeat(64) });
+      for (const { item } of saved.store.items)
+        if (item.item_id === corrected?.replaces) Object.assign(item, { value: "7" });
+      writeFileSync(state, JSON.stringify({ ...saved, poll: null }));
+      const { code, stderr } = await run("--state", state, ...keep);
+      expect(stderr).not.toContain("withdrawn");
+      expect(code).toBe(0);
+    }
+  });
+
   it("writes no altered item, holds back its day, says so and exits 1", async () => {
     const [fresh] = (await feed.publishDay()) as [CadfItem];
     feed.tamper(fresh.item_id);
