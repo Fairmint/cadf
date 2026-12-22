@@ -93,6 +93,8 @@ export interface Process {
   host: FeedHost | FeedServerContext;
   jobs: readonly FeedJob[];
   stop: AbortController;
+  /** Writes what the operator commands read about this service. Called once it has its port. */
+  saveStart(): Promise<void>;
   /** The body of `/status`. */
   status(): Promise<unknown>;
   /** Closes the sources, for `ms` at most. Never rejects. */
@@ -146,6 +148,14 @@ async function closeServer(server: Server): Promise<void> {
 export async function run(process: Process): Promise<Omit<RunningService, "sweep">> {
   const { config, options, jobs, stop } = process;
   const server = await listen(process);
+  try {
+    // Only now: a start that fails because another service has the port must not
+    // change what the operator commands read about that one.
+    await process.saveStart();
+  } catch (error) {
+    await closeServer(server);
+    throw error;
+  }
   const address = server.address();
   if (options.autoSweep !== false) for (const job of jobs) job.schedule();
 

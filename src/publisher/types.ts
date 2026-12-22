@@ -576,9 +576,9 @@ export interface Store {
   /**
    * Drops the saved compute step of a snapshot whose decide step is not saved,
    * returning it to `open`, so it can be computed again: a correction refused
-   * at its decide step, or a snapshot whose methodology changed after compute.
-   * Nothing has been decided, committed or published from that compute. A
-   * no-op when nothing is computed; refuses
+   * at its decide step, or a snapshot computed before the methodology changed
+   * or an earlier date was released. Nothing has been decided, committed or
+   * published from that compute. A no-op when nothing is computed; refuses
    * (throws) once the decide step is saved.
    */
   discardCompute(key: SnapshotKey): Promise<void>;

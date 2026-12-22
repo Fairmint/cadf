@@ -318,6 +318,17 @@ describe("cadf validate against a fixture feed", () => {
     expectFailure(r, "correction", /corrects an item that no earlier snapshot of the date holds/);
   });
 
+  it("counts the leaves of a snapshot with very many padding leaves", async () => {
+    const { snapshot } = await buildSnapshot(server.base, fixtureMethodology(), {
+      date: "2026-12-31",
+      values: [{ metric: "example.com/cap_tables_count", value: "5" }],
+    });
+    const padding_leaves = Array.from({ length: 130_000 }, () => "ab".repeat(32));
+    expect(snapshotRootErrors({ ...snapshot, padding_leaves })).toEqual([
+      "items and padding make 130001 leaves; the declaration says tree_size 3",
+    ]);
+  });
+
   it("fails a document with a JSON number or a duplicate member", async () => {
     const model = await buildModel(server.base);
     const text = canonicalize(model.discovery);
@@ -1192,6 +1203,20 @@ describe("flows", () => {
     );
     expect(findings(r, "fail", "series")).toEqual([
       expect.stringMatching(/^flow series could not be checked: /),
+    ]);
+  });
+
+  it("report on points also when the flows could not be checked", async () => {
+    const specs = series().map((s, i) => ({
+      ...s,
+      values: s.values.map((v) =>
+        v.metric === point.metric ? { ...v, value: i ? "3" : "100" } : v,
+      ),
+    }));
+    const r = await validate(await flowModel(specs, flowMethodology({ lag_days: "1000000000" })));
+    expect(findings(r, "fail", "series")).toHaveLength(1);
+    expect(findings(r, "warn", "series")).toEqual([
+      expect.stringContaining("below the 100 released before it"),
     ]);
   });
 

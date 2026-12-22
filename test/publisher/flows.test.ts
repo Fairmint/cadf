@@ -17,6 +17,7 @@ import {
   dailySumSource,
   errorContext,
   fixtureSource,
+  LogEntryHeldError,
   ManualClock,
   MemoryArchive,
   MemoryLedger,
@@ -36,6 +37,7 @@ import {
   type SeriesSnapshot,
   validateDocument,
 } from "../../src/validate/index.js";
+import { ledgerWith } from "../helpers/delegate.js";
 import { exampleMethodology } from "../helpers/feed.js";
 
 const FLOW = "example.com/widgets_shipped";
@@ -542,13 +544,49 @@ describe("publishing a flow", () => {
     env.store.appendLog = () => Promise.reject(new Error("stopped"));
     await expect(runSnapshot(env.ctx, "2027-04-01")).rejects.toThrow("stopped");
     env.store.appendLog = appendLog;
+    // An earlier version let the next day enter the log first: hide this one from the check.
+    const { loadSnapshot } = env.store;
+    env.store.loadSnapshot = async (k) =>
+      k.date === "2027-04-01" ? null : loadSnapshot.call(env.store, k);
     await runSnapshot(env.ctx, "2027-04-02");
+    env.store.loadSnapshot = loadSnapshot;
     env.amounts.set("2027-03-31", "25");
     await expect(runCorrection(env.ctx, "2027-03-31", [FLOW])).rejects.toThrow(
       "snapshot 2027-04-01 r1 is decided and not published",
     );
     await runSnapshot(env.ctx, "2027-04-01");
     expect((await runCorrection(env.ctx, "2027-03-31", [FLOW])).status).toBe("published");
+  });
+
+  it("a day waits for an earlier day that is decided and not in the log", async () => {
+    const env = makeEnv(
+      methodologyOf({ schedule: "quarter_start" }, { seriesStart: "2027-01-01" }),
+      "2027-03-30",
+    );
+    await runDays(env, "2027-03-30", "2027-03-30");
+    // The quarter ends: the day releases the flow, and the ledger is down.
+    env.clock.set("2027-04-01T00:31:00Z");
+    const { ledger } = env.ctx.adapters;
+    env.ctx.adapters.ledger = ledgerWith(ledger, {
+      activeDeclarations: () => Promise.reject(new Error("ledger unavailable")),
+    });
+    await expect(runSnapshot(env.ctx, "2027-03-31")).rejects.toThrow("ledger unavailable");
+    env.ctx.adapters.ledger = ledger;
+    // The next day would hold that release, so it is not recorded before it.
+    env.clock.set("2027-04-02T00:31:00Z");
+    const early = await runSnapshot(env.ctx, "2027-04-01").catch((e: unknown) => e);
+    expect(early).toBeInstanceOf(LogEntryHeldError);
+    expect(String(early)).toContain("snapshot 2027-03-31 r1 is decided and not in the feed's log");
+    const next = { feed_id: FEED, date: "2027-04-01", revision: 1 };
+    expect(await env.store.loadSnapshot(next)).toBeNull();
+    await runSnapshot(env.ctx, "2027-03-31");
+    await runSnapshot(env.ctx, "2027-04-01");
+    const log = await env.store.loadLog(FEED);
+    expect(log.map((r) => r.key.date)).toEqual(["2027-03-30", "2027-03-31", "2027-04-01"]);
+    expect(flowItems(env).map(periodOf)).toEqual([
+      "2027-01-01/2027-04-01",
+      "2027-01-01/2027-04-01",
+    ]);
   });
 
   it("a correction does not wait for a later day that was decided with no items", async () => {
@@ -775,6 +813,34 @@ describe("publishing a flow", () => {
       "snapshot 2027-03-02: 2027-03-03 is already decided; a date is decided only after every earlier one, and a past date changes only through a correction",
     );
     expect(env.store.list(FEED).some((s) => s.key.date === "2027-03-02")).toBe(false);
+  });
+
+  it("computes a flow again when an earlier day was released after its compute step", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, "2027-03-01", "2027-03-01");
+    // A day is skipped, and the next one stops between its compute and decide steps, twice.
+    env.clock.set("2027-03-04T00:31:00Z");
+    const { archive } = env.ctx.adapters;
+    env.ctx.adapters.archive = { put: () => Promise.reject(new Error("archive unavailable")) };
+    for (let i = 0; i < 2; i++)
+      await expect(runSnapshot(env.ctx, "2027-03-03")).rejects.toThrow("archive unavailable");
+    env.ctx.adapters.archive = archive;
+    // The skipped day releases its part of that period.
+    await runSnapshot(env.ctx, "2027-03-02");
+    await runSnapshot(env.ctx, "2027-03-03");
+    expect(flowItems(env).map((i) => `${periodOf(i)} ${i.value}`)).toEqual([
+      "2027-03-01/2027-03-02 10",
+      "2027-03-02/2027-03-03 10",
+      "2027-03-03/2027-03-04 10",
+    ]);
+    // A saved value whose period stands is not computed again.
+    const midnight = "T00:00:00.000Z";
+    expect(env.requests).toEqual([
+      `2027-03-01${midnight}/2027-03-02${midnight}`,
+      `2027-03-02${midnight}/2027-03-04${midnight}`,
+      `2027-03-02${midnight}/2027-03-03${midnight}`,
+      `2027-03-03${midnight}/2027-03-04${midnight}`,
+    ]);
   });
 
   it("refuses to correct a held flow item", async () => {

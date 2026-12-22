@@ -96,6 +96,7 @@ describe("configured keys", () => {
         key,
         { ...key, alg: "ml-dsa-65" },
         { ...key, public_key: "AAAA" },
+        { ...key, valid_from: "2026-11-31T00:00:00Z", valid_until: "2026-12-32T00:00:00Z" },
       ]),
       "EXAMPLE_KEYS",
     );
@@ -110,6 +111,8 @@ describe("configured keys", () => {
       "EXAMPLE_KEYS[2].valid_until must be an RFC 3339 UTC time or null",
       "EXAMPLE_KEYS[4].public_key must be padded base64 of 1952 bytes",
       "EXAMPLE_KEYS[5].public_key must be padded base64 of 32 bytes",
+      "EXAMPLE_KEYS[6].valid_from must be an RFC 3339 UTC time",
+      "EXAMPLE_KEYS[6].valid_until must be an RFC 3339 UTC time or null",
     ]);
     expect(parseSigningKeys("[1]", "K").problems).toEqual(["K[0] is not an object"]);
   });

@@ -91,6 +91,45 @@ describe("a hostile feed page", () => {
     expect(poll.state.cursor).toBe("i1");
   });
 
+  it("reads a page of very many entries", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const supersessions = Array.from({ length: 200_000 }, (_, i) => ({
+      item_id: `x:${i}`,
+      replaced_by: `y:${i}`,
+    }));
+    const items = supersessions.map((s) => s.item_id);
+    publisher.model.raw.set(FEED_PATH, page({ items, supersessions }));
+    const poll = await pollFeed(feed, null, { fetch: publisher.fetch, discovery });
+    expect(poll.items).toHaveLength(items.length);
+    expect(poll.supersessions).toHaveLength(supersessions.length);
+  });
+
+  it("reports every supersession the host made up, and keeps a limited number of them", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const madeUp = Array.from({ length: 3000 }, (_, i) => ({
+      item_id: `x:${i}`,
+      replaced_by: `y:${i}`,
+    }));
+    publisher.model.extraSupersessions = madeUp;
+    const store = new ItemStore();
+    const result = await syncFeed({
+      discovery,
+      feed,
+      store,
+      state: null,
+      fetch: publisher.fetch,
+    });
+    expect(result.unconfirmedSupersessions).toEqual(madeUp);
+    expect(store.unconfirmedSupersessions()).toEqual(madeUp.slice(-1000));
+    // The real one is held beside them.
+    const correction = exampleItems().find((i) => i.replaces !== undefined);
+    expect(store.toJSON().supersessions).toHaveLength(1001);
+    expect(store.toJSON().supersessions).toContainEqual({
+      item_id: correction?.replaces,
+      replaced_by: correction?.item_id,
+    });
+  });
+
   it("syncs the rest of a page with an entry that is not an object, and records the head", async () => {
     const inner = fakePublisher();
     // The first page serves `null` before its items; ETags stay the publisher's.

@@ -113,9 +113,9 @@ export class PublisherError extends Error {
 }
 
 /**
- * A snapshot cannot take a log entry yet because an earlier one holds the
- * entry before it, unanchored. Not a `PublisherError`: once that snapshot is
- * anchored, running again succeeds.
+ * A snapshot waits for another one, which holds a log entry it has not
+ * anchored, or is decided and must enter the log or be published first. Not a
+ * `PublisherError`: once that snapshot is finished, running again succeeds.
  */
 export class LogEntryHeldError extends Error {
   readonly code: CadfErrorCode = "log_entry_held";

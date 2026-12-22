@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -164,6 +171,15 @@ describe("cadf validate", () => {
     expect(JSON.parse(readFileSync(created, "utf8")).heads).toBeInstanceOf(Array);
   });
 
+  it("writes the --state file a link names, and keeps the link", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
+    const link = join(dir, "heads.json");
+    symlinkSync("saved.json", link);
+    await run(["validate", server.base, "--state", link]);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "saved.json"), "utf8")).heads).toBeInstanceOf(Array);
+  });
+
   it("exits 2 and keeps the saved heads when --state cannot be written", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
     const file = join(dir, `heads-${"x".repeat(235)}.json`);
@@ -192,6 +208,17 @@ describe("cadf validate", () => {
     expect(await run(["validate", server.base, "--state", file, "--json"])).toBe(2);
     expect((JSON.parse(stdout) as ValidationReport).findings).toBeInstanceOf(Array);
     expect(stderr).toMatch(/could not be written/);
+  });
+
+  it("writes no --state file it could not read: a path through a missing directory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
+    const saved = join(dir, "heads.json");
+    writeFileSync(saved, "saved");
+    symlinkSync("missing/../heads.json", join(dir, "link.json"));
+    for (const path of [`${dir}/missing/../heads.json`, join(dir, "link.json")]) {
+      expect(await run(["validate", server.base, "--state", path]), path).toBe(2);
+      expect(readFileSync(saved, "utf8")).toBe("saved");
+    }
   });
 
   it("exits 2 on a --state file that is not a list of heads", async () => {

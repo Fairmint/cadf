@@ -9,7 +9,7 @@
  * passes them to `startService`.
  */
 import type { ServiceConfig } from "./config.js";
-import { prepareFeed, readFeedMethodology, serverContextOf } from "./feed.js";
+import { prepareFeed, readFeedMethodology, saveStart, serverContextOf } from "./feed.js";
 import { nodeFiles } from "./files.js";
 import type { StartOptions } from "./options.js";
 import {
@@ -47,7 +47,6 @@ export async function startService(
     const sources = assertSources(methodology, await loaded.build(), from);
     if (!config.demo) assertFeedIsAt(nodeFiles, config.stateDir, methodology.feed_id);
     const feed = await prepareFeed(config, options, clock, methodology, () => sources);
-    if (!config.demo) await forgetFeedDirs(nodeFiles, config.stateDir);
     const stop = new AbortController();
     const job = new FeedJob(feed, stop.signal);
     const running = await run({
@@ -56,6 +55,10 @@ export async function startService(
       host: serverContextOf(feed),
       jobs: [job],
       stop,
+      saveStart: async () => {
+        await saveStart(feed);
+        if (!config.demo) await forgetFeedDirs(nodeFiles, config.stateDir);
+      },
       status: () => job.tracker.status(),
       closeSources: close,
     });

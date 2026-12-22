@@ -651,6 +651,37 @@ describe("a host that never ends", () => {
     expect(page).toBeLessThan(10);
   });
 
+  it("loses none of the new items of the sync whose cursor repeats", async () => {
+    const test = await createTestFeed({ days: 3 });
+    const host = hostOf(test);
+    const all = JSON.parse(
+      await (await test.fetch(`${test.baseUrl}/${test.feedId}/feed.json`)).text(),
+    );
+    let page = 0;
+    host.answer = (path) => {
+      if (!path.includes("/feed.json")) return undefined;
+      // One new item a page, on four pages with three cursors.
+      const items = all.items.slice(page, page + 1);
+      const next = `c${page++ % 3}`;
+      return new Response(JSON.stringify({ ...all, items, next, has_more: true }));
+    };
+    // Without the archives, which would bring the items of later pages with the first.
+    const options = { fetch: host.fetch, maxPages: 1, checkArchive: false };
+    const follower = followFeed(host.baseUrl, options);
+    const given: string[] = [];
+    const run = async () => {
+      for (;;) given.push(...(await follower.sync()).newlyEffective.map((i) => i.item_id));
+    };
+    await expect(run()).rejects.toThrow("its cursors repeat");
+    expect(given).toHaveLength(4);
+    expect(given.sort()).toEqual(
+      follower
+        .items()
+        .map((i) => i.item_id)
+        .sort(),
+    );
+  });
+
   it("stops at maxLogPages, and starts a log again whose head moves between its pages", async () => {
     const test = await createTestFeed({ days: 3 });
     const discovery = await discover(test.baseUrl, { fetch: test.fetch });

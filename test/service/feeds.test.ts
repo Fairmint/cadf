@@ -464,6 +464,22 @@ export const sources = {}; export const close = () => ${close};`,
     expect(readFileSync(join(f.dir, "empty-closed"), "utf8")).toBe("x");
   });
 
+  it("changes nothing the operator commands read when another service has the port", async () => {
+    const f = feeds();
+    const first = await f.start();
+    const files = ["service-feeds.json", "feeds/coffee/service.json", "feeds/tea/service.json"];
+    const read = () => files.map((file) => readFileSync(join(f.stateDir, file), "utf8"));
+    const before = read();
+    f.clock.set("2026-12-05T00:30:00Z");
+    f.env.CADF_PORT = String(first.port);
+    const { tea } = f.feeds;
+    delete f.feeds.tea;
+    await expect(f.start()).rejects.toThrow("EADDRINUSE");
+    Object.assign(f.feeds, { tea });
+    await expect(f.start()).rejects.toThrow("EADDRINUSE");
+    expect(read()).toEqual(before);
+  });
+
   it("is so for feeds that list one key differently", async () => {
     const f = feeds();
     const retired = (valid_from: string) =>

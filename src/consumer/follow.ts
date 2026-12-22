@@ -167,6 +167,8 @@ class Follower implements FollowedFeed {
   private last: SyncResult | null = null;
   /** Where the syncs `maxPages` cut short ended, since the last complete one. */
   private readonly ends = new Set<string>();
+  /** The last sync ended where an earlier one did: going on would go round in circles. */
+  private repeats = false;
   private readonly url: string;
   private running: Promise<unknown> = Promise.resolve();
 
@@ -228,6 +230,7 @@ class Follower implements FollowedFeed {
     this.checkPublisher(discovery);
     const feed = selectFeed(discovery, this.feedId ?? undefined);
     onEvent?.({ type: "discovered", discovery, feed });
+    this.assertProgress(feed);
     const result = await syncFeed({
       ...fetchOptions,
       discovery,
@@ -255,7 +258,7 @@ class Follower implements FollowedFeed {
       network: discovery.document.network,
     };
     this.last = result;
-    this.checkProgress(result, feed);
+    this.noteEnd(result);
     return result;
   }
 
@@ -276,20 +279,25 @@ class Follower implements FollowedFeed {
       );
   }
 
-  /** Throws when a caller that syncs until `complete` would be sent round in circles. */
-  private checkProgress(result: SyncResult, feed: DiscoveryFeed): void {
-    const { cursor } = result.state;
-    if (result.complete) {
-      this.ends.clear();
-      return;
-    }
-    if (this.ends.has(cursor))
-      throw new ConsumerError(
-        `${feed.feed_url} goes back to an earlier page: its cursors repeat`,
-        feed.feed_url,
-        200,
-      );
-    this.ends.add(cursor);
+  private noteEnd({ complete, state }: SyncResult): void {
+    this.repeats = !complete && this.ends.has(state.cursor);
+    if (complete) this.ends.clear();
+    else this.ends.add(state.cursor);
+  }
+
+  /**
+   * Throws when a caller that syncs until `complete` would be sent round in
+   * circles. The sync that closed the circle returned what it stored: its new
+   * items are in no later result. A call after this one tries again.
+   */
+  private assertProgress(feed: DiscoveryFeed): void {
+    if (!this.repeats) return;
+    this.repeats = false;
+    throw new ConsumerError(
+      `${feed.feed_url} goes back to an earlier page: its cursors repeat`,
+      feed.feed_url,
+      200,
+    );
   }
 
   problems(): readonly string[] {

@@ -14,7 +14,7 @@ import {
   methodologyResponse,
 } from "../server/index.js";
 import { DEFAULT_SOURCE_TIMEOUT_SECONDS } from "./config.js";
-import { type Feed, prepareFeed, readFeedMethodology, serverContextOf } from "./feed.js";
+import { type Feed, prepareFeed, readFeedMethodology, saveStart, serverContextOf } from "./feed.js";
 import { type FeedProblem, type FeedsConfig, feedsProblems, problemText } from "./feeds-config.js";
 import { nodeFiles } from "./files.js";
 import type { FeedsOptions, StartOptions } from "./options.js";
@@ -197,13 +197,6 @@ export async function startFeeds(
       host,
       prepared.map(({ feed }) => feed),
     );
-    const kept = entries.filter((e) => !e.config.demo);
-    if (kept.length > 0)
-      await writeFeedDirs(
-        nodeFiles,
-        config.stateDir,
-        new Map(kept.map((e) => [e.feedId, e.config.stateDir])),
-      );
     const stop = new AbortController();
     const jobs = new Map(
       prepared.map(({ feedId, feed, sources }) => [
@@ -217,6 +210,16 @@ export async function startFeeds(
       host,
       jobs: [...jobs.values()],
       stop,
+      saveStart: async () => {
+        for (const { feed } of prepared) await saveStart(feed);
+        const kept = entries.filter((e) => !e.config.demo);
+        if (kept.length > 0)
+          await writeFeedDirs(
+            nodeFiles,
+            config.stateDir,
+            new Map(kept.map((e) => [e.feedId, e.config.stateDir])),
+          );
+      },
       status: async (): Promise<FeedsStatus> => ({
         feeds: await Promise.all([...jobs.values()].map((job) => job.tracker.status())),
       }),

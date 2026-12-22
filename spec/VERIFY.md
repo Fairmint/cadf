@@ -405,8 +405,9 @@ Input: a feed listed in discovery, or any feed with heads recorded before
 
    The log also shows what the feed's pages left out (section 9.2). After a
    walk of the pages from `start` to the end, with every item on them valid by
-   its schema, take the newest snapshot in the log that the walk served an
-   item of. The walk served every item of that snapshot and of every snapshot
+   its schema, take the newest snapshot in the log that the walk, or the feed's
+   newest page (the one without `since`), served an item of. The walk served
+   every item of that snapshot and of every snapshot
    before it in the log: one that is missing is a failure, or only a warning
    while its snapshot's `record_time` is less than an hour old. Snapshots
    later in the log than any the pages served are never a failure, because a
@@ -756,10 +757,10 @@ consecutive snapshots, for points and flows alike:
 | Part | What must hold in the published items |
 | --- | --- |
 | Suppression | `privacy.suppression` is exactly the methodology rule's parts in table order, with `freeze` when the metric or one of its tags is frozen |
-| `daily` | Every snapshot releases, unless the metric is frozen or that day's value could not be computed (for a flow, unless a reason of SPEC section 4.4 holds it: S5) |
+| `daily` | Every snapshot releases, with the exceptions of the SPEC. A point is held while it is frozen, or when the value or the list of contributors its rule needs is missing (section 4.2), and stays absent until `min_contributors` lets its first release out (section 4.5). A flow is held for a reason of section 4.4 (S5) |
 | `quarter_start` | A release happens only in the snapshot for a quarter's last day (31 March, 30 June, 30 September, 31 December) (P3, S4). Every other snapshot repeats the last one (P5, S2) |
 | `lag_days-N` | On a release, `release.value_as_of` is the snapshot date minus N days (P2, S3) |
-| `round_down-S` | On a release, `value` is a multiple of S (P1) |
+| `round_down-S` | On a release, `value` is a multiple of S, or the last release's value that another part of the rule kept (P1) |
 | `never_decrease` | A release's `value` is not below that of the release before it (P4) |
 | `freeze` | Nothing is released (P3, S4), and `next_release_not_before` is `null` (P6) |
 | First release | A series is absent until its first release, then present in every later snapshot while the snapshot's methodology lists it (S6) |
@@ -862,7 +863,7 @@ when it has any, and `<s>/<e>` is the item's period:
 | S6, presence | A series, point or flow, that is in a snapshot is in the next one too, unless that snapshot's methodology no longer lists it: `series <series> is missing from the snapshot of <d>`. The next item is then compared with the series' last item read, so a gap behind a missing item is reported too |
 | S7, series start kept | Two consecutive items of a flow cite methodology entries with the same `series_start`: `flow <series> changed its series_start from <a> to <b>` |
 | S8, corrections | A flow correction corrects a release: the revision 1 item of its date is a release by S2 (its period differs from the series' item in the consecutive snapshot before it) or the series' first release (S1). Ending at E does not make an item a release: after a new methodology raised `lag_days`, a hold can end at E. Otherwise: `correction <id> corrects the held item <replaced>`. When the snapshot before was not read, an item that does not end at E is a hold; one that does is not checked (below). A correction also passes the release rule of the methodology entry it cites: not frozen, `correction <id> of <series> was published while frozen`; on a snapshot its schedule releases on, `correction <id> of <series> is on <d>, which its schedule <s> does not release on`. Its period is the release's (I5), whose end S3 checks |
-| S9, kind and unit kept | A series keeps its kind and its unit across methodology versions: a different kind or unit is a new key (SPEC section 3.3). Each item is compared with the series' last item read, of either kind: `series <series> changed its kind from <a> to <b>`; `series <series> changed its unit from <a> to <b>` |
+| S9, kind and unit kept | A series keeps its kind and its unit across methodology versions: a different kind or unit is a new key (SPEC section 3.3). The revision 1 item of a snapshot is compared with the series' last revision 1 item read, of either kind, and a correction with the revision before it on its date: `series <series> changed its kind from <a> to <b>`; `series <series> changed its unit from <a> to <b>` |
 | Correction | A correction keeps the period of the item it replaces ([Check an item](#check-an-item), step 8, I5) |
 | Rule parts | The methodology sets none of `round_down`, `never_decrease`, `large_change_holdout` and `max_share` on a flow ([Check an item](#check-an-item), step 7, M2) |
 

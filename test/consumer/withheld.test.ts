@@ -4,7 +4,7 @@
  * something else fails, and the newest snapshot it holds back. Each has an
  * honest counterpart that must pass.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type FollowEvent,
   type FollowState,
@@ -12,7 +12,7 @@ import {
   ItemStore,
   type SyncResult,
 } from "../../src/consumer/index.js";
-import { ed25519SeedSigner, signItem } from "../../src/core/index.js";
+import { ed25519SeedSigner, itemLeafHash, signItem } from "../../src/core/index.js";
 import type { CadfItem } from "../../src/core/types.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
 import { hideItems, hostOf, ledgerOf, newMethodology } from "../helpers/host.js";
@@ -409,6 +409,119 @@ describe("an item left out of the pages that cannot be checked yet", () => {
       expect(countOf(feed)).toBe("99");
       expect(feed.toJSON().poll?.unresolved).toBeUndefined();
     });
+
+  for (const again of [false, true])
+    it(`is not forgotten when it is rejected under a wrong key and its methodology then is down${again ? ", served again" : ""}`, async () => {
+      const test = await createTestFeed({ days: 2 });
+      const host = hostOf(test);
+      let feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0 });
+      const resume = () => {
+        feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0, state: saved(feed) });
+      };
+      await feed.sync();
+      await test.correct(START, METRIC, "99");
+      const correction = test.items().find((i) => isCorrection(i.item_id));
+      host.edit = (_path, doc) => {
+        for (const key of (doc.signing_keys ?? []) as object[])
+          Object.assign(key, { public_key: btoa("x".repeat(32)) });
+      };
+      // A state saved before keys were recorded: with them, another key is refused at once.
+      const { keys: _, ...store } = saved(feed).store;
+      const state = { ...saved(feed), store };
+      feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0, state });
+      expect(await feed.sync()).toMatchObject({ ok: false, rejected: 1 });
+      if (again) await test.publishDay();
+      host.edit = (path, doc) => {
+        const items = doc.items as unknown[] | undefined;
+        if (again && path.includes("/feed.json") && items?.length) items.push(correction);
+      };
+      host.answer = (path) =>
+        path.includes("/methodology/") ? new Response("", { status: 503 }) : undefined;
+      for (let i = 0; i < 2; i++) {
+        resume();
+        const held = await feed.sync();
+        expect(held).toMatchObject({ ok: false, rejected: 1 });
+        expect(held.blocked.join("\n")).toMatch(/could not read methodology .* HTTP 503/);
+        expect(feed.toJSON().poll?.unresolved).toContain("2");
+      }
+      host.edit = () => {};
+      host.answer = () => undefined;
+      resume();
+      expect(await feed.sync()).toMatchObject({ ok: true, blocked: [], rejected: 0 });
+      expect(countOf(feed)).toBe("99");
+      expect(feed.toJSON().poll?.unresolved).toBeUndefined();
+    });
+
+  it("is not forgotten when it is pending and the host shows a wrong key with an older log", async () => {
+    const test = await createTestFeed({ days: 2 });
+    const host = hostOf(test);
+    const old = await (await test.fetch(`${test.baseUrl}/${test.feedId}/log`)).text();
+    await test.publishDay();
+    await test.publishDay();
+    let shown = "none";
+    host.answer = (path) => {
+      if (shown === "whole") return undefined;
+      if (path.includes("/archive/") || (shown === "none" && path.endsWith("/log")))
+        return new Response("", { status: 503 });
+      return path.endsWith("/log") ? json(old) : undefined;
+    };
+    const published = test.items().length;
+    let feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0 });
+    expect(await feed.sync()).toMatchObject({ ok: false, pending: published });
+    shown = "old";
+    host.edit = (_path, doc) => {
+      for (const key of (doc.signing_keys ?? []) as object[])
+        Object.assign(key, { public_key: btoa("x".repeat(32)) });
+    };
+    const doubted = await feed.sync();
+    expect(doubted.log?.ok).toBe(true);
+    // The old log keeps the entries it lists unresolved; the items of the others wait.
+    expect(doubted).toMatchObject({ ok: false, pending: published / 2, rejected: published / 2 });
+    expect(doubted.blocked.join("\n")).toContain("signature: ");
+    shown = "whole";
+    host.edit = () => {};
+    feed = followFeed(host.baseUrl, { fetch: host.fetch, retries: 0, state: saved(feed) });
+    expect(await feed.sync()).toMatchObject({ ok: true, blocked: [], pending: 0, rejected: 0 });
+    expect(feed.items()).toHaveLength(published);
+  });
+
+  it("holds the feed back for a week at most when it is made up and its key is listed later", async () => {
+    const test = await createTestFeed({ days: 1 });
+    const host = hostOf(test);
+    host.edit = (path, doc) => {
+      const items = doc.items as CadfItem[] | undefined;
+      const [real] = items ?? [];
+      if (!path.includes("/feed.json") || !real) return;
+      const forged = structuredClone(real);
+      const { evidence, signature } = forged;
+      if (!evidence.anchor || !signature) throw new Error("expected a served item");
+      const metric = "example.com/made_up_count";
+      Object.assign(forged, { metric, item_id: real.item_id.replace(real.metric, metric) });
+      signature.key_id = "listed-later";
+      Object.assign(evidence.anchor, {
+        contract_id: `00${"ab".repeat(32)}`,
+        tree_size: "1",
+        leaf_index: "0",
+      });
+      evidence.anchor.inclusion_path = [];
+      evidence.anchor.merkle_root = itemLeafHash(forged, evidence.anchor.leaf_salt);
+      items?.push(forged);
+    };
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    expect(await feed.sync()).toMatchObject({ ok: false, pending: 1 });
+    host.edit = (_path, doc) => {
+      const keys = doc.signing_keys as object[] | undefined;
+      keys?.push({ ...keys[0], key_id: "listed-later" });
+    };
+    expect(await feed.sync()).toMatchObject({ ok: false, pending: 1 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
+      expect(await feed.sync()).toMatchObject({ ok: true, pending: 0, rejected: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("is not passed over while the items of its snapshot that were served are pending", async () => {
     const test = await createTestFeed({ days: 1 });
