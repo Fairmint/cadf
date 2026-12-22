@@ -1,6 +1,7 @@
 /** `cadf export`: which rows it writes, what each run repeats, and what its exit code says. */
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -212,6 +213,25 @@ describe("cadf export: links and other names of its files", () => {
       expect(lstatSync(file(name)).isSymbolicLink(), name).toBe(true);
     expect(rowsOf(read("volume/latest.jsonl"))).toHaveLength(6);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the permissions of a file it replaces",
+    async () => {
+      const files = { "--out": "own.jsonl", "--state": "own.json", "--retired": "own.csv" };
+      const argv = ["--latest", ...Object.entries(files).flatMap(([o, name]) => [o, file(name)])];
+      expect((await run(...argv)).code).toBe(0);
+      for (const [name, mode] of [
+        ["own.jsonl", 0o600],
+        ["own.json", 0o640],
+      ] as const)
+        chmodSync(file(name), mode);
+      const before = lstatSync(file("own.json")).ino;
+      expect((await run(...argv)).code).toBe(0);
+      expect(lstatSync(file("own.json")).ino).not.toBe(before);
+      expect(lstatSync(file("own.jsonl")).mode & 0o777).toBe(0o600);
+      expect(lstatSync(file("own.json")).mode & 0o777).toBe(0o640);
+    },
+  );
 
   it.skipIf(process.platform === "win32")("does not put a file in place of a pipe", async () => {
     execFileSync("mkfifo", [file("pipe")]);

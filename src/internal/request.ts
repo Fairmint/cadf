@@ -83,6 +83,21 @@ async function pause(ms: number, { sleep, signal }: RetryOptions): Promise<void>
   }
 }
 
+/** What `work` gives, or a rejection as soon as `signal` aborts, even when `work` ignores it. */
+export async function untilAborted<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  let onAbort = (): void => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([work(), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /** What a try gave: a value (any status a host answered), or what it threw. */
 export type Outcome<T> = { readonly value: T } | { readonly error: unknown };
 
