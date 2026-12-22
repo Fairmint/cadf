@@ -144,10 +144,14 @@ CI rebuilds the DAR on every push and fails unless its SHA-256 and package id ar
 | --- | --- | --- | --- |
 | 0.6.0 | `cadf-declaration-0.6.0.dar` | `8861c9131ca98d09451ce68d5107a82aa097b8f9c48a60dde37a1183c4a590eb` | `b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f` |
 
-0.6.0 is a candidate (draft pull request): not tagged, released or vetted on any participant. It
-is not a smart contract upgrade of 0.5.0, which DevNet's `fairmint` feed still runs. That feed
-moves by archiving its 0.5.0 declarations, unvetting 0.5.0 and starting again under 0.6.0 with the
-same feed id ([Operating](../docs/operating.md#retiring-a-release-that-is-not-an-upgrade)).
+A publisher vets this DAR on its participant, and so does every observer. Download it from the
+[GitHub release](https://github.com/Fairmint/cadf/releases) tagged `daml-v0.6.0`, check it with
+`sha256sum -c SHA256SUMS`, and upload it. If that release is not there yet, build the DAR as above:
+the bytes, and so the SHA-256 and package id in the table, are the same.
+
+0.6.0 is not a smart contract upgrade of 0.5.0. A feed still on 0.5.0 archives its declarations,
+unvets 0.5.0 and starts again under 0.6.0 with the same feed id
+([Operating](../docs/operating.md#retiring-a-release-that-is-not-an-upgrade)).
 
 The validator recognizes the release by this package id (`DECLARATION_RELEASES`,
 `src/internal/protocol.ts`), and `bun run daml-js` refuses a build that is not listed here. It is
