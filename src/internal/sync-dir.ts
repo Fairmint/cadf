@@ -1,5 +1,5 @@
 /** Makes the names in a directory survive a power cut (Node only). */
-import { closeSync, fsyncSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 /**
@@ -29,10 +29,14 @@ export function syncDirectory(dir: string): void {
  * process that created it may have been stopped before it did that.
  */
 export function makeDirectory(dir: string, sync: (dir: string) => void = syncDirectory): void {
-  const first = mkdirSync(dir, { recursive: true });
-  if (first === undefined) {
+  const path = resolve(dir);
+  // Not from what `mkdirSync` returns: Windows can write that path another way (`RUNNER~1`).
+  let there = path;
+  while (!existsSync(there) && there !== dirname(there)) there = dirname(there);
+  mkdirSync(path, { recursive: true });
+  if (there === path) {
     try {
-      sync(dirname(resolve(dir)));
+      sync(dirname(path));
     } catch (e) {
       // Whoever gave this process a directory need not let it read or write the one above.
       const ignored = ["EACCES", "EPERM", "EROFS"];
@@ -40,9 +44,5 @@ export function makeDirectory(dir: string, sync: (dir: string) => void = syncDir
     }
     return;
   }
-  const top = dirname(resolve(first));
-  for (let parent = dirname(resolve(dir)); ; parent = dirname(parent)) {
-    sync(parent);
-    if (parent === top || parent === dirname(parent)) return;
-  }
+  for (let made = path; made !== there; made = dirname(made)) sync(dirname(made));
 }
