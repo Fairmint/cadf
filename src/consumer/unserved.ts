@@ -50,11 +50,6 @@ function anchorIn(raw: JsonValue): Named | undefined {
   return (raw as { evidence?: { anchor?: Named } | null } | null)?.evidence?.anchor;
 }
 
-/** The same of a held copy. */
-function anchorOf(copy: StoredItem): Named | undefined {
-  return copy.status === "verified" ? copy.item.evidence.anchor : anchorIn(copy.raw);
-}
-
 /**
  * The log's entries these anchors name, by declaration and root. A declaration
  * alone says nothing: anyone can put another one's id on a signed item. An
@@ -146,10 +141,11 @@ export function compareWithLog(
       list.map((v) => v.item?.evidence.anchor),
     );
   const received = named(included);
-  const held = entriesNamed(
-    log,
-    [...store.verified(), ...store.pending().filter((c) => c.signed)].map(anchorOf),
-  );
+  const pending = store.pending().filter((c) => c.signed);
+  const held = entriesNamed(log, [
+    ...store.verifiedAnchors(),
+    ...pending.map((c) => anchorIn(c.raw)),
+  ]);
   let oldest = Number.POSITIVE_INFINITY;
   let newest = -1;
   for (const i of entriesNamed(log, raws.map(anchorIn))) {
@@ -325,7 +321,7 @@ export function nextComparison(
   inFull: ReadonlyMap<number, boolean>,
 ): Required<Pick<PollState, "compared" | "unresolved">> {
   const { log, from, upTo, newest, unresolved } = comparison;
-  const verified = entriesNamed(log, store.verified().map(anchorOf));
+  const verified = entriesNamed(log, store.verifiedAnchors());
   const settled = (i: number) => inFull.get(i) ?? (verified.has(i) && !unresolved.has(i));
   const open = new Set([...unresolved].filter((i) => !settled(i)));
   let next = from;

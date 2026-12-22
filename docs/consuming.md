@@ -334,17 +334,18 @@ Measured once on a synthetic feed of 20 items a day, with `keepDays: 90`. The ti
 
 | | Whole state | Load | Compacted | Load |
 | --- | --- | --- | --- | --- |
-| 1 year, Ed25519 | 14 MB | 1.3 s | 4.4 MB | 0.4 s |
-| 5 years, Ed25519 | 71 MB | 8.6 s | 8.7 MB | 0.3 s |
+| 1 year, Ed25519 | 14 MB | 1.3 s | 4.5 MB | 0.4 s |
+| 5 years, Ed25519 | 71 MB | 8.6 s | 9.1 MB | 0.3 s |
 | 1 year, ML-DSA-65 | 46 MB | 2.6 s | 12 MB | 0.6 s |
 | 5 years, ML-DSA-65 | 229 MB | 12 s | 17 MB | 0.5 s |
 
 It still grows with the feed, by about 150 bytes per dropped item: its `item_id`, the SHA-256 of
-its canonical JSON and, for a correction, the id it replaces.
+its canonical JSON and, for a correction, the id it replaces. Each snapshot adds its declaration's contract id and
+root once.
 
 **Kept in full:** the items of the newest `keepDays` days, counted from the newest effective item; the
 newest older value of each series, so that a series that stopped still has one; the first item received, which
-says where in the log the reader began; every pending and rejected
+says where in the log the reader began; the first item signed with a key that is not recorded yet; every pending and rejected
 copy; both copies of an id in conflict; the recorded head and keys; and the log entries still missing
 (`PollState.unresolved`).
 
