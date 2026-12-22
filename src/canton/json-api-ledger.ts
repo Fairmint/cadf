@@ -11,6 +11,11 @@ export interface JsonApiLedgerOptions {
   url: string;
   /** Returns a bearer token, or null for an unauthenticated (local) ledger. Asked for every request. */
   token?: () => Promise<string | null>;
+  /**
+   * The participant user each command is submitted as, when no token names one: an open ledger
+   * (a local sandbox) refuses a command without it. With a token, leave it out or give its user.
+   */
+  userId?: string;
   fetchImpl?: typeof fetch;
   /** For each request. Default 60,000. */
   timeoutMs?: number;
@@ -119,7 +124,10 @@ export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerA
 
   return {
     submitAndWaitForTransaction: ({ transactionFormat, ...commands }) =>
-      call("/v2/commands/submit-and-wait-for-transaction", { commands, transactionFormat }),
+      call("/v2/commands/submit-and-wait-for-transaction", {
+        commands: options.userId ? { ...commands, userId: options.userId } : commands,
+        transactionFormat,
+      }),
 
     async getActiveContracts({ parties, templateIds, includeCreatedEventBlob }) {
       const filter = {

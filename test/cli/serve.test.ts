@@ -49,7 +49,9 @@ async function serve(
     out,
   );
   if (typeof until === "string")
-    await vi.waitFor(() => expect(lines.map((l) => l.message)).toContain(until));
+    await vi.waitFor(() => expect(lines.map((l) => l.message)).toContain(until), {
+      timeout: 20_000,
+    });
   else await until;
   // Only what the command listens with: the test runner may listen too.
   for (const listener of process.listeners("SIGTERM"))

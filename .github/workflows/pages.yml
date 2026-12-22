@@ -3,6 +3,8 @@
 # login, and deployed to GitHub Pages on every push to main once its typecheck and tests pass: the
 # tests run the copy-paste code the site shows.
 #
+# The API reference (api-docs/) and the JSON Schemas are published with it, under /api and /schema.
+#
 # One-time setup is a human step: an admin enables Pages in the repository settings with Source
 # "GitHub Actions". configure-pages gives the base path: /<repo>/ on github.io, / once a custom domain
 # is set.
@@ -43,6 +45,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun install --frozen-lockfile --cwd demo
+          bun install --frozen-lockfile --cwd api-docs
 
       - name: Typecheck the demo
         working-directory: demo
@@ -61,6 +64,10 @@ jobs:
         env:
           DEMO_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
         run: bun run build
+
+      - name: Build the API reference
+        working-directory: api-docs
+        run: bun run build --out ../demo/dist/api
 
       # Each schema's $id names its URL on this site, so the published ids resolve.
       - name: Publish the JSON Schemas

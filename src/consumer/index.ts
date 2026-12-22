@@ -36,6 +36,8 @@
  * items back (`ok`, `blocked`). `ItemSink` and the CSV and JSONL
  * formats say how a verified item is written to a file or a warehouse load;
  * `@fairmint/cadf/sinks` appends them to files.
+ *
+ * @module @fairmint/cadf/consumer
  */
 
 export type {

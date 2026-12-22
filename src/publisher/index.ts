@@ -3,6 +3,8 @@
  * decide, commit, log, anchor, sign, archive, publish) over the adapters a
  * publisher supplies (store, metric sources, ledger, archive, signer,
  * clock), with in-memory adapters for tests and the methodology document.
+ *
+ * @module @fairmint/cadf/publisher
  */
 export {
   ArchiveConflictError,

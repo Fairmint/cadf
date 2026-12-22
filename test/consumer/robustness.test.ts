@@ -182,6 +182,16 @@ describe("bodies", () => {
       discover("https://x.example", { fetch: plain, maxBodyBytes: 10_000 }),
     );
     expect(text.message).toContain("larger than 10000 bytes");
+    // In bytes, not characters: a euro sign is three.
+    const euros: FetchLike = async () => ({
+      status: 200,
+      headers: { get: () => null },
+      text: async () => "€".repeat(3334),
+    });
+    const wide = await rejection(
+      discover("https://x.example", { fetch: euros, maxBodyBytes: 10_000 }),
+    );
+    expect(wide.message).toContain("larger than 10000 bytes");
   });
 
   it("says when the answer is a web page", async () => {

@@ -47,6 +47,20 @@ describe("jsonApiLedger", () => {
     });
   });
 
+  it("submits as the given user, which an open ledger needs", async () => {
+    const bodies: { commands: { userId?: string } }[] = [];
+    const api = jsonApiLedger({
+      url: "http://ledger.invalid",
+      userId: "publisher-user",
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return Response.json({ transaction: {} });
+      }) as typeof fetch,
+    });
+    await api.submitAndWaitForTransaction({ commands: [], commandId: "c" } as never);
+    expect(bodies[0]?.commands.userId).toBe("publisher-user");
+  });
+
   it("lists active contracts at the ledger end, as the given parties", async () => {
     const { api, calls } = client((url) =>
       url.endsWith("/v2/state/ledger-end") ? Response.json({ offset: 7 }) : Response.json([]),

@@ -5,6 +5,8 @@
  * archive, ledger, sources or alerts to replace one part and keep the rest.
  * The file adapters serve one process over one state directory.
  * docs/publishing.md, "Extend the service", has an example.
+ *
+ * @module @fairmint/cadf/service
  */
 export type { Env } from "../cli-env.js";
 export {

@@ -5,6 +5,8 @@
  * A host supplies a `PublicFeedReader` over its storage and serves
  * `createFeedHandler(host)`, or routes requests to the handlers itself; every
  * document is canonical JSON with a strong `ETag`.
+ *
+ * @module @fairmint/cadf/server
  */
 export {
   DEFAULT_PAGE_SIZE,

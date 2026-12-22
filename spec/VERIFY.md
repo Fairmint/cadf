@@ -626,7 +626,7 @@ Content-Type: application/json
         "contractId": "<declaration.contract_id>",
         "createdEventBlob": "<declaration.created_event_blob>",
         "templateId": "<declaration.template_id, when served>",
-        "synchronizerId": "<declaration.synchronizer_id, when served>"
+        "synchronizerId": "<declaration.synchronizer_id, or \"\" when not served>"
       }
     ]
   },
@@ -649,8 +649,9 @@ Content-Type: application/json
 The exercise names the template by package name and pins the check package
 (0.6.0, above) in `packageIdSelectionPreference`, whatever the feed serves.
 The disclosed contract's `templateId` is the served `template_id`, the
-package that created the declaration. Leave out the disclosed contract's
-`templateId` and `synchronizerId` members the feed does not serve. Do not
+package that created the declaration; leave it out when the feed does not
+serve it. The disclosed contract's `synchronizerId` is always sent, as `""`
+when the feed serves none: the endpoint refuses a request without it. Do not
 set the command's own `synchronizerId`: the served `synchronizer_id` is
 where the declaration was created, and routing must be free to find it if it
 was reassigned since. Add `userId` to `commands` when the token names no
@@ -680,12 +681,20 @@ Then:
 2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`
    or `CONTRACT_NOT_ACTIVE` (archived), `CONTRACT_NOT_FOUND` (unknown),
    `DISCLOSED_CONTRACT_AUTHENTICATION_FAILED`,
-   `CONTRACT_AUTHENTICATION_FAILED` or `INVALID_DISCLOSED_CONTRACT` (the
-   blob or template id is not the contract's), or
+   `CONTRACT_AUTHENTICATION_FAILED`, `INVALID_DISCLOSED_CONTRACT`,
+   `INTERPRETATION_UPGRADE_ERROR_AUTHENTICATION_FAILED`,
+   `INTERPRETATION_UPGRADE_ERROR_TRANSLATION_FAILED`,
+   `INTERPRETATION_UPGRADE_ERROR_VALIDATION_FAILED`, `DAML_FAILURE`, or
+   `INVALID_ARGUMENT` with a `cause` that starts with `The submitted request
+   has invalid arguments: Mismatch between DisclosedContract.` or `... Unable
+   to decode disclosed contract event payload` (the blob or template id is not
+   the contract's; Canton 3.4 answers with these last five), or
    `DISCLOSED_CONTRACTS_SYNCHRONIZER_ID_MISMATCH` (the contract is not on
-   the served synchronizer). When `synchronizerId` was sent, first check
-   once more without it: the declaration may have been reassigned since its
-   create. If that passes, it is a success (step 1) with a warning that the
+   the served synchronizer). When a `synchronizerId` was served, first check
+   once more with `""` in its place: the declaration may have been reassigned since its
+   create. Do so too for `INVALID_PRESCRIBED_SYNCHRONIZER_ID` for another reason than
+   that of outcome 3: a participant that is not connected to the served synchronizer
+   answers with it. If that passes, it is a success (step 1) with a warning that the
    served synchronizer is stale. Otherwise each is a failure to report: the
    declaration is archived, unknown, or served wrongly. The check cannot
    tell which. For the head, fetch the log document again first: a new head
@@ -713,9 +722,8 @@ Then:
    not checked, not as a failure, and use route A if you can.
 4. **Any other refusal** says nothing about the declaration and is the
    checker's to fix: authentication, the check package not uploaded on the
-   checker's participant, `INVALID_PRESCRIBED_SYNCHRONIZER_ID` or
-   `NO_SYNCHRONIZER_FOR_SUBMISSION` for another reason (no shared
-   synchronizer), a bad request. Report the lookup as failed, fix the
+   checker's participant, `NO_SYNCHRONIZER_FOR_SUBMISSION` for another
+   reason (no shared synchronizer), a bad request. Report the lookup as failed, fix the
    setup and check again.
 
 Classify a refusal by its error code: the `code` member of the JSON API

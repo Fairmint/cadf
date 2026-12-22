@@ -394,6 +394,20 @@ describe("signal and fetch", () => {
     expect(seen).toEqual([503, 429, 200, 404]);
   });
 
+  it("asks a host that is down again, whatever the size of its page", async () => {
+    let requests = 0;
+    const client = fetchHttpClient({
+      maxBodyBytes: 5,
+      fetch: async () => {
+        requests++;
+        return new Response("a long page of an outage", { status: 503 });
+      },
+      sleep: async () => {},
+    });
+    expect(await client.get("https://x.example/")).toMatchObject({ status: 503, body: "" });
+    expect(requests).toBe(3);
+  });
+
   it("ends at its deadline and at an abort, also when fetch or the body ignores the signal", async () => {
     const never = new Promise<never>(() => {});
     for (const fetch of [

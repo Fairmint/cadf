@@ -16,6 +16,10 @@
 #
 # Actions are pinned by commit SHA: this job can publish the package (id-token: write).
 #
+# A second job publishes the image of the publisher service, ghcr.io/fairmint/cadf, from the release's
+# tag. It works from the newest released version, not from what the first job did, so when it fails, a
+# re-run or the next merge finishes it, and npm is not published again.
+#
 # The trusted publisher (this repository's publish.yml) is configured on npmjs.com; without it the
 # publish step fails with an authentication error. See CONTRIBUTING.md, "Releases".
 #
@@ -37,6 +41,8 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    outputs:
+      released: ${{ steps.version.outputs.check_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -212,3 +218,77 @@ jobs:
           done
           echo "::error::@fairmint/cadf@$VERSION is not publicly readable after ten minutes. An @fairmint owner must run: npm access set status=public @fairmint/cadf"
           exit 1
+
+  # Only `docker` runs here, no action but the checkout, and there is no id-token: npm trusts this
+  # workflow, so whatever runs in a job with one could publish the package.
+  image:
+    needs: publish
+    if: needs.publish.outputs.released != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/fairmint/cadf
+      VERSION: ${{ needs.publish.outputs.released }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full name: a branch called ts-v<version> would win over the tag.
+          ref: refs/tags/ts-v${{ needs.publish.outputs.released }}
+          persist-credentials: false
+
+      - name: Log in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+
+      - name: Is it there already
+        id: there
+        run: |
+          # Only a clear answer counts as absent (before the first push, the registry may refuse the
+          # name): after an outage read that way, a published version would be replaced.
+          if answer="$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1)"; then
+            echo "$IMAGE:$VERSION is published."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif ! grep -qiE 'not found|(manifest|name) unknown|denied|forbidden' <<<"$answer"; then
+            echo "$answer"
+            echo "::error::could not look up $IMAGE:$VERSION; re-run this job"
+            exit 1
+          fi
+
+      # As the publish job does: a patch's version is in its tag, not in the tagged commit.
+      - name: Set the version
+        if: steps.there.outputs.published != 'true'
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          sed -i -E "s/(PACKAGE_VERSION = \")[^\"]+/\1$VERSION/" src/internal/version.ts
+
+      - name: Build it and check it
+        if: steps.there.outputs.published != 'true'
+        run: |
+          docker buildx create --use
+          docker buildx build --load --tag cadf .
+          version="$(docker run --rm cadf cadf --version)"
+          [ "$version" = "$VERSION" ] || { echo "::error::the image holds version $version, not $VERSION"; exit 1; }
+          scripts/check-image.sh cadf
+
+      # The provenance says which commit and which steps made it: docker buildx imagetools inspect
+      # <image> --format '{{ json .Provenance }}'.
+      - name: Publish it for amd64 and arm64
+        if: steps.there.outputs.published != 'true'
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance mode=max --push --tag "$IMAGE:$VERSION" .
+
+      # On every run, so one that stopped before this is finished by the next; never back to an older
+      # release, when an old run is started again.
+      - name: Point latest to the newest release
+        run: |
+          tags="$(git ls-remote --refs --tags origin 'refs/tags/ts-v*')"
+          newest="$(sed -nE 's|.*refs/tags/ts-v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' <<<"$tags" | sort -V | tail -n 1)"
+          if [ "$VERSION" = "$newest" ]; then
+            docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
+          else
+            echo "$newest is newer: latest stays."
+          fi

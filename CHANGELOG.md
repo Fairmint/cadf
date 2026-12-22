@@ -9,6 +9,38 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
+## 0.18.0
+
+- **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release from this one on has
+  its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
+  the build's own tools, which makes it about 230 MB smaller.
+- **An [API reference](https://fairmint.github.io/cadf/api/)**, one page per entry point, built from the comments in the source.
+- **Windows and macOS are tested on every change.** On Windows, a file that another program has open for a
+  moment (a virus scanner, a backup) no longer fails the write of a state file: the rename is tried again for
+  about a second.
+- **`cadf serve` can anchor on an open local ledger.** A ledger with no authentication refuses a command
+  that names no user: `CADF_LEDGER_USER_ID`, which `cadf validate --disclosure` already read, now sets it
+  for `cadf serve` too, and `jsonApiLedger` takes `userId`. With a token, leave it out or give its user.
+- **`--disclosure` works for a feed that serves no `synchronizer_id`.** Canton's JSON API refuses a
+  disclosed contract without that member, so the check of such a feed failed, and so did the second try
+  that tells a stale synchronizer from an archived declaration.
+- `--disclosure` reports a declaration served with another contract's blob, or an altered one, as refused
+  by the ledger, not as a failed lookup.
+- `--disclosure` tries again without the served `synchronizer_id` also when the checker's participant is not
+  connected to it, as after a move of the declaration. It reported a failed lookup.
+- VERIFY route B says that the disclosed contract always names a `synchronizerId`, empty when the feed serves
+  none, lists the codes with which Canton 3.4 refuses a wrong blob, and says that a participant that is not on
+  the served synchronizer checks once more without it. All were found on a real ledger.
+- Smaller fixes: `cadf validate` asks a host that is down again whatever the size of its error page; a body
+  read without a stream is measured in bytes; `cadf check --sources` reports what it found also when the
+  module's `close` hangs; a state directory whose name cannot be made durable is refused at every start, not
+  only the first; a listed key with a `valid_until` before its `valid_from` is refused at the start; and on
+  Windows and macOS `cadf export` refuses two file names that differ only in case.
+
+### Migrating
+
+Nothing to do.
+
 ## 0.17.0
 
 One `cadf serve` can publish several feeds.
