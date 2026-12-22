@@ -50,6 +50,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release has
+  its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
+  the build's own tools, which makes it about 230 MB smaller.
 - **`cadf serve` can anchor on an open local ledger.** A ledger with no authentication refuses a command
   that names no user: `CADF_LEDGER_USER_ID`, which `cadf validate --disclosure` already read, now sets it
   for `cadf serve` too, and `jsonApiLedger` takes `userId`.

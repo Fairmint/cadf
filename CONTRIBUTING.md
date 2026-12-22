@@ -154,6 +154,13 @@ Maintainers release; contributors do not need to do anything.
   and npm refuses it: push the missing tag on the commit that published it. A check after the tag fails the
   run when the version is not publicly readable; then an `@fairmint` owner runs
   `npm access set status=public @fairmint/cadf` once.
+- **Image.** After the npm release, a second job of the same workflow builds the
+  [`Dockerfile`](Dockerfile) from the release's tag, checks it
+  ([`scripts/check-image.sh`](scripts/check-image.sh)) and pushes `ghcr.io/fairmint/cadf:<version>` and
+  `latest`. When it fails, npm is not affected: re-run the failed job, or let the next merge finish it. A
+  change of the `Dockerfile` alone ships with the next release. GitHub creates the package private: after
+  the first push, an owner of the organization makes it public once (the package's settings, "Change
+  visibility").
 - **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
   "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
   CI attaches the DAR to the GitHub release.

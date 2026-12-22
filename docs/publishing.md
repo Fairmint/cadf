@@ -419,22 +419,37 @@ After a change of the key, the methodology or the state, run `cadf validate --si
 
 ## Docker
 
-The [`Dockerfile`](../Dockerfile) builds the service from this repository and runs `cadf serve`.
-Mount a volume at `CADF_STATE_DIR` (`/var/lib/cadf`) so the store survives a restart, and put your
+`ghcr.io/fairmint/cadf` is the service as an image, for `linux/amd64` and `linux/arm64`. Each npm release
+from 0.16.0 on has the tag of its version, and `latest` is the newest: name a version in production.
+It runs `cadf serve`; the [`Dockerfile`](../Dockerfile) builds the same image (`docker build -t cadf .`).
+To see it work, serve the example feed with no ledger, as in the [quickstart](#quickstart):
+
+```sh
+docker run --rm --name cadf -p 8080:8080 \
+  -e CADF_METHODOLOGY=examples/publisher-service/methodology.json \
+  -e CADF_PROFILES=examples/publisher-service/profile.json \
+  -e CADF_SOURCES=examples/publisher-service/sources.mjs \
+  -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START=2026-12-01 -e CADF_SETTLE_SECONDS=0 \
+  ghcr.io/fairmint/cadf
+```
+
+For a feed of your own, mount a volume at `CADF_STATE_DIR` (`/var/lib/cadf`) so the store survives a restart, and put your
 methodology, profile and sources module in the image or mount them. Either way they go under `/app`:
 the image links `@fairmint/cadf` into `/app/node_modules`, so a sources module elsewhere cannot
 import it.
 
 ```sh
-docker build -t cadf .
 docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
   -e CADF_METHODOLOGY=feed/methodology.json -e CADF_PROFILES=feed/profile.json \
-  -e CADF_SOURCES=feed/sources.mjs --env-file .env cadf
+  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.16.0
 docker exec cadf cadf requests
 ```
 
 On SIGTERM the service asks the run in progress to end, waits up to 8 seconds for it and for the
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
+
+`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.16.0 --format '{{ json .Provenance }}'` shows which
+commit an image was built from, and how.
 
 ## Configuration
 
