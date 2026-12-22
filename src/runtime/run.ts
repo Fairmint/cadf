@@ -58,6 +58,7 @@ import {
 } from "../publisher/errors.js";
 import { RECENT_ENTRIES } from "../publisher/guards.js";
 import {
+  type ComputeOutput,
   isSnapshotComplete,
   type LogRecord,
   type Methodology,
@@ -136,8 +137,10 @@ export interface JobDeps {
    * finishes under it, and so does a day decided but not finished: the
    * methodology or the freezes in force now may differ from those it was
    * decided under. Null blocks that correction or day, alerted as failed.
+   * `frozen` is what the snapshot saved about its freezes
+   * (`ComputeOutput.frozen`); a host's own function may ignore it.
    */
-  methodologyFor(sha256: string): Promise<Methodology | null>;
+  methodologyFor(sha256: string, frozen?: ComputeOutput["frozen"]): Promise<Methodology | null>;
   /**
    * The publisher context for a methodology. Adapters and config are fixed
    * for the run: the job reads the store and `config.feedStart` from it.
@@ -260,7 +263,7 @@ async function methodologyOf(
   // One computed but not decided is computed again under the effective methodology.
   const decided = state?.decide ? state.compute?.methodology_sha256 : undefined;
   if (decided === undefined || methodologyHash(methodology) === decided) return methodology;
-  const found = await deps.methodologyFor(decided);
+  const found = await deps.methodologyFor(decided, state?.compute?.frozen);
   if (found === null) {
     throw new PublisherError(
       `${what} was decided under methodology ${decided}, which the freeze history does not reproduce; bring back the methodology file it was decided with until it is finished`,

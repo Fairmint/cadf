@@ -57,15 +57,16 @@ export interface FeedFixture {
 /**
  * The example feed, or with `feedId` the same methodology under another feed
  * id and methodology name (`<feed id>-0.1`), signed with another key: a
- * second feed for a host that serves several.
+ * second feed for a host that serves several. `keyId` names that key otherwise.
  */
-export async function publishedFeed(feedId?: string): Promise<FeedFixture> {
+export async function publishedFeed(feedId?: string, keyId?: string): Promise<FeedFixture> {
   const example = exampleMethodology();
   const methodology =
     feedId === undefined ? example : { ...example, feed_id: feedId, name: `${feedId}-0.1` };
   const seed = new Uint8Array(32).fill(feedId === undefined ? 9 : 11);
   const probe = ed25519SeedSigner("probe", seed);
-  const active = activeKeyFor(methodology.feed_id, await probe.publicKey());
+  const own = activeKeyFor(methodology.feed_id, await probe.publicKey());
+  const active = { ...own, keyId: keyId ?? own.keyId };
   const signer = ed25519SeedSigner(active.keyId, seed);
   const store = new MemoryStore();
   const clock = new ManualClock("2027-01-03T00:31:00Z");

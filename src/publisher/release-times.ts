@@ -14,7 +14,8 @@ import type { PreviousRelease, SnapshotKey, SnapshotState, Store } from "./types
 
 /**
  * How far the local clock may be ahead of the ledger's. Twice the resolution
- * of an HTTP `Date` header, which cuts the ledger's time to the second.
+ * of an HTTP `Date` header, which cuts the ledger's time to the second. For
+ * the skew check only: a release time already fixed is compared exactly.
  */
 export const CLOCK_TOLERANCE_MS = 2_000;
 
@@ -36,10 +37,11 @@ export async function ledgerTime(ctx: PublisherContext): Promise<number | null> 
 /**
  * How far `time` is ahead of when a declaration submitted now is recorded, in
  * milliseconds; 0 when it is not. By the ledger's clock (`there`) when it told the time.
+ * That time may be cut to the second, so it is never later than the record time.
  */
 function aheadOfRecord(ctx: PublisherContext, there: number | null, time: string): number {
   const ahead = Date.parse(time) - (there ?? ctx.adapters.clock.now().getTime());
-  return ahead > (there === null ? 0 : CLOCK_TOLERANCE_MS) ? ahead : 0;
+  return ahead > 0 ? ahead : 0;
 }
 
 /**

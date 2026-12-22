@@ -285,6 +285,13 @@ export interface SnapshotKey {
 
 export interface ComputeOutput {
   methodology_sha256: string;
+  /**
+   * What that methodology freezes, operator freezes included: its frozen series
+   * and `freeze_tags`. `methodologyWithHash` rebuilds it from them, whatever the
+   * freeze store says later. Absent when it freezes nothing, and in a snapshot
+   * computed before version 0.16.
+   */
+  frozen?: { series: string[]; tags: string[] };
   cutoff: string;
   values: MetricValue[];
 }
@@ -713,8 +720,9 @@ export interface LedgerClient {
    * decide a day while the local clock is more than 2 seconds ahead, since the
    * items would state a `released_at` after their declaration's record time.
    * A held item and a snapshot decided by an earlier run are compared with it
-   * too, instead of with the local clock (`ReleaseTooEarlyError`). One-second
-   * resolution is enough. A failed call skips the first check.
+   * too, instead of with the local clock and with no tolerance
+   * (`ReleaseTooEarlyError`). One-second resolution is enough, cut and never
+   * rounded up. A failed call skips the first check.
    */
   now?(): Promise<Date | null>;
 }

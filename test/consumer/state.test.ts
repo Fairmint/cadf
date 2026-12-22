@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type FollowState, followFeed, ItemStore } from "../../src/consumer/index.js";
+import type { CadfItem } from "../../src/core/types.js";
 import { BASE } from "./publisher.js";
 
 function fixture<T>(name: string): T {
@@ -64,5 +65,44 @@ describe("item store state version 2", () => {
       } as never),
     ).toThrow(/no status/);
     expect(() => ItemStore.fromJSON(null as never)).toThrow(/not an object/);
+  });
+
+  it("shares nothing that can be changed with the state it writes, the state it read or its keys", () => {
+    const [item] = store.items.map((i) => i.item as unknown as CadfItem);
+    if (!item?.signature || !item.evidence.anchor) throw new Error("expected a served item");
+    const { contract_id, merkle_root } = item.evidence.anchor;
+    const key = {
+      feed_id: item.feed_id,
+      key_id: item.signature.key_id,
+      alg: "ed25519",
+      public_key: "AAAA",
+    };
+    const state = {
+      ...store,
+      compacted: [{ item_id: "old", sha256: "0".repeat(64), replaces: "older" }],
+      compacted_anchors: [{ contract_id, merkle_root }],
+      keys: [{ ...key, note: "not a field of a key" }],
+    };
+    const held = ItemStore.fromJSON(state);
+    const before = structuredClone({ ...state, keys: [key] });
+    expect(held.toJSON()).toEqual(before);
+    const spoil = (list: readonly object[] = []) => {
+      for (const entry of list)
+        for (const field of Object.keys(entry)) Object.assign(entry, { [field]: "spoiled" });
+      (list as object[]).length = 0;
+    };
+    const written = held.toJSON();
+    for (const list of [
+      state.keys,
+      state.compacted,
+      state.compacted_anchors,
+      written.keys,
+      written.compacted,
+      written.compacted_anchors,
+      held.keys(),
+      held.verifiedAnchors().slice(0, 1),
+    ])
+      spoil(list);
+    expect(held.toJSON()).toEqual(before);
   });
 });

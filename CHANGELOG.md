@@ -95,7 +95,13 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
   (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
   could make a reader forget a correction for good.
-- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
+  Keys are kept per feed, so one `ItemStore` can hold feeds of publishers that use the same key id. A state saved
+  before 0.16 gets a key once every item held under its id verifies with it; until then `compact` keeps those items.
+- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week,
+  also when only the archive holds it.
+- `cadf export` no longer cuts a last record without its line break off the `--out` file in a run that is refused or
+  cannot read the feed. It cuts it once a sync succeeded.
+  `jsonlFileSink` and `csvFileSink` cut it at the first `write`, not when they open the file.
 - `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
   keep their id and hash only. A feed of 20 items a day takes 9.1 MB after five years with 90 days kept, not 71 MB, and the
   reader still applies corrections and finds conflicts of dropped items
@@ -111,13 +117,14 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
     when that time is far off. The job still runs queued corrections when a day is refused for this.
   - A methodology that changes the unit, kind or `series_start` of a released series, at every run and at
     the start of `cadf serve`. New export `assertSeriesKept` for your own start.
-  - A methodology that breaks its schema or rules, also one built in code, and an item that fails a
+  - A methodology that breaks its schema or rules, also one built in code (the holdout rules of
+    `checkMethodology` too: a wrong one could publish the wrong total), and an item that fails a
     reader's check of a single item (for example a methodology URL that is not one).
   - With the new optional `PublisherConfig.profiles`, a methodology that breaks its profile's rules.
   - A flow's correction that version 0.14 or earlier decided too early and did not submit.
   - A flow's correction that would have to wait more than a day for a release time that is itself wrong
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
-  - A correction while a later day is decided and not published, and any snapshot while another one
+  - A correction while any later day is decided and not published, and any snapshot while another one
     holds a log entry it has not anchored (`LogEntryHeldError`; retried).
   - A day while the day decided before it is not in the feed's log (`LogEntryHeldError`; retried). After a
     ledger outage, a host that called `runSnapshot` for the newest day only could record a held item before
@@ -129,7 +136,9 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
   set back over midnight.
 - A correction that waits for its own release time no longer holds back the other requests.
 - `methodologyWithHash` also finds the freezes of a day decided before the clock was set back, when a freeze
-  was changed after that; the day could never be finished.
+  was changed after that; the day could never be finished. A snapshot now saves what its methodology freezes
+  with its values (`ComputeOutput.frozen`), and `JobDeps.methodologyFor` gets it as a second argument, which
+  your own function may ignore.
 
 ### Migrating
 

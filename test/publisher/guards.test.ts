@@ -25,6 +25,7 @@ import {
   runThrough,
   type SnapshotKey,
   SnapshotWarning,
+  type Store,
   StoreBehindLedgerError,
 } from "../../src/publisher/index.js";
 import { addDays } from "../../src/rules/index.js";
@@ -155,6 +156,19 @@ function changed(m: Methodology, edit: Partial<Methodology["metrics"][number]>):
   return { ...m, name: "example-equity-0.2", metrics };
 }
 
+const VALUATION = "equity/valuation_usd";
+/** What selects the holdout step of VALUATION. */
+const CAP_TABLES = "example.com/cap_tables_count";
+
+/** The methodology with the entry of `key` replaced by `edit` of it. */
+function edited(
+  m: Methodology,
+  key: string,
+  edit: (metric: Methodology["metrics"][number]) => Methodology["metrics"][number],
+): Methodology {
+  return { ...m, metrics: m.metrics.map((x) => (x.key === key ? edit(x) : x)) };
+}
+
 describe("a methodology that readers would refuse", () => {
   /** `run` fails with `methodology_invalid` and leaves nothing for `k` in the store. */
   async function refused(env: ReturnType<typeof setup>, run: Promise<unknown>, k: SnapshotKey) {
@@ -211,6 +225,38 @@ describe("a methodology that readers would refuse", () => {
     ).toContain("is listed twice with the same dimensions");
   });
 
+  it.each([
+    [
+      "its threshold_by has dimensions",
+      (m: Methodology) => edited(m, CAP_TABLES, (x) => ({ ...x, dimensions: { region: "eu" } })),
+      "threshold_by must name a metric listed once with no dimensions",
+    ],
+    [
+      "its threshold_by is listed twice",
+      (m: Methodology) => {
+        const by = must(m.metrics.find((x) => x.key === CAP_TABLES));
+        return { ...m, metrics: [...m.metrics, { ...by, dimensions: { region: "eu" } }] };
+      },
+      "threshold_by must name a metric listed once with no dimensions",
+    ],
+    [
+      "its steps are not in order",
+      (m: Methodology) =>
+        edited(m, VALUATION, (x) => {
+          const holdout = must(x.rule.large_change_holdout);
+          const steps = [...holdout.steps].reverse();
+          return { ...x, rule: { ...x.rule, large_change_holdout: { ...holdout, steps } } };
+        }),
+      "holdout steps must ascend by at_least",
+    ],
+  ])("is refused when a holdout would select the wrong step: %s", async (_why, edit, message) => {
+    const env = setup();
+    const bad = withMethodology(env.ctx, edit(env.ctx.methodology));
+    expect(await refused(env, runSnapshot(bad, day(0)), key(0))).toContain(
+      `${VALUATION}: ${message}`,
+    );
+  });
+
   it("is refused for its profile's rules when the host passes profiles", async () => {
     const env = setup();
     // An aggregation level the public aggregate profile does not allow.
@@ -259,6 +305,41 @@ describe("a correction while the newest day is not published", () => {
     fail(env);
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
     env.ctx.adapters.archive = archive;
+    const error = await failure(runCorrection(env.ctx, day(0), [ONBOARDED]));
+    expect(error).toBeInstanceOf(LogEntryHeldError);
+    expect(error.message).toContain(`${day(1)} r1 is decided and not published`);
+    expect(await env.store.loadSnapshot(key(0, 2))).toBeNull();
+    await runSnapshot(env.ctx, day(1));
+    expect((await runCorrection(env.ctx, day(0), [ONBOARDED])).status).toBe("published");
+  });
+});
+
+describe("a correction while a day before the newest is not published", () => {
+  it.each([
+    ["with Store.incompleteDates", (store: MemoryStore): Store => store],
+    [
+      "without it",
+      (store: MemoryStore): Store => {
+        const { incompleteDates: _none, ...rest } = storeWith(store, {});
+        return rest;
+      },
+    ],
+  ])("waits until that day is finished (a store %s)", async (_how, storeOf) => {
+    const env = setup();
+    const { adapters } = env.ctx;
+    adapters.store = storeOf(env.store);
+    await runSnapshot(env.ctx, day(0));
+    const { archive } = adapters;
+    adapters.archive = {
+      put: async (k, b, t) => {
+        if (!k.includes("methodology")) throw new Error("socket hang up");
+        return archive.put(k, b, t);
+      },
+    };
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
+    adapters.archive = archive;
+    // The host goes on with the newest day only.
+    expect((await runSnapshot(env.ctx, day(2))).status).toBe("published");
     const error = await failure(runCorrection(env.ctx, day(0), [ONBOARDED]));
     expect(error).toBeInstanceOf(LogEntryHeldError);
     expect(error.message).toContain(`${day(1)} r1 is decided and not published`);

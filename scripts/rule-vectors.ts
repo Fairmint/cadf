@@ -199,7 +199,16 @@ const cases: RuleCase[] = [
   noRelease(
     "quarter_start on the day before: held, and the next release is two days on",
     { schedule: "quarter_start" },
-    { date: "2027-03-30", trueValue: "340", previous: released("300"), next: "2027-04-01" },
+    {
+      date: "2027-03-30",
+      trueValue: "340",
+      previous: {
+        ...released("300"),
+        value_as_of: "2026-12-31",
+        released_at: "2027-01-01T00:31:00Z",
+      },
+      next: "2027-04-01",
+    },
   ),
   noRelease(
     "frozen: held on a release day, with no next release",
@@ -473,6 +482,8 @@ export function engineResult(c: RuleCase): Expected {
 /** The vectors, after checking each against the reference rule engine. */
 export function ruleVectors(): unknown {
   for (const c of cases) {
+    if (c.previous && c.previous.value_as_of >= c.date)
+      throw new Error(`${c.name}: the previous release is not of an earlier snapshot`);
     const got = engineResult(c);
     if (canonicalize(got) !== canonicalize(c.expected))
       throw new Error(

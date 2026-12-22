@@ -345,8 +345,8 @@ root once.
 
 **Kept in full:** the items of the newest `keepDays` days, counted from the newest effective item; the
 newest older value of each series, so that a series that stopped still has one; the first item received, which
-says where in the log the reader began; the first item signed with a key that is not recorded yet; every pending and rejected
-copy; both copies of an id in conflict; the recorded head and keys; and the log entries still missing
+says where in the log the reader began; every item signed with a key that is not recorded yet
+([below](#the-keys-a-reader-remembers)); every pending and rejected copy; both copies of an id in conflict; the recorded head and keys; and the log entries still missing
 (`PollState.unresolved`).
 
 **What a compacted reader still does as a whole one does.** Every sync gives the same `ok`, `blocked`,
@@ -499,16 +499,23 @@ a broken copy of a correction with it, and have the reader take the correction f
 mistake. So the store keeps the public key and algorithm of each key id it holds a verified item of
 (`store.keys()`, in `toJSON()`):
 
-- A discovery document that lists another key under one of these ids is refused: the sync throws
+- A discovery document that lists another key under one of these ids, for a feed it lists, is refused: the sync throws
   `ConsumerError` before it reads a page, and changes nothing. The next sync goes on as soon as the host lists the
   right key again.
 - A rotation uses a new key id and just works, also when the publisher drops the old key from discovery. A
   copy that fails for good under a key no item was accepted under yet settles nothing: its log entry stays
   unresolved, `ok` is false, and its archive is read again on each sync. The sync after one that verified an
   item under that key settles it. So does a week after the copy was first held (`UNKNOWN_KEY_GRACE_MS`), for a
-  publisher that signed nothing else with that key.
-- A state saved before 0.16 has no keys. The next sync checks each listed key against the first item held under its
-  id, and records it when that item verifies.
+  publisher that signed nothing else with that key. A copy that only the archive holds is held (`rejected`) for this too.
+- A state saved before 0.16 has no keys. The next sync checks each listed key against every item held under its
+  id, and records it when all of them verify. Until then `compact` keeps those items in
+  full. In two cases that lasts, and a new state is the way out:
+  - two keys signed the items: neither is recorded, and the first sync of each new process checks the items again,
+    which can take seconds for thousands of items;
+  - discovery no longer lists the key that signed them: it cannot be recorded.
+- A key is recorded per feed, so one store can hold the feeds of publishers that use the same key id.
+- `syncFeed` records the keys. A store you fill with `add` alone needs `store.recordKeys(discovery.keys, feedIds)`
+  before `compact` drops anything.
 
 **What stays out of reach.** A reader trusts the keys of its first sync, and a new key id once an item verified
 under it. So a host can still do harm when it lies
@@ -518,7 +525,11 @@ under it. So a host can still do harm when it lies
 - in more than one sync, with a key of its own under a new id: once an item verified under it, a broken
   correction signed with it is forgotten;
 - in one sync, by signing items again under a new id: once the reader has the publisher's own copy
-  too, the two are in conflict and neither is used. `SyncResult.conflicted` counts them.
+  too, the two are in conflict and neither is used. `SyncResult.conflicted` counts them;
+- for more than a week, by showing only a broken copy of a correction, signed with a key of its own under a new id,
+  in its pages or only in its archive. The reader then settles without the correction, `ok` is true, and it does not
+  take the publisher's own copy later. `SyncResult.rejected` counts the broken copy, and `SyncResult.unserved` names
+  one that only the archive holds, in the sync that found it.
 
 Passing `expect` and `ledger` narrows this. The head on Canton then proves that the log, and so the content of
 every item in it, is that party's, so the host cannot invent a value or a history, from the first sync on. The
