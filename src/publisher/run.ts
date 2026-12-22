@@ -26,6 +26,7 @@ import {
   makeItemId,
   signItem,
   stampAnchor,
+  verifyItemSignature,
 } from "../core/item.js";
 import { inclusionPath, merkleRoot } from "../core/merkle.js";
 import {
@@ -59,6 +60,7 @@ import {
   attachErrorContext,
   errorContext,
   PublisherError,
+  SignatureInvalidError,
   type SnapshotWarning,
   StoreBehindLedgerError,
 } from "./errors.js";
@@ -542,12 +544,21 @@ async function stepSign(ctx: PublisherContext, state: SnapshotState): Promise<Si
   checkSigningKey(ctx, state.key, anchor.signing_key_id, "anchored");
   const commitment = savedCommitment(commit);
   const byId = new Map(decide.items.map((i) => [i.item_id, i]));
+  const { signer } = ctx.adapters;
+  // A signer allowed to sign but not to read its public key still works, unchecked.
+  const publicKey = await signer.publicKey().catch(() => null);
   const items: CadfItem[] = [];
   for (const leaf of commitment.leaves) {
     const item = byId.get(leaf.item_id);
     if (!item) throw new PublisherError(`committed item ${leaf.item_id} is not in the decide step`);
     const stamped = stampAnchor(item, anchor, commitment);
-    items.push(await signItem(stamped, ctx.adapters.signer));
+    const signed = await signItem(stamped, signer);
+    if (publicKey !== null && !verifyItemSignature(signed, publicKey)) {
+      throw new SignatureInvalidError(
+        `the signer's signature of ${leaf.item_id} does not verify with its public key (${signer.keyId})`,
+      );
+    }
+    items.push(signed);
   }
   return { items };
 }

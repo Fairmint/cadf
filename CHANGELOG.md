@@ -171,6 +171,9 @@ Fixed:
 - A correction anchored but not published is finished before any later day, also when its request is
   lost, and is never reported to the queue as failed. Readers listed it as left out by the host. If
   it cannot be finished, the days wait, unless a later one is published already.
+- Each signature is checked with the signer's own public key before it is saved or archived
+  (`SignatureInvalidError`, `signature_invalid`). A faulty signer broke the feed for good. A signer
+  whose `publicKey()` fails is not checked.
 - A flow's item is no longer corrected once a new methodology made its metric a point: readers
   refuse a correction with another period.
 

@@ -16,6 +16,7 @@ export {
   PublisherError,
   type PublisherErrorOptions,
   RunStoppedError,
+  SignatureInvalidError,
   SnapshotWarning,
   SourceTimeoutError,
   StoreBehindLedgerError,

@@ -10,6 +10,7 @@ import {
   type Contribution,
   dailySumSource,
   datedListSource,
+  errorContext,
   fixtureSource,
   type LedgerClient,
   ManualClock,
@@ -21,11 +22,13 @@ import {
   nextCorrectionRevision,
   type PublisherConfig,
   type PublisherContext,
+  PublisherError,
   parseMethodology,
   previewNextReleases,
   runCorrection,
   runSnapshot,
   runThrough,
+  SignatureInvalidError,
   STEPS,
   StepConflictError,
   type StepName,
@@ -153,6 +156,37 @@ async function checkServed(env: Env, items: readonly CadfItem[], root: string) {
 }
 
 describe("end-to-end snapshot (in memory)", () => {
+  it("saves and archives no signature the signer's public key does not verify", async () => {
+    const env = makeEnv();
+    const good = env.signer.sign;
+    const { signer } = env.ctx.adapters;
+    Object.assign(signer, { sign: async () => new Uint8Array(64) });
+    const error = await runSnapshot(env.ctx, "2026-12-31").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SignatureInvalidError);
+    expect(error).not.toBeInstanceOf(PublisherError);
+    expect(errorContext(error)).toMatchObject({ code: "signature_invalid", step: "sign" });
+    const saved = await env.store.loadSnapshot({
+      feed_id: "example-equity",
+      date: "2026-12-31",
+      revision: 1,
+    });
+    expect(saved?.anchor).toBeDefined();
+    expect(saved?.sign).toBeUndefined();
+    // With the signer repaired, the same snapshot is signed and published, anchored once.
+    Object.assign(signer, { sign: good });
+    const r = await runSnapshot(env.ctx, "2026-12-31");
+    expect(r.status).toBe("published");
+    expect(r.state.anchor).toEqual(saved?.anchor);
+  });
+
+  it("signs with a signer that may not read its public key", async () => {
+    const env = makeEnv();
+    Object.assign(env.ctx.adapters.signer, {
+      publicKey: () => Promise.reject(new Error("access denied")),
+    });
+    expect((await runSnapshot(env.ctx, "2026-12-31")).status).toBe("published");
+  });
+
   it("runs the seven steps and produces a valid, anchored, signed snapshot", async () => {
     const env = makeEnv();
     const r = await runSnapshot(env.ctx, "2026-12-31");

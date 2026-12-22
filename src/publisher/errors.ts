@@ -35,6 +35,8 @@ export const CADF_ERROR_CODES = [
   "correction_refused",
   /** A flow would be corrected no later than the item it replaces was released; retried. */
   "correction_too_early",
+  /** The signer returned a signature its own public key does not verify. */
+  "signature_invalid",
   /** No source, or one of another kind, is registered for a metric. */
   "source_not_registered",
   /** A source threw. */
@@ -167,6 +169,21 @@ export class CorrectionTooEarlyError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CorrectionTooEarlyError";
+  }
+}
+
+/**
+ * The signer returned a signature that its own public key does not verify, so
+ * no reader would accept the item. Thrown before the signatures are saved or
+ * archived. Not a `PublisherError`: once the signer works, running again
+ * signs the same snapshot.
+ */
+export class SignatureInvalidError extends Error {
+  readonly code: CadfErrorCode = "signature_invalid";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "SignatureInvalidError";
   }
 }
 

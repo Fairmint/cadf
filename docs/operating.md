@@ -322,6 +322,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `methodology_name_reused` | The file changed and kept its name | Rename it, or restore it ([Methodology changes](#methodology-changes)) |
 | `methodology_mismatch` | A decided day belongs to another version | Bring that file back, or pass it to `methodologyWithHash` as an earlier one |
 | `signing_key_mismatch` | A submitted snapshot belongs to another key | Restore the key the message names until that snapshot is finished ([Rotate the signing key](publishing.md#rotate-the-signing-key)) |
+| `signature_invalid` | The signer returned a signature its own public key does not verify; nothing was saved or archived | Fix the signer: its key and its public key must belong together. The next sweep signs again |
 | `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
 | `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
 | `log_entry_held` | An earlier snapshot must be finished first | Fix what stops that one |
