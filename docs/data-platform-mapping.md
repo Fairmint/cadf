@@ -271,8 +271,8 @@ select * from (
 ) ranked where day_of_release = 1;
 ```
 
-`next_release_not_before` is the earliest date the value can change (`NULL` for a frozen metric).
-Use it to decide that a flat series is on schedule, not to flag it stale.
+`next_release_not_before` is the earliest date the next scheduled release can appear (`NULL` for a frozen
+metric). A correction or a new schedule can change the value sooner. Use it to decide that a flat series is on schedule, not to flag it stale.
 
 ## Points and flows
 

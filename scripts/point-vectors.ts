@@ -647,6 +647,26 @@ const cases: {
     checks: ["P5"],
   },
   {
+    name: "P5: a hold repeats a release that is recorded only after it",
+    archives: [
+      day("2026-12-31", stock0),
+      {
+        date: "2027-01-01",
+        snapshots: [
+          {
+            revision: "1",
+            declaration: { record_time: "2027-01-03T00:41:10Z" },
+            items: [stock1],
+          },
+        ],
+      },
+      day("2027-01-02", hold(stock1, "2027-01-02")),
+      day("2027-01-03", hold(stock1, "2027-01-03")),
+    ],
+    warnings: [{ subject: hold(stock1, "2027-01-02").item_id, message: HELD(STOCK) }],
+    checks: ["P5"],
+  },
+  {
     name: "P5: a hold with the released_at of one possible last release repeats neither, and the other has another value date",
     archives: [
       day(

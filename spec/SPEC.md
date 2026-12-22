@@ -306,8 +306,9 @@ published: the latest revision of that release whose declaration's
 `record_time` is not after the held item's own (section 8). So a hold
 published before a correction keeps the earlier value and is not changed
 afterwards, and one published after it repeats the corrected value. A
-publisher therefore records a snapshot it has decided before it records a
-later correction. The
+release recorded only after a hold is not one the hold can repeat. A
+publisher therefore records its snapshots in the order of their dates, and
+a snapshot it has decided before it records a later correction. The
 item's other members are this snapshot's, as for any item. A flat line with
 an old `value_as_of` therefore means "not released since", never "no
 change".
@@ -402,8 +403,9 @@ rule. The methodology hash commits to the rule's parameters; this section
 says what they do. The arithmetic is exact: nothing is rounded but in step 6.
 `vectors/rules.json` has cases for these steps.
 
-The **last release** is the series' newest release on a date before D, its
-latest correction included. A release keeps, besides its value, the
+The **last release** is the series' newest release on a date before D, in its
+latest revision when D's snapshot, or the correction of D, is decided. A
+correction made afterwards does not change what was decided. A release keeps, besides its value, the
 **counted value** of each contributor: what that contributor added to the
 published total. These are restricted data and are never published.
 
@@ -450,8 +452,8 @@ published total. These are restricted data and are never published.
 7. **`never_decrease`.** When the result is less than the last release's
    value, the last release's value is published instead.
 
-The counted values of this release are the `n[i]`, whatever steps 6 and 7
-did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped. A
+Unless step 5 kept the last release's, the counted values of this release
+are the `n[i]`, whatever steps 6 and 7 did; a contributor for which both `v[i]` and `n[i]` are 0 is dropped. A
 release under a rule with none of the three parts of step 2 keeps no counted
 values, even when the source gave contributors, so every `c[i]` of the next
 release is 0. The
@@ -833,7 +835,9 @@ revision** for the same date:
   hold.
 - It leaves earlier holds as they are: a held item, point or flow, published
   before the correction keeps the earlier value, and one published after it
-  repeats the corrected value and its `released_at` (sections 4.2 and 4.4).
+  that repeats this release has the corrected value and its `released_at`
+  (sections 4.2 and 4.4). When the series was released again on a later date,
+  a hold repeats that release, not this one.
 - Feed pages list supersessions at document level (`supersessions`).
 
 A flow correction (section 4.4):
