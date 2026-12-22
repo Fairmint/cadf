@@ -336,6 +336,17 @@ function compare(a: string, b: string): number {
 const METHODOLOGY_NAME_MAX = 128;
 const FREEZE_SUFFIX_LENGTH = ".freeze-".length + 12;
 
+/** The name of a methodology `base` with freezes on it; `hash` is 12 hex digits. */
+function frozenName(base: string, hash: string): string {
+  return `${base.slice(0, METHODOLOGY_NAME_MAX - FREEZE_SUFFIX_LENGTH)}.freeze-${hash}`;
+}
+
+/** True when `name` has the form of the names that freezes give the methodology `base`. */
+export function isFrozenName(base: string, name: string): boolean {
+  const hash = name.slice(-12);
+  return /^[0-9a-f]{12}$/.test(hash) && name === frozenName(base, hash);
+}
+
 /**
  * The methodology the job runs under: the file plus the active operator
  * freezes. With no active freeze it is the file itself (same name, same
@@ -370,15 +381,14 @@ export function effectiveMethodology(
   const overlay = { series: frozenSeries, tags: [...addedTags].sort() };
   const fits = base.name.length + FREEZE_SUFFIX_LENGTH <= METHODOLOGY_NAME_MAX;
   const hashed = fits ? overlay : { base: base.name, ...overlay };
-  const suffix = sha256Hex(utf8(canonicalize(hashed))).slice(0, 12);
-  const prefix = fits ? base.name : base.name.slice(0, METHODOLOGY_NAME_MAX - FREEZE_SUFFIX_LENGTH);
+  const hash = sha256Hex(utf8(canonicalize(hashed))).slice(0, 12);
   const parts = [
     ...overlay.series.map((s) => `series ${s}`),
     ...overlay.tags.map((t) => `every metric tagged ${t}`),
   ];
   return {
     ...base,
-    name: `${prefix}.freeze-${suffix}`,
+    name: frozenName(base.name, hash),
     description: `${base.description} Operator freeze on top of ${base.name}: ${parts.join(", ")}.`,
     freeze_tags: freezeTags,
     metrics,

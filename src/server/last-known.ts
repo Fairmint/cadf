@@ -4,6 +4,14 @@ import type { FeedServerContext } from "./context.js";
 /** How long an answer about several feeds waits for a storage whose last answer it can repeat. */
 const WAIT_MS = 2_000;
 
+/**
+ * How long a read runs before another of the same may begin. One that never
+ * ends (a lost connection) must not hide a storage that is back, and each may
+ * hold a connection of a pool, so the time doubles while none ends.
+ */
+const FIRST_RETRY_MS = 60_000;
+const MAX_RETRY_MS = 600_000;
+
 /** A storage did not answer in time. */
 class StorageTimeoutError extends Error {
   constructor() {
@@ -25,26 +33,53 @@ async function inTime<T>(reading: Promise<T>): Promise<T> {
   }
 }
 
+/** The newest read of a feed, while it runs. */
+interface Running<T> {
+  reading: Promise<T>;
+  /** By `performance.now`. */
+  begun: number;
+  /** How long it runs before another may begin. */
+  retryMs: number;
+}
+
 /** One thing read of each feed, by what identifies the feed in the process. */
 export class LastKnown<T, K extends object = FeedServerContext> {
   private readonly last = new WeakMap<K, { value: T; begun: number }>();
-  private begun = 0;
+  private readonly running = new WeakMap<K, Running<T>>();
 
   /** `unread` is what to give for a feed that never answered, if there is such a value. */
   constructor(private readonly unread?: { value: T }) {}
 
   /**
+   * The read of `feed` that runs, or a new one. Shared only with something to
+   * repeat: without, all who share one that never ends would wait for good.
+   */
+  private reading(feed: K, read: () => Promise<T>): Promise<T> {
+    const before = this.unread || this.last.has(feed) ? this.running.get(feed) : undefined;
+    const begun = performance.now();
+    if (before && begun - before.begun < before.retryMs) return before.reading;
+    const retryMs = before ? Math.min(2 * before.retryMs, MAX_RETRY_MS) : FIRST_RETRY_MS;
+    const running: Running<T> = { reading: read(), begun, retryMs };
+    this.running.set(feed, running);
+    const ended = () => {
+      if (this.running.get(feed) === running) this.running.delete(feed);
+    };
+    running.reading.then((value) => {
+      // Also when it came late, or a storage that is always slow would never be heard.
+      if ((this.last.get(feed)?.begun ?? begun) <= begun) this.last.set(feed, { value, begun });
+      ended();
+    }, ended);
+    return running.reading;
+  }
+
+  /**
    * What `read` gives, or what the feed gave last when it fails or is slow;
-   * `missed` hears why. With nothing to give instead it is waited for, and its
-   * error is thrown.
+   * `missed` hears why. A read of the feed that runs already is waited for in
+   * place of a new one. With nothing to give instead each call reads for
+   * itself, waits to the end, and throws the error.
    */
   async read(feed: K, read: () => Promise<T>, missed: (error: unknown) => void): Promise<T> {
-    const begun = ++this.begun;
-    const reading = read().then((value) => {
-      // Also when it came late, or a storage that is always slow would never be heard.
-      if ((this.last.get(feed)?.begun ?? 0) < begun) this.last.set(feed, { value, begun });
-      return value;
-    });
+    const reading = this.reading(feed, read);
     // Looked up when it is needed: another read may have ended while this one waited.
     const instead = (error: unknown): { value: T } | undefined => {
       const last = this.last.get(feed) ?? this.unread;

@@ -519,6 +519,12 @@ describe("sources that are not there at the start", () => {
 });
 
 describe("a start that is refused", () => {
+  it("names a sources module that does not exist", async () => {
+    const f = feeds();
+    Object.assign(f.feeds.tea ?? {}, { sources: "none.mjs" });
+    await expect(f.start()).rejects.toThrow(/^feed tea: .*none\.mjs/);
+  });
+
   it("names every feed that does not hold, and leaves nothing open", async () => {
     const f = feeds();
     const close = `appendFileSync(${JSON.stringify(join(f.dir, "empty-closed"))}, "x")`;

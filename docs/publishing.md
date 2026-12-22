@@ -253,7 +253,7 @@ Each member of `feeds` is a feed id, as its methodology has it. A member of a fe
 
 | Member | Meaning |
 | --- | --- |
-| `methodology`, `sources` | Required. Two feeds may name one sources module; it is loaded once, and they share what its factory returns |
+| `methodology`, `sources` | Required. Two feeds may name one sources module, also through a symbolic link; it is loaded once, and they share what its factory returns |
 | `feed_start` | Required, here or in `CADF_FEED_START` |
 | `profiles` | A list of files |
 | `feed_title`, `mode`, `signing_alg`, `retired_keys`, `sweep_minutes`, `settle_seconds`, `source_timeout_seconds` | As the variables |
@@ -266,13 +266,15 @@ The base URL, the ledger, the publisher party, the network and the observers are
 they are the same for every feed. The other paths in the file are relative to the file. Two feeds
 need methodology names of their own, because `/methodology/<name>` serves one document. So the start is
 also refused for a name that another feed has decided a day under, or that an operator freeze can give it
-(`<name>.freeze-` and 12 hex digits).
+(`<name>.freeze-` and 12 hex digits, with a longer `<name>` cut to 108 characters).
 
 **One feed does not stop another.** Each has its own state directory, job and schedule. A source that
 fails, waits or hangs, or a day that is stuck, leaves the others going. So does a sources factory that
-fails at the start: its feed is served from its state, and each run calls the factory again (so connect
-in the factory, not when the module is imported). A factory that does not answer is not called again
-before a restart. They do share a process: a source that ends it, runs out of memory or never yields
+fails at the start: its feed is served from its state, and each run calls the factory again (so connect in
+the factory, not when the module is imported). After a call that failed the module's `close` runs, and the
+factory is called again only once that has ended: it could close what the next call opens. Until then each
+run of the feed fails, so a `close` that never ends, like a factory that does not answer, needs a restart;
+give both a time limit. They do share a process: a source that ends it, runs out of memory or never yields
 stops them all. And the start is refused, with an error that names each feed, when a file, a key or the
 state of any feed does not hold: a feed that was left out would be gone from discovery for its readers.
 
@@ -533,7 +535,7 @@ sources module's `close`, and exits; the next start goes on from the last saved 
 | Variable | Meaning |
 | --- | --- |
 | `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
-| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged. With [several feeds](#several-feeds-in-one-service) it is also called after each call of the function that failed, before the next one, so the function must open anew what `close` ends: `pool = new Pool()`, not `pool ??= new Pool()`. It is not called when the function has not ended by the time the service gives up waiting |
+| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged. With [several feeds](#several-feeds-in-one-service) it is also called after each call of the function that failed, and the function is not called again before that `close` has ended, so it must end, and the function must open anew what it ends: `pool = new Pool()`, not `pool ??= new Pool()`. It is not called when the function has not ended by the time the service gives up waiting |
 | `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |

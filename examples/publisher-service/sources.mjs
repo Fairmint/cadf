@@ -15,8 +15,9 @@
 //   };
 //   export const close = () => pool?.end();
 //
-// In a service of several feeds a function that failed is called again, after `close`. A pool that
-// `close` has ended is of no use then, so open a new one in each call.
+// In a service of several feeds a function that failed is called again, once `close` has ended. A pool
+// that `close` has ended is of no use then, so open a new one in each call. After a `close` that never
+// ends the function is not called again before a restart.
 import {
   cutoffIso,
   hashInput,

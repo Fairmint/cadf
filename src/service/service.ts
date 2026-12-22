@@ -19,7 +19,13 @@ import {
   type RunningService,
   run,
 } from "./process.js";
-import { assertSources, GIVEN, importSources, type SourcesModule } from "./sources-module.js";
+import {
+  assertSources,
+  GIVEN,
+  loadModule,
+  type SourcesModule,
+  sourcesOf,
+} from "./sources-module.js";
 import { assertFeedIsAt, writeFeedDirs } from "./state-dir.js";
 
 export type { RunningService } from "./process.js";
@@ -40,7 +46,7 @@ export async function startService(
   const given = options.sources;
   const loaded: SourcesModule = given
     ? { build: async () => given, close: async () => {} }
-    : await importSources(config.sourcesModule, options.env);
+    : sourcesOf(config.sourcesModule, await loadModule(config.sourcesModule), options.env);
   const close = (ms: number) => closeSources(loaded, config, log, ms);
   try {
     const from = given ? GIVEN : config.sourcesModule;
