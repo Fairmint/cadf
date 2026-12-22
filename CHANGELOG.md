@@ -91,8 +91,8 @@ For a publisher:
   unit of the last release, or a new key; readers refuse that series already (VERIFY S9).
 - A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
   `cadf check` lists what is wrong.
-- A host that calls `runSnapshot` itself finishes a day that failed before it runs the next one, as
-  `runThrough` and `runJob` do.
+- A host that calls `runSnapshot` itself must finish a day that was decided and then failed before it runs
+  a later one, as `runThrough` and `runJob` do.
 - A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not
   `correction_refused`.
 

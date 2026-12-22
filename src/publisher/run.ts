@@ -805,7 +805,9 @@ async function runKey(
  * Runs (or resumes) revision 1 of the snapshot for `date`. A late run
  * publishes the missed day: `as_of` is the day described, and the
  * declaration's record time shows when it was made. Refused once a later date
- * is decided: dates are decided oldest first.
+ * is decided: dates are decided oldest first. Throws `LogEntryHeldError`,
+ * with nothing decided, while the day decided before it is not in the log or
+ * another snapshot holds a log entry it has not anchored.
  */
 export async function runSnapshot(ctx: PublisherContext, date: string): Promise<SnapshotResult> {
   return runKey(ctx, { feed_id: ctx.methodology.feed_id, date, revision: 1 }, null);

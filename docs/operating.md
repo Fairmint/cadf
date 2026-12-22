@@ -231,8 +231,9 @@ A store's `loadPreviousRelease` returns, for a flow, its first released period's
 `series_start`. Its `latestDecidedDate(feedId)` names the latest decided date: a date is decided
 only after every earlier one, so lowering `feedStart` below a decided date makes the run refuse
 the earlier dates (their flow periods would overlap). A past date changes only through a
-correction. Do not raise `feedStart` past a decided day that is not published: the run no longer
-visits that day, and every later one waits for it (`log_entry_held`).
+correction. Do not raise `feedStart` past a decided day that is not published, since the run no longer
+visits that day. While it is not anchored, every later day waits for it (`log_entry_held`); once it is,
+the later days go on and readers find it missing.
 
 A store should also implement the optional `Store.incompleteDates(feedId, from, through)`, for
 example as one indexed query on the step each snapshot reached. With it, a run reads only the days
