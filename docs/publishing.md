@@ -505,7 +505,7 @@ After a change of the key, the methodology or the state, run `cadf validate --si
 ## Docker
 
 `ghcr.io/fairmint/cadf` is the service as an image, for `linux/amd64` and `linux/arm64`. Each npm release
-from 0.16.0 on has the tag of its version, and `latest` is the newest: name a version in production.
+from 0.18.0 on has the tag of its version, and `latest` is the newest: name a version in production.
 It runs `cadf serve`; the [`Dockerfile`](../Dockerfile) builds the same image (`docker build -t cadf .`).
 To see it work, serve the example feed with no ledger, as in the [quickstart](#quickstart):
 
@@ -526,14 +526,14 @@ import it.
 ```sh
 docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
   -e CADF_METHODOLOGY=feed/methodology.json -e CADF_PROFILES=feed/profile.json \
-  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.16.0
+  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.18.0
 docker exec cadf cadf requests
 ```
 
 On SIGTERM the service asks the run in progress to end, waits up to 8 seconds for it and for the
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
 
-`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.16.0 --format '{{ json .Provenance }}'` shows which
+`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.18.0 --format '{{ json .Provenance }}'` shows which
 commit an image was built from, and how.
 
 ## Configuration

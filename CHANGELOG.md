@@ -9,9 +9,9 @@ changes what ships releases the next patch, and its notes stay under "Unreleased
 bump; a merge of docs, the demo or tests alone releases nothing. The
 `ts-v<version>` tag on a merge commit says which version shipped it.
 
-## Unreleased
+## 0.18.0
 
-- **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release has
+- **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release from this one on has
   its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
   the build's own tools, which makes it about 230 MB smaller.
 - **An [API reference](https://fairmint.github.io/cadf/api/)**, one page per entry point, built from the comments in the source.
