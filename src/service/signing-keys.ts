@@ -90,7 +90,7 @@ async function firstUses(
   return first;
 }
 
-/** The last snapshot each key signed: its record time and one of its items. */
+/** When a key was last named by a declaration, and the last item it signed. */
 interface LastUse {
   at: string;
   item: CadfItem | undefined;
@@ -101,12 +101,16 @@ async function lastUses(
   keyIds: ReadonlySet<string>,
 ): Promise<Map<string, LastUse>> {
   const last = new Map<string, LastUse>();
+  const left = new Set(keyIds);
   for (const { key } of (await store.loadLog(feedId)).reverse()) {
-    if (last.size === keyIds.size) break;
-    const state = await store.loadSnapshot(key);
-    const id = state?.anchor?.signing_key_id;
-    if (id !== undefined && keyIds.has(id) && !last.has(id))
-      last.set(id, { at: state?.anchor?.record_time ?? "", item: state?.sign?.items[0] });
+    if (left.size === 0) break;
+    const { anchor, sign } = (await store.loadSnapshot(key)) ?? {};
+    if (!anchor || !left.has(anchor.signing_key_id)) continue;
+    const { signing_key_id: id, record_time } = anchor;
+    // The newest snapshot may be anchored and not signed: an older one shows the key.
+    const item = sign?.items[0];
+    last.set(id, { at: last.get(id)?.at ?? record_time, item });
+    if (item) left.delete(id);
   }
   return last;
 }
