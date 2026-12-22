@@ -1,0 +1,104 @@
+/**
+ * Runs the two commands of the quickstart in docs/publishing.md as written,
+ * in a directory where this repository's build is the installed package.
+ * Only the port differs, so that it does not meet a service of yours.
+ */
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { expect, it, vi } from "vitest";
+import type { ServiceStatus } from "../src/service/index.js";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/** A project that installed the package: its build, its examples and its dependencies. */
+function installedProject(): string {
+  const dir = mkdtempSync(join(tmpdir(), "cadf-quickstart-"));
+  const pkg = join(dir, "node_modules", "@fairmint", "cadf");
+  mkdirSync(pkg, { recursive: true });
+  const tsc = join(ROOT, "node_modules", ".bin", "tsc");
+  execFileSync(tsc, ["-p", ROOT, "--outDir", join(pkg, "dist")], { cwd: ROOT });
+  cpSync(join(ROOT, "package.json"), join(pkg, "package.json"));
+  const { files } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  for (const file of files as string[])
+    if (file.startsWith("examples/")) cpSync(join(ROOT, file), join(pkg, file));
+  symlinkSync(join(ROOT, "node_modules", "@noble"), join(dir, "node_modules", "@noble"));
+  const bin = join(dir, "node_modules", ".bin");
+  mkdirSync(bin);
+  chmodSync(join(pkg, "dist", "cli.js"), 0o755);
+  symlinkSync(join(pkg, "dist", "cli.js"), join(bin, "cadf"));
+  // It is installed: `npm install` has nothing to do.
+  mkdirSync(join(dir, "shims"));
+  writeFileSync(join(dir, "shims", "npm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  return dir;
+}
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+  const address = probe.address();
+  await new Promise((done) => probe.close(done));
+  return typeof address === "object" && address ? address.port : 0;
+}
+
+function blocks(): string[] {
+  const page = readFileSync(join(ROOT, "docs", "publishing.md"), "utf8");
+  const section = page.split("## Quickstart\n")[1]?.split("\n## ")[0] ?? "";
+  return [...section.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
+}
+
+it("the publisher quickstart works as written", async () => {
+  const [first = "", second = "", ...more] = blocks();
+  expect(more).toEqual([]);
+  const dir = installedProject();
+  const port = await freePort();
+  const at = (script: string) => script.replaceAll("localhost:8080", `localhost:${port}`);
+  const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("CADF_"));
+  const env = {
+    ...Object.fromEntries(inherited),
+    PATH: `${join(dir, "shims")}:${process.env.PATH}`,
+    CADF_PORT: String(port),
+  };
+  let service: ChildProcess | undefined;
+  let output = "";
+  try {
+    // A group of its own, so that it ends with the shell and npx around it.
+    service = spawn("sh", ["-ec", at(first)], { cwd: dir, env, detached: true });
+    for (const stream of [service.stdout, service.stderr])
+      stream?.on("data", (chunk) => {
+        output += chunk;
+      });
+    await vi.waitFor(
+      async () => {
+        const response = await fetch(`http://localhost:${port}/status`);
+        const status = (await response.json()) as ServiceStatus;
+        expect(status.last_run?.result).toBe("ok");
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+    expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
+    expect(output).not.toMatch(/"level":"(error)"/);
+
+    const { stdout } = await promisify(execFile)("sh", ["-ec", at(second)], { cwd: dir, env });
+    expect(stdout).toMatch(/RESULT: PASS/);
+    expect(stdout).not.toMatch(/is not known to this validator/);
+    expect(existsSync(join(dir, "cadf-state"))).toBe(false);
+  } catch (error) {
+    throw new Error(`the service printed:\n${output}`, { cause: error });
+  } finally {
+    if (service?.pid !== undefined) process.kill(-service.pid, "SIGTERM");
+  }
+}, 40_000);

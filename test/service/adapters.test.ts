@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../src/cli.js";
 import { utf8 } from "../../src/core/bytes.js";
-import { ArchiveConflictError } from "../../src/publisher/index.js";
+import { ArchiveConflictError, runThrough } from "../../src/publisher/index.js";
 import type { StepOutputs } from "../../src/publisher/types.js";
 import { FileArchive, FileStore, StoreChangedError } from "../../src/service/file-adapters.js";
 import { CrashFiles } from "../helpers/crash-files.js";
+import { smallFeed } from "../helpers/small-feed.js";
 
 describe("FileArchive", () => {
   const archive = () => new FileArchive(mkdtempSync(join(tmpdir(), "cadf-archive-")));
@@ -221,6 +222,27 @@ describe("FileStore", () => {
       withFile(index, '{"format":2,"logs":{"widgets":["widgets|2027-01-09|1"]},"archived":[]}'),
     ).toThrow("names snapshot widgets|2027-01-09|1, which has no file");
     expect(withFile(`${snapshot}.1-ab.tmp`, "half")).not.toThrow();
+  });
+
+  it("reads the files while another process writes a snapshot and then the index", async () => {
+    const files = new CrashFiles();
+    const feed = await smallFeed(open(files));
+    feed.clock.set("2026-12-03T00:31:00Z");
+    await runThrough(feed.ctx, "2026-12-01");
+    const before = new CrashFiles(files.files);
+    await runThrough(feed.ctx, "2026-12-02");
+    // Everything after the first operation is of after the second day.
+    let first = true;
+    const disk = () => {
+      const seen = first ? before : files;
+      first = false;
+      return seen;
+    };
+    const racing = Object.assign(new CrashFiles(), {
+      read: (file: string) => disk().read(file),
+      list: (dir: string) => disk().list(dir),
+    });
+    expect(await open(racing).loadLog("small")).toHaveLength(1);
   });
 
   it("does not go back to an old store.json when the index is lost", async () => {

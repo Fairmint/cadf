@@ -46,7 +46,7 @@ describe("cadf check", () => {
     const { code, stdout } = await check(...all, "--previous", METHODOLOGY);
     expect(stdout).toMatch(/methodology coffee-0\.1 of feed coffee, sha256 [0-9a-f]{64}\n/);
     expect(stdout).toContain("  example-warehouse/stock:grade=premium\n");
-    expect(stdout.endsWith("RESULT: OK\n")).toBe(true);
+    expect(stdout.endsWith("RESULT: PASS\n")).toBe(true);
     expect(code).toBe(0);
   });
 

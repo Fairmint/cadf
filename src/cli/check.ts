@@ -146,7 +146,7 @@ function textOf(file: string, report: CheckReport): string {
       : [`${file}: not a methodology`]),
     ...errors.map((e) => `error: ${e}`),
     ...warnings.map((w) => `warning: ${w}`),
-    errors.length === 0 ? "RESULT: OK" : `RESULT: ${errors.length} error(s)`,
+    errors.length === 0 ? "RESULT: PASS" : "RESULT: FAIL",
   ];
   return `${lines.join("\n")}\n`;
 }

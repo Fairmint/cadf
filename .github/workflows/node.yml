@@ -77,8 +77,9 @@ jobs:
           for f in package.json README.md LICENSE CHANGELOG.md dist/cli.js dist/index.js dist/index.d.ts \
                    dist/core/index.d.ts dist/consumer/index.d.ts dist/rules/index.d.ts dist/publisher/index.d.ts \
                    dist/validate/index.d.ts dist/server/index.d.ts dist/canton/index.d.ts \
-                   dist/runtime/index.d.ts dist/testing/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
-                   spec/SPEC.md vectors/merkle.json; do
+                   dist/runtime/index.d.ts dist/service/index.d.ts dist/testing/index.d.ts daml-js/index.js daml-js/index.d.ts daml-js/package.json \
+                   examples/publisher-service/methodology.json examples/publisher-service/profile.json \
+                   examples/publisher-service/sources.mjs spec/SPEC.md vectors/merkle.json; do
             grep -qx "$f" <<<"$files" || { echo "::error::npm pack does not include $f"; exit 1; }
           done
           if grep -E '^(test|scripts|daml|node_modules)/' <<<"$files"; then
@@ -104,6 +105,7 @@ jobs:
             import { normalizeDecimal } from "@fairmint/cadf/rules";
             import { runJob } from "@fairmint/cadf/runtime";
             import { feedJsonResponse } from "@fairmint/cadf/server";
+            import { startService } from "@fairmint/cadf/service";
             import { createTestFeed } from "@fairmint/cadf/testing";
             import { validateFeed } from "@fairmint/cadf/validate";
             const require = createRequire(import.meta.url);
@@ -111,7 +113,7 @@ jobs:
             require.resolve("@fairmint/cadf/vectors/merkle.json");
             const { version } = require("@fairmint/cadf/package.json");
             for (const f of [canonicalize, discover, ItemStore, verifyItem, runSnapshot, SourceNotReadyError, normalizeDecimal,
-                             CantonDeclarationLedger, runJob, feedJsonResponse, validateFeed]) {
+                             CantonDeclarationLedger, runJob, feedJsonResponse, startService, validateFeed]) {
               if (typeof f !== "function") throw new Error("missing export");
             }
             console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
@@ -174,6 +176,7 @@ jobs:
           start="$(date -u -d '3 days ago' +%F)"
           docker run -d --name cadf -p 8080:8080 \
             -e CADF_METHODOLOGY=examples/publisher-service/methodology.json \
+            -e CADF_PROFILES=examples/publisher-service/profile.json \
             -e CADF_SOURCES=examples/publisher-service/sources.mjs \
             -e CADF_SETTLE_SECONDS=0 \
             -e CADF_BASE_URL=http://localhost:8080 -e CADF_FEED_START="$start" cadf
@@ -190,7 +193,7 @@ jobs:
           if [ "$items" -eq 0 ]; then echo "::error::the demo feed published no items"; exit 1; fi
           bun install --frozen-lockfile
           bun run build
-          node dist/cli.js validate http://localhost:8080
+          node dist/cli.js validate http://localhost:8080 --profile examples/publisher-service/profile.json
 
   demo:
     runs-on: ubuntu-24.04

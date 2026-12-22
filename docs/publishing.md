@@ -4,62 +4,116 @@
 serves it. It wires what the packages already provide: your methodology file and metric sources,
 the publisher and the feed job ([Operating, "The job"](operating.md#the-job)), the Canton anchor
 ([`CantonDeclarationLedger`](../README.md#anchor-on-canton)) and the feed server
-([`createFeedHandler`](operating.md#routes)). Another publisher runs it as it is, or takes its
-parts into its own service.
+([`createFeedHandler`](operating.md#routes)). Run it as it is, or
+[start it from your own code](#extend-the-service) with some of its parts replaced.
 
 What you bring:
 
 - a **methodology file** ([SPEC 10](../spec/SPEC.md#10-methodology)): the metrics, each a point or a
   flow (`kind`, [SPEC 3.3](../spec/SPEC.md#33-points-and-flows)), and their release rules;
+- a **profile** ([SPEC 11](../spec/SPEC.md#11-profiles)): the vocabulary of the asset class, with
+  units and dimensions. The package ships `equity/0.1`; for anything else,
+  [write your own](#publish-your-own-asset-class);
 - a **sources module**: a JavaScript module that exports `sources`, one `MetricSource` per
   `source_key` of the methodology, each stating the `kinds` it computes: a point's level at the
   cutoff, or a flow's amount over the period it is given
-  ([README, "Write a metric source"](../README.md#write-a-metric-source)). The service refuses to
-  start when a metric's kind is not one its source computes.
-  A source reads your data: a database, a provider API, or Canton through the Participant Query
-  Store;
+  ([README, "Write a metric source"](../README.md#write-a-metric-source)). A source reads your data:
+  a database, a provider API, or Canton through the Participant Query Store;
 - a **Canton participant** with a party that signs declarations, the `cadf-declaration` package
-  vetted ([`daml/README.md`](../daml/README.md)), and a Ledger JSON API v2 the service can reach;
-- a **signing key**: a 32-byte seed, kept in a secrets manager, for ML-DSA-65 (post-quantum, for a
-  new feed) or Ed25519.
+  vetted ([Get the DAR](#get-the-dar)), and a Ledger JSON API v2 the service can reach;
+- a **signing key**: a 32-byte seed kept in a secrets manager, or a key in
+  [a key service](#keep-the-key-in-a-kms), for ML-DSA-65 (post-quantum, for a new feed) or Ed25519.
 
-[`examples/publisher-service`](../examples/publisher-service) has a methodology and a sources
-module to start from.
+The SDK publishes public items only (`privacy.visibility` is `public`): everything in the feed is
+for everyone. A profile may define restricted items, but the publisher here does not make them.
 
 ## Quickstart
 
-Try it with no ledger first. Without `CADF_LEDGER_JSON_API_URL` the service is a demo: it signs
-with a fresh key, anchors in memory and keeps nothing, so it refuses to start on MainNet.
+[`examples/publisher-service`](../examples/publisher-service) publishes an illustrative warehouse
+of coffee: the stock at the end of each day, in two grades, and what was shipped during it. Try it
+with no ledger first. Without `CADF_LEDGER_JSON_API_URL` the service is a demo: it signs with a
+fresh key, anchors in memory and keeps nothing, so it refuses to start on MainNet.
+
+In one terminal:
 
 ```sh
 npm install @fairmint/cadf
-CADF_METHODOLOGY=node_modules/@fairmint/cadf/examples/publisher-service/methodology.json \
-CADF_SOURCES=node_modules/@fairmint/cadf/examples/publisher-service/sources.mjs \
-CADF_BASE_URL=http://localhost:8080 CADF_FEED_START=2027-01-01 \
-  npx cadf serve
-npx cadf validate http://localhost:8080
+export CADF_METHODOLOGY=node_modules/@fairmint/cadf/examples/publisher-service/methodology.json
+export CADF_PROFILES=node_modules/@fairmint/cadf/examples/publisher-service/profile.json
+export CADF_SOURCES=node_modules/@fairmint/cadf/examples/publisher-service/sources.mjs
+export CADF_BASE_URL=http://localhost:8080
+export CADF_FEED_START=$(node -p 'new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)')
+export CADF_SETTLE_SECONDS=0
+npx cadf serve
 ```
 
-From a checkout of this repository, `bun run build`, then run `node dist/cli.js serve` with the
-variables above pointed at `examples/publisher-service`.
+The feed starts three days ago, because a day is published once it is over: a feed that starts
+today has its first items tomorrow, after 00:00 UTC. `CADF_SETTLE_SECONDS=0` shows a snapshot as
+soon as it is published. A real feed keeps the default of two minutes, so that a reader's cursor
+never passes a snapshot that is still being saved. The log has one `cadf snapshot` line for each of
+the three days.
 
-For a real feed, set the ledger and the key:
+In a second terminal, in the same directory, read every page of the feed and check it:
+
+```sh
+npx cadf validate http://localhost:8080 --since start \
+  --profile node_modules/@fairmint/cadf/examples/publisher-service/profile.json
+```
+
+It ends with `RESULT: PASS` and exits 0. `--profile` gives the validator the rules of a profile
+the package does not ship; without it they are skipped with a warning.
+
+From a checkout of this repository, `bun run build`, point the variables at
+`examples/publisher-service`, and run `node dist/cli.js` in place of `npx cadf`.
+
+## Check before you deploy
+
+Published items are anchored and cannot be changed, so a wrong unit or a wrong kind costs a new
+metric key. `cadf check` finds such mistakes in the files, before anything is published:
+
+```sh
+cadf check methodology.json --profile profile.json --sources sources.mjs --previous live.json
+```
+
+It checks the methodology against its schema, its own rules and its profile. `--sources` also loads
+the module, **which runs its code** and its factory with your environment, and checks that it
+computes every series; no value is computed. `--previous` names the version that is live now, and
+checks what must hold between the two: changed content has a new `name`, a series keeps its kind and
+unit, and a released flow keeps its `series_start`. Exit code 0 means no errors, 1 errors, 2 that it
+could not check; `--json` prints one document for CI.
+
+The service checks the same at its start, except for `--previous`, and refuses to serve when a check
+fails. A profile it does not know is only a warning, so name yours in `CADF_PROFILES`.
+
+## Run it for real
+
+Set the ledger and the key:
 
 ```sh
 export CADF_LEDGER_JSON_API_URL=https://participant.example.com/api/json-api
 export CADF_PUBLISHER_PARTY='example-publisher::1220...'
 export CADF_LEDGER_OAUTH_TOKEN_URL=... CADF_LEDGER_OAUTH_CLIENT_ID=... CADF_LEDGER_OAUTH_CLIENT_SECRET=...
 export CADF_SIGNING_SEED=$(openssl rand -hex 32)   # generate once, then keep it secret
-export CADF_SIGNING_ALG=ml-dsa-65                  # post-quantum; fixed once the feed is live
-export CADF_STATE_DIR=/var/lib/cadf               # the store and the archive; back it up
+export CADF_SIGNING_ALG=ml-dsa-65                  # post-quantum
+export CADF_STATE_DIR=/var/lib/cadf               # back it up
 cadf serve
 ```
 
-The service publishes every day from `CADF_FEED_START` through yesterday, then once at start and
-every `CADF_SWEEP_MINUTES` after that: a day whose inputs are not ready (`SourceNotReadyError`) is
-tried again on the next sweep. Serve the port behind TLS at `CADF_BASE_URL`, check the feed with
-`cadf validate` (add `--ledger` to confirm the head on Canton) and, once it passes, write the
-discovery URL to your CNS entry ([steps](#publish-the-discovery-url-to-a-cns-entry)).
+The service publishes every day from `CADF_FEED_START` through yesterday, at its start and then
+every `CADF_SWEEP_MINUTES`. Serve the port behind TLS at `CADF_BASE_URL`, check the feed with
+`cadf validate --since start` (add `--ledger` to confirm the head on Canton) and, once it passes,
+write the discovery URL to your CNS entry ([steps](#publish-the-discovery-url-to-a-cns-entry)).
+
+Try it on DevNet first with the methodology, the profile and the sources you mean to use, and a
+`feed_id` of its own.
+
+### Get the DAR
+
+The declaration is a contract of the `cadf-declaration` package, which your participant and every
+observer's participant must have vetted. The npm package does not hold the DAR. Download it from the
+[GitHub release](https://github.com/Fairmint/cadf/releases) tagged `daml-v<version>`, compare its
+SHA-256 with the table in [`daml/README.md`](../daml/README.md), and upload it to the participant.
+That page also says how to build the same bytes yourself.
 
 ## Publish the discovery URL to a CNS entry
 
@@ -103,29 +157,284 @@ The validator's ANS API only creates and lists entries; it cannot change an entr
 the feed, keep the old URL serving (or redirecting) until the entry lapses and request it again, or
 request a new name.
 
+## Publish your own asset class
+
+A profile is a JSON file ([schema](../spec/schema/profile.schema.json)): its name and version, the
+asset class, and each metric key with its unit, its kind (point or flow) and the values each of its
+dimensions may have.
+[`examples/publisher-service/profile.json`](../examples/publisher-service/profile.json) is one.
+
+1. **Name it distinctively**, for example after your organization (`acme-warehouse`). Profile names
+   are one flat namespace and an item cites the name and version only, so two profiles with one name
+   cannot be told apart. The name has no dot. A plain word for an asset class is for a profile that
+   is registered under [`spec/profiles`](../spec/profiles/TEMPLATE.md), where you can propose yours.
+2. **Choose its kind.** `public_aggregate` is for numbers over everything the publisher operates; a
+   validator then also refuses items that name one security, company, holder or account. A profile
+   about single assets uses `restricted`, for which a validator checks the vocabulary and no
+   disclosure rule. The [profile template](../spec/profiles/TEMPLATE.md) says more.
+3. **Cite it** in each methodology entry (`"profile": "acme-warehouse/0.1"`) with metric keys under
+   its name (`acme-warehouse/stock`) and `asset_class` as the profile has it. A key under a DNS name
+   you control (`example.com/stock`) is outside the profile's vocabulary, and still follows its
+   asset class and disclosure rules.
+4. **Name the file in `CADF_PROFILES`**, and pass it to `cadf check --profile`.
+5. **Give it to your readers.** The feed does not serve profiles. Publish the file beside your
+   documentation: readers pass it to `cadf validate --profile <file>` or
+   `followFeed(url, { profiles: [parseProfile(text)] })`. Without it they still verify signatures,
+   commitments and anchors, and are told that the profile's rules were not checked.
+
+Once items cite a version of your profile, do not change that version: publish the next one.
+
+### Split a metric by a dimension
+
+Give one key several methodology entries, each with its `dimensions` (`{ "grade": "premium" }`).
+Each is a series of its own, with its own release rule. The source is asked for one series at a time
+and reads which from `request.dimensions`, as `stock` does in
+[`sources.mjs`](../examples/publisher-service/sources.mjs). A series is written
+`example-warehouse/stock:grade=premium` in logs, freezes and corrections.
+
+## Several assets or feeds
+
+- **Parts of one whole** (grades, regions): one feed, and a dimension.
+- **Several assets in one feed**: a methodology entry can have an `asset` of its own. An item id
+  holds the metric and its dimensions, not the asset, so two assets under one key need a dimension
+  to tell them apart.
+- **Assets that stand alone**: one feed each. The simplest way is one `cadf serve` per feed, each
+  with its own `CADF_STATE_DIR`, port and base URL (a path is allowed:
+  `https://feeds.example.com/coffee`). They can share the publisher party and the signing seed: the
+  key's id includes the feed's.
+- **Several feeds under one base URL**, so that one discovery document lists them all: a host of
+  your own, over `FeedHost`. Run one `runJob` per feed, and serve them together:
+
+<!-- prelude
+import type { FeedServerContext } from "@fairmint/cadf/server";
+declare const coffee: FeedServerContext;
+declare const tea: FeedServerContext;
+-->
+```ts
+import { createFeedHandler, type FeedHost } from "@fairmint/cadf/server";
+
+// Each is a feed's own methodology, reader, archive and key. They share the base URL, the network,
+// the publisher and the observers.
+const host: FeedHost = { feeds: [coffee, tea] };
+export const handle = createFeedHandler(host);
+```
+
+## Release cadences
+
+A methodology in CADF 0.3 releases a series `daily` or at `quarter_start`; there is no weekly,
+monthly or business-day schedule. The feed still has a snapshot every day: between releases an item
+repeats the last released value and says which day it is of
+([Operating, "How the feed works"](operating.md#how-the-feed-works)).
+
+- **Data that comes late.** A source that throws `SourceNotReadyError` says "try again later": the
+  day waits, and so does every day after it. It never means "there is no value today". A source that
+  throws it on weekends stops the feed on the first one.
+- **Do not repeat a value yourself.** A source that returns Friday's valuation on Sunday makes an
+  item whose `value_as_of` is Sunday, which is not true.
+- **Monthly.** A host that calls `runJob` itself can freeze a `daily` series on every day but a
+  month's last ([`examples/monthly.ts`](../examples/monthly.ts)):
+
+```ts
+import { type Methodology, methodologyHash } from "@fairmint/cadf/publisher";
+import { effectiveMethodology, type JobDeps } from "@fairmint/cadf/runtime";
+
+export function monthly(
+  methodology: Methodology,
+  series: readonly string[],
+): Pick<JobDeps, "methodology" | "effectiveMethodology" | "methodologyFor"> {
+  const held = effectiveMethodology(
+    methodology,
+    series.map((target) => ({
+      feedId: methodology.feed_id,
+      kind: "series",
+      target,
+      frozen: true,
+      version: 1,
+      reason: "released once a month",
+      changedBy: "schedule",
+      createdAt: "",
+    })),
+  );
+  return {
+    methodology,
+    effectiveMethodology: async (asOf) => {
+      // A day's cutoff is the midnight that ends it, so a month's last day ends on the 1st.
+      const releases = asOf.getUTCDate() === 1;
+      // A correction asks with the time it was requested, which is no midnight.
+      const isCutoff = asOf.getTime() % 86_400_000 === 0;
+      return releases || !isCutoff ? methodology : held;
+    },
+    methodologyFor: async (sha256) =>
+      [methodology, held].find((m) => methodologyHash(m) === sha256) ?? null,
+  };
+}
+```
+
+  Spread its result into the job's dependencies (`runJob({ ...monthly(methodology, series), context,
+  alerts }, now)`). The held days then repeat the month-end number with its own `value_as_of`, and a
+  flow's next period covers the whole month. Two methodology versions are published, and
+  `next_release_not_before` is null while a series is held, so tell readers the cadence in the
+  entry's `description`. Correct month-end dates only. `cadf serve` cannot do this.
+
+## Corrections and freezes
+
+The operator commands leave a request in the state directory, and the running service takes it up at
+its next sweep. They need access to that directory and nothing else: run them where it is mounted
+(`docker exec <container> cadf ...`). A demo takes none.
+
+```sh
+cadf correct 2027-01-05 --series example-warehouse/stock:grade=premium \
+  --reason "late scanner upload" --author ops@example.com
+cadf freeze example-warehouse/shipped --reason "scanner under repair" --author ops@example.com
+cadf unfreeze example-warehouse/shipped --reason "repaired" --author ops@example.com
+cadf requests
+```
+
+- **`cadf correct`** asks for a correction of one date. Put the source right first: the service
+  computes the named series again, under the same release rule, and publishes them as a new revision
+  ([Operating, "Corrections"](operating.md#corrections)). Nobody types a value. A request is refused
+  when the date was never published, has no item of the series, or has another request open.
+- **`cadf freeze`** holds a series, or every series with a `--tag`, at its last released value, from
+  the next day decided on. A frozen series is not asked of its source, so a freeze also gets a feed
+  going whose day is stuck on a broken source. The freeze is public: items under it name a
+  methodology version that states it ([Operating, "Freezes"](operating.md#freezes)).
+- **`cadf unfreeze`** lifts it. A day that ended while the freeze was in force stays held.
+- **`cadf requests`** shows what waits, what was refused and why, every correction with its revision,
+  and the freezes in force; `--json` adds every freeze change ever made. Its output is restricted.
+
+The reason and the author are required and kept, and never published or logged. To withdraw a
+request the service has not taken up yet, delete its file, `<state-dir>/requests/<id>.json`.
+
+## Rotate the signing key
+
+Readers verify an old item with the key that signed it, so the feed must serve that key for as long
+as it serves the item. The service refuses to start when published items were signed with a key it
+would no longer list. To change the key, also from Ed25519 to ML-DSA-65:
+
+1. Wait until nothing is unfinished: `/status` shows `days_behind` 0 and the last run `ok`. A
+   snapshot that is anchored and not yet signed needs the old key, and the service refuses a new one
+   until it is published.
+2. Stop the service, set the new `CADF_SIGNING_SEED` (and `CADF_SIGNING_ALG`), and start it. It
+   refuses, and prints the entry for the old key, ready to paste.
+3. Save that JSON array as a file, name the file in `CADF_RETIRED_KEYS`, and start again. Keep the
+   entry for the life of the feed, and add to the array at the next rotation.
+4. `cadf validate --since start`: old and new items verify.
+
+A changed seed is never taken for a rotation by itself, because a mistyped one looks the same. If
+the old key leaked, rotate in the same way: what protects the items it signed is their anchor on
+Canton, not its signature ([SPEC 7](../spec/SPEC.md#7-signatures)).
+
+## Keep the key in a KMS
+
+`startService` takes any `Signer`, so the private key can stay in a key service.
+[`examples/kms-signer.ts`](../examples/kms-signer.ts) is one for AWS KMS, with the service started
+over it. It is tested with a stand-in client and **not against a live KMS**: try it with your key on
+DevNet first.
+
+| CADF `alg` | Key spec | Signing algorithm |
+| --- | --- | --- |
+| `ml-dsa-65` | `ML_DSA_65` | `ML_DSA_SHAKE_256` |
+| `ed25519` | `ECC_NIST_EDWARDS25519` | `ED25519_SHA_512` |
+
+- Ask with `MessageType: "RAW"`. Do **not** use `ED25519_PH_SHA_512`: it signs a hash of the
+  message, which is another signature scheme, and every reader refuses the result.
+- KMS signs at most 4,096 bytes as `RAW`. A signed item is about 1,500 bytes; long URLs, ids and
+  dimensions add to it. An item too long fails after its snapshot is anchored, so check the size of
+  yours on DevNet.
+- The example signs a test message at its start and verifies it, so a wrong key, algorithm or
+  permission stops the service before the first anchor.
+
+## Backup and recovery
+
+Everything the service must not lose is in `CADF_STATE_DIR`:
+
+| Path | What |
+| --- | --- |
+| `store/` | One file per snapshot and an index: salts, true values, the log. The only copy |
+| `archive/` | Each published object, never overwritten |
+| `corrections.json`, `freezes.json`, `requests/` | What operators asked for, and what became of it |
+| `methodologies/`, `keys/` | Every methodology text and public key the service was started with |
+| `service.json` | What the running service was started with, for the operator commands |
+
+It is **restricted**: the store holds true values. It holds no private key.
+
+- **Writes.** A file is written beside its place, synced and renamed, and the index comes last, so
+  a crash or a power cut at any point leaves a state the next start continues from. A `.tmp` file
+  left behind is not used and may be deleted while the service is stopped.
+- **Back up** after each run, with the service stopped, or as an atomic snapshot of the volume. A
+  file-by-file copy taken while the service writes can be of two moments.
+- **An older copy cannot continue a feed.** The day it misses would be made again with other salts.
+  The service sees that the ledger is ahead and stops with `store_behind_ledger`
+  ([Restoring the store](operating.md#restoring-the-store)).
+- **One process per state directory.** Before each write the store checks that the files are as it
+  left them; otherwise the write fails with `StoreChangedError`, and the store reads the files again.
+  There is no lock, and a change made between that check and the write is not seen. So stop the old
+  instance before you start the new one (in Kubernetes, the `Recreate` strategy, and one replica).
+- **Keep the clock synchronized** (NTP). An item released after its declaration's record time fails
+  validation for good ([Clocks](operating.md#clocks)).
+
+Version 0.14 and earlier kept the store in one file, `store.json`. The first write moves it into
+`store/`, once, and leaves the old file as it was. It is not read or updated again: do not go back to
+an older version with it.
+
+After a change of the key, the methodology or the state, run `cadf validate --since start`.
+
+## Monitoring
+
+- `GET /healthz` answers 200 while the process is up, whatever became of the last run. Use it as the
+  liveness probe; the Docker image does.
+- `GET /status` says whether the feed keeps up. It is on the service's own origin, not under the
+  path of `CADF_BASE_URL`, and holds no error text, value or waiting reason:
+
+```json
+{
+  "feed_id": "coffee",
+  "started_at": "2027-01-05T09:12:44Z",
+  "running_since": null,
+  "last_run": {
+    "started_at": "2027-01-06T00:12:44Z",
+    "finished_at": "2027-01-06T00:12:51Z",
+    "result": "ok"
+  },
+  "newest_published": "2027-01-05",
+  "days_behind": 0
+}
+```
+
+  `result` is `ok`, `waiting` (a day's inputs are not ready), `failed` or `stopped`. `days_behind`
+  counts the whole days through yesterday that are not done. Alert when it stays above 0 for longer
+  than your data normally takes, and when `finished_at` is older than a few sweeps.
+- **The log** is JSON lines: `cadf snapshot` for each snapshot, an error line that names a failure
+  by its [code](operating.md#error-codes), step, source and series, and `cadf sweep still running`
+  every ten minutes of a long run. It never holds error messages, which can quote source data. To
+  see them, set `CADF_LOG_ERROR_DETAIL=1` where the log is as protected as the data.
+
 ## Docker
 
 The [`Dockerfile`](../Dockerfile) builds the service from this repository and runs `cadf serve`.
 Mount a volume at `CADF_STATE_DIR` (`/var/lib/cadf`) so the store survives a restart, and put your
-methodology and sources module in the image or mount them. Either way they go under `/app`: the
-image links `@fairmint/cadf` into `/app/node_modules`, so a sources module elsewhere cannot import
-it.
+methodology, profile and sources module in the image or mount them. Either way they go under `/app`:
+the image links `@fairmint/cadf` into `/app/node_modules`, so a sources module elsewhere cannot
+import it.
 
 ```sh
 docker build -t cadf .
-docker run -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
-  -e CADF_METHODOLOGY=feed/methodology.json -e CADF_SOURCES=feed/sources.mjs --env-file .env cadf
+docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
+  -e CADF_METHODOLOGY=feed/methodology.json -e CADF_PROFILES=feed/profile.json \
+  -e CADF_SOURCES=feed/sources.mjs --env-file .env cadf
+docker exec cadf cadf requests
 ```
 
-`/healthz` answers 200 while the process is up; it says nothing about the last run, which the logs
-carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a run fails).
+On SIGTERM the service asks the run in progress to end, waits up to 8 seconds, and exits; the next
+start goes on from the last saved step. `docker stop` waits 10 seconds by default.
 
 ## Configuration
 
 | Variable | Meaning |
 | --- | --- |
 | `CADF_METHODOLOGY` | Path of the methodology JSON file (required). To change it, give the file a new `name`: a name already published with other content is refused ([Methodology changes](operating.md#methodology-changes)) |
-| `CADF_SOURCES` | Path of the sources module (required). It exports `sources`, or a default export, either an object of sources or a function of the environment returning one |
+| `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops |
+| `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | First snapshot date, `YYYY-MM-DD` (required) |
 | `CADF_NETWORK` | `devnet` (default), `testnet`, `mainnet` or `localnet` |
@@ -133,56 +442,69 @@ carry as JSON lines (`cadf snapshot` for each snapshot, `cadf job failed` when a
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
 | `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](../README.md#validate-a-feed); neither for an open local ledger |
-| `CADF_SIGNING_ALG` | `ed25519` (default) or `ml-dsa-65` ([SPEC 7](../spec/SPEC.md#7-signatures) recommends it for a new feed). Like the seed, do not change it on a live feed |
-| `CADF_SIGNING_SEED` | Seed of the signing key, 64 hex characters (required with a ledger). Do not change it: the service lists only the key of this seed, so a new seed would leave earlier items without a listed key. Rotating a key means a library host that also lists the retired key ([SPEC 7](../spec/SPEC.md#7-signatures)) |
+| `CADF_SIGNING_ALG` | `ed25519` (default) or `ml-dsa-65` ([SPEC 7](../spec/SPEC.md#7-signatures) recommends it for a new feed). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
+| `CADF_SIGNING_SEED` | Seed of the signing key, 64 hex characters (required with a ledger). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
+| `CADF_RETIRED_KEYS` | File with a JSON array of the keys that signed earlier items ([Rotate the signing key](#rotate-the-signing-key)) |
 | `CADF_OBSERVERS` | Observer parties of each declaration, comma-separated; no party twice, never the publisher |
 | `CADF_DISPLAY_NAME`, `CADF_FEED_TITLE` | Names shown in discovery and the Atom feed |
-| `CADF_STATE_DIR` | Where the store and the archive live (default `./cadf-state`) |
+| `CADF_STATE_DIR` | Where the service keeps everything it must not lose (default `./cadf-state`; [Backup and recovery](#backup-and-recovery)) |
 | `CADF_HOST`, `CADF_PORT` | Listen address (default `0.0.0.0:8080`) |
 | `CADF_SWEEP_MINUTES` | Minutes between job runs (default 60, at most 35791: about 24.8 days) |
+| `CADF_SOURCE_TIMEOUT_SECONDS` | How long one answer of a source may take before the day fails and is tried again at the next sweep (default 300; 0 for no limit) |
 | `CADF_SETTLE_SECONDS` | How long after publishing a snapshot reaches feed pages (default 120; [`ServingConfig.settleSeconds`](operating.md#routes)) |
 | `CADF_CORS` | `1` to let browsers on any origin read the feed |
+| `CADF_LOG_ERROR_DETAIL` | `1` to log error messages, their causes and waiting reasons. Restricted: a message can quote source data, so set it only where the log is as protected as that data |
 
-The service reads the whole configuration at start and lists every problem at once.
 
-## What the service keeps, and what it leaves to you
+The service reads the whole configuration at start and lists every problem at once. It logs when
+the first day will be published if `CADF_FEED_START` is not over yet, and how long after publishing a
+snapshot reaches feed pages.
 
-The state directory holds the store (`store.json`, rewritten after every write, so a saved step
-survives a crash, and a write it cannot save is rolled back before the next sweep retries) and the
-archive (one file per object, never overwritten). That fits one instance
-and a feed of years of daily snapshots. A publisher that runs several instances, or wants the
-store in its own database, implements `Store` for the job and `PublicFeedReader` for the server over
-it, as the in-memory ones model, tests them with `storeContract`
-([Operating, "The job"](operating.md#the-job)), and passes them to `runJob` and `createFeedHandler`
-in its own service.
+## Extend the service
 
-Back up the state directory after each run. The store holds the only copy of the salts and the log's
-saved steps, and an older copy cannot continue a feed: the run then fails with `store_behind_ledger`
-([Restoring the store](operating.md#restoring-the-store)). Keep the host's clock synchronized (NTP):
-an item released after its declaration's record time fails validation for good
-([Clocks](operating.md#clocks)). After a change of the key, the methodology or the state, run
-`cadf validate --since start` against the feed.
+`@fairmint/cadf/service` exports what `cadf serve` runs. `serviceConfigFromEnv` reads the variables
+above, and `startService` takes the parts you replace: `signer`, `storage` (a `Store` with the
+`PublicFeedReader` that serves it), `archive`, `ledger`, `sources`, `alerts`, `corrections`,
+`freezes` and `configuredKeys`. The rest stays as it is.
 
-It leaves out what a deployment decides for itself:
+<!-- prelude
+declare function page(text: string): void;
+-->
+```ts
+import { logAlertSink } from "@fairmint/cadf/runtime";
+import { serviceConfigFromEnv, startService } from "@fairmint/cadf/service";
 
-- **Freezes and corrections.** The service takes no operator requests. Hold a metric by setting
-  `rule.freeze` (or a tag in `freeze_tags`) in a new methodology file and restarting; an operator
-  console that files freezes and corrections wraps `FreezeStore` and `CorrectionQueue`
-  ([Operating, "Freezes"](operating.md#freezes)).
-- **Alert delivery.** Alerts go to the log through `logAlertSink`, which leaves restricted values
-  and error messages out and names each failure by its
-  [code](operating.md#error-codes), step, source and series. Route the log to your channel, or wrap `AlertSink` for one.
-- **A small active set.** Before every write the anchor lists the publisher party's active
-  declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an
-  answer longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413).
-  A feed keeps one active declaration, so the limit counts the party's feeds, not its days; past it anchoring fails, never silently. A publisher beyond it gives
-  `CantonDeclarationLedger` a `DeclarationLedgerApi` that reads the streaming endpoint.
-- **One instance per feed.** Runs must not overlap. The service runs one at a time, but a second
-  process on the same state would fork the log; the store refuses that, and the run fails.
+const log = { info: console.log, warn: console.warn, error: console.error };
+const alerts = logAlertSink(log);
+const service = await startService(serviceConfigFromEnv(process.env), {
+  env: process.env,
+  log,
+  alerts: {
+    ...alerts,
+    failed(what, error) {
+      alerts.failed(what, error);
+      // The error itself is restricted: its message can quote source data.
+      page(`the feed's ${what} failed`);
+    },
+  },
+});
+process.once("SIGTERM", () => void service.close());
+```
 
-## From a library
+- Pass a `signer`, `ledger` or `sources` of your own to `serviceConfigFromEnv` too
+  (`serviceConfigFromEnv(env, { signer })`), so that it does not ask for their variables.
+- Several instances, or a feed in your own database: implement `Store` for the job and
+  `PublicFeedReader` for the server, as the in-memory ones model, test them with `storeContract`
+  and `archiveContract` ([Operating, "The job"](operating.md#the-job)), and pass both as `storage`.
+  Runs of one feed must still not overlap.
+- `FileStore`, `FileArchive`, `FileFreezeStore` and `FileCorrectionQueue` are exported for a host
+  that keeps its state in files; `jsonApiLedger` is in `@fairmint/cadf/canton`.
+- A publisher with its own process model or scheduler uses `runJob` and `createFeedHandler`
+  directly, as [`examples/publish-and-serve.ts`](../examples/publish-and-serve.ts) does.
 
-`cadf serve` is `startService` in `src/service/` around `runJob`, `createFeedHandler` and
-`CantonDeclarationLedger`, a few hundred lines. A publisher with its own process model, scheduler or
-store uses those three directly, as [`examples/publish-and-serve.ts`](../examples/publish-and-serve.ts)
-does.
+**A small active set.** Before every write the anchor lists the publisher party's active
+declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an answer
+longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413). A feed
+keeps one active declaration, so the limit counts the party's feeds, not its days; past it anchoring
+fails, never silently. A publisher beyond it gives `CantonDeclarationLedger` a `DeclarationLedgerApi`
+that reads the streaming endpoint.

@@ -181,7 +181,8 @@ it once a day after the cutoff and as an hourly sweep; both calls do the same th
 period, the request names the series' `dimensions` and `asset`, so one source can serve a metric
 split by currency or venue; `fixtureSource` and `dailySumSource` pass both to their lookup as its
 last argument. A source that never answers would stop the feed without an alert:
-`PublisherConfig.sourceTimeoutMs` (off by default) fails the day after that time instead
+`PublisherConfig.sourceTimeoutMs` (off by default; `cadf serve` sets 5 minutes) fails the day after
+that time instead
 (`source_timeout`), and the next sweep asks again. The request then carries an `AbortSignal`, which
 a source should hand to its query or `fetch` so the work ends too. A source answering for something
 else, or in another shape, is refused with a sentence that names the source and the series
@@ -226,7 +227,9 @@ example as one indexed query on the step each snapshot reached. With it, a run r
 that are not complete (and the preview days) instead of every day since the feed's start.
 
 To keep a feed in your own database, implement `Store` for the job and `PublicFeedReader` for the
-server (`MemoryStore` and `MemoryFeedReader` model them); objects go to an `ArchiveWriter`. Then run
+server (`MemoryStore` and `MemoryFeedReader` model them); objects go to an `ArchiveWriter`.
+`MemoryFeedReader` over a lister of your own reads every snapshot for each request, unless the lister
+has `version()`, a value that changes with every write: then it reads them once per version. Then run
 the package's contract cases against each. They are plain functions, for any test runner:
 
 <!-- prelude
@@ -254,7 +257,7 @@ The publisher's clock writes two times that readers rely on, so keep it synchron
 - `released_at` must not be after the declaration's record time
   ([SPEC 4.1](../spec/SPEC.md#41-the-release-block)), and an item is never changed. A ledger client
   that can tell the time (`LedgerClient.now`; `CantonDeclarationLedger` has it when its API client
-  implements `DeclarationLedgerApi.now`) is asked before a day is decided, and a local clock more
+  implements `DeclarationLedgerApi.now`, as `jsonApiLedger` does) is asked before a day is decided, and a local clock more
   than 2 seconds ahead stops the day (`clock_skew`) with nothing saved. Without it, or when the
   call fails, the check is skipped, and a `released_at` after the record time is alerted once the
   snapshot is out (`released_after_record`). Those items fail validation for good; fix the clock,
@@ -276,7 +279,8 @@ of the log in the feed's active declaration with the store's. When the ledger is
 anything is submitted, so a lost reply is recovered as before.
 
 1. Stop the publisher, so nothing else writes.
-2. Restore the newest copy of the store, and start again.
+2. Restore the newest copy of the store, and start again. For `cadf serve` that is the whole state
+   directory ([Backup and recovery](publishing.md#backup-and-recovery)).
 3. With no copy that holds every entry, start a new log: archive the feed's active declaration
    (`CantonDeclarationLedger.archiveDeclaration`), and start with an empty store and archive and
    `feedStart` after every date the old log anchored. Readers must be told, as in
@@ -303,14 +307,14 @@ source codes below.
 | `methodology_invalid` | The file breaks a rule | Fix the file; the error lists every problem |
 | `methodology_name_reused` | The file changed and kept its name | Rename it, or restore it ([Methodology changes](#methodology-changes)) |
 | `methodology_mismatch` | A decided day belongs to another version | Bring that file back, or pass it to `methodologyWithHash` as an earlier one |
-| `signing_key_mismatch` | A submitted snapshot belongs to another key | Restore the key the message names until that snapshot is finished |
+| `signing_key_mismatch` | A submitted snapshot belongs to another key | Restore the key the message names until that snapshot is finished ([Rotate the signing key](publishing.md#rotate-the-signing-key)) |
 | `clock_skew` | The local clock is ahead of the ledger's | Fix the clock ([Clocks](#clocks)); the next sweep retries |
 | `store_behind_ledger` | The store is an old copy | [Restore the newest one](#restoring-the-store) |
 | `log_entry_held` | An earlier snapshot must be finished first | Fix what stops that one |
 | `ledger_head_inactive`, `ledger_conflict` | The ledger does not match the store's log | Look for a second writer, or a declaration made by hand |
 | `ledger_command_invalid`, `ledger_answer_invalid` | A declaration cannot be written, or the answer cannot be read | Check the configuration and the API client |
-| `archive_conflict` | The archive holds other bytes at a key | Look for a second writer; nothing is overwritten |
-| `step_conflict`, `log_conflict`, `runs_overlapped` | Two runs wrote at once | Run one at a time |
+| `archive_conflict` | The archive holds other bytes at a key; with `cadf serve` the message names the file | Look for a second writer; nothing is overwritten |
+| `step_conflict`, `log_conflict`, `runs_overlapped` | Two runs wrote at once, or another process changed the files of a `FileStore` (`StoreChangedError`) | Run one at a time, and one process per state directory |
 | `store_invalid` | The store returned what its contract rules out | Run `storeContract` against it |
 | `date_order` | A later date is already decided | Correct past dates; do not lower `feedStart` |
 | `config_invalid` | The configuration cannot work | Fix what the message names |
@@ -338,8 +342,9 @@ Clearing a freeze returns the metric to the file's rule. It never loosens the fi
 methodology file itself freezes (its `rule.freeze`, or one of its tags in the file's `freeze_tags`)
 stays frozen. To release it, publish a new methodology file.
 
-In the reference library, freezes are versioned records in a `FreezeStore` (`MemoryFreezeStore` in
-memory). Each change needs an author and a reason, and names the version it was based on, so two
+With `cadf serve`, an operator uses `cadf freeze` and `cadf unfreeze`
+([Corrections and freezes](publishing.md#corrections-and-freezes)). In the reference library, freezes
+are versioned records in a `FreezeStore` (`MemoryFreezeStore` in memory, `FileFreezeStore` in a file). Each change needs an author and a reason, and names the version it was based on, so two
 operators cannot overwrite each other (`FreezeConflictError`). `checkFreezeTarget` returns the
 problems with a target (an unknown series or tag) as a list; it does not throw, and neither the
 store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
@@ -359,7 +364,7 @@ A source that fails stops its day, and every later day waits behind it. Freezing
 the feed go on without it: the publisher does not call the source of a frozen series, unless another
 metric reads it as its holdout's `threshold_by`. But a failure is noticed after the day's cutoff, so
 a freeze made in response is too late for that day by the rule above, and the feed stays stuck. A
-publisher that wants freezes to unblock it asks for it:
+publisher that wants freezes to unblock it asks for it, as `cadf serve` does:
 
 <!-- prelude
 import type { Methodology } from "@fairmint/cadf/publisher";
@@ -393,8 +398,9 @@ that day's snapshot ([SPEC 8](../spec/SPEC.md#8-corrections)):
   ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)).
 
 In the reference library a person files a correction request naming a date and the series to
-correct, with a reason. `checkCorrectionRequest` checks it before the publisher's store records it.
-`MemoryCorrectionQueue` is a `CorrectionQueue` in memory, for tests and as the model for your own.
+correct, with a reason (`cadf correct`, for `cadf serve`). `checkCorrectionRequest` checks it before the publisher's store records it.
+`MemoryCorrectionQueue` is a `CorrectionQueue` in memory, for tests and as the model for your own;
+`FileCorrectionQueue` keeps it in a file.
 The person never computes, decides or publishes a value: the job claims the request from its
 `CorrectionQueue`, records the revision it will publish (`assign`), and runs `runCorrection`,
 which recomputes those series from the sources under the freezes in force when the request was
@@ -415,6 +421,9 @@ decided, its decision already counts for the release rules of later days, so it 
 than abandoned. An unfinished correction resumes only with the same series.
 
 ### Anchoring on Canton
+
+`jsonApiLedger({ url, token })` (`@fairmint/cadf/canton`) is a `DeclarationLedgerApi` over a
+participant's Ledger JSON API v2; a client of your own works as well.
 
 `CantonDeclarationLedger` is idempotent by command id beyond the participant's deduplication period:
 before every write it lists the publisher's active declarations

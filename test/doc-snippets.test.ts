@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const DOCS = ["README.md", "docs/consuming.md", "docs/operating.md"];
+const DOCS = ["README.md", "docs/consuming.md", "docs/operating.md", "docs/publishing.md"];
 const BLOCK_RE = /(?:<!-- prelude\n([\s\S]*?)-->\n)?```ts\n([\s\S]*?)```/g;
 
 function snippets(file: string): { name: string; code: string }[] {
