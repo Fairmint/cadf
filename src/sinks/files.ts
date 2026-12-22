@@ -54,6 +54,9 @@ async function readIfExists(path: string): Promise<string> {
   }
 }
 
+/** How every line of `itemJsonlLine` starts: `as_of` is required, and the first key in canonical order. */
+const ITEM_LINE_START = '{"as_of":"';
+
 /** Cuts `path` back to the first `end` characters of `text` when a torn last record follows. */
 async function dropTornTail(path: string, text: string, end: number): Promise<void> {
   if (end < text.length) await truncate(path, Buffer.byteLength(text.slice(0, end)));
@@ -127,7 +130,8 @@ function appender(
  * skipped, so a sync repeated after a crash adds no duplicate; a correction
  * is a new line carrying `replaces`, and the line it corrects stays. A last
  * line without its line break, left by a write that crashed, is cut off.
- * It throws on a file with a line that is not a served-schema-valid CADF item. After a write fails,
+ * It throws on a file with a line that is not a served-schema-valid CADF item,
+ * and on one that holds only a text no item starts with. After a write fails,
  * the sink refuses further writes: open a new one to resume. The ids are held
  * in memory, and only one sink at a time may write a file.
  */
@@ -147,6 +151,11 @@ export async function jsonlFileSink(path: string): Promise<ItemSink> {
     if (!item) throw new Error(`${path}: line ${n + 1} is not a CADF item`);
     ids.add(item.item_id);
   }
+  // With no item before it, the tail is a torn one of ours only when it starts like an item:
+  // anything else is another file, and cutting it would empty that file.
+  const tail = text.slice(end);
+  if (ids.size === 0 && !tail.startsWith(ITEM_LINE_START) && !ITEM_LINE_START.startsWith(tail))
+    throw new Error(`${path}: line ${text.split("\n").length} is not a CADF item`);
   await dropTornTail(path, text, end);
   return appender(path, ids, "", itemJsonlLine);
 }

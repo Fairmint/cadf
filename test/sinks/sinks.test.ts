@@ -135,6 +135,24 @@ describe("jsonlFileSink", () => {
     expect(await readFile(path, "utf8")).toBe(items.map(itemJsonlLine).join(""));
   });
 
+  it("cuts a torn first line only when it is one of an item: another file stays as it is", async () => {
+    const item = await firstItem();
+    const path = join(dir, "items.jsonl");
+    for (const torn of [itemJsonlLine(item).slice(0, 4), itemJsonlLine(item).slice(0, 40)]) {
+      await writeFile(path, torn);
+      expect(await (await jsonlFileSink(path)).write([item])).toBe(1);
+      expect(await readFile(path, "utf8")).toBe(itemJsonlLine(item));
+    }
+    for (const [other, line] of [
+      ['{"name":"the only copy"}', 1],
+      ['\n{"name":"the only copy"}', 2],
+    ] as const) {
+      await writeFile(path, other);
+      await expect(jsonlFileSink(path)).rejects.toThrow(`line ${line} is not a CADF item`);
+      expect(await readFile(path, "utf8")).toBe(other);
+    }
+  });
+
   it("refuses to write after a failed append, and a new sink resumes", async () => {
     const items = (await verifiedItems()).slice(0, 2);
     const path = join(dir, "missing", "items.jsonl");
