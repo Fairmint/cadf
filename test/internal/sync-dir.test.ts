@@ -8,6 +8,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,8 +69,36 @@ describe("makeDirectory", () => {
     mkdirSync(join(root, "own"));
     expect(() => makeDirectory(`${root}/own/missing/../new`, failing)).toThrow("EIO");
     expect(readdirSync(join(root, "own"))).toEqual([]);
+    // `new` cannot be seen under this name before `missing` is there.
+    mkdirSync(join(root, "own", "new"));
+    expect(() => makeDirectory(`${root}/own/missing/../new`, failing)).toThrow("EIO");
+    expect(readdirSync(join(root, "own"))).toEqual(["new"]);
     makeDirectory(`${root}/own/missing/../new`);
     expect(existsSync(`${root}/own/missing/../new`)).toBe(true);
+  });
+
+  it.each([
+    "missing/../owned/new",
+    "new/a/../a",
+    "new/a/../../b/../owned/c",
+  ])("leaves what was there when the sync of %s fails", (path) => {
+    mkdirSync(join(root, "owned"));
+    const failing = () => {
+      throw Object.assign(new Error("EIO"), { code: "EIO" });
+    };
+    // The second time too: nothing stayed that would pass for the caller's own.
+    for (let i = 0; i < 2; i++) {
+      expect(() => makeDirectory(`${root}/${path}`, failing)).toThrow("EIO");
+      expect(readdirSync(root)).toEqual(["owned"]);
+      expect(readdirSync(join(root, "owned"))).toEqual([]);
+    }
+  });
+
+  it("refuses a path through a file, and leaves nothing", () => {
+    writeFileSync(join(root, "file"), "");
+    expect(() => makeDirectory(join(root, "file"))).toThrow("EEXIST");
+    expect(() => makeDirectory(`${root}/new/../file/x`)).toThrow();
+    expect(readdirSync(root)).toEqual(["file"]);
   });
 
   it("needs no right to read the parent of a directory that is there", () => {

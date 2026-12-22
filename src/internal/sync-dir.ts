@@ -50,8 +50,9 @@ export function makeDirectory(dir: string, sync: (dir: string) => void = syncDir
   const missing: string[] = [];
   for (let path = dir; !existsSync(path) && path !== dirname(path); path = dirname(path))
     missing.push(path);
-  mkdirSync(dir, { recursive: true });
   if (missing.length === 0) {
+    // Fails when it is not a directory.
+    mkdirSync(dir, { recursive: true });
     try {
       sync(parentOf(dir));
     } catch (e) {
@@ -61,9 +62,12 @@ export function makeDirectory(dir: string, sync: (dir: string) => void = syncDir
     }
     return;
   }
-  // `missing/..` is no directory of its own.
-  const made = missing.filter((path) => !DOTS.includes(basename(path)));
+  const made: string[] = [];
   try {
+    for (const path of missing.reverse()) {
+      // Gives nothing for one that is there: `missing/..`, or `missing/../x` once `missing` is made.
+      if (mkdirSync(path, { recursive: true }) !== undefined) made.unshift(path);
+    }
     for (const path of made) sync(dirname(path));
   } catch (e) {
     // Left there, they would pass for the caller's own the next time, and their names be lost unsaid.
