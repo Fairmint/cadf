@@ -83,7 +83,11 @@ and disclosure rules for one asset class (SPEC 11).
 - To propose a new profile, copy [`spec/profiles/TEMPLATE.md`](spec/profiles/TEMPLATE.md) and a
   `profile.json` into `spec/profiles/<name>/`.
 - To add a key to a profile, add it to that profile's page and `profile.json` as a new profile
-  revision.
+  revision. The first new revision of any profile has a precondition: published items cite the old
+  version forever, and `scripts/embed-spec.ts` embeds one version per profile, so a validator would
+  stop checking them. Before or with it, keep each published version unchanged as
+  `spec/profiles/<name>/versions/<version>.json` (`profile.json` stays the newest), and make
+  `scripts/embed-spec.ts` and `bundledProfiles()` load them all.
 - A published key never changes meaning. A new meaning is always a new key.
 - Open the "Spec or profile proposal" issue first. Say who would publish the metric, and how it is
   computed and aggregated.
@@ -104,6 +108,10 @@ it is deprecated first, with a sunset date, and retired at the sunset. A retired
 **Retired keys** table ([format](extensions/README.md#retired-keys)) and is never used again.
 
 ## Spec changes
+
+A change to the standard, clarifications included, adds a dated row to
+[SPEC, "Changes to the standard"](spec/SPEC.md#17-changes-to-the-standard) and updates the text's
+revision date in its header.
 
 The spec is a 0.x draft. A change that makes a valid document invalid, or the reverse, is
 breaking: say so in the proposal and in the changelog. Every normative change comes with schema,
