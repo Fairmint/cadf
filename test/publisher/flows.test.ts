@@ -504,11 +504,13 @@ describe("publishing a flow", () => {
     const { env, key } = await released();
     env.clock.set("2027-03-02T01:00:00Z");
     const shipments = env.ctx.adapters.sources.shipments as MetricSource;
+    let asked = 0;
     env.ctx.adapters.sources = {
       ...env.ctx.adapters.sources,
       shipments: {
         kinds: ["flow"],
         compute: async (request) => {
+          asked++;
           env.clock.set("2027-03-02T00:30:00Z");
           return shipments.compute(request);
         },
@@ -517,11 +519,11 @@ describe("publishing a flow", () => {
     await expect(runCorrection(env.ctx, key.date, [FLOW])).rejects.toThrow(CorrectionTooEarlyError);
     const second = { ...key, revision: 2 };
     expect((await env.store.loadSnapshot(second))?.decide).toBeUndefined();
-    // Still too early: refused again, with the computed values kept.
+    // Still too early: refused again, and the sources are not asked for nothing.
     await expect(runCorrection(env.ctx, key.date, [FLOW], { revision: 2 })).rejects.toThrow(
       CorrectionTooEarlyError,
     );
-    expect((await env.store.loadSnapshot(second))?.compute).toBeDefined();
+    expect(asked).toBe(1);
     env.ctx.adapters.sources = { ...env.ctx.adapters.sources, shipments };
     env.clock.set("2027-03-02T01:00:00Z");
     const done = await runCorrection(env.ctx, key.date, [FLOW], { revision: 2 });

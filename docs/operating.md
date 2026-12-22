@@ -504,9 +504,11 @@ create or an advance is refused, never anchored. The log has one writer per feed
 an earlier one holds a position it has not anchored. Nor may a later snapshot be published while an
 earlier one is anchored and not published: readers would take the earlier one for a snapshot the
 host left out (`SyncResult.unserved`). So `runJob` finishes a correction that has its position,
-anchored or not, before any later day, also when the queue lost its request. The publisher does not
-check the second case itself: a host that calls `runCorrection` and `runSnapshot` directly finishes
-the correction first.
+anchored or not, before any later day, also when the queue lost its request. While it cannot be
+finished, the days wait. They go on when a later snapshot is published already (by 0.14, or by a host
+that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
+five newest log entries. The publisher does not check the second case itself: a host that calls
+`runCorrection` and `runSnapshot` directly finishes the correction first.
 
 The server lists `history` `log` and `log_url` for every feed in discovery and serves
 `/<feed_id>/log`: the head and every entry, read from `PublicFeedReader.feedLog`

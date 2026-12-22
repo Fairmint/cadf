@@ -25,7 +25,8 @@
  * unfinished with its entry reserved or anchored is resumed first, by its own
  * key (with or without its request, under the methodology it was decided
  * with), before any day, and the days wait until it is done; a refusal there
- * is alerted as blocking, never reported to the queue as a failure.
+ * is alerted as blocking, never reported to the queue as a failure. The days
+ * do not wait for one that a published snapshot already went past.
  *
  * Runs of one feed must not overlap: schedule them one at a time or hold a
  * lock around `runJob` (see `Store`). The store refuses a second writer to
@@ -353,9 +354,19 @@ async function logOf(deps: JobDeps): Promise<LogRecord[]> {
   return store.loadLog(deps.methodology.feed_id);
 }
 
-/** Whether the correction `date` r`revision` has an entry in the feed's log, anchored or not. */
-async function hasLogEntry(deps: JobDeps, date: string, revision: number | undefined) {
-  return (await logOf(deps)).some(({ key }) => key.date === date && key.revision === revision);
+/**
+ * Whether the correction `date` r`revision` must be finished: it has an entry
+ * in the feed's log, anchored or not, and is not published. (A caller that ran
+ * `runCorrection` itself may have published a request's revision with other
+ * series; that request is refused.)
+ */
+async function mustFinish(deps: JobDeps, date: string, revision: number | undefined) {
+  const entry = (await logOf(deps)).find(
+    ({ key }) => key.date === date && key.revision === revision,
+  );
+  if (!entry) return false;
+  const { store } = contextFor(deps, deps.methodology).adapters;
+  return !(await store.loadSnapshot(entry.key))?.publish;
 }
 
 /**
@@ -368,8 +379,12 @@ async function runNextCorrection(deps: JobDeps, result: JobResult): Promise<void
   const queue = deps.corrections;
   if (!queue) return;
   const waiting = new Set<string>();
+  const seen = new Set<string>();
   const claimed = [...(await queue.running())];
-  for (let task = claimed.shift() ?? (await queue.claim()); task; ) {
+  let task = claimed.shift() ?? (await queue.claim());
+  // A queue that gives out the same request again has no other.
+  while (task && !seen.has(task.id)) {
+    seen.add(task.id);
     if (!waiting.has(task.date) && !(await waitsAfterRun(deps, queue, task, result))) return;
     waiting.add(task.date);
     if (stopping(deps, result)) return;
@@ -418,7 +433,7 @@ async function waitsAfterRun(
     // with a log entry must be finished whatever stopped it: before it is
     // anchored no later snapshot can be, and once it is, readers look for it.
     // Either way the task stays running and the next run resumes it.
-    if (!(error instanceof PublisherError) || (await hasLogEntry(deps, task.date, revision))) {
+    if (!(error instanceof PublisherError) || (await mustFinish(deps, task.date, revision))) {
       result.correction = { id: task.id, status: "retrying" };
       return error instanceof CorrectionTooEarlyError;
     }
@@ -436,37 +451,45 @@ const RECENT_ENTRIES = 5;
 interface Unfinished {
   key: SnapshotKey;
   anchored: boolean;
+  /** A later entry is published already, so holding back the days would keep no order. */
+  passed: boolean;
 }
 
 /**
- * The oldest unfinished correction near the end of the log. This job leaves
- * one only as the newest entry; a few more are searched for one that an
+ * The unfinished corrections near the end of the log, oldest first. This job
+ * leaves one only as the newest entry; a few more are searched for one that an
  * earlier version, or a host that publishes days itself, went past.
  */
-async function unfinishedCorrection(deps: JobDeps): Promise<Unfinished | null> {
+async function unfinishedCorrections(deps: JobDeps): Promise<Unfinished[]> {
   const { store } = contextFor(deps, deps.methodology).adapters;
-  for (const { key, contract_id } of (await logOf(deps)).slice(-RECENT_ENTRIES)) {
+  const recent = (await logOf(deps)).slice(-RECENT_ENTRIES);
+  const found: Unfinished[] = [];
+  for (const [i, { key, contract_id }] of recent.entries()) {
     if (key.revision === 1) continue;
-    if (contract_id === null) return { key, anchored: false };
+    const anchored = contract_id !== null;
     const state = await store.loadSnapshot(key);
-    if (state && !state.publish) return { key, anchored: true };
+    if (anchored && (!state || state.publish)) continue;
+    let passed = false;
+    for (const later of recent.slice(i + 1))
+      passed ||= !!(await store.loadSnapshot(later.key))?.publish;
+    found.push({ key, anchored, passed });
   }
-  return null;
+  return found;
 }
 
 /**
  * Resumes a correction that has its log entry, whichever request it came
- * from: every later snapshot waits for it. Its request, when the queue still
- * runs one for this revision, gives the freezes in force and is completed;
- * otherwise, or when those do not give the methodology its decision names, it
- * finishes under the methodology `methodologyFor` finds by that hash, and none
- * found blocks it. A failure is never reported to the queue as a refusal: the
- * revision must be finished, and the run says the days are blocked. Returns
- * whether it is finished.
+ * from: every later snapshot waits for it, unless one is published already
+ * (`Unfinished.passed`). Its request, when the queue still runs one for this
+ * revision, gives the freezes in force and is completed; otherwise, or when
+ * those do not give the methodology its decision names, it finishes under the
+ * methodology `methodologyFor` finds by that hash, and none found blocks it. A failure is never reported to the queue as a refusal: the
+ * revision must be finished, and the run says when the days are blocked.
+ * Returns whether it is finished.
  */
 async function resumeCorrection(
   deps: JobDeps,
-  { key, anchored }: Unfinished,
+  { key, anchored, passed }: Unfinished,
   now: Date,
   result: JobResult,
 ): Promise<boolean> {
@@ -501,8 +524,12 @@ async function resumeCorrection(
       ? "is anchored and not published"
       : "holds the feed's log entry and is not anchored";
     const reason = `${held} ${where}: ${errorMessage(error)}`;
-    result.waiting = { date: key.date, reason };
     if (task) result.correction = { id: task.id, status: "retrying" };
+    if (passed) {
+      deps.alerts.failed(held, error);
+      return false;
+    }
+    result.waiting = { date: key.date, reason };
     if (notReady(deps, error)) deps.alerts.waiting(key.date, reason, error);
     else deps.alerts.failed(`${held}; every later snapshot waits for it`, error);
     return false;
@@ -580,11 +607,9 @@ export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<Job
   const failure: PreviewFailure = {};
   if (stopping(deps, result)) return result;
   let resumed = false;
-  for (let i = 0; i < RECENT_ENTRIES; i++) {
-    const unfinished = await unfinishedCorrection(deps);
-    if (unfinished === null) break;
-    if (!(await resumeCorrection(deps, unfinished, now, result))) return result;
-    resumed = true;
+  for (const unfinished of await unfinishedCorrections(deps)) {
+    if (await resumeCorrection(deps, unfinished, now, result)) resumed = true;
+    else if (!unfinished.passed || result.stopped) return result;
   }
   await runDays(deps, through, result, failure);
   if (!resumed && result.waiting === null && !stopping(deps, result))
