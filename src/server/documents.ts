@@ -1,11 +1,8 @@
 /**
  * Builds the public documents (SPEC.md section 9) from published snapshots.
- * Nothing here computes a metric: every item is served exactly as the
- * publisher stored it after signing, and every other member is configuration
- * or a stored declaration reference.
- *
- * Documents are written as canonical JSON (RFC 8785), so the same state
- * always gives the same bytes and the same `ETag`.
+ * Nothing here computes a metric: items are served exactly as the publisher
+ * stored them after signing. Documents are canonical JSON (RFC 8785), so the
+ * same state always gives the same bytes and the same `ETag`.
  */
 import { canonicalize } from "../core/canonical-json.js";
 import {
@@ -113,8 +110,8 @@ export function buildArchive(
           merkle_root: s.merkleRoot,
           tree_size: String(s.treeSize),
           created_event_blob: servedBlob(s.mode, s.createdEventBlob, s.items),
-          // With the blob, what a party that is not an observer needs to disclose the declaration.
-          // Opt-in (`disclosureReference`).
+          // Opt-in: with the blob, what a party that is not an observer needs to disclose the
+          // declaration.
           ...(options.disclosureReference === true
             ? {
                 ...(s.templateId ? { template_id: s.templateId } : {}),

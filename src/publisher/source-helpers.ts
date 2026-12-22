@@ -1,14 +1,10 @@
 /**
  * A kit for writing metric sources.
  *
- * Every source returns the true value it was asked for, a point's level at an
+ * A source returns the true value it was asked for, a point's level at an
  * exclusive cutoff (the start of the day after the value date, UTC) or a
  * flow's amount over a period `[start, end)`, and the hashes of what it read,
- * so a reviewer with record access can recompute the value from the same
- * inputs.
- * These helpers read `source_params` strictly, so a typo in the methodology
- * fails loudly, and give the job two error classes to tell a day that is not
- * ready yet from one that can never be computed.
+ * so a reviewer with record access can recompute the value.
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { type CadfJson, canonicalize } from "../core/canonical-json.js";
@@ -137,7 +133,6 @@ export function lazySource(
   };
 }
 
-/** The brand every `SourceNotReadyError` carries, shared across copies of this package. */
 const SOURCE_NOT_READY: unique symbol = Symbol.for("cadf.SourceNotReady") as never;
 
 /**
@@ -145,10 +140,9 @@ const SOURCE_NOT_READY: unique symbol = Symbol.for("cadf.SourceNotReady") as nev
  * settled). Retryable: the job stops at the day and the next sweep tries
  * again. Extend it for a source's own cases.
  *
- * Recognize it with `SourceNotReadyError.is(error)`, not `instanceof`: the
- * check reads a `Symbol.for("cadf.SourceNotReady")` brand, so it also holds
- * when two copies of the package are loaded (a duplicated install, or a
- * bundler that splits the entry points).
+ * Recognize it with `SourceNotReadyError.is(error)`, not `instanceof`: it reads
+ * a `Symbol.for` brand, so it also holds when two copies of the package are
+ * loaded (a duplicated install, or a bundler that splits the entry points).
  */
 export class SourceNotReadyError extends Error {
   readonly [SOURCE_NOT_READY] = true;

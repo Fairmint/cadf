@@ -1,9 +1,7 @@
 /**
- * `core` hashes and signs through Node.js's native crypto when the platform
- * offers it and through `@noble` otherwise (src/core/native.ts). Both paths
- * must give the same bytes and the same verification answers, including on
- * the edge cases where OpenSSL's cofactorless Ed25519 and @noble's strict,
- * cofactored verification could part.
+ * The native and `@noble` paths (src/core/native.ts) must give the same bytes and
+ * the same verification answers, including where OpenSSL's cofactorless Ed25519
+ * and @noble's strict, cofactored verification could part.
  */
 import { readFileSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
@@ -37,7 +35,7 @@ const hasBuiltinModule = typeof process.getBuiltinModule === "function";
 const read = (p: string) =>
   JSON.parse(readFileSync(new URL(`../../${p}`, import.meta.url), "utf8"));
 
-/** Runs `f` on the native path, then on the @noble path, and returns both results. */
+/** Runs `f` on both paths. */
 async function both<T>(f: () => T | Promise<T>): Promise<{ native: T; noble: T }> {
   forceNobleCryptoForTests(false);
   const native = await f();
@@ -77,7 +75,6 @@ describe.skipIf(!hasBuiltinModule)("native crypto selection", () => {
     const fips = () => {
       throw new Error("ERR_OSSL unsupported (FIPS)");
     };
-    // A partial node:crypto: hashing works, Ed25519 keys and signing throw.
     const partial = { ...real, createPrivateKey: fips, sign: fips };
     vi.spyOn(process, "getBuiltinModule").mockImplementation(((id: string) =>
       id === "node:crypto" ? partial : undefined) as typeof process.getBuiltinModule);

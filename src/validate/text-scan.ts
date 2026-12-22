@@ -1,9 +1,8 @@
 /**
  * Linear-time string helpers for text that comes from outside (URLs from a
- * feed's discovery document or an operator's argument, a remote Atom body).
- * Regexes like `/\/+$/`, `/\.json(\?.*)?$/` or `/<feed\b[^>]*xmlns=.../`
- * backtrack polynomially on adversarial input (CodeQL js/polynomial-redos),
- * so these do the same job with plain scans.
+ * feed's discovery document or an operator's argument, a remote Atom body). The
+ * regexes named below backtrack polynomially on adversarial input (CodeQL
+ * js/polynomial-redos).
  */
 
 /** `text` without its trailing `/` characters (same as `text.replace(/\/+$/, "")`). */

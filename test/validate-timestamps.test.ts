@@ -1,7 +1,6 @@
 /**
- * Item and key times compare at full precision: a ledger records time in
- * microseconds, and `Date.parse` would round a later instant down to an
- * equal one.
+ * A ledger records time in microseconds, and `Date.parse` would round a later
+ * instant down to an equal one.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CadfItem, SigningKey } from "../src/core/types.js";

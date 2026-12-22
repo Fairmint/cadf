@@ -1,9 +1,8 @@
 /**
- * Discovery from a CNS name (SPEC.md 9.1, 16). A publisher writes its
- * discovery URL to the `url` of its CNS entry; the entry's owner is a party
- * the Canton network vouches for, so a consumer that starts from the name and
- * checks that the discovery document names that party has bound the host to
- * the party. Scan is a public API of an SV: pass the one you trust.
+ * Discovery from a CNS name (SPEC.md 9.1, 16). The Canton network vouches for
+ * the party that owns a CNS entry, so checking that the discovery document
+ * names that party binds the host to it. Scan is a public API of an SV: pass
+ * the one you trust.
  */
 import {
   type CnsEntry,

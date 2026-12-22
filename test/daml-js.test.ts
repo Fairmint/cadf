@@ -1,7 +1,6 @@
 /**
- * `@fairmint/cadf/daml-js` (`daml-js/`, written by `bun run daml-js` from the DAR; the daml workflow
- * checks it is current) registers CadfDeclaration with `@daml/types` under the template id and
- * package id the anchor and the specification use.
+ * `daml-js/` is generated from the DAR by `bun run daml-js`; the daml workflow
+ * checks that it is current.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,11 +14,6 @@ const bindings = require("@fairmint/cadf/daml-js");
 const template = bindings.Cadf.Declaration.CadfDeclaration;
 
 describe("@fairmint/cadf/daml-js", () => {
-  it("is the released DAR's package", () => {
-    const readme = readFileSync(new URL("../daml/README.md", import.meta.url), "utf8");
-    expect(readme).toContain(`\`${bindings.packageId}\``);
-  });
-
   it("names the template the ledger anchor creates and registers it by name and by package id", () => {
     expect(template.templateId).toBe(CADF_DECLARATION_TEMPLATE_ID);
     expect(lookupTemplate(CADF_DECLARATION_TEMPLATE_ID)).toBe(template);

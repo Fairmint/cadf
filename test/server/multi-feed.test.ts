@@ -1,8 +1,4 @@
-/**
- * One base URL serving two feeds (SPEC.md 9): discovery lists both, the
- * methodology and key routes answer for both, each feed's pages and archive
- * are under its own `/<feed_id>/`, and an unknown feed id is a 404.
- */
+/** One base URL serving two feeds (SPEC.md 9). */
 import { beforeAll, describe, expect, it } from "vitest";
 import { sha256Hex, utf8 } from "../../src/core/bytes.js";
 import { canonicalize, parseStrictJson } from "../../src/core/canonical-json.js";
@@ -92,7 +88,6 @@ describe("two feeds under one base URL", () => {
       expect(res.body).toContain("feed_not_found");
     }
     expect(() => feedContext(host, "other")).toThrow(/no feed other/);
-    // The feed-scoped routes no longer exist at the base URL.
     expect((await status("/feed.json")).status).toBe(404);
   });
 
