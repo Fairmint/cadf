@@ -295,12 +295,28 @@ directory.
 
 **What a start refuses.** A start that would leave a feed's state behind is refused, and one where two
 feeds have one directory. A directory may be inside another, as `feeds/<feed_id>` is, but not inside what
-a feed keeps there ([its `store/`, `requests/` and so on](#backup-and-recovery)). That holds for the feeds
-of this start, those that it leaves out while their state is there, and `CADF_STATE_DIR` itself, and for
-a service of one feed too. Symbolic links are followed to find it out. A start with demo feeds only
-looks at no directory. The service knows whose a directory is from `service.json` in it and from
-`service-feeds.json` in `CADF_STATE_DIR`, so keep both: under another `CADF_STATE_DIR`, a directory
-without its `service.json` can go unnoticed, and so can a feed that the start leaves out, wherever it is.
+a feed keeps there ([its `store/`, `requests/` and so on](#backup-and-recovery)), nor in the place of a
+file that the service reads in `CADF_STATE_DIR`. That holds for the feeds of this start, those that it
+leaves out, and `CADF_STATE_DIR` itself, and for a service of one feed too. Symbolic links are followed to
+find it out. Two feeds may have links to one `archive/`, `methodologies/` or `keys/`, but not to one
+`store/`, `requests/` or state file, nor to a place inside what the other feed keeps, such as a `store/`
+inside the other's `archive/`. Two names that differ only in case, or in their Unicode form, count
+as one directory while neither is there: make them first if your volume tells them apart. A start with
+demo feeds only looks at no directory. The service knows whose a directory is from `service.json` in it
+and from `service-feeds.json` in `CADF_STATE_DIR`, so keep both: under another `CADF_STATE_DIR`, a
+directory without its `service.json` can go unnoticed, and so can a feed that the start leaves out,
+wherever it is.
+
+**When a feed's state is not there.** A feed that `service-feeds.json` names has been started, so a start is
+refused when its directory shows neither its `service.json` nor a store, also when you give it another
+empty directory. Mount its volume, or [restore it](operating.md#restoring-the-store). You can leave the
+feed out until then, but not give its directory to another feed. The start reads `service-feeds.json` in
+`CADF_STATE_DIR` and in the directory of each feed that it starts, which has one if it was a
+`CADF_STATE_DIR` before. Only you can say that the state is gone for good: stop the service and remove the
+feed's entry from the file that the error names, in `feeds` or `left_out`.
+The start cannot tell when the volume of `CADF_STATE_DIR` itself is not mounted, or one that holds only a
+feed's `store/`. The feed is then served empty, and nothing is published while the ledger has its
+declarations (`store_behind_ledger`).
 
 **Operate one of them.** `cadf correct`, `freeze`, `unfreeze` and `requests` take `--feed <feed_id>`,
 which is required when there are several. They find its directory from `service-feeds.json`, which the

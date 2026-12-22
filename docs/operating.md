@@ -362,7 +362,10 @@ anything is submitted, so a lost reply is recovered as before.
    directory ([Backup and recovery](publishing.md#backup-and-recovery)).
 3. With no copy that holds every entry, start a new log: archive the feed's active declaration
    (`CantonDeclarationLedger.archiveDeclaration`), and start with an empty store and archive and
-   `feedStart` after every date the old log anchored. Readers must be told, as in
+   `feedStart` after every date the old log anchored. For `cadf serve`, move `store/`, `archive/` and an old
+   `store.json` out of the feed's state directory and keep the rest: with
+   [several feeds](publishing.md#several-feeds-in-one-service), a feed whose directory shows nothing of it
+   does not start. Readers must be told, as in
    [Retiring a release that is not an upgrade](#retiring-a-release-that-is-not-an-upgrade).
 
 An empty store is refused while the feed has an active declaration with a log. A declaration made

@@ -3,7 +3,7 @@
  * commands that read it. `service.json` says what the running service was
  * started with, so a command needs only the directory.
  */
-import { readlinkSync, realpathSync } from "node:fs";
+import { readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isoSeconds } from "../internal/time.js";
 import { methodologyHash } from "../publisher/methodology.js";
@@ -25,8 +25,12 @@ export function stateFiles(stateDir: string) {
   };
 }
 
-/** The directories that the service makes in `stateDir`, each with files of its own in it. */
-const SUBDIRECTORIES = ["store", "archive", "requests", "methodologies", "keys"];
+/** The files that say that there is a store: of an earlier version, and of this one. */
+const STORE_FILES = ["store.json", join("store", "index.json")];
+/** The directories that the service makes in `stateDir` for the feed alone. */
+const OWN_DIRECTORIES = ["store", "requests"];
+/** Those that two feeds can share through links: no feed reads or removes there what is another's. */
+const SHAREABLE_DIRECTORIES = ["archive", "methodologies", "keys"];
 
 /** What an operator command must know of the service. */
 export interface ServiceFile {
@@ -115,8 +119,34 @@ function realDir(dir: string): string {
   return target === null ? join(realParent, basename(path)) : realDir(resolve(realParent, target));
 }
 
+/** What some volumes take for one name: without case, and in one Unicode form. */
+function foldedName(name: string): string {
+  return name.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+}
+
+/**
+ * What tells `path` from every other place, and then each directory above it,
+ * with links followed. A directory that is there is told by its inode, however
+ * its path is written. What is not there yet is told by its folded name: the
+ * volume it will be on may make one directory of `data` and `DATA`.
+ */
+function placeIds(path: string): string[] {
+  const idsOf = (real: string): string[] => {
+    const parent = dirname(real);
+    const above = parent === real ? [] : idsOf(parent);
+    try {
+      const found = statSync(real, { bigint: true });
+      if (found.isDirectory()) return [`${found.dev}:${found.ino}`, ...above];
+    } catch {
+      // Not there, or it cannot be looked at.
+    }
+    return [`${above[0] ?? ""}/${foldedName(basename(real) || real)}`, ...above];
+  };
+  return idsOf(realDir(path));
+}
+
 function sameDir(a: string, b: string): boolean {
-  return realDir(a) === realDir(b);
+  return placeIds(a)[0] === placeIds(b)[0];
 }
 
 /** `path` from `dir`, or null when it is outside it. */
@@ -126,8 +156,7 @@ function pathInside(dir: string, path: string): string | null {
 }
 
 function hasStore(ops: FileOps, dir: string): boolean {
-  const files = [join(dir, "store.json"), join(dir, "store", "index.json")];
-  return files.some((file) => ops.read(file) !== null);
+  return STORE_FILES.some((file) => ops.read(join(dir, file)) !== null);
 }
 
 /** True when `dir`, where `feedId` was kept, still has its state; what says whose it is may have been lost. */
@@ -136,20 +165,11 @@ function stillHolds(ops: FileOps, dir: string, feedId: string): boolean {
   return owner === feedId || (owner === null && hasStore(ops, dir));
 }
 
-/** `stillHolds`, and true when that cannot be read: a feed is left out to go on without it. */
-function mayHold(ops: FileOps, dir: string, feedId: string): boolean {
-  try {
-    return stillHolds(ops, dir, feedId);
-  } catch {
-    return true;
-  }
-}
-
 const usualDir = (root: string, feedId: string): string => join(root, "feeds", feedId);
 
-/** Where each feed is that a service over `root` published, as `service-feeds.json` there says. */
+/** Where each feed is that a service over `root` published, as `service-feeds.json` there says. Latest first. */
 function recordedDirs(ops: FileOps, root: string): Map<string, string> {
-  return new Map([...listedDirs(ops, root, "left_out"), ...listedDirs(ops, root, "feeds")]);
+  return new Map([...listedDirs(ops, root, "feeds"), ...listedDirs(ops, root, "left_out")]);
 }
 
 /** `recordedDirs`, with the feed that `root` itself belongs to. */
@@ -160,12 +180,30 @@ function knownFeedDirs(ops: FileOps, root: string): Map<string, string> {
   return dirs;
 }
 
-/** Where the state of `feedId` is when services over `root` kept it in another directory, or null. */
-function keptElsewhere(ops: FileOps, root: string, feedId: string): string | null {
+/** Where the state of `feedId` is when services over `root` kept it elsewhere than in `dir`, or null. */
+function keptElsewhere(ops: FileOps, root: string, feedId: string, dir: string): string | null {
   const was = knownFeedDirs(ops, root).get(feedId) ?? usualDir(root, feedId);
-  if (sameDir(was, root) || feedAt(ops, root) === feedId) return null;
+  if (sameDir(was, dir) || feedAt(ops, dir) === feedId) return null;
   return stillHolds(ops, was, feedId) ? was : null;
 }
+
+/**
+ * Throws when `feedId` would start with nothing in `dir` though
+ * `service-feeds.json` in `root` names it. That file is written after the
+ * feed's own `service.json`, so its state was there: it may be on a volume
+ * that is not mounted. Only a person can say that it is gone for good.
+ */
+function assertNotAway(ops: FileOps, root: string, feedId: string, dir: string): void {
+  const was = recordedDirs(ops, root).get(feedId);
+  if (was === undefined || stillHolds(ops, dir, feedId)) return;
+  const nowhere = sameDir(was, dir) ? "nothing of it is there now" : `${dir} holds none`;
+  throw new Error(
+    `feed ${feedId}: its state was in ${was}, and ${nowhere}. Mount or restore it. ${toGiveUp(feedId, stateFiles(root).feeds)}`,
+  );
+}
+
+const toGiveUp = (feedId: string, file: string): string =>
+  `To give up the state of feed ${feedId} for good, remove its entry from ${file}`;
 
 /** Throws when `root` holds a store and nothing says of which feed. */
 function assertKnownStore(ops: FileOps, root: string): void {
@@ -175,61 +213,104 @@ function assertKnownStore(ops: FileOps, root: string): void {
     );
 }
 
-/** A directory that something writes in, and the paths in it that are its own. */
-interface Place {
-  /** Null for the `CADF_STATE_DIR` of several feeds, which holds one file for all of them. */
-  feedId: string | null;
-  dir: string;
-  /** `dir`, and those paths in it, with symbolic links followed. */
-  real: string;
-  realParts: string[];
+/** A path that a service writes to or reads, and what tells where that is. */
+interface Part {
+  path: string;
+  ids: string[];
+  shareable: boolean;
 }
 
-function placeOf(feedId: string | null, dir: string): Place {
-  const files = stateFiles(dir);
-  const parts =
-    feedId === null
-      ? [files.feeds]
-      : [...Object.values(files), ...SUBDIRECTORIES.map((name) => join(dir, name))];
-  return { feedId, dir, real: realDir(dir), realParts: parts.map(realDir) };
+/** A state directory, and the paths in it that are its own. */
+interface Place {
+  /** Null for the `CADF_STATE_DIR` of several feeds, where a start only reads and writes files. */
+  feedId: string | null;
+  dir: Part;
+  parts: Part[];
+  /** The file that names a feed of which nothing is there now; null for every other. */
+  awayIn: string | null;
+}
+
+function placeOf(feedId: string | null, dir: string, awayIn: string | null = null): Place {
+  const part = (path: string, shareable = false) => ({ path, ids: placeIds(path), shareable });
+  const own = [...(feedId === null ? [] : OWN_DIRECTORIES), ...STORE_FILES];
+  const shareable = feedId === null ? [] : SHAREABLE_DIRECTORIES;
+  const parts = [
+    ...Object.values(stateFiles(dir)).map((path) => part(path)),
+    ...own.map((name) => part(join(dir, name))),
+    ...shareable.map((name) => part(join(dir, name), true)),
+  ];
+  return { feedId, dir: part(dir), parts, awayIn };
+}
+
+/**
+ * The feeds that `service-feeds.json` or `service.json` in `at` names and
+ * `dirs` does not have. Not one whose directory is another feed's now. One
+ * whose directory shows nothing counts: its volume may not be mounted. So does
+ * one that cannot be read: it may be left out to go on without it.
+ */
+function leftOutPlaces(ops: FileOps, at: string, dirs: ReadonlyMap<string, string>): Place[] {
+  const known = [...knownFeedDirs(ops, at)];
+  const lastIn = (dir: string) => known.find(([, other]) => sameDir(other, dir))?.[0];
+  const places: Place[] = [];
+  for (const [feedId, dir] of known.filter(([id]) => !dirs.has(id))) {
+    let away = false;
+    try {
+      if ((feedAt(ops, dir) ?? lastIn(dir)) !== feedId) continue;
+      away = !stillHolds(ops, dir, feedId);
+    } catch {
+      // Whatever it holds, it is there.
+    }
+    places.push(placeOf(feedId, dir, away ? stateFiles(at).feeds : null));
+  }
+  return places;
 }
 
 const ownerOf = ({ feedId }: Place): string =>
   feedId === null ? SERVICE_ENV.stateDir : `feed ${feedId}`;
 
-/** Throws when the directory of `inner` is in a part of `outer`. */
-function assertOutside(inner: Place, outer: Place): void {
-  if (outer.realParts.some((part) => pathInside(part, inner.real) !== null))
-    throw new Error(
-      `${ownerOf(inner)}: ${inner.dir} is part of the state of ${ownerOf(outer)} in ${outer.dir}`,
-    );
+/** Why `inner` cannot be where it is: its directory, or a part of it, is a part of `outer` or inside one. */
+function overlap(inner: Place, outer: Place): string | null {
+  const inside = [inner.dir, ...inner.parts].find((own) =>
+    outer.parts.some(
+      (part) => own.ids.includes(part.ids[0] as string) && !(own.shareable && part.shareable),
+    ),
+  );
+  return inside === undefined
+    ? null
+    : `${ownerOf(inner)}: ${inside.path} is part of the state of ${ownerOf(outer)} in ${outer.dir.path}`;
+}
+
+/** Why the state of `own`, a feed of this start, and of `other` cannot be where they are, or null. */
+function clash(own: Place, other: Place, bothStart: boolean): string | null {
+  if (own.dir.ids[0] !== other.dir.ids[0]) return overlap(own, other) ?? overlap(other, own);
+  if (own.feedId === null || other.feedId === null) return null;
+  const [a, b] = [own.dir.path, other.dir.path];
+  if (bothStart)
+    return `feeds ${own.feedId} and ${other.feedId} have one state directory: ${a}${
+      a === b ? "" : ` and ${b} are the same, or would be on a volume that ignores case`
+    }`;
+  return `feed ${own.feedId}: ${a} ${other.awayIn === null ? "holds" : "is the place of"} the state of feed ${other.feedId}`;
 }
 
 /**
  * Throws when a start that keeps its feeds in `dirs` would write into what
  * another feed keeps, or have its own written into. One rule for every pair of
- * the feeds of this start, `root` itself and the feeds left out whose state is
- * still where a record says: the directory of one is not inside a part of the
- * other. Inside the other's directory, beside its parts, is fine. Two feeds
- * that share a part through links are let through: a shared `archive/` works.
+ * the feeds of this start, `root` itself and the feeds left out: neither the
+ * directory of one nor a part of it is a part of the other, or inside one.
+ * Beside the other's parts, in its directory, is fine, and so are links of
+ * both to one `archive/`, `methodologies/` or `keys/`.
  */
 function assertApart(ops: FileOps, root: string, dirs: ReadonlyMap<string, string>): void {
-  const leftOut = [root, ...dirs.values()]
-    .flatMap((dir) => [...knownFeedDirs(ops, dir)])
-    .filter(([feedId, dir]) => !dirs.has(feedId) && mayHold(ops, dir, feedId))
-    .map(([feedId, dir]) => placeOf(feedId, dir));
   const written = [...[...dirs].map(([id, dir]) => placeOf(id, dir)), placeOf(null, root)];
+  const leftOut = [root, ...dirs.values()].flatMap((at) => leftOutPlaces(ops, at, dirs));
   for (const [i, own] of written.entries())
     for (const other of [...written.slice(i + 1), ...leftOut]) {
-      if (own.real !== other.real) {
-        assertOutside(own, other);
-        assertOutside(other, own);
-      } else if (own.feedId !== null && other.feedId !== null)
-        throw new Error(
-          dirs.has(other.feedId)
-            ? `feeds ${own.feedId} and ${other.feedId} have one state directory, ${own.real}`
-            : `feed ${own.feedId}: ${own.dir} holds the state of feed ${other.feedId}`,
-        );
+      const problem = clash(own, other, !leftOut.includes(other));
+      if (problem === null) continue;
+      const { feedId, awayIn } = other;
+      throw new Error(
+        awayIn === null ? problem : `${problem}. ${toGiveUp(String(feedId), awayIn)}`,
+      );
     }
 }
 
@@ -238,8 +319,9 @@ function assertApart(ops: FileOps, root: string, dirs: ReadonlyMap<string, strin
  * `root`, or `<root>/feeds/<feed_id>`. A feed that `root` itself belongs to,
  * because a service of that one feed was started with it, stays there: to add
  * a second feed moves nothing. Throws rather than start a feed with an empty
- * directory while its state is elsewhere, or where it would share files with
- * another (`assertApart`). With no feed in `wanted`, reads nothing.
+ * directory while its state is elsewhere or away (`assertNotAway`), or where it
+ * would share files with another (`assertApart`). With no feed in `wanted`,
+ * reads nothing.
  * Symbolic links are followed to compare directories, not in what it returns.
  */
 export function feedStateDirs(
@@ -258,23 +340,25 @@ export function feedStateDirs(
     if (owner !== null && owner !== feedId)
       throw new Error(`feed ${feedId}: ${dir} holds the state of feed ${owner}`);
     const was = known.get(feedId) ?? usual;
-    const lost = (at: string) =>
-      new Error(
-        `feed ${feedId}: its state is in ${at}, and ${dir} holds none. Set state_dir to the first, or stop the service and move the state`,
-      );
-    if (!sameDir(was, dir) && stillHolds(ops, was, feedId)) {
-      if (owner !== null && given === undefined)
+    if (given === undefined && !sameDir(was, dir) && stillHolds(ops, was, feedId)) {
+      if (owner !== null)
         throw new Error(
           `feed ${feedId}: both ${was} and ${dir} hold its state; set state_dir to the one to go on with`,
         );
-      if (given === undefined && sameDir(was, root)) dir = root;
-      else if (owner === null) throw lost(was);
+      if (sameDir(was, root)) dir = root;
     }
-    // It can be the CADF_STATE_DIR of another service of several feeds.
-    const elsewhere = keptElsewhere(ops, dir, feedId);
-    if (elsewhere !== null) throw lost(elsewhere);
     dirs.set(feedId, dir);
   }
+  // The directory of any of them can have been a CADF_STATE_DIR before, with a record of its own.
+  for (const [feedId, dir] of dirs)
+    for (const at of [root, ...dirs.values()]) {
+      const elsewhere = keptElsewhere(ops, at, feedId, dir);
+      if (elsewhere !== null)
+        throw new Error(
+          `feed ${feedId}: its state is in ${elsewhere}, and ${dir} holds none. Set state_dir to the first, or stop the service and move the state`,
+        );
+      assertNotAway(ops, at, feedId, dir);
+    }
   assertApart(ops, root, dirs);
   if (![...dirs.values()].some((dir) => sameDir(dir, root))) assertKnownStore(ops, root);
   return dirs;
@@ -283,10 +367,11 @@ export function feedStateDirs(
 /**
  * Throws when a service of the one feed `feedId` would start with nothing in
  * `root`, because a service of several feeds kept that feed's state elsewhere,
- * or would share files with another feed (`assertApart`).
+ * also when that is away now (`assertNotAway`), or would share files with
+ * another feed (`assertApart`).
  */
 export function assertFeedIsAt(ops: FileOps, root: string, feedId: string): void {
-  const elsewhere = keptElsewhere(ops, root, feedId);
+  const elsewhere = keptElsewhere(ops, root, feedId, root);
   if (elsewhere !== null)
     throw new Error(
       `the state of feed ${feedId} is in ${elsewhere}: set ${SERVICE_ENV.stateDir} to that directory`,
@@ -296,6 +381,7 @@ export function assertFeedIsAt(ops: FileOps, root: string, feedId: string): void
     throw new Error(
       `${root} holds the state of feed ${owner}: set ${SERVICE_ENV.stateDir} to a directory of its own for feed ${feedId}`,
     );
+  assertNotAway(ops, root, feedId, root);
   assertApart(ops, root, new Map([[feedId, root]]));
 }
 
@@ -307,9 +393,10 @@ interface FeedDir {
 
 /**
  * Says in `root` where each feed of this start is, for the operator commands,
- * and where the state of a feed is that this start leaves out: without that, a
- * later start would give it an empty directory. No `dirs` is a service of one
- * feed, whose directory is `root` itself.
+ * and where the state of a feed is that this start leaves out, as `root` or the
+ * directory of a feed of this start says: without that, a later start would give
+ * it an empty directory. So only a person takes a feed out of it. No `dirs` is a
+ * service of one feed, whose directory is `root` itself.
  */
 export async function writeFeedDirs(
   ops: FileOps,
@@ -323,13 +410,13 @@ export async function writeFeedDirs(
     });
   const own = dirs.size === 0 ? feedAt(ops, root) : null;
   const now = own === null ? dirs : new Map([[own, root]]);
-  // Also one whose state is not there now: its volume may not be mounted. A
-  // directory that a feed of this start has is no other feed's any more.
-  const leftOut = [...knownFeedDirs(ops, root)].filter(
-    ([feedId, dir]) => !now.has(feedId) && ![...now.values()].some((d) => sameDir(d, dir)),
-  );
+  // Also one whose state is not there now: its volume may not be mounted.
+  const leftOut = new Map<string, string>();
+  for (const at of [root, ...dirs.values()])
+    for (const [feedId, dir] of knownFeedDirs(ops, at))
+      if (!now.has(feedId) && !leftOut.has(feedId)) leftOut.set(feedId, dir);
   const file = stateFiles(root).feeds;
-  if (dirs.size === 0 && leftOut.length === 0) {
+  if (dirs.size === 0 && leftOut.size === 0) {
     if (ops.read(file) !== null) await ops.remove(file);
     return;
   }
@@ -337,7 +424,8 @@ export async function writeFeedDirs(
   await writeJsonFile(ops, file, {
     format: FORMAT,
     feeds: entries(dirs),
-    left_out: entries(leftOut),
+    // The one feed comes first: `root` is its directory now, whoever had it before.
+    left_out: entries(dirs.size === 0 ? [...now, ...leftOut] : leftOut),
   });
 }
 
