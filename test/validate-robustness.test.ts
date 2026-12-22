@@ -117,7 +117,7 @@ describe("items the pages leave out", () => {
       problems(report).filter((p) => p.startsWith("feed.paging: the walk from start")),
     ).toEqual([
       expect.stringMatching(
-        /^feed\.paging: the walk from start leaves out \d item\(s\) of the snapshot 2026-12-31 r2 \(.*:r2\), though the log lists it and a newer one is served$/,
+        /^feed\.paging: the walk from start leaves out \d item\(s\) of the snapshot 2026-12-31 r2 \(.*:r2\), though the log lists it and the pages serve it or a newer one$/,
       ),
     ]);
     expect(report.ok).toBe(false);
@@ -127,6 +127,28 @@ describe("items the pages leave out", () => {
     const cut = await validate(host, { since: "start", maxPages: 1 });
     expect(problems(cut).filter((p) => p.includes("leaves out"))).toEqual([]);
   });
+
+  for (const [how, kept] of [
+    ["empty", []],
+    ["cut short", [START]],
+  ] as [string, string[]][])
+    it(`fail when the walk is ${how} and the newest page shows newer snapshots`, async () => {
+      const test = await createTestFeed({ days: 3 });
+      const host = hostOf(test);
+      const hide = hideItems((id) => !kept.some((date) => id.includes(date)));
+      host.edit = (path, doc) => {
+        if (!path.includes("since=start")) return;
+        hide(path, doc);
+        // An empty page repeats the request's cursor.
+        if (kept.length === 0) doc.next = "start";
+      };
+      const report = await validate(host, { since: "start" });
+      expect(report.ok).toBe(false);
+      const missing = [START, "2027-01-01", "2027-01-02"].filter((d) => !kept.includes(d));
+      expect(problems(report).filter((p) => p.includes("leaves out"))).toEqual(
+        missing.map((d) => expect.stringContaining(`of the snapshot ${d} r1`)),
+      );
+    });
 
   it("only warn when they are the newest: the pages may be about to serve them", async () => {
     const test = await createTestFeed({ days: 3 });

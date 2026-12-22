@@ -157,6 +157,14 @@ export class FileStore extends MemoryStore {
     const index = this.readJson(this.index, body) as StoreIndex;
     if (index?.format !== FORMAT)
       throw new Error(`${this.index} has format ${index?.format}; this version reads ${FORMAT}`);
+    if (
+      !isRecord(index.logs) ||
+      !Array.isArray(index.archived) ||
+      !isRecord(index.observer_changes)
+    )
+      throw new Error(
+        `${this.index} has no logs, archived or observer_changes; restore it from a backup`,
+      );
     // A snapshot the log does not name is fine: it is written before its log entry.
     const ids = new Set(snapshots.map((s) => `${s.key.feed_id}|${s.key.date}|${s.key.revision}`));
     const lost = Object.values(index.logs)

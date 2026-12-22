@@ -277,8 +277,16 @@ describe("FileStore", () => {
     );
     expect(withFile(index, '{"format":3}')).toThrow("has format 3; this version reads 2");
     expect(
-      withFile(index, '{"format":2,"logs":{"widgets":["widgets|2027-01-09|1"]},"archived":[]}'),
+      withFile(
+        index,
+        '{"format":2,"logs":{"widgets":["widgets|2027-01-09|1"]},"archived":[],"observer_changes":{}}',
+      ),
     ).toThrow("names snapshot widgets|2027-01-09|1, which has no file");
+    for (const member of ["logs", "archived", "observer_changes"])
+      expect(
+        withFile(index, textOf(files, index).replace(`"${member}"`, '"lost"')),
+        member,
+      ).toThrow(`${index} has no logs, archived or observer_changes; restore it from a backup`);
     expect(withFile(`${snapshot}.1-ab.tmp`, "half")).not.toThrow();
   });
 

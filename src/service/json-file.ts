@@ -50,16 +50,18 @@ export function readStateFile(
   return value;
 }
 
-/** The list `member` of a state file; empty when there is no file. */
+/** The list `member` of a state file; empty only when there is no file: a file without it was damaged. */
 export function readRecords<T extends object>(
   ops: FileOps,
   file: string,
   format: number,
   member: string,
 ): T[] {
-  const list = readStateFile(ops, file, format)?.[member] ?? [];
+  const state = readStateFile(ops, file, format);
+  if (state === null) return [];
+  const list = state[member];
   if (!Array.isArray(list) || !list.every(isRecord))
-    throw new Error(`${file} has no list of ${member}`);
+    throw new Error(`${file} has no list of ${member}; restore it from a backup`);
   return list.map((r) => fromSnake<T>(r as SnakeRecord<T>));
 }
 
