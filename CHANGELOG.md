@@ -280,6 +280,8 @@ Changed:
 
 Fixed:
 
+- A correction request without an id never gets one that the host gave another request.
+- `cadf validate` ends at its deadline and at an abort also when a `fetch` of your own ignores the signal.
 - A correction that was published when the job stopped before `CorrectionQueue.complete` is reported
   done by the next run, also when a freeze or a new methodology file came in between. It was
   recorded as failed.

@@ -827,7 +827,9 @@ An item's last release is known only when every snapshot from that release to
 the item was read, with the methodologies that the possible last releases and
 the holds between them and the item cite. The methodology of a correction is
 not needed, because a correction is always a release. That an item has none is
-known only when every snapshot since the feed's first one was read. Otherwise
+known only when every snapshot since the feed's first one was read. The
+reference validator also takes it as not known after more than 20 dates that
+do not decide it and were corrected, or recorded out of order. When it is not known,
 the validator leaves out, without a message, the checks that need it:
 
 - an item that repeats a possible last release that was read is still under
