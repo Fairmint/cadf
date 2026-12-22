@@ -108,6 +108,7 @@ export {
 export { type DocumentKind, type Parsed, parseDocument, validateDocument } from "./schemas.js";
 export {
   flowSeriesProblems,
+  pointSeriesWarnings,
   type SeriesFinding,
   type SeriesInput,
   type SeriesProblems,

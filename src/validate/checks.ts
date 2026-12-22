@@ -136,7 +136,11 @@ export function itemSignatureErrors(
   return [];
 }
 
-/** SPEC 4.1: the release block is consistent with the snapshot and its anchor. Warnings do not fail. */
+/**
+ * VERIFY "Check an item" step 10 (SPEC 3.3 and 4.1): `as_of` and the release
+ * block are consistent with the snapshot and its anchor. Warnings do not
+ * fail: a feed whose `as_of` is another time of day was never refused for it.
+ */
 export function releaseProblems(item: CadfItem): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -160,6 +164,8 @@ export function releaseProblems(item: CadfItem): { errors: string[]; warnings: s
       `released_at ${item.release.released_at} is after the declaration's record_time ${recordTime}`,
     );
   }
+  if (item.as_of !== `${date}T23:59:59Z`)
+    warnings.push(`as_of ${item.as_of} is not the end of its day, ${date}T23:59:59Z`);
   const next = item.release.next_release_not_before;
   if (next !== null && next <= date)
     warnings.push(`next_release_not_before ${next} is not after the snapshot date`);

@@ -1,6 +1,7 @@
 /**
- * VERIFY "Check the release rules" for flows (SPEC 4 and 4.4): each series
- * over consecutive snapshots, as pure functions of the archives read.
+ * VERIFY "Check the release rules" (SPEC 4): each series over consecutive
+ * snapshots, as pure functions of the archives read. `flowSeriesProblems`
+ * checks flows (S1 to S9), `pointSeriesWarnings` checks points (P1 to P6).
  *
  * - S1: a flow series' first release starts at its `series_start`. A series
  *   is known to be new only when every snapshot from the feed's first one was
@@ -25,8 +26,20 @@
  *   release rule of the methodology it cites (not frozen, a release day).
  * - S9: a series keeps its kind and its unit.
  *
- * Only snapshots that were read are compared. Two read snapshots with an
- * unread one between them are reported as not checked, never as a gap.
+ * Points, each a warning (a feed that breaks one still validates):
+ *
+ * - P1: a release under `round_down-S` is a multiple of S, unless
+ *   `never_decrease` or `min_contributors` kept the value before it.
+ * - P2: a release's `value_as_of` is the snapshot date minus `lag_days`.
+ * - P3: a release happens only on a snapshot its rule releases on.
+ * - P4: under `never_decrease` a release is not below the one before it.
+ * - P5: any other item is a hold, and repeats `value`, `value_as_of` and
+ *   `released_at` of the latest revision of the series' last release.
+ * - P6: `next_release_not_before` is null exactly while frozen.
+ *
+ * Only snapshots that were read are compared. For a flow, two read snapshots
+ * with an unread one between them are reported as not checked, never as a
+ * gap; for a point, a check that needs the unread one is left out.
  */
 import { canonicalize } from "../core/canonical-json.js";
 import type { ArchiveDeclaration, ArchiveSnapshot, HashedItem } from "../core/types.js";
@@ -34,6 +47,7 @@ import { PERIOD_BOUNDARY_RE } from "../core/types.js";
 import { compareUtcTimestamps, isCalendarDate } from "../internal/time.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
 import { addDays, isReleaseDay, lagDays } from "../rules/dates.js";
+import { decCmp, decRoundDown } from "../rules/decimal.js";
 import { isFrozen } from "../rules/engine.js";
 
 /** What the series checks read of a snapshot. An `ArchiveSnapshot` is one. */
@@ -196,6 +210,36 @@ function holdRuleErrors(
     : [];
 }
 
+interface ReadOrder {
+  /** The dates read, in order. */
+  readonly read: readonly string[];
+  /** Every snapshot date of the feed, in order; null when not known. */
+  readonly known: readonly string[] | null;
+  /** True when the feed has no snapshot between two dates. */
+  readonly consecutive: (a: string, b: string) => boolean;
+  /** The read dates in the unbroken run of consecutive snapshots from the feed's first one. */
+  readonly fromFeedStart: ReadonlySet<string>;
+}
+
+function readOrder(input: SeriesInput): ReadOrder {
+  const read = [...input.archives.entries()]
+    .filter(([date, snapshots]) => snapshots.length > 0 && isCalendarDate(date))
+    .map(([date]) => date)
+    .sort();
+  const known = input.snapshotDates ? [...new Set(input.snapshotDates)].sort() : null;
+  const consecutive = (a: string, b: string): boolean =>
+    known ? !known.some((d) => d > a && d < b) : addDays(a, 1) === b;
+  const fromFeedStart = new Set<string>();
+  if (known !== null && read[0] === known[0]) {
+    for (const [i, date] of read.entries()) {
+      const prevDate = read[i - 1];
+      if (i > 0 && (prevDate === undefined || !consecutive(prevDate, date))) break;
+      fromFeedStart.add(date);
+    }
+  }
+  return { read, known, consecutive, fromFeedStart };
+}
+
 /**
  * S1 to S9 over the archives read, for every series they hold. Items whose
  * period fails the item checks (I1, I2), or disagrees with their kind, are
@@ -205,13 +249,7 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
   const errors: SeriesFinding[] = [];
   const warnings: SeriesFinding[] = [];
   let compared = 0;
-  const read = [...input.archives.entries()]
-    .filter(([date, snapshots]) => snapshots.length > 0 && isCalendarDate(date))
-    .map(([date]) => date)
-    .sort();
-  const known = input.snapshotDates ? [...new Set(input.snapshotDates)].sort() : null;
-  const consecutive = (a: string, b: string): boolean =>
-    known ? !known.some((d) => d > a && d < b) : addDays(a, 1) === b;
+  const { read, known, consecutive, fromFeedStart } = readOrder(input);
 
   // Per date and series: the revision 1 item, and every revision's item with its record time.
   const first = new Map<string, Map<string, Observed>>();
@@ -249,15 +287,6 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
       entryOf(item, input.methodology)?.entry.kind ?? (isFlowItem(item) ? "flow" : "point");
     return kind === "flow" && isFlowItem(item) && validPeriod(item);
   };
-  /** The read dates in the unbroken run of consecutive snapshots from the feed's first one. */
-  const fromFeedStart = new Set<string>();
-  if (known !== null && read[0] === known[0]) {
-    for (const [i, date] of read.entries()) {
-      const prevDate = read[i - 1];
-      if (i > 0 && (prevDate === undefined || !consecutive(prevDate, date))) break;
-      fromFeedStart.add(date);
-    }
-  }
   /** The snapshot date before `date`: from the log, else the day before. */
   const dateBefore = (date: string): string =>
     (known ? known.filter((d) => d < date).at(-1) : undefined) ?? addDays(date, -1);
@@ -496,4 +525,284 @@ export function flowSeriesProblems(input: SeriesInput): SeriesProblems {
     return true;
   });
   return { errors, warnings: dedupedWarnings, compared };
+}
+
+/**
+ * What a revision 1 point item was found to be. `either`: it repeats the last
+ * release and also carries the value date its rule releases, which a hold does
+ * after a new methodology raised `lag_days`. `unknown`: its methodology was
+ * not read.
+ */
+type PointClass = "release" | "hold" | "either" | "unknown";
+
+interface PointDay {
+  /** Every revision of the series on this date, in revision order. */
+  readonly revisions: readonly Observed[];
+  found: PointClass;
+}
+
+interface EarlierReleases {
+  /** The revisions a hold may repeat, and `never_decrease` may compare with. */
+  readonly candidates: readonly Observed[];
+  /** False when an item that was not read could be the last release. */
+  readonly settled: boolean;
+  /** The revision 1 item of the snapshot before, when that one was read. */
+  readonly before?: Observed | undefined;
+  /** When the snapshot before was recorded; null when it was not read. */
+  readonly recordedBefore?: string | null;
+}
+
+/** True when a part of the rule can release the value published before again, rounded or not. */
+function canKeepValue(entry: MethodologyMetric): boolean {
+  return entry.rule.never_decrease || entry.rule.min_contributors !== null;
+}
+
+/** The value date a release on `date` publishes; null when the lag leaves the calendar. */
+function ruleValueDate(entry: MethodologyMetric, date: string): string | null {
+  try {
+    return addDays(date, -lagDays(entry.rule));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The releases one point item can follow: walks back from `days[last]` to
+ * `days[first]`, the start of the run of consecutive snapshots, to the newest
+ * release. Holds and dates without the series are passed over.
+ *
+ * SPEC 8 names one revision: the latest recorded before the item. The item was
+ * decided earlier than it was recorded, though, so a correction recorded after
+ * the snapshot before it (`since`) may or may not have been there to read.
+ * Both revisions are candidates then, and a check fails only when it fails for
+ * every candidate.
+ */
+function earlierReleases(
+  days: readonly (PointDay | undefined)[],
+  range: { first: number; last: number; fromFeedStart: boolean },
+  recorded: { at: string; since: string },
+): EarlierReleases {
+  const candidates: Observed[] = [];
+  for (let i = range.last; i >= range.first; i--) {
+    const day = days[i];
+    if (!day) continue;
+    const readable = day.revisions.filter(
+      (o) =>
+        compareUtcTimestamps(o.recordTime, recorded.at) <= 0 &&
+        !day.revisions.some(
+          (n) => n.revision > o.revision && compareUtcTimestamps(n.recordTime, recorded.since) < 0,
+        ),
+    );
+    let decided = readable.length > 0;
+    for (const o of readable) {
+      // A correction is always a release: the rule refuses one it would hold.
+      const found = o.revision > 1 ? "release" : day.found;
+      if (found === "unknown") return { candidates, settled: false };
+      if (found !== "hold") candidates.push(o);
+      if (found !== "release") decided = false;
+    }
+    if (decided) return { candidates, settled: true };
+  }
+  return { candidates, settled: range.fromFeedStart };
+}
+
+/** P1, P2 and P4 for a point item that is a release. */
+function pointReleaseWarnings(
+  item: HashedItem,
+  date: string,
+  entry: MethodologyMetric,
+  { candidates, settled }: EarlierReleases,
+): string[] {
+  const series = seriesName(item);
+  const { round_down: step, never_decrease: neverDecrease } = entry.rule;
+  const same = candidates.filter((o) => o.item.unit === item.unit).map((o) => o.item.value);
+  const warnings: string[] = [];
+  const valueDate = ruleValueDate(entry, date);
+  if (valueDate !== null && item.release.value_as_of !== valueDate)
+    warnings.push(
+      `point ${series} released the value of ${item.release.value_as_of} on ${date}, but its rule releases the value of ${valueDate}`,
+    );
+  if (step !== null && decCmp(decRoundDown(item.value, step), item.value) !== 0) {
+    const kept = canKeepValue(entry) && (!settled || same.includes(item.value));
+    if (!kept)
+      warnings.push(
+        `point ${series} released ${item.value} on ${date}, which is not a multiple of ${step}`,
+      );
+  }
+  const lowest = same.reduce<string | null>(
+    (low, v) => (low === null || decCmp(v, low) < 0 ? v : low),
+    null,
+  );
+  if (neverDecrease && settled && lowest !== null && decCmp(item.value, lowest) < 0)
+    warnings.push(
+      `point ${series} released ${item.value} on ${date}, below the ${lowest} released before it, but its rule never decreases`,
+    );
+  return warnings;
+}
+
+/** Why a rule does not release on `date`, as the end of a sentence; null when it does. */
+function noReleaseReason(m: Methodology, entry: MethodologyMetric, date: string): string | null {
+  if (isFrozen(m, entry)) return "while frozen";
+  if (isReleaseDay(entry.rule.schedule, date)) return null;
+  return `which its schedule ${entry.rule.schedule} does not release on`;
+}
+
+function notRepeated(series: string): string {
+  return `held point ${series} does not repeat the latest revision of its last release published before it`;
+}
+
+/**
+ * P5 without the last release: two holds that name one release by
+ * `value_as_of` and `released_at` carry one value. Any other difference can
+ * come from a correction in an archive that was not read.
+ */
+function heldValueChanged(o: Observed, before: Observed | undefined): string[] {
+  const p = before?.item;
+  if (!p || p.value === o.item.value) return [];
+  const sameTimes =
+    p.release.value_as_of === o.item.release.value_as_of &&
+    p.release.released_at === o.item.release.released_at;
+  return sameTimes ? [notRepeated(seriesName(o.item))] : [];
+}
+
+/**
+ * True when an item with today's value date is a release even though its last
+ * release was not read. It could be a hold whose rule raised `lag_days` since,
+ * which takes a lag, and a release before the snapshot before was recorded.
+ */
+function surelyReleased(
+  item: HashedItem,
+  entry: MethodologyMetric,
+  recordedBefore: string | null,
+): boolean {
+  return (
+    lagDays(entry.rule) === 0 ||
+    (recordedBefore !== null && compareUtcTimestamps(item.release.released_at, recordedBefore) > 0)
+  );
+}
+
+/**
+ * P1 to P5 for one point item: what it is, and what is wrong with it. An item
+ * whose last release was not read is judged only as far as the item itself
+ * tells.
+ */
+function judgePoint(
+  o: Observed,
+  date: string,
+  rule: { m: Methodology; entry: MethodologyMetric },
+  earlier: EarlierReleases,
+): { found: PointClass; warnings: string[] } {
+  const { item } = o;
+  const series = seriesName(item);
+  const reason = noReleaseReason(rule.m, rule.entry, date);
+  const release = (first: string[]) => ({
+    found: "release" as const,
+    warnings: [...first, ...pointReleaseWarnings(item, date, rule.entry, earlier)],
+  });
+  if (o.revision > 1) {
+    const text = `correction ${item.item_id} of ${series}`;
+    if (reason === null) return release([]);
+    return release([
+      reason === "while frozen"
+        ? `${text} was published while frozen`
+        : `${text} is on ${date}, ${reason}`,
+    ]);
+  }
+  const { candidates, settled } = earlier;
+  const releasesToday =
+    reason === null && item.release.value_as_of === ruleValueDate(rule.entry, date);
+  if (candidates.some((c) => sameRelease(item, c.item)))
+    return { found: releasesToday ? "either" : "hold", warnings: [] };
+  // Two snapshots made in one catch-up run can share a released_at, so an item with the
+  // value date of today's release is one, whatever else it shares with the last release.
+  if (releasesToday)
+    return settled || surelyReleased(item, rule.entry, earlier.recordedBefore ?? null)
+      ? release([])
+      : { found: "either", warnings: [] };
+  if (!settled) return { found: "hold", warnings: heldValueChanged(o, earlier.before) };
+  const holds = candidates.some(
+    (c) =>
+      c.item.release.released_at === item.release.released_at ||
+      c.item.release.value_as_of === item.release.value_as_of,
+  );
+  if (holds) return { found: "hold", warnings: [notRepeated(series)] };
+  if (reason === null) return release([]);
+  return release([
+    `point ${series} released on ${date}${reason === "while frozen" ? " " : ", "}${reason}`,
+  ]);
+}
+
+/** P6 for one item. */
+function nextReleaseWarnings(item: HashedItem, frozen: boolean): string[] {
+  const next = item.release.next_release_not_before;
+  if (frozen === (next === null)) return [];
+  return [
+    frozen
+      ? `next_release_not_before is ${next}, but the metric is frozen`
+      : "next_release_not_before is null, but the metric is not frozen",
+  ];
+}
+
+/**
+ * P1 to P6 over the archives read, for every point series they hold. Every
+ * finding is a warning: the documents broke these rules before a tool checked
+ * them, and a feed that breaks one still validates. Each item is judged under
+ * the methodology it cites. An item whose methodology was not read, or that
+ * lists it as a flow, is left out.
+ */
+export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
+  const { read, consecutive, fromFeedStart } = readOrder(input);
+  const warnings: SeriesFinding[] = [];
+  const series = new Map<string, (PointDay | undefined)[]>();
+  /** Per read date: the record time of its revision 1. */
+  const recordedAt: string[] = [];
+  /** Per read date: the index of the first date of its run of consecutive snapshots. */
+  const runStart: number[] = [];
+  for (const [i, date] of read.entries()) {
+    const prev = read[i - 1];
+    runStart.push(prev !== undefined && consecutive(prev, date) ? (runStart[i - 1] ?? i) : i);
+    const snapshots = [...(input.archives.get(date) ?? [])].sort(
+      (a, b) => Number(a.revision) - Number(b.revision),
+    );
+    recordedAt.push(snapshots[0]?.declaration.record_time ?? "");
+    for (const s of snapshots) {
+      for (const item of s.items) {
+        const name = seriesName(item);
+        const days = series.get(name) ?? [];
+        series.set(name, days);
+        const o = { item, recordTime: s.declaration.record_time, revision: Number(s.revision) };
+        days[i] = { revisions: [...(days[i]?.revisions ?? []), o], found: "unknown" };
+      }
+    }
+  }
+  for (const name of [...series.keys()].sort()) {
+    const days = series.get(name) ?? [];
+    for (const [i, day] of days.entries()) {
+      const date = read[i] as string;
+      const first = runStart[i] as number;
+      const range = { first, last: i - 1, fromFeedStart: fromFeedStart.has(date) };
+      let since = recordedAt[i - 1] ?? "";
+      for (const o of day?.revisions ?? []) {
+        const rule = entryOf(o.item, input.methodology);
+        const at = o.recordTime;
+        if (day && rule?.entry.kind === "point" && !isFlowItem(o.item)) {
+          const before =
+            i > first ? days[i - 1]?.revisions.find((r) => r.revision === 1) : undefined;
+          const recordedBefore = i > first ? (recordedAt[i - 1] ?? null) : null;
+          const earlier = {
+            ...earlierReleases(days, range, { at, since }),
+            before,
+            recordedBefore,
+          };
+          const judged = judgePoint(o, date, rule, earlier);
+          if (o.revision === 1) day.found = judged.found;
+          const next = nextReleaseWarnings(o.item, isFrozen(rule.m, rule.entry));
+          for (const message of [...judged.warnings, ...next])
+            warnings.push({ subject: o.item.item_id, message });
+        }
+        since = at;
+      }
+    }
+  }
+  return warnings;
 }

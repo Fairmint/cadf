@@ -408,6 +408,7 @@ exports[`package entries > ./validate exports its documented names 1`] = `
   "parseDeclarationArgument",
   "parseDocument",
   "parseProfile",
+  "pointSeriesWarnings",
   "pqsDeclarationFetcher",
   "profileRef",
   "readLogPages",
