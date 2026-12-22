@@ -77,7 +77,7 @@ export function syncNotice(session: ConsumerSession): Notice | null {
   if (unserved.size > 0)
     return {
       title: "The feed left items out",
-      text: `${plural(unserved.size, "item")} missing from the feed's pages ${unserved.size === 1 ? "was" : "were"} found through its history log and verified. A correct publisher leaves none out, so tell this one.`,
+      text: `${plural(unserved.size, "item")} missing from the feed's pages ${unserved.size === 1 ? "was" : "were"} found through its history log. Only those that passed every check are used. A correct publisher leaves none out, so tell this one.`,
       reasons: [...unserved],
     };
   if (sync?.stale)

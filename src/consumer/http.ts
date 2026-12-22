@@ -19,6 +19,7 @@ import {
   readBody,
   requestErrorText,
   retryAfterMs,
+  untilAborted,
   withRetries,
 } from "../internal/request.js";
 import { errorText } from "../internal/util.js";
@@ -150,17 +151,11 @@ async function withDeadline<T>(
   const callerSignal = options?.signal;
   const forward = (): void => controller.abort(callerSignal?.reason);
   callerSignal?.addEventListener("abort", forward, { once: true });
-  let onAbort = (): void => {};
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
   try {
-    return await Promise.race([work(signal), aborted]);
+    return await untilAborted(signal, () => work(signal));
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener("abort", forward);
-    signal.removeEventListener("abort", onAbort);
   }
 }
 
