@@ -11,6 +11,53 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release has
+  its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
+  the build's own tools, which makes it about 230 MB smaller.
+- **An [API reference](https://fairmint.github.io/cadf/api/)**, one page per entry point, built from the comments in the source.
+- **Windows and macOS are tested on every change.** On Windows, a file that another program has open for a
+  moment (a virus scanner, a backup) no longer fails the write of a state file: the rename is tried again for
+  about a second.
+- **`cadf serve` can anchor on an open local ledger.** A ledger with no authentication refuses a command
+  that names no user: `CADF_LEDGER_USER_ID`, which `cadf validate --disclosure` already read, now sets it
+  for `cadf serve` too, and `jsonApiLedger` takes `userId`. With a token, leave it out or give its user.
+- **`--disclosure` works for a feed that serves no `synchronizer_id`.** Canton's JSON API refuses a
+  disclosed contract without that member, so the check of such a feed failed, and so did the second try
+  that tells a stale synchronizer from an archived declaration.
+- `--disclosure` reports a declaration served with another contract's blob, or an altered one, as refused
+  by the ledger, not as a failed lookup.
+- `--disclosure` tries again without the served `synchronizer_id` also when the checker's participant is not
+  connected to it, as after a move of the declaration. It reported a failed lookup.
+- VERIFY route B says that the disclosed contract always names a `synchronizerId`, empty when the feed serves
+  none, lists the codes with which Canton 3.4 refuses a wrong blob, and says that a participant that is not on
+  the served synchronizer checks once more without it. All were found on a real ledger.
+
+### Migrating
+
+Nothing to do.
+
+## 0.17.0
+
+One `cadf serve` can publish several feeds.
+
+### Publisher service
+
+- `cadf serve` publishes several feeds from one process under one base URL: `CADF_FEEDS` names a JSON
+  file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
+  state directory and job, so one that fails or is stuck stops no other. A service without it runs as
+  before, and one that gets a second feed keeps the first one's state where it is
+  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+- `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
+  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
+
+### Migrating
+
+Nothing to do.
+
+## 0.16.0
+
+The publisher refuses what readers would refuse for good, and a reader keeps the signing keys it knows.
+
 ### Specification (text revised 2026-12-22, `spec_version` stays 0.3)
 
 - **Clarifications, no change to what is valid.** SPEC now states how a point's release rule parts
@@ -33,9 +80,6 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - SPEC 5.6 names no default mode. A publisher chooses root or full; what is valid is unchanged.
 - VERIFY route A says that a `previous` declaration still active is a failure also for a reader that cannot
   list the active declarations.
-- VERIFY route B says that the disclosed contract always names a `synchronizerId`, empty when the feed serves
-  none, lists the codes with which Canton 3.4 refuses a wrong blob, and says that a participant that is not on
-  the served synchronizer checks once more without it. All were found on a real ledger.
 - `TEMPLATE.md` says which kind a profile about single assets can use, how to choose a name that does
   not collide, and how to publish about many assets.
 - SPEC 7 and VERIFY say that a key id names one public key for the life of the feed, and that a reader that
@@ -45,7 +89,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   snapshot, items to refuse by step). Cases in `flows.json` name the check that reports each problem
   (`checks`), and `vectors/README.md` describes every file.
 
-### SDK
+### Consumer and validator
 
 - `cadf validate` and `validateFeed` compare points with their release rule over consecutive
   snapshots (VERIFY P1 to P6): rounding, value date, release day, `never_decrease`, held values and
@@ -53,6 +97,22 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
+  one ending in `:r1`, as VERIFY says. New vector in `items.json`.
+- **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A
+  discovery document that lists another key under one of those ids is refused: `syncFeed`, `followFeed` and
+  `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
+  (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
+  could make a reader forget a correction for good.
+- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
+- `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
+  keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
+  reader still applies corrections and finds conflicts of dropped items
+  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
+  `compactedIds` and `hasVerified`.
+
+### Publisher library and service
+
 - The publisher refuses more that readers would refuse for good, before anything is decided or anchored:
   - A day whose clock is behind a flow's last release, or behind the release time a held item repeats
     (`ReleaseTooEarlyError`, new code `release_too_early`; retried). A snapshot decided while the clock ran
@@ -68,56 +128,23 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
     (`correction_refused`; it waited before, and no other series of its date could be corrected).
   - A correction while a later day is decided and not published, and any snapshot while another one
     holds a log entry it has not anchored (`LogEntryHeldError`; retried).
+  - A day while the day decided before it is not in the feed's log (`LogEntryHeldError`; retried). After a
+    ledger outage, a host that called `runSnapshot` for the newest day only could record a held item before
+    the release it repeats.
+- A flow is computed again when an earlier day was released between the day's compute and decide steps (a
+  skipped day run late, or `feedStart` lowered). The saved amount covered the earlier day's period too, so
+  that period was published twice.
 - `runJob` finishes a day that is anchored and not published before any correction, also when the clock was
   set back over midnight.
 - A correction that waits for its own release time no longer holds back the other requests.
 - `methodologyWithHash` also finds the freezes of a day decided before the clock was set back, when a freeze
   was changed after that; the day could never be finished.
-- `cadf validate`, `validateFeed` and `correctionErrors` refuse a `replaces` that names no item's id, such as
-  one ending in `:r1`, as VERIFY says. New vector in `items.json`.
-- **A reader remembers the signing keys it accepted items under** (`ItemStore.keys()`, `RecordedKey`). A
-  discovery document that lists another key under one of those ids is refused: `syncFeed`, `followFeed` and
-  `cadf export` read nothing and change nothing, and `cadf validate --state` fails (`keys`) and records no head
-  (`ValidateOptions.recordedKeys`, `ValidationReport.keys`). Before, a host that controlled discovery for one sync
-  could make a reader forget a correction for good.
-- A copy that fails for good under a key no item was accepted under yet settles its log entry only after a week.
-- `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
-  keep their id and hash only. A feed of 20 items a day takes 8.7 MB after five years with 90 days kept, not 71 MB, and the
-  reader still applies corrections and finds conflicts of dropped items
-  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
-  `compactedIds` and `hasVerified`.
-- `cadf serve` publishes several feeds from one process under one base URL: `CADF_FEEDS` names a JSON
-  file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
-  state directory and job, so one that fails or is stuck stops no other. A service without it runs as
-  before, and one that gets a second feed keeps the first one's state where it is
-  ([guide](docs/publishing.md#several-feeds-in-one-service)).
-- `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
-  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
-- **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release has
-  its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
-  the build's own tools, which makes it about 230 MB smaller.
-- **An [API reference](https://fairmint.github.io/cadf/api/)**, one page per entry point, built from the comments in the source.
-- **Windows and macOS are tested on every change.** On Windows, a file that another program has open for a
-  moment (a virus scanner, a backup) no longer fails the write of a state file: the rename is tried again for
-  about a second.
-- **`cadf serve` can anchor on an open local ledger.** A ledger with no authentication refuses a command
-  that names no user: `CADF_LEDGER_USER_ID`, which `cadf validate --disclosure` already read, now sets it
-  for `cadf serve` too, and `jsonApiLedger` takes `userId`. With a token, leave it out or give its user.
-- **`--disclosure` works for a feed that serves no `synchronizer_id`.** Canton's JSON API refuses a
-  disclosed contract without that member, so the check of such a feed failed, and so did the second try
-  that tells a stale synchronizer from an archived declaration.
-- `--disclosure` reports a declaration served with another contract's blob, or an altered one, as refused
-  by the ledger, not as a failed lookup.
-- `--disclosure` tries again without the served `synchronizer_id` also when the checker's participant is not
-  connected to it, as after a move of the declaration. It reported a failed lookup.
 
 ### Migrating
 
-Nothing to do. No document that was valid is refused, and none that was refused is accepted. A feed
-whose points break their rule now shows warnings; a monitor that alerts on any warning, not on
-`ok`, will see them.
+No document that follows the specification is refused, and none that was refused is accepted.
 
-For a publisher:
+**Whoever publishes**
 
 - An alert on `release_too_early` means a wrong clock. A feed that holds items with a release time still
   to come stops at the next day until that time is corrected; those items failed validation before too.
@@ -125,12 +152,17 @@ For a publisher:
   unit of the last release, or a new key; readers refuse that series already (VERIFY S9).
 - A methodology that breaks its schema or its rules now stops the feed, with `methodology_invalid`.
   `cadf check` lists what is wrong.
+- A host that calls `runSnapshot` itself must finish a day that was decided and then failed before it runs
+  a later one, as `runThrough` and `runJob` do.
 - A host that corrects a flow under a methodology that made it a point now gets `methodology_invalid`, not
   `correction_refused`.
 
-For a reader: a saved state or `--state` file without keys still loads, and gets them on the next run. If a
-publisher did list another key under a used key id, its readers now refuse the feed until they start with a
-new state.
+**Whoever reads or validates**
+
+- A saved state or `--state` file without keys still loads, and gets them on the next run. If a publisher did
+  list another key under a used key id, its readers now refuse the feed until they start with a new state.
+- A feed whose points break their rule now shows warnings. A monitor that alerts on any warning, not on `ok`,
+  will see them.
 
 ## 0.15.0
 
@@ -147,6 +179,9 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
   it would miss what was published since. Back up the state directory before you upgrade.
 - **A start can now be refused.** Run `cadf check` first, with your profile. A feed whose signing
   key was changed before must list the old key in `CADF_RETIRED_KEYS`; the error prints the entry.
+  0.14 kept no public keys, so the entry has a placeholder at first. Start once with the old seed:
+  that saves the old public key, also when the start is refused. Then start with the new seed again,
+  and the error prints the complete entry.
 - **Sources time out after 5 minutes** in `cadf serve`. Set `CADF_SOURCE_TIMEOUT_SECONDS` for slower
   ones (0 for no limit). `runJob` keeps its default: no limit.
 - **One process per state directory**, also during a deploy: stop the old instance, then start the
@@ -187,7 +222,7 @@ stays `0.3`, the contract stays `cadf-declaration` 0.6.0, and feeds and readers 
 - Code that compares the last line of `formatReport` with `RESULT: PASS` exactly must accept the
   text after it. `ok` and the exit code are unchanged.
 - `validateFeed` with `since: "start"` can fail a feed that passed before, when its pages leave out
-  snapshots its log lists.
+  snapshots its log lists. A correction that changes a series' unit fails too, with any `since`.
 - `cadf --help` lists the commands. The options of `validate` are in `cadf validate --help`.
 - Code that reads the first line of the text report of `cadf validate` finds the versions there;
   `cadf validate <target>` is the second line. `--json` is unchanged.
@@ -208,6 +243,14 @@ Fixed:
 - `validateFeed`: a feed that has published nothing passes when its log answers 404; with an item
   served or a recorded head it still fails.
 - Duplicate checks on arrays (`uniqueItems`, archived items, page order) take linear time.
+- A snapshot with very many padding leaves (130,000, for example) no longer makes `validateFeed`,
+  `verifyArchive` and `syncFeed` throw a `RangeError`, nor does a page with very many entries or a log
+  with very many entries of one date.
+- A page with very many `supersessions` no longer blocks a sync for seconds. Nothing signs them, so
+  `ItemStore` keeps the newest 1,000 that no verified correction confirms, where it kept every one.
+- `validateFeed` and `flowSeriesProblems` fail a correction that gives its series another unit or kind
+  than the item it replaces (S9). VERIFY S9 now states this, and `vectors/flows.json` has a case.
+- A methodology document is checked once for all the items that cite it, not once per item.
 
 Added:
 
@@ -217,8 +260,9 @@ Added:
   `recovered` and `unserved`. What the archive cannot give yet is held pending or named in `blocked`,
   and tried again on every sync (`PollState.unresolved`). `validateFeed` with `since: "start"` fails
   such a feed. An item the host altered in the pages, or in the pages and in the archive, or one that
-  fails under the keys discovery lists later, is read again in the same way; one the publisher itself
-  signed with a mistake is `rejected`, and holds back nothing.
+  fails under the keys discovery lists later, is read again in the same way, also when its methodology
+  is down by then or the host shows an older log beside those keys; one the publisher itself signed
+  with a mistake is `rejected`, and holds back nothing.
 - A sync that receives nothing sets `stale` when the recorded log lists a snapshot the pages have not
   served. It also looks up the recorded head when `ledger` reads archived declarations, and sets
   `stale` when the feed moved on (`checkIdleHead`; off by default for the disclosure check).
@@ -250,6 +294,10 @@ Fixed:
   named `cli.js` imports it.
 - A closed pipe (`cadf validate ... | head`) ends the command quietly with exit code 141, and a full
   disk with a message, not with a stack trace.
+- `cadf validate --state` follows a link and writes the file it names. It put a file in place of the
+  link, so heads meant for another volume were not kept there.
+- `jsonlFileSink` refuses a file that holds one line of something else without a line break. It
+  took the line for the torn end of a row and emptied the file.
 
 Added:
 
@@ -305,6 +353,11 @@ Fixed:
   whose `publicKey()` fails is not checked.
 - A flow's item is no longer corrected once a new methodology made its metric a point: readers
   refuse a correction with another period.
+- A day is finished also when the base URL changed after its archive object was written and before
+  the step was saved. The archive's `methodology_url` is the one the signed items name; a rebuilt
+  object with the new URL was refused on every run (`archive_conflict`).
+- `parseSigningKeys` refuses a `valid_from` or `valid_until` that no calendar has
+  (`2026-11-31T00:00:00Z`). Readers refuse every item under such a key.
 
 Added:
 
@@ -397,7 +450,8 @@ Changed:
 - `cadf serve` checks more at its start and refuses to serve: a methodology that breaks its profile,
   a name already published with other content, a signing key that published items, or signed ones
   not published yet, still need, and a listed key that is not the one that signed them, is listed
-  twice or contradicts the signer.
+  twice, has a time no calendar has, or contradicts the signer (also with a `valid_from` still to
+  come).
 - A freeze also covers a day that is stuck, and a day decided under an earlier methodology file
   finishes under it: the service keeps every text it was started with.
 - On SIGTERM the service asks the run to stop, and waits 8 seconds at most for it and for the sources

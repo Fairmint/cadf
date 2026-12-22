@@ -523,7 +523,9 @@ describe("published_at", () => {
     expect(Date.parse(must(await publishedAt(env, key(3))))).toBe(Date.parse(newest) + 1000);
   });
 
-  it("follows a correction published after days that entered the log later", async () => {
+  it.each([
+    1, 9,
+  ])("follows a correction published after %i days that entered the log later", async (days) => {
     const env = setup();
     await runThrough(env.ctx, day(1));
     const { archive } = env.ctx.adapters;
@@ -534,14 +536,14 @@ describe("published_at", () => {
       },
     };
     await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow("archive");
-    await runSnapshot(env.ctx, day(2));
+    for (let n = 2; n < 2 + days; n++) await runSnapshot(env.ctx, day(n));
     env.ctx.adapters.archive = archive;
     env.clock.advance(3_600_000);
     await runCorrection(env.ctx, day(0), [ONBOARDED]);
     const corrected = await publishedAt(env, key(0, 2));
     env.clock.advance(-1_800_000);
-    await runSnapshot(env.ctx, day(3));
-    expect(await publishedAt(env, key(3))).toBe(corrected);
+    await runSnapshot(env.ctx, day(2 + days));
+    expect(await publishedAt(env, key(2 + days))).toBe(corrected);
   });
 
   it("is the clock's time otherwise", async () => {

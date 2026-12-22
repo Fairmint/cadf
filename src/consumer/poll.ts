@@ -149,8 +149,9 @@ export async function pollFeed(
     if (!isJsonObject(got.value))
       throw new ConsumerError(`${url} is not a feed page: not an object`, url, 200);
     const page = readPage(got.value, url, feed, options.discovery);
-    items.push(...page.items);
-    supersessions.push(...page.supersessions);
+    // Not spread into one call: a page can have more entries than a call takes arguments.
+    for (const item of page.items) items.push(item);
+    for (const s of page.supersessions) supersessions.push(s);
     if (page.items.length === 0) {
       if (page.hasMore) throw new ConsumerError(`${url}: an empty page says has_more`, url, 200);
       // The cursor did not move: this page's ETag answers the next poll with the same cursor.

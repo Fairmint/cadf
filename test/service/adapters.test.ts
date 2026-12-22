@@ -323,6 +323,35 @@ describe("FileStore", () => {
     expect(() => open(files)).toThrow("index.json is missing");
   });
 
+  it.each([
+    ["an index", undefined],
+    ["a store.json of an earlier version only", { snapshots: [{ key: DAY, supersedes: null }] }],
+  ])("keeps what it read while its directory is away: %s", async (_name, old) => {
+    const files = new (class extends CrashFiles {
+      away = false;
+      override list(dir: string) {
+        return this.away ? [] : super.list(dir);
+      }
+      override read(file: string) {
+        return this.away ? null : super.read(file);
+      }
+      override async create(file: string, body: string | Uint8Array) {
+        if (this.away) throw new Error("ENOENT");
+        return super.create(file, body);
+      }
+    })();
+    if (old) files.set("/state/store.json", JSON.stringify({ ...old, logs: {}, archived: [] }));
+    const store = open(files);
+    if (!old) await store.openSnapshot(DAY, null);
+    files.away = true;
+    for (let i = 0; i < 2; i++)
+      await expect(store.saveStep(DAY, "compute", compute)).rejects.toThrow("ENOENT");
+    expect(store.list("widgets")).toHaveLength(1);
+    files.away = false;
+    await store.saveStep(DAY, "compute", compute);
+    expect((await open(files).loadSnapshot(DAY))?.compute).toEqual(compute);
+  });
+
   it("works on a real disk", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cadf-store-"));
     const store = new FileStore(dir);

@@ -14,7 +14,6 @@
  *   at everything the state holds, so nothing depends on what earlier runs wrote.
  */
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { type Env, LEDGER_ENV_HELP } from "../cli-env.js";
 import {
   ConsumerError,
@@ -33,7 +32,7 @@ import { errorText, isRecord } from "../internal/util.js";
 import { csvFileSink, jsonlFileSink } from "../sinks/index.js";
 import { parseRevision } from "../validate/checks.js";
 import { type CliOutput, type Command, OutputError, UsageError } from "./command.js";
-import { replaceFile } from "./files.js";
+import { replaceFile, writtenPath } from "./files.js";
 import {
   countOf,
   DOCS_URL,
@@ -402,14 +401,18 @@ async function followerOf(
   }
 }
 
-/** The files a run writes, each option's own: one over another would destroy it. */
-function checkFiles(values: Readonly<Record<"out" | "state" | "retired", string | undefined>>) {
-  const seen = new Map<string, string>();
+/** The files a run writes, each option's own and no `--profile`: one over another would destroy it. */
+function checkFiles(
+  values: Readonly<Record<"out" | "state" | "retired", string | undefined>>,
+  profiles: readonly string[] = [],
+) {
+  const seen = new Map(profiles.map((file) => [writtenPath(file), "profile"]));
   for (const [option, file] of Object.entries(values)) {
     if (file === undefined) continue;
-    const other = seen.get(resolve(file));
+    const path = writtenPath(file);
+    const other = seen.get(path);
     if (other !== undefined) throw new UsageError(`--${other} and --${option} name the same file`);
-    seen.set(resolve(file), option);
+    seen.set(path, option);
   }
 }
 
@@ -419,7 +422,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   const { state: stateFile, retired: retiredFile, out: file } = values;
   if (retiredFile !== undefined && stateFile === undefined)
     throw new UsageError("--retired needs --state: only a reader that kept its items can tell");
-  checkFiles({ out: file, state: stateFile, retired: retiredFile });
+  checkFiles({ out: file, state: stateFile, retired: retiredFile }, values.profile);
   const keepDays = countOf("--keep-days", values["keep-days"]);
   if (keepDays !== undefined && stateFile === undefined)
     throw new UsageError("--keep-days needs --state: it makes the saved state smaller");

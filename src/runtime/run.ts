@@ -56,6 +56,7 @@ import {
   ReleaseTooEarlyError,
   RunStoppedError,
 } from "../publisher/errors.js";
+import { RECENT_ENTRIES } from "../publisher/guards.js";
 import {
   isSnapshotComplete,
   type LogRecord,
@@ -476,9 +477,6 @@ async function waitsAfterRun(
   }
   return false;
 }
-
-/** How many of the newest log entries are searched for an unfinished snapshot. */
-const RECENT_ENTRIES = 5;
 
 /** A correction with a log entry that is not published yet. */
 interface Unfinished {

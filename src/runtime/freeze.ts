@@ -156,15 +156,16 @@ export function methodologyWithHash(
   return async (sha256) => {
     const unfrozen = files.find((m) => methodologyHash(m) === sha256);
     if (unfrozen) return unfrozen;
-    const feeds = new Map<string, FreezeRecord[][]>();
-    for (const file of files) {
-      const states = feeds.get(file.feed_id) ?? (await freezeStates(store, file.feed_id));
-      feeds.set(file.feed_id, states);
-      for (const freezes of states) {
-        const m = effectiveMethodology(file, freezes);
-        if (methodologyHash(m) === sha256) return m;
-      }
-    }
+    const feeds = new Map<string, FreezePast>();
+    for (const { feed_id: feedId } of files)
+      if (!feeds.has(feedId)) feeds.set(feedId, await freezePast(store, feedId));
+    // A feed can have hundreds of states, and most days were decided under one: the rest only then.
+    for (const setsOf of [(past: FreezePast) => past.states, pairsOf, combinationsOf])
+      for (const file of files)
+        for (const freezes of setsOf(feeds.get(file.feed_id) as FreezePast)) {
+          const m = effectiveMethodology(file, freezes);
+          if (methodologyHash(m) === sha256) return m;
+        }
     return null;
   };
 }
@@ -175,41 +176,63 @@ function frozenTargets(freezes: readonly FreezeRecord[]): string {
   return [...new Set(active)].sort().join("\u0001");
 }
 
+/** What the freezes of one feed were. */
+interface FreezePast {
+  /** As each change left them, newest first, each set once. */
+  readonly states: readonly FreezeRecord[][];
+  /** The targets ever frozen, the last one frozen first. */
+  readonly frozen: readonly FreezeRecord[];
+}
+
+async function freezePast(
+  store: Pick<FreezeStore, "history" | "load">,
+  feedId: string,
+): Promise<FreezePast> {
+  const history = await store.history(feedId);
+  const changes = [...new Set(history.map((r) => Date.parse(r.createdAt)))].sort((a, b) => b - a);
+  const states = new Map<string, FreezeRecord[]>();
+  for (const t of changes) {
+    // `load` excludes `asOf` itself; a millisecond later includes the change at t.
+    const freezes = await store.load(feedId, { asOf: new Date(t + 1) });
+    const key = frozenTargets(freezes);
+    if (!states.has(key)) states.set(key, freezes);
+  }
+  const frozen = new Map<string, FreezeRecord>();
+  for (const r of [...history].reverse()) {
+    const key = frozenTargets([r]);
+    if (r.frozen && !frozen.has(key)) frozen.set(key, r);
+  }
+  return { states: [...states.values()], frozen: [...frozen.values()] };
+}
+
+/**
+ * Every two of `states` together, each set once: the freezes of a day's cutoff
+ * and those of the run that decided it. Without those that equal one state.
+ */
+function* pairsOf({ states }: FreezePast): Generator<FreezeRecord[]> {
+  const seen = new Set(states.map(frozenTargets));
+  for (const [i, a] of states.entries())
+    for (const b of states.slice(i + 1)) {
+      const both = [...a, ...b];
+      const key = frozenTargets(both);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      yield both;
+    }
+}
+
 /** At most how many targets are tried in every combination, which makes 256 sets. */
 const COMBINED_TARGETS = 8;
 
 /**
- * Every set of freezes a snapshot can have been decided under, each once: as
- * each change left them, newest first, then every two of those together (at a
- * day's cutoff and at the run that decided it). Last, any set of the targets
- * ever frozen: a change recorded while the clock was set back also changes
- * what earlier times say, so no time gives the set a day was decided under.
+ * Any set of the targets frozen last: a change recorded while the clock was
+ * set back also changes what earlier times say, so no time may give the set a
+ * day was decided under.
  */
-async function freezeStates(
-  store: Pick<FreezeStore, "history" | "load">,
-  feedId: string,
-): Promise<FreezeRecord[][]> {
-  const history = await store.history(feedId);
-  const changes = [...new Set(history.map((r) => Date.parse(r.createdAt)))].sort((a, b) => b - a);
-  const single = new Map<string, FreezeRecord[]>();
-  const add = (to: Map<string, FreezeRecord[]>, freezes: FreezeRecord[]): void => {
-    const key = frozenTargets(freezes);
-    if (!to.has(key)) to.set(key, freezes);
-  };
-  for (const t of changes) {
-    // `load` excludes `asOf` itself; a millisecond later includes the change at t.
-    add(single, await store.load(feedId, { asOf: new Date(t + 1) }));
-  }
-  const all = new Map(single);
-  for (const a of single.values()) for (const b of single.values()) add(all, [...a, ...b]);
-  const frozen = new Map(history.filter((r) => r.frozen).map((r) => [frozenTargets([r]), r]));
-  const targets = [...frozen.values()].slice(-COMBINED_TARGETS);
-  for (let set = 0; set < 2 ** targets.length; set++)
-    add(
-      all,
-      targets.filter((_, i) => set & (1 << i)),
-    );
-  return [...all.values()];
+function* combinationsOf({ frozen }: FreezePast): Generator<FreezeRecord[]> {
+  const targets = frozen.slice(0, COMBINED_TARGETS);
+  for (let set = 1; set < 2 ** targets.length; set++)
+    yield targets.filter((_, i) => set & (1 << i));
 }
 
 /**

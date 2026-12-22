@@ -2,6 +2,7 @@
 import { LEDGER_ENV } from "../cli-env.js";
 import { toBase64 } from "../core/bytes.js";
 import type { SigningKey } from "../core/types.js";
+import { isoSeconds } from "../internal/time.js";
 import {
   assertMethodologyName,
   assertSeriesKept,
@@ -89,19 +90,16 @@ export async function prepareFeed(
     ...(options.configuredKeys ?? []),
   ];
   const saved = demo ? null : { ops: nodeFiles, stateDir };
-  await assertKeysKnown({ feedId, active, configured: configuredKeys, ...state.storage, saved });
-  if (!demo) {
-    await saveKey(nodeFiles, stateDir, active);
-    const file: ServiceFile = {
-      methodology,
-      sweepMinutes: config.sweepMinutes,
-      takesCorrections: !options.corrections,
-      takesFreezes: !options.freezes,
-      fileStore: !options.storage,
-    };
-    await writeServiceFile(nodeFiles, stateDir, file, clock.now());
-  }
-  logTimes(config, clock.now(), log);
+  const now = clock.now();
+  await assertKeysKnown({
+    feedId,
+    active,
+    configured: configuredKeys,
+    ...state.storage,
+    saved,
+    now: isoSeconds(now),
+  });
+  logTimes(config, now, log);
   const publisherParty = config.publisherParty ?? `demo-publisher::1220${"0".repeat(64)}`;
   return {
     config,
@@ -115,6 +113,21 @@ export async function prepareFeed(
     configuredKeys,
     publisherParty,
   };
+}
+
+/** Writes what the feed now runs with, for the operator commands and a later key change. */
+export async function saveStart(feed: Feed): Promise<void> {
+  const { config, options, clock, methodology, active } = feed;
+  if (config.demo) return;
+  await saveKey(nodeFiles, config.stateDir, active);
+  const file: ServiceFile = {
+    methodology,
+    sweepMinutes: config.sweepMinutes,
+    takesCorrections: !options.corrections,
+    takesFreezes: !options.freezes,
+    fileStore: !options.storage,
+  };
+  await writeServiceFile(nodeFiles, config.stateDir, file, clock.now());
 }
 
 export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {

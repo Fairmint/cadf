@@ -248,20 +248,17 @@ function checkSeries(s: Session, feed: DiscoveryFeed): void {
     ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
     methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
   };
-  let problems: ReturnType<typeof flowSeriesProblems>;
   try {
-    problems = flowSeriesProblems(input);
+    const { errors, warnings, compared } = flowSeriesProblems(input);
+    for (const e of errors) s.r.fail("series", e.subject, e.message);
+    // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
+    if (errors.length === 0 && warnings.length === 0 && compared > 0)
+      s.r.pass("series", feed.feed_id, "flow series are contiguous");
+    for (const w of warnings) s.r.warn("series", w.subject, w.message);
   } catch (e) {
     // A schema-valid rule can still be out of date range (a lag of a billion days).
     s.r.fail("series", feed.feed_id, `flow series could not be checked: ${(e as Error).message}`);
-    return;
   }
-  const { errors, warnings, compared } = problems;
-  for (const e of errors) s.r.fail("series", e.subject, e.message);
-  // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
-  if (errors.length === 0 && warnings.length === 0 && compared > 0)
-    s.r.pass("series", feed.feed_id, "flow series are contiguous");
-  for (const w of warnings) s.r.warn("series", w.subject, w.message);
   try {
     for (const w of pointSeriesWarnings(input)) s.r.warn("series", w.subject, w.message);
   } catch (e) {

@@ -397,10 +397,17 @@ publishes, were signed with a key it would no longer list. To change the key, al
    snapshot that is anchored and not yet signed needs the old key, and the service refuses a new one
    until it is published.
 2. Stop the service, set the new `CADF_SIGNING_SEED` (and `CADF_SIGNING_ALG`), and start it. It
-   refuses, and prints the entry for the old key, ready to paste.
+   refuses, and prints the entry for the old key, ready to paste. If it says that the state directory
+   does not hold that public key (a key changed under 0.14), start once with the old seed: the
+   service saves the key, also when it refuses that start. Then start with the new seed again, and
+   the entry is complete.
 3. Save that JSON array as a file, name the file in `CADF_RETIRED_KEYS`, and start again. Keep the
-   entry for the life of the feed, and add to the array at the next rotation.
+   entry for the life of the feed, and add to the array at the next rotation. The new key needs no
+   entry; one that you list must have a `valid_from` that is not later than the start.
 4. `cadf validate --since start`: old and new items verify.
+
+Never give another key an id that was used before, on any feed: a reader that keeps its state refuses
+the feed for it ([SPEC 7](../spec/SPEC.md#7-signatures)).
 
 A changed seed is never taken for a rotation by itself, because a mistyped one looks the same. If
 the old key leaked, rotate in the same way: what protects the items it signed is their anchor on

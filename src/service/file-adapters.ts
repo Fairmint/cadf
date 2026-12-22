@@ -183,13 +183,15 @@ export class FileStore extends MemoryStore {
    * No index: a new store, or one of an earlier version whose move to this
    * form was not finished. Snapshots `store.json` does not hold mean neither,
    * but an index that was lost, and starting from the older file would forget
-   * what the ledger already holds.
+   * what the ledger already holds. Nor is it a new store when this one read or wrote
+   * files here before: the directory was moved, or its volume is away.
    */
   private withoutIndex(snapshots: SnapshotState[]): MemoryStoreState {
     const body = this.ops.read(this.oldFile);
     const old = body && (this.readJson(this.oldFile, body) as MemoryStoreState);
+    const gone = this.ready || (!old && this.export().snapshots.length > 0);
     const held = new Set((old?.snapshots ?? []).map(textOf));
-    if (snapshots.some((s) => !held.has(textOf(s))))
+    if (gone || snapshots.some((s) => !held.has(textOf(s))))
       throw new Error(`${this.index} is missing; restore it from a backup`);
     return old ?? { snapshots: [], logs: {}, archived: [] };
   }
