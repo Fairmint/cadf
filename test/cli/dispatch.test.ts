@@ -1,4 +1,5 @@
 /** `cadf` itself: choosing the command, help, the version, and how it is started and piped. */
+import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -160,5 +161,81 @@ describe("streamOutput", () => {
     const out = streamOutput(full, stream(null));
     out.stdout("a");
     await expect(out.flush?.()).rejects.toThrow(/^standard output could not be written: ENOSPC/);
+  });
+});
+
+describe("the log of streamOutput", () => {
+  /** Fails with `error` while it is set, by the callback or by throwing, as a redirected file can. */
+  function log(throws = false) {
+    const state = { error: null as Error | null, text: "", errors: "" };
+    const write = (add: (text: string) => void) => (text: string, done: (e?: Error) => void) => {
+      const { error } = state;
+      if (error && throws) throw error;
+      if (!error) add(text);
+      queueMicrotask(() => done(error ?? undefined));
+      return true;
+    };
+    const stream = (add: (text: string) => void) =>
+      Object.assign(new EventEmitter(), { write: write(add) }) as unknown as Writable;
+    const out = streamOutput(
+      stream((text) => {
+        state.text += text;
+      }),
+      Object.assign(new EventEmitter(), {
+        write: (text: string, done: () => void) => {
+          state.errors += text;
+          done();
+        },
+      }) as unknown as Writable,
+    );
+    return { state, out, line: (text: string) => out.log?.(`${text}\n`) };
+  }
+  const full = () => Object.assign(new Error("ENOSPC: no space left"), { code: "ENOSPC" });
+
+  it.each([false, true])("goes on after a full disk (throws: %s), and says so once", async (t) => {
+    const { state, out, line } = log(t);
+    line("1");
+    state.error = full();
+    line("2");
+    line("3");
+    await out.flush?.();
+    expect(state.errors).toBe(
+      "a log line could not be written, and is lost: ENOSPC: no space left\n",
+    );
+    state.error = null;
+    line("4");
+    line("5");
+    // The line break ends what part of a lost line the disk still took.
+    expect(state.text).toBe("1\n\n4\n5\n");
+    await out.flush?.();
+    state.error = full();
+    line("6");
+    await out.flush?.();
+    expect(state.errors.match(/ENOSPC/g)).toHaveLength(2);
+  });
+
+  it("writes nothing more to a closed pipe", async () => {
+    const { state, out, line } = log();
+    state.error = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    line("1");
+    await out.flush?.();
+    state.error = null;
+    line("2");
+    await out.flush?.();
+    expect(state).toMatchObject({ text: "", errors: expect.stringMatching(/EPIPE/) });
+  });
+
+  it("does not fail when stderr is the same full disk", async () => {
+    const error = full();
+    const throwing = () =>
+      Object.assign(new EventEmitter(), {
+        write() {
+          throw error;
+        },
+      }) as unknown as Writable;
+    const out = streamOutput(throwing(), throwing());
+    out.log?.("1\n");
+    out.stderr("2\n");
+    await out.flush?.();
   });
 });

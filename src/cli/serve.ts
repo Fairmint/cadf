@@ -68,8 +68,9 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   }
   // Loaded here: the other commands need nothing of the publisher.
   const { startService } = await import("../service/service.js");
+  const write = out.log ?? out.stdout;
   const line = (level: string) => (message: string, data?: Record<string, unknown>) =>
-    out.stdout(`${JSON.stringify({ level, message, ...data })}\n`);
+    write(`${JSON.stringify({ level, message, ...data })}\n`);
   let service: Awaited<ReturnType<typeof startService>>;
   try {
     service = await startService(config, {

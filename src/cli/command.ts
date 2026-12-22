@@ -6,6 +6,12 @@ export interface CliOutput {
   stdout(text: string): void;
   stderr(text: string): void;
   /**
+   * Writes to stdout as a log that goes on for as long as the command runs:
+   * a line that cannot be written is lost, and the next one is tried again.
+   * It never fails `flush`. A command writes data or a log, not both.
+   */
+  log?(text: string): void;
+  /**
    * Waits until everything written so far was handed to the system, and
    * rejects when it could not be (`EPIPE`: the reader closed the pipe). A
    * command that records what it delivered awaits it first. Absent where a

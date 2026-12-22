@@ -13,40 +13,77 @@ export function isBrokenPipe(e: unknown): boolean {
   return e instanceof Error && "code" in e && e.code === "EPIPE";
 }
 
+/** Writes `text`, and gives its error to `end`. */
+function writeTo(stream: Writable, text: string, end: (e: Error | null) => void): void {
+  try {
+    stream.write(text, (e) => end(e ?? null));
+  } catch (e) {
+    // Node.js writes to a redirected file at once, and can throw from here.
+    end(e instanceof Error ? e : new Error(String(e)));
+  }
+}
+
 /**
- * `CliOutput` over two streams. A failed write to stdout is kept and thrown
- * by `flush`, not raised as an uncaught stream error: a closed pipe as it is,
- * anything else (a full disk) as an `OutputError`.
+ * Writes log lines to `stream`. A disk that was full for a moment must not
+ * silence a service until its next start, so each line is tried, except on a
+ * pipe whose reader is gone. `report` hears of the first line that is lost.
+ */
+function logTo(stream: Writable, report: (text: string) => void): (line: string) => Promise<void> {
+  let state: "ok" | "failing" | "closed" = "ok";
+  let cut = false;
+  return (line) =>
+    new Promise((done) => {
+      if (state === "closed") return done();
+      // A disk that fills up takes part of a line: end it, so that this one can be read.
+      const text = cut ? `\n${line}` : line;
+      cut = false;
+      writeTo(stream, text, (e) => {
+        if (e && state === "ok")
+          report(`a log line could not be written, and is lost: ${errorText(e)}\n`);
+        if (!e) state = "ok";
+        else {
+          state = isBrokenPipe(e) ? "closed" : "failing";
+          cut = true;
+        }
+        done();
+      });
+    });
+}
+
+/**
+ * `CliOutput` over two streams. A failed write of data to stdout is kept and
+ * thrown by `flush`, not raised as an uncaught stream error: a closed pipe as
+ * it is, anything else (a full disk) as an `OutputError`. No data is written
+ * after it, since what follows a gap would look complete.
  */
 export function streamOutput(stdout: Writable, stderr: Writable): CliOutput {
   let failure: Error | null = null;
   let written: Promise<void> = Promise.resolve();
   let reported: Promise<void> = Promise.resolve();
+  let logs = false;
   stdout.on("error", (e: Error) => {
-    failure ??= e;
+    if (!logs) failure ??= e;
   });
   // With no stderr there is nowhere to say so.
   stderr.on("error", () => {});
+  const report = (text: string) => {
+    reported = new Promise((done) => writeTo(stderr, text, () => done()));
+  };
+  const writeLog = logTo(stdout, report);
   return {
     stdout(text) {
       if (failure) return;
       written = new Promise((done) => {
-        const end = (e?: Error | null) => {
+        writeTo(stdout, text, (e) => {
           if (e) failure ??= e;
           done();
-        };
-        try {
-          stdout.write(text, end);
-        } catch (e) {
-          // Node.js writes to a redirected file at once, and throws from here.
-          end(e instanceof Error ? e : new Error(String(e)));
-        }
+        });
       });
     },
-    stderr(text) {
-      reported = new Promise((done) => {
-        stderr.write(text, () => done());
-      });
+    stderr: report,
+    log(text) {
+      logs = true;
+      written = writeLog(text);
     },
     async flush() {
       await written;
