@@ -553,8 +553,6 @@ interface EarlierReleases {
   readonly candidates: readonly Observed[];
   /** False when an item that was not read could be the last release. */
   readonly settled: boolean;
-  /** When the snapshot before was recorded; null when it was not read. */
-  readonly recordedBefore?: string | null;
 }
 
 /** True when a part of the rule can release the value published before again, rounded or not. */
@@ -663,22 +661,6 @@ function notRepeated(series: string): string {
 }
 
 /**
- * True when an item with today's value date is a release even though its last
- * release was not read. It could be a hold whose rule raised `lag_days` since,
- * which takes a lag, and a release before the snapshot before was recorded.
- */
-function surelyReleased(
-  item: HashedItem,
-  entry: MethodologyMetric,
-  recordedBefore: string | null,
-): boolean {
-  return (
-    lagDays(entry.rule) === 0 ||
-    (recordedBefore !== null && compareUtcTimestamps(item.release.released_at, recordedBefore) > 0)
-  );
-}
-
-/**
  * P1 to P5 for one point item: what it is, and what is wrong with it. An item
  * whose last release was not read is judged only as far as the item itself
  * tells.
@@ -712,8 +694,10 @@ function judgePoint(
     return { found: releasesToday ? "either" : "hold", warnings: [] };
   // Two snapshots made in one catch-up run can share a released_at, so an item with the
   // value date of today's release is one, whatever else it shares with the last release.
+  // Unless a release, or its correction, was not read: a hold of it reaches this value date
+  // after a new methodology raised `lag_days`.
   if (releasesToday)
-    return settled || surelyReleased(item, rule.entry, earlier.recordedBefore ?? null)
+    return settled || lagDays(rule.entry.rule) === 0
       ? release([])
       : { found: "either", warnings: [] };
   if (!settled) return { found: "hold", warnings: [] };
@@ -783,11 +767,7 @@ export function pointSeriesWarnings(input: SeriesInput): SeriesFinding[] {
         const rule = entryOf(o.item, input.methodology);
         const at = o.recordTime;
         if (day && rule?.entry.kind === "point" && !isFlowItem(o.item)) {
-          const recordedBefore = i > first ? (recordedAt[i - 1] ?? null) : null;
-          const earlier = {
-            ...earlierReleases(days, range, { at, since }),
-            recordedBefore,
-          };
+          const earlier = earlierReleases(days, range, { at, since });
           const judged = judgePoint(o, date, rule, earlier);
           if (o.revision === 1) day.found = judged.found;
           if (day.found === "hold" && day.revisions.length === 1) {

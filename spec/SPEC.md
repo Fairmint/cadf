@@ -286,11 +286,13 @@ when, one of these applies:
 - the metric is frozen;
 - there is no value to release: the value for the value date (D minus
   `lag_days`) could not be computed, or the rule needs each contributor's
-  value (section 4.5) and the source gave none.
+  value (section 4.5) and the source gave its value without a list of
+  contributors. An empty list is an answer: no contributor has a value.
 
 On every other snapshot the item is a **release**. The third case is the
 exception: the reference publisher waits, and does not publish the snapshot
-until its sources have answered. On a release `value_as_of` is the value
+until every source has given a value. It does not wait for a missing list of
+contributors: the point is held. On a release `value_as_of` is the value
 date, even when a rule part (for example `never_decrease`) kept the
 published number unchanged. This keeps `value_as_of` from revealing that a
 rule fired.
@@ -405,8 +407,8 @@ published total. These are restricted data and are never published.
 1. **Release or hold.** The point is held (section 4.2) when it is frozen,
    when the schedule does not release on D, when it has no true value, or
    when one of `large_change_holdout`, `max_share` and `min_contributors` is
-   on and the source gave no contributors. It is absent instead when it was
-   never released. Otherwise it is released with `value_as_of` V, and the
+   on and the source gave no list of contributors (an empty list is one). It
+   is absent instead when it was never released. Otherwise it is released with `value_as_of` V, and the
    steps below give its value.
 2. **Contributors.** When none of those three parts is on, the total is the
    true value: go to step 6. Otherwise take every contributor the source

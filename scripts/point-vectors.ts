@@ -215,6 +215,11 @@ const madeCorrected = release(MADE, "2027-01-01", "80", {
   releasedAt: "2027-01-02T12:00:00Z",
 });
 const stock1 = release(STOCK, "2027-01-01", "340");
+const stock0 = release(STOCK, "2026-12-31", "340");
+const correctedStock0 = release(STOCK, "2026-12-31", "355", {
+  revision: 2,
+  releasedAt: "2027-01-02T12:00:00Z",
+});
 const correctedStock = release(STOCK, "2027-01-01", "355", {
   revision: 2,
   releasedAt: "2027-01-03T12:00:00Z",
@@ -439,6 +444,17 @@ const cases: {
       ),
       day("2027-01-02", hold(stock1, "2027-01-02", { version: V3 })),
       day("2027-01-03", hold(correctedStock, "2027-01-03", { version: V3 })),
+    ],
+    warnings: [],
+    checks: [],
+  },
+  {
+    name: "not checked: a hold repeats a correction, not read, of a release that was not read, with the value date of today's release under a new lag_days and round_down",
+    snapshot_dates: ["2026-12-31", "2027-01-01", "2027-01-02"],
+    archives: [
+      day("2027-01-01", hold(stock0, "2027-01-01", { version: V3 })),
+      // Released after the snapshot of 2027-01-01 was recorded, as a release of today would be.
+      day("2027-01-02", hold(correctedStock0, "2027-01-02", { version: V3 })),
     ],
     warnings: [],
     checks: [],

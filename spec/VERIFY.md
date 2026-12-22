@@ -827,9 +827,9 @@ the validator leaves out, without a message, the checks that need it:
   `min_contributors`;
 - a correction is still checked for P1, P2 and P3;
 - an item that the third rule above calls a release may be a hold under a
-  raised `lag_days`. It is checked for P1 only when that cannot be: its
-  `lag_days` is 0, or its `released_at` is after the `record_time` of
-  revision 1 of the feed's snapshot date before it, when that was read;
+  raised `lag_days`, also of a correction in an archive not read, whatever
+  its `released_at`. It is checked for P1 only when its `lag_days` is 0,
+  where that cannot be;
 - any other item is taken for a hold, and P5 is left out. Two holds with the
   same `value_as_of` and `released_at` can differ in `value`: a point's
   correction in the archive not read can have the `released_at` of the item
