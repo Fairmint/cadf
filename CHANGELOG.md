@@ -31,6 +31,11 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - VERIFY route B says that the disclosed contract always names a `synchronizerId`, empty when the feed serves
   none, lists the codes with which Canton 3.4 refuses a wrong blob, and says that a participant that is not on
   the served synchronizer checks once more without it. All were found on a real ledger.
+- Smaller fixes: `cadf validate` asks a host that is down again whatever the size of its error page; a body
+  read without a stream is measured in bytes; `cadf check --sources` reports what it found also when the
+  module's `close` hangs; a state directory whose name cannot be made durable is refused at every start, not
+  only the first; a listed key with a `valid_until` before its `valid_from` is refused at the start; and on
+  Windows and macOS `cadf export` refuses two file names that differ only in case.
 
 ### Migrating
 

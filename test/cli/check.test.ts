@@ -90,6 +90,19 @@ export const close = () => { throw new Error("close was called"); };
     expect(stdout).toContain("close was called");
   });
 
+  it("reports why a module does not load when its close hangs", async () => {
+    const module = fileOf(
+      "hangs.mjs",
+      `export const sources = () => { throw new Error("no such table"); };
+export const close = () => new Promise(() => {});
+`,
+    );
+    const { code, stdout } = await check(METHODOLOGY, "--sources", module);
+    expect(code).toBe(1);
+    expect(stdout).toContain("error: the sources module does not load: no such table");
+    expect(stdout).toContain("warning: the sources module did not close within 3 seconds");
+  });
+
   it("tells a module that does not close from one that does not load", async () => {
     const module = fileOf(
       "unclosed.mjs",

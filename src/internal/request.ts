@@ -156,8 +156,11 @@ export async function readBody(
   const stream = streamOf(response.body);
   if (!stream) {
     const text = await response.text();
-    // A character is at least one byte, so this never refuses a body within the limit.
-    if (text.length > maxBytes) throw new BodyTooLargeError(maxBytes);
+    // A UTF-16 unit is one to three bytes of UTF-8.
+    const tooLarge =
+      text.length > maxBytes ||
+      (text.length * 3 > maxBytes && new TextEncoder().encode(text).byteLength > maxBytes);
+    if (tooLarge) throw new BodyTooLargeError(maxBytes);
     return text;
   }
   const reader = stream.getReader();

@@ -38,6 +38,15 @@ describe("makeDirectory", () => {
     expect(() => makeDirectory(root, failing("EIO"))).toThrow("EIO");
     expect(() => makeDirectory(join(root, "new"), failing("EACCES"))).toThrow("EACCES");
   });
+
+  it("refuses a name it cannot make durable every time, not only the first", () => {
+    const failing = () => {
+      throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    };
+    for (let i = 0; i < 2; i++)
+      expect(() => makeDirectory(join(root, "a", "b"), failing)).toThrow("EACCES");
+    expect(existsSync(join(root, "a"))).toBe(false);
+  });
 });
 
 describe("syncDirectory", () => {

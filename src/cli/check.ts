@@ -21,6 +21,7 @@ import { feedsProblems, problemText, readFeedsFile } from "../service/feeds-conf
 import { nodeFiles } from "../service/files.js";
 import { importSources, type SourcesModule, sourceProblems } from "../service/sources-module.js";
 import { profilesWith } from "../service/start-checks.js";
+import { endsWithin } from "../service/sweeper.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
 import { type CliOutput, type Command, UsageError } from "./command.js";
 import { parseOptions } from "./options.js";
@@ -80,6 +81,9 @@ function methodologyFrom(text: string, errors: string[]): Methodology | null {
   return problems.length === 0 ? (value as Methodology) : null;
 }
 
+/** How long `cadf check` waits for a sources module to close, which can hang after a failed factory. */
+const CLOSE_WAIT_MS = 3000;
+
 async function checkSourcesModule(
   file: string,
   env: Env,
@@ -94,9 +98,11 @@ async function checkSourcesModule(
     errors.push(`the sources module does not load: ${errorText(e)}`);
   }
   // The service only logs this when it stops.
-  await module?.close().catch((e: unknown) => {
+  const closed = module?.close().catch((e: unknown) => {
     warnings.push(`the sources module does not close: ${errorText(e)}`);
   });
+  if (closed && !(await endsWithin(closed, CLOSE_WAIT_MS)))
+    warnings.push(`the sources module did not close within ${CLOSE_WAIT_MS / 1000} seconds`);
 }
 
 function compareSeries(

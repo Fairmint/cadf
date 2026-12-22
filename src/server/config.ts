@@ -12,7 +12,7 @@ import {
 } from "../core/algorithms.js";
 import { fromBase64 } from "../core/bytes.js";
 import type { Network, PublicationMode, SigningKey } from "../core/types.js";
-import { isUtcTimestamp } from "../internal/time.js";
+import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
 export const MAX_PAGE_SIZE = 1000;
@@ -100,6 +100,13 @@ export function checkKey(value: unknown, at: string, problems: string[]): Signin
     (typeof k.valid_until !== "string" || !isUtcTimestamp(k.valid_until))
   ) {
     problems.push(`${at}.valid_until must be an RFC 3339 UTC time or null`);
+  }
+  if (
+    problems.length === before &&
+    typeof k.valid_until === "string" &&
+    compareUtcTimestamps(k.valid_until, k.valid_from as string) < 0
+  ) {
+    problems.push(`${at}.valid_until is before its valid_from`);
   }
   return problems.length === before ? (k as unknown as SigningKey) : null;
 }

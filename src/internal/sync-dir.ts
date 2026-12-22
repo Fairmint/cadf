@@ -1,5 +1,5 @@
 /** Makes the names in a directory survive a power cut (Node only). */
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, rmdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 /**
@@ -44,5 +44,13 @@ export function makeDirectory(dir: string, sync: (dir: string) => void = syncDir
     }
     return;
   }
-  for (let made = path; made !== there; made = dirname(made)) sync(dirname(made));
+  try {
+    for (let made = path; made !== there; made = dirname(made)) sync(dirname(made));
+  } catch (e) {
+    // Left there, they would pass for the caller's own the next time, and their names be lost unsaid.
+    try {
+      for (let made = path; made !== there; made = dirname(made)) rmdirSync(made);
+    } catch {}
+    throw e;
+  }
 }
