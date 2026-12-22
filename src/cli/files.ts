@@ -10,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { syncDirectory } from "../internal/sync-dir.js";
 import { temporaryName } from "../service/files.js";
 
@@ -26,19 +26,20 @@ function tryPath(read: () => string): string | null {
  * The path that writing to `file` creates or changes: every link followed,
  * also one to a file that does not exist yet. Two names of one file give the
  * same path. A path that leads nowhere (a missing directory, a loop of links)
- * is returned as it is, for the write to fail on.
+ * is returned as it is, for the write to fail on: without its `..`,
+ * `missing/../state.json` would name a file that a read did not find.
  */
 export function writtenPath(file: string): string {
   try {
     return realpathSync.native(file);
   } catch (e) {
-    if (!(e instanceof Error && "code" in e && e.code === "ENOENT")) return resolve(file);
+    if (!(e instanceof Error && "code" in e && e.code === "ENOENT")) return file;
   }
   const link = tryPath(() => readlinkSync(file));
   // Not normalized: the system reads `..` after the links before it.
   if (link !== null) return writtenPath(isAbsolute(link) ? link : `${dirname(file)}/${link}`);
   const dir = tryPath(() => realpathSync.native(dirname(file)));
-  return dir === null ? resolve(file) : join(dir, basename(file));
+  return dir === null ? file : join(dir, basename(file));
 }
 
 /**

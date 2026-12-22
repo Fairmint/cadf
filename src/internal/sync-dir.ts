@@ -34,7 +34,7 @@ export function makeDirectory(dir: string, sync: (dir: string) => void = syncDir
     try {
       sync(dirname(resolve(dir)));
     } catch (e) {
-      // Whoever gave this process a directory need not let it read the one above.
+      // Whoever gave this process a directory need not let it read or write the one above.
       const ignored = ["EACCES", "EPERM", "EROFS"];
       if (!(e instanceof Error && "code" in e && ignored.includes(String(e.code)))) throw e;
     }

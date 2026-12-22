@@ -1,4 +1,4 @@
-import { open, readFile, stat, truncate } from "node:fs/promises";
+import { open, readFile, realpath, stat, truncate } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   ITEM_CSV_COLUMNS,
@@ -65,7 +65,8 @@ async function dropTornTail(path: string, text: string, end: number): Promise<vo
 /**
  * Appends `text` and waits until all of the file is on the disk, so a state
  * saved next never claims lost rows. The name of a new file is in its
- * directory, which is written on its own: `first` asks for that too.
+ * directory, which is written on its own: `first` asks for that too. Behind a link it is
+ * the directory of the file, not of the link.
  */
 async function appendDurably(path: string, text: string, first: boolean): Promise<void> {
   const file = await open(path, "a");
@@ -75,7 +76,7 @@ async function appendDurably(path: string, text: string, first: boolean): Promis
   } finally {
     await file.close();
   }
-  if (first) syncDirectory(dirname(path));
+  if (first) syncDirectory(dirname(await realpath(path)));
 }
 
 /**

@@ -207,6 +207,17 @@ describe("cadf validate", () => {
     expect(stderr).toMatch(/could not be written/);
   });
 
+  it("writes no --state file it could not read: a path through a missing directory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
+    const saved = join(dir, "heads.json");
+    writeFileSync(saved, "saved");
+    symlinkSync("missing/../heads.json", join(dir, "link.json"));
+    for (const path of [`${dir}/missing/../heads.json`, join(dir, "link.json")]) {
+      expect(await run(["validate", server.base, "--state", path]), path).toBe(2);
+      expect(readFileSync(saved, "utf8")).toBe("saved");
+    }
+  });
+
   it("exits 2 on a --state file that is not a list of heads", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cadf-cli-"));
     const notJson = join(dir, "not.json");
