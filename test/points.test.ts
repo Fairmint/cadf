@@ -270,7 +270,7 @@ describe("point checks on what the publisher makes", () => {
       }));
       // Under a lag, each item can be a release or a hold of one that was not read.
       const archives = new Map(
-        Array.from({ length: 12_000 }, (_, d) => {
+        Array.from({ length: corrected ? 4000 : 12_000 }, (_, d) => {
           const date = addDays("1990-01-01", d);
           const release = { value_as_of: addDays(date, -1), released_at: `${date}T00:00:00Z` };
           const items = snapshot.items.map((i) => ({

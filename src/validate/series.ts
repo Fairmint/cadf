@@ -658,7 +658,7 @@ function replacedAt(day: PointDay): readonly (string | null)[] {
  * A correction ends the shared `Chain`, so without a limit a host that
  * corrects every date would make the walk of each item as long as the feed.
  */
-const LONGEST_UNDECIDED = 100;
+const LONGEST_UNDECIDED = 20;
 
 /**
  * The releases one point item can follow: walks back from `days[last]` to
