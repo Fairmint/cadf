@@ -75,6 +75,8 @@ export async function fileState(
     ? null
     : new FileCorrectionQueue(files.corrections, methodology, now);
   const freezes = options.freezes ? null : new FileFreezeStore(files.freezes, now);
+  // For its own name, which is in the directory above: those made in it below sync only theirs.
+  nodeFiles.makeDir(stateDir);
   // Made here, so that the service can remove what another user files into it.
   nodeFiles.makeDir(requestDir(stateDir));
   const hash = await saveMethodology(nodeFiles, stateDir, methodology);
