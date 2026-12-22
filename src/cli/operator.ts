@@ -31,14 +31,20 @@ import {
   unreadableRequests,
   waitingRequests,
 } from "../service/requests.js";
-import { readServiceFile, type ServiceFile, stateFiles } from "../service/state-dir.js";
+import {
+  readFeedDirs,
+  readServiceFile,
+  type ServiceFile,
+  stateFiles,
+} from "../service/state-dir.js";
 import { type CliOutput, type Command, OutputError, UsageError } from "./command.js";
 import { parseOptions } from "./options.js";
 
-const STATE_OPTION = { "state-dir": { type: "string" } } as const;
+const STATE_OPTION = { "state-dir": { type: "string" }, feed: { type: "string" } } as const;
 const PERSON_OPTIONS = { reason: { type: "string" }, author: { type: "string" } } as const;
 
-const STATE_HELP = `  --state-dir <dir>  the service's state directory (default: ${SERVICE_ENV.stateDir}, else ./cadf-state)`;
+const STATE_HELP = `  --state-dir <dir>  the service's state directory (default: ${SERVICE_ENV.stateDir}, else ./cadf-state)
+  --feed <feed_id>   the feed; required when the service publishes several`;
 const PERSON_HELP = `  --reason <text>    why; kept in the state directory, never published (required)
   --author <who>     who asks, for example an email address; kept with it (required)
 ${STATE_HELP}`;
@@ -54,14 +60,36 @@ interface Service extends ServiceFile {
   stateDir: string;
 }
 
-function serviceOf(values: { "state-dir"?: string | undefined }, env: Env): Service {
-  const stateDir =
+/** The directory of the feed that `--feed` names: `root`, or where the service said that feed is. */
+function feedDirOf(root: string, feedId: string | undefined): string {
+  const dirs = readFeedDirs(root);
+  if (dirs === null) return root;
+  const known = [...dirs.keys()].join(", ");
+  if (feedId === undefined && dirs.size > 1)
+    throw new UsageError(`the service publishes several feeds: name one with --feed (${known})`);
+  const dir = feedId === undefined ? [...dirs.values()][0] : dirs.get(feedId);
+  if (dir === undefined)
+    throw new UsageError(`the service publishes no feed ${feedId}; it publishes ${known}`);
+  return dir;
+}
+
+function serviceOf(
+  values: { "state-dir"?: string | undefined; feed?: string | undefined },
+  env: Env,
+): Service {
+  const root =
     values["state-dir"] ?? (env[SERVICE_ENV.stateDir]?.trim() || undefined) ?? "./cadf-state";
+  let service: Service;
   try {
-    return { stateDir, ...readServiceFile(stateDir) };
+    const stateDir = feedDirOf(root, values.feed);
+    service = { stateDir, ...readServiceFile(stateDir) };
   } catch (e) {
     throw new UsageError(errorText(e));
   }
+  const { feed_id } = service.methodology;
+  if (values.feed !== undefined && values.feed !== feed_id)
+    throw new UsageError(`the service publishes no feed ${values.feed}; it publishes ${feed_id}`);
+  return service;
 }
 
 /** What `read` finds in the state directory; a file it cannot read is the caller's to put right. */
@@ -372,12 +400,12 @@ function jsonOf({ waiting, unreadable, refused, corrections, freezes }: Listing)
 const requests: Command = {
   name: "requests",
   summary: "show the operator requests of a service, and what became of them",
-  help: `usage: cadf requests [--state-dir <dir>] [--json]
+  help: `usage: cadf requests [--state-dir <dir>] [--feed <feed_id>] [--json]
 
 Shows the requests that wait for the service, the files among them that cannot be read, those it
 did not take up and why, every correction with its status and revision, and the freezes in force.
 Restricted: it prints people's reasons, and why a correction was refused can quote source data. To
-withdraw a request that still waits, delete its file, <state-dir>/requests/<id>.json.
+withdraw a request that still waits, delete its file, requests/<id>.json in the feed's state directory.
 
 ${STATE_HELP}
   --json             one JSON document, with every freeze change ever made

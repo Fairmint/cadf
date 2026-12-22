@@ -16,11 +16,13 @@ import {
 } from "../publisher/methodology.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
+import { SERVICE_ENV } from "../service/config.js";
+import { feedsProblems, problemText, readFeedsFile } from "../service/feeds-config.js";
 import { nodeFiles } from "../service/files.js";
 import { loadSources, sourceProblems } from "../service/sources-module.js";
 import { profilesWith } from "../service/start-checks.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
-import { type Command, UsageError } from "./command.js";
+import { type CliOutput, type Command, UsageError } from "./command.js";
 import { parseOptions } from "./options.js";
 
 /** What `cadf check` found. Errors make items fail or stop the service; warnings are for a person. */
@@ -29,6 +31,13 @@ export interface CheckReport {
   methodology: { name: string; feed_id: string; sha256: string; series: string[] } | null;
   errors: string[];
   warnings: string[];
+}
+
+/** What `cadf check --feeds` found: a report for each feed, and the errors of the file itself. */
+export interface FeedsReport {
+  ok: boolean;
+  feeds: Record<string, CheckReport>;
+  errors: string[];
 }
 
 type Findings = Pick<CheckReport, "errors" | "warnings">;
@@ -138,9 +147,9 @@ export function compareMethodologies(
   return findings;
 }
 
-function textOf(file: string, report: CheckReport): string {
+function linesOf(file: string, report: CheckReport): string[] {
   const { methodology: m, errors, warnings } = report;
-  const lines = [
+  return [
     ...(m
       ? [
           `${file}: methodology ${m.name} of feed ${m.feed_id}, sha256 ${m.sha256}`,
@@ -149,15 +158,126 @@ function textOf(file: string, report: CheckReport): string {
       : [`${file}: not a methodology`]),
     ...errors.map((e) => `error: ${e}`),
     ...warnings.map((w) => `warning: ${w}`),
-    errors.length === 0 ? "RESULT: PASS" : "RESULT: FAIL",
   ];
-  return `${lines.join("\n")}\n`;
+}
+
+/** Writes the JSON document or the lines with the result, and returns the exit code. */
+function print(
+  report: CheckReport | FeedsReport,
+  lines: readonly string[],
+  json: boolean | undefined,
+  out: CliOutput,
+): number {
+  const result = report.ok ? "RESULT: PASS" : "RESULT: FAIL";
+  out.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : `${[...lines, result].join("\n")}\n`);
+  return report.ok ? 0 : 1;
+}
+
+interface CheckedWith {
+  profiles: ReadonlyMap<string, ProfileDefinition>;
+  previous: Methodology | null;
+  sources: string | undefined;
+}
+
+/** Checks one methodology file; `findings` may hold problems of it already. */
+async function checkFile(
+  file: string,
+  { profiles, previous, sources }: CheckedWith,
+  env: Env,
+  findings: Findings = { errors: [], warnings: [] },
+): Promise<{ report: CheckReport; methodology: Methodology | null }> {
+  const text = readText("the methodology", file);
+  // Loading a module that is not there would count as an error of the publisher's.
+  if (sources !== undefined) readText("--sources", sources);
+  const methodology = methodologyFrom(text, findings.errors);
+  if (methodology) {
+    const add = (more: Findings) => {
+      findings.errors.push(...more.errors);
+      findings.warnings.push(...more.warnings);
+    };
+    add(checkMethodologyProfiles(methodology, profiles));
+    if (previous)
+      add(compareMethodologies(previous, methodology, new Date().toISOString().slice(0, 10)));
+    if (sources !== undefined) await checkSourcesModule(sources, env, methodology, findings);
+  }
+  const report = {
+    ok: findings.errors.length === 0,
+    methodology: methodology && {
+      name: methodology.name,
+      feed_id: methodology.feed_id,
+      sha256: methodologyHash(methodology),
+      series: methodology.metrics.map(seriesKey),
+    },
+    ...findings,
+  };
+  return { report, methodology };
+}
+
+/** Checks the feeds of the file `CADF_FEEDS` will name, or `only` one of them. */
+async function checkFeeds(
+  file: string,
+  only: string | undefined,
+  previous: Methodology | null,
+  env: Env,
+): Promise<{ report: FeedsReport; lines: string[] }> {
+  let read: ReturnType<typeof readFeedsFile>;
+  try {
+    read = readFeedsFile(file, env);
+  } catch (e) {
+    throw new UsageError(`--feeds ${errorText(e)}`);
+  }
+  const { feeds, problems } = read;
+  const known = [...feeds.keys()];
+  if (only !== undefined && !known.includes(only))
+    throw new UsageError(`${file} has no feed ${only}; it has ${known.join(", ")}`);
+  const reports: Record<string, CheckReport> = {};
+  const methodologies = new Map<string, Methodology>();
+  for (const [feedId, { methodologyFile, sourcesModule, profileFiles = [] }] of feeds) {
+    if (only !== undefined && feedId !== only) continue;
+    const errors = problems.filter((p) => p.feedId === feedId).map((p) => p.text);
+    const findings: Findings = { errors, warnings: [] };
+    if (methodologyFile === "") {
+      reports[feedId] = { ok: false, methodology: null, ...findings };
+      continue;
+    }
+    const checked = await checkFile(
+      methodologyFile,
+      {
+        profiles: profilesFor(profileFiles),
+        previous,
+        sources: sourcesModule === "" ? undefined : sourcesModule,
+      },
+      env,
+      findings,
+    );
+    reports[feedId] = checked.report;
+    if (checked.methodology) methodologies.set(feedId, checked.methodology);
+  }
+  const errors = [
+    // Each is a member that no feed can have, or an entry that is none.
+    ...problems.filter((p) => p.feedId !== null && !(p.feedId in reports) && only === undefined),
+    ...feedsProblems(methodologies),
+  ].map(problemText);
+  const report: FeedsReport = {
+    ok: errors.length === 0 && Object.values(reports).every((r) => r.ok),
+    feeds: reports,
+    errors,
+  };
+  const lines = [
+    ...Object.entries(reports).flatMap(([feedId, r]) => [
+      ...linesOf(feeds.get(feedId)?.methodologyFile || `feed ${feedId}`, r),
+      "",
+    ]),
+    ...errors.map((e) => `error: ${e}`),
+  ];
+  return { report, lines };
 }
 
 export const checkCommand: Command = {
   name: "check",
   summary: "check a methodology, its sources and its profile before publishing under it",
   help: `usage: cadf check <methodology.json> [options]
+       cadf check --feeds <file> [--feed <feed_id>] [options]
 
 Checks a methodology file as the publisher service would at its start, without starting it:
 the schema and the rules between its members, and every series against its profile (key, unit,
@@ -169,7 +289,11 @@ kind, dimensions, asset class, disclosure rules). No value is computed.
                         series of such a profile is only warned about
   --previous <file>     the methodology version this one replaces: a new name for new content,
                         the same kind and unit for each series, the same series_start for a flow
-  --json                one JSON document: ok, methodology, errors, warnings
+  --feeds <file>        check every feed of the file that ${SERVICE_ENV.feeds} will name, each with its own
+                        sources and profiles, and that they can be under one base URL
+  --feed <feed_id>      with --feeds: only this feed; required for --previous with --feeds
+  --json                one JSON document: ok, methodology, errors, warnings. With --feeds: ok,
+                        feeds (that document for each feed id) and errors
 
 Exit codes:
   0  no errors (there can be warnings)
@@ -183,41 +307,35 @@ Example:
       sources: { type: "string" },
       profile: { type: "string", multiple: true },
       previous: { type: "string" },
+      feeds: { type: "string" },
+      feed: { type: "string" },
       json: { type: "boolean" },
     });
+    const { feeds, feed, json } = values;
     const [file, ...rest] = positionals;
+    const previous = () => (values.previous === undefined ? null : previousFrom(values.previous));
+    if (feeds !== undefined) {
+      if (file !== undefined || values.sources !== undefined || values.profile !== undefined)
+        throw new UsageError(
+          "with --feeds, the file names the methodologies, sources and profiles",
+        );
+      if (values.previous !== undefined && feed === undefined)
+        throw new UsageError("--previous is of one feed: name it with --feed");
+      const { report, lines } = await checkFeeds(feeds, feed, previous(), env);
+      return print(report, lines, json, out);
+    }
+    if (feed !== undefined) throw new UsageError("--feed needs --feeds <file>");
     if (file === undefined || rest.length > 0)
       throw new UsageError("cadf check takes one methodology file");
-    const text = readText("the methodology", file);
-    const profiles = profilesFor(values.profile ?? []);
-    const previous = values.previous === undefined ? null : previousFrom(values.previous);
-    // Loading a module that is not there would count as an error of the publisher's.
-    if (values.sources !== undefined) readText("--sources", values.sources);
-
-    const findings: Findings = { errors: [], warnings: [] };
-    const methodology = methodologyFrom(text, findings.errors);
-    if (methodology) {
-      const add = (more: Findings) => {
-        findings.errors.push(...more.errors);
-        findings.warnings.push(...more.warnings);
-      };
-      add(checkMethodologyProfiles(methodology, profiles));
-      if (previous)
-        add(compareMethodologies(previous, methodology, new Date().toISOString().slice(0, 10)));
-      if (values.sources !== undefined)
-        await checkSourcesModule(values.sources, env, methodology, findings);
-    }
-    const report: CheckReport = {
-      ok: findings.errors.length === 0,
-      methodology: methodology && {
-        name: methodology.name,
-        feed_id: methodology.feed_id,
-        sha256: methodologyHash(methodology),
-        series: methodology.metrics.map(seriesKey),
+    const { report } = await checkFile(
+      file,
+      {
+        profiles: profilesFor(values.profile ?? []),
+        previous: previous(),
+        sources: values.sources,
       },
-      ...findings,
-    };
-    out.stdout(values.json ? `${JSON.stringify(report, null, 2)}\n` : textOf(file, report));
-    return report.ok ? 0 : 1;
+      env,
+    );
+    return print(report, linesOf(file, report), json, out);
   },
 };

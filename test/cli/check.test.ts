@@ -103,6 +103,79 @@ export const close = () => { throw new Error("pool is busy"); };
   });
 });
 
+describe("cadf check --feeds", () => {
+  const entry = (methodology: string, sources = join(EXAMPLE, "sources.mjs")) => ({
+    methodology,
+    profiles: [join(EXAMPLE, "profile.json")],
+    sources,
+    feed_start: "2027-01-01",
+  });
+  const feeds = (all: Json) => fileOf("feeds.json", { feeds: all });
+  const tea = entry(join(EXAMPLE, "tea-methodology.json"));
+
+  it("checks every feed with its own sources and profiles", async () => {
+    const file = feeds({ coffee: entry(METHODOLOGY), tea });
+    const { code, stdout } = await check("--feeds", file);
+    expect(stdout).toMatch(/of feed coffee, sha256[\s\S]*of feed tea, sha256/);
+    expect(stdout).not.toContain("warning:");
+    expect(stdout.endsWith("RESULT: PASS\n")).toBe(true);
+    expect(code).toBe(0);
+    const one = await check("--feeds", file, "--feed", "tea", "--json");
+    expect(Object.keys(JSON.parse(one.stdout).feeds)).toEqual(["tea"]);
+  });
+
+  it("names the feed of each problem, and what two feeds cannot share", async () => {
+    const same = edited((m) => {
+      m.feed_id = "tea";
+      m.metrics[0].unit = "count";
+    });
+    const file = feeds({
+      coffee: { ...entry(METHODOLOGY), feed_start: "soon" },
+      tea: entry(fileOf("same-name.json", same)),
+      milk: {},
+    });
+    const { code, stdout } = await check("--feeds", file, "--json");
+    const report = JSON.parse(stdout);
+    expect(code).toBe(1);
+    expect(report.ok).toBe(false);
+    expect(report.feeds.coffee.errors).toEqual(["feed_start must be a calendar date, YYYY-MM-DD"]);
+    expect(report.feeds.tea.errors).toEqual([expect.stringContaining("unit count is not")]);
+    expect(report.feeds.milk.errors).toEqual([
+      "methodology is required",
+      "sources is required",
+      "feed_start is required",
+    ]);
+    expect(report.errors).toEqual([
+      expect.stringMatching(/^feed tea: its methodology has the name coffee-0\.1/),
+    ]);
+  });
+
+  it("compares one feed with its version before", async () => {
+    const file = feeds({
+      coffee: entry(
+        fileOf(
+          "next.json",
+          edited((m) => (m.name = "x")),
+        ),
+      ),
+      tea,
+    });
+    const next = ["--previous", METHODOLOGY];
+    expect((await check("--feeds", file, "--feed", "coffee", ...next)).code).toBe(0);
+    expect((await check("--feeds", file, "--feed", "tea", ...next)).code).toBe(1);
+    expect((await check("--feeds", file, ...next)).code).toBe(2);
+  });
+
+  it("exits 2 when it cannot check", async () => {
+    const file = feeds({ tea });
+    expect((await check("--feeds", file, METHODOLOGY)).code).toBe(2);
+    expect((await check("--feeds", file, ...PROFILE)).code).toBe(2);
+    expect((await check("--feeds", file, "--feed", "milk")).code).toBe(2);
+    expect((await check(METHODOLOGY, "--feed", "coffee")).code).toBe(2);
+    expect((await check("--feeds", join(dir, "none.json"))).stderr).toContain("does not exist");
+  });
+});
+
 describe("--previous", () => {
   const TODAY = "2026-12-10";
   const compare = (edit: (m: Json) => void, before: (m: Json) => void = () => {}) =>

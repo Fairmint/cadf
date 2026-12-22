@@ -108,6 +108,7 @@
     "examples/publisher-service/methodology.json",
     "examples/publisher-service/profile.json",
     "examples/publisher-service/sources.mjs",
+    "examples/publisher-service/tea-methodology.json",
     "LICENSE",
     "README.md",
     "CHANGELOG.md"

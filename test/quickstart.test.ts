@@ -1,6 +1,6 @@
 /**
- * Runs the first example of the README, and the two commands of the
- * quickstart in docs/publishing.md, as written, in a directory where this
+ * Runs the first example of the README, and the commands of docs/publishing.md
+ * that publish and check a feed, and several feeds, as written, in a directory where this
  * repository's build is the installed package. Only the port differs, so
  * that it does not meet a service of yours.
  */
@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, it, vi } from "vitest";
-import type { ServiceStatus } from "../src/service/index.js";
+import type { FeedsStatus, ServiceStatus } from "../src/service/index.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -55,9 +55,9 @@ async function freePort(): Promise<number> {
   return typeof address === "object" && address ? address.port : 0;
 }
 
-function blocks(): string[] {
+function blocks(heading: string): string[] {
   const page = readFileSync(join(ROOT, "docs", "publishing.md"), "utf8");
-  const section = page.split("## Quickstart\n")[1]?.split("\n## ")[0] ?? "";
+  const section = page.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
   return [...section.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
 }
 
@@ -71,8 +71,12 @@ it("the first example of the README runs as written", async () => {
   expect(stdout).toContain("equity/holders_count");
 }, 40_000);
 
-it("the publisher quickstart works as written", async () => {
-  const [first = "", second = "", ...more] = blocks();
+/**
+ * Runs the two commands under `heading` until every feed of the service is
+ * `ok`, and returns what the service logged and what the validator printed.
+ */
+async function publishAndValidate(heading: string, feeds: number) {
+  const [first = "", second = "", ...more] = blocks(heading);
   expect(more).toEqual([]);
   const dir = installedProject();
   const port = await freePort();
@@ -95,21 +99,37 @@ it("the publisher quickstart works as written", async () => {
     await vi.waitFor(
       async () => {
         const response = await fetch(`http://localhost:${port}/status`);
-        const status = (await response.json()) as ServiceStatus;
-        expect(status.last_run?.result).toBe("ok");
+        const status = (await response.json()) as ServiceStatus | FeedsStatus;
+        const all = "feeds" in status ? status.feeds : [status];
+        expect(all.map((s) => s.last_run?.result)).toEqual(Array(feeds).fill("ok"));
       },
       { timeout: 20_000, interval: 50 },
     );
-    expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
     expect(output).not.toMatch(/"level":"(error)"/);
 
     const { stdout } = await promisify(execFile)("sh", ["-ec", at(second)], { cwd: dir, env });
     expect(stdout).toMatch(/RESULT: PASS/);
     expect(stdout).not.toMatch(/is not known to this validator/);
     expect(existsSync(join(dir, "cadf-state"))).toBe(false);
+    return { output, stdout };
   } catch (error) {
     throw new Error(`the service printed:\n${output}`, { cause: error });
   } finally {
     if (service?.pid !== undefined) process.kill(-service.pid, "SIGTERM");
   }
+}
+
+it("the publisher quickstart works as written", async () => {
+  const { output } = await publishAndValidate("Quickstart", 1);
+  expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
+}, 40_000);
+
+it("the example of several feeds in one service works as written", async () => {
+  const { output, stdout } = await publishAndValidate("Several feeds in one service", 2);
+  // From `cadf check`, before the service starts.
+  expect(output).toMatch(/feed coffee, sha256[\s\S]*feed tea, sha256[\s\S]*RESULT: PASS/);
+  expect(output.match(/"cadf snapshot","feedId":"coffee"/g)).toHaveLength(3);
+  expect(output.match(/"cadf snapshot","feedId":"tea"/g)).toHaveLength(1);
+  expect(output).toContain('"feeds":["coffee","tea"]');
+  for (const feed of ["coffee", "tea"]) expect(stdout).toContain(feed);
 }, 40_000);

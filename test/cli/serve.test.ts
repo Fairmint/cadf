@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CliOutput } from "../../src/cli/command.js";
 import { main } from "../../src/cli.js";
 import { EXAMPLE } from "../helpers/service.js";
+import { cadf } from "./run.js";
 
 let dir: string;
 beforeEach(() => {
@@ -56,6 +57,14 @@ export const sources = { stock: source("point"), shipments: source("flow") };
 export async function close() { throw new Error("Acme pool"); }
 `;
 
+const WORKING = `
+const iso = (date) => date.toISOString().replace(".000Z", "Z");
+const compute = async (r) => ({
+  metric_key: r.metric_key, cutoff: iso(r.cutoff), value: "40", input_hashes: [],
+});
+export const sources = { stock: { kinds: ["point"], compute } };
+`;
+
 it("exits 0 when it is stopped and the sources module cannot close, and logs no message", async () => {
   const { code, lines, stdout, stderr } = await serve(FAILING, "cadf job failed");
   expect({ code, stdout, stderr }).toEqual({ code: 0, stdout: "", stderr: "" });
@@ -65,6 +74,45 @@ it("exits 0 when it is stopped and the sources module cannot close, and logs no 
     error: "Error",
   });
   expect(JSON.stringify(lines)).not.toContain("Acme");
+});
+
+it("publishes the feeds of CADF_FEEDS, and names the feed in each line", async () => {
+  const start = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  const feed = (methodology: string, sources: string) => ({
+    methodology: join(EXAMPLE, methodology),
+    profiles: [join(EXAMPLE, "profile.json")],
+    sources,
+    feed_start: start,
+  });
+  const file = join(dir, "feeds.json");
+  const plain = join(dir, "plain.mjs");
+  writeFileSync(plain, WORKING);
+  const feeds = {
+    coffee: feed("methodology.json", "sources.mjs"),
+    tea: feed("tea-methodology.json", "plain.mjs"),
+  };
+  writeFileSync(file, JSON.stringify({ feeds }));
+  const env = { CADF_FEEDS: file, CADF_METHODOLOGY: "", CADF_SOURCES: "" };
+  const { code, lines } = await serve(FAILING, "cadf snapshot", env);
+  expect(code).toBe(0);
+  expect(lines).toContainEqual(
+    expect.objectContaining({ message: "serving", feeds: ["coffee", "tea"] }),
+  );
+  expect(lines).toContainEqual(
+    expect.objectContaining({ message: "cadf snapshot", feedId: "tea" }),
+  );
+  expect(lines.filter((l) => l.feedId === "coffee" && l.message === "cadf snapshot")).toEqual([]);
+  expect(JSON.stringify(lines)).not.toContain("Acme");
+});
+
+it("exits 2 with every problem of the feeds file", async () => {
+  const file = join(dir, "feeds.json");
+  writeFileSync(file, '{"feeds":{"coffee":{"colour":"brown"}}}');
+  const { code, stderr } = await cadf(["serve"], undefined, { CADF_FEEDS: file });
+  expect(code).toBe(2);
+  expect(stderr).toContain("CADF_BASE_URL is required");
+  expect(stderr).toContain("feed coffee: unknown member colour");
+  expect(stderr).toContain("feed coffee: methodology is required");
 });
 
 it("keeps each line's own message with CADF_LOG_ERROR_DETAIL", async () => {

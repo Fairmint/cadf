@@ -1,7 +1,9 @@
 /** `cadf serve`: the reference publisher service, configured from the environment (docs/publishing.md). */
 import { type Env, LEDGER_ENV } from "../cli-env.js";
 import { errorText } from "../internal/util.js";
-import { SERVICE_ENV, type ServiceConfig, serviceConfigFromEnv } from "../service/config.js";
+import { SERVICE_ENV, serviceConfigFromEnv } from "../service/config.js";
+import { feedsConfigFromEnv } from "../service/feeds-config.js";
+import type { FeedsOptions } from "../service/options.js";
 import { type CliOutput, type Command, UsageError } from "./command.js";
 import { DOCS_URL } from "./options.js";
 
@@ -29,6 +31,7 @@ const VARIABLES: Readonly<Record<string, string>> = {
   [SERVICE_ENV.settleSeconds]: "how long after publishing a snapshot reaches feed pages",
   [SERVICE_ENV.cors]: "1 to let browsers on any origin read the feed",
   [SERVICE_ENV.logErrorDetail]: "1 to log error messages, which can quote source data",
+  [SERVICE_ENV.feeds]: "a JSON file of several feeds to publish under the one base URL",
 };
 
 const names = Object.values(SERVICE_ENV);
@@ -44,6 +47,9 @@ feed job and the public server. It takes no options; environment variables confi
 
 ${variableLines}
 
+With ${SERVICE_ENV.feeds}, the file gives each feed its methodology, its sources and what else is its own,
+and the other variables hold for every feed. cadf check --feeds <file> checks it.
+
 The Canton ledger, with the credentials cadf validate --ledger takes (cadf validate --help):
   ${LEDGER_ENV.url}  absent: a demo that anchors nothing and keeps nothing
 
@@ -57,23 +63,40 @@ Example:
 
 Guide: ${DOCS_URL}/publishing.md`;
 
+/** Something that starts, once its configuration was read. */
+type Start = (
+  options: FeedsOptions,
+) => Promise<{ baseUrl: string; port: number; close(): Promise<void>; feeds?: string[] }>;
+
+/** Reads the configuration, for one feed or for several. */
+function configured(env: Env): Start {
+  // The service is loaded by the start: the other commands need nothing of the publisher.
+  if (!env[SERVICE_ENV.feeds]?.trim()) {
+    const config = serviceConfigFromEnv(env);
+    return async (options) => (await import("../service/service.js")).startService(config, options);
+  }
+  const config = feedsConfigFromEnv(env);
+  return async (options) => {
+    const { startFeeds } = await import("../service/feeds.js");
+    return { ...(await startFeeds(config, options)), feeds: [...config.feeds.keys()] };
+  };
+}
+
 async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<number> {
   if (argv.length > 0)
     throw new UsageError("cadf serve takes no arguments or options: CADF_* variables configure it");
-  let config: ServiceConfig;
+  let start: Start;
   try {
-    config = serviceConfigFromEnv(env);
+    start = configured(env);
   } catch (e) {
     throw new UsageError(errorText(e));
   }
-  // Loaded here: the other commands need nothing of the publisher.
-  const { startService } = await import("../service/service.js");
   const write = out.log ?? out.stdout;
   const line = (level: string) => (message: string, data?: Record<string, unknown>) =>
     write(`${JSON.stringify({ level, message, ...data })}\n`);
-  let service: Awaited<ReturnType<typeof startService>>;
+  let service: Awaited<ReturnType<Start>>;
   try {
-    service = await startService(config, {
+    service = await start({
       env,
       log: { info: line("info"), warn: line("warn"), error: line("error") },
     });
@@ -81,7 +104,8 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
     out.stderr(`${errorText(e)}\n`);
     return 2;
   }
-  line("info")("serving", { baseUrl: service.baseUrl, port: service.port });
+  const { baseUrl, port, feeds } = service;
+  line("info")("serving", { baseUrl, port, ...(feeds ? { feeds } : {}) });
   await new Promise<void>((done) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => done());
   });

@@ -48,6 +48,13 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 - New warnings for an `as_of` that is not `T23:59:59Z`, and for an `isin` or `cusip` asset id of
   another shape.
 - New export `pointSeriesWarnings` from `@fairmint/cadf/validate`.
+- `cadf serve` publishes several feeds from one process under one base URL: `CADF_FEEDS` names a JSON
+  file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
+  state directory and job, so one that fails or is stuck stops no other. A service without it runs as
+  before, and one that gets a second feed keeps the first one's state where it is
+  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+- `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
+  take `--feed`. New exports `startFeeds` and `feedsConfigFromEnv` from `@fairmint/cadf/service`.
 
 ### Migrating
 

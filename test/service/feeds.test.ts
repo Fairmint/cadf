@@ -1,0 +1,518 @@
+/** Several feeds in one service, through its public routes, its state directory and its operator commands. */
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ed25519SeedSigner } from "../../src/core/index.js";
+import type { DiscoveryDocument } from "../../src/core/types.js";
+import { followFeed } from "../../src/index.js";
+import type { DeclarationArgs, DeclarationRef, LedgerClient } from "../../src/publisher/index.js";
+import { feedsConfigFromEnv } from "../../src/service/feeds-config.js";
+import { feedStateDirs } from "../../src/service/state-dir.js";
+import { cadf } from "../cli/run.js";
+import { statusAt, type TestFeeds, testFeeds, validated } from "../helpers/feeds.js";
+import { fetchAt, testService } from "../helpers/service.js";
+
+const stops: { stop(): Promise<void> }[] = [];
+afterEach(async () => {
+  for (const s of stops.splice(0)) await s.stop();
+});
+function feeds(): TestFeeds {
+  const f = testFeeds();
+  stops.push(f);
+  return f;
+}
+
+const both = ["coffee", "tea"] as const;
+const person = ["--reason", "late scanner upload", "--author", "ops@example.com"];
+const STANDARD = "example-warehouse/stock:grade=standard";
+
+/** Every item of one feed, each of which must verify. */
+async function itemsOf(url: string, feedId: string) {
+  const { items } = await followFeed("http://feed.test", { feedId, fetch: fetchAt(url) }).sync();
+  expect(items.every((i) => i.ok)).toBe(true);
+  return items.map((i) => i.verification.item);
+}
+
+/** `ledger`, which answers tea's command number `at` never; `reached` settles once it was made. */
+function silentLedger(ledger: LedgerClient, at: number, made: boolean) {
+  let commands = 0;
+  let reach: () => void = () => {};
+  const reached = new Promise<void>((done) => {
+    reach = done;
+  });
+  const command = async (args: DeclarationArgs, run: () => Promise<DeclarationRef>) => {
+    if (args.feed_id !== "tea" || ++commands < at) return run();
+    if (made) await run();
+    reach();
+    return new Promise<DeclarationRef>(() => {});
+  };
+  const silent: LedgerClient = Object.assign(Object.create(ledger) as LedgerClient, {
+    createDeclaration: (args: DeclarationArgs, id: string) =>
+      command(args, () => ledger.createDeclaration(args, id)),
+    advanceDeclaration: (current: string, args: DeclarationArgs, id: string) =>
+      command(args, () => ledger.advanceDeclaration(current, args, id)),
+  });
+  return { ledger: silent, reached };
+}
+
+/** The bytes of every file under `dir`, by path. */
+function filesIn(dir: string): Map<string, string> {
+  return new Map(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name))
+      .map((file) => [relative(dir, file), readFileSync(file, "utf8")]),
+  );
+}
+
+describe("two feeds in one service", () => {
+  it("are published and validated under one base URL, each from its own start", async () => {
+    const f = feeds();
+    const service = await f.start();
+    const dates = await Promise.all(
+      both.map(async (id) => (await service.sweep(id))?.snapshots.map((s) => s.date)),
+    );
+    expect(dates).toEqual([
+      ["2026-12-01", "2026-12-02", "2026-12-03"],
+      ["2026-12-02", "2026-12-03"],
+    ]);
+    const report = await validated(service.url);
+    expect(report.findings.filter((x) => /fail|warn/.test(x.status))).toEqual([]);
+    expect(report.stats.items).toBe(9 + 2);
+
+    const url = `${service.url}/.well-known/canton-asset-feed.json`;
+    const discovery = (await (await fetch(url)).json()) as DiscoveryDocument;
+    expect(discovery.feeds.map((x) => x.feed_id)).toEqual([...both]);
+    // One seed, and still a key id for each feed.
+    const keys = discovery.signing_keys;
+    expect(keys.map((k) => k.key_id.split("-")[0])).toEqual([...both]);
+    expect(new Set(keys.map((k) => k.public_key)).size).toBe(1);
+    expect(f.ledger.active()).toHaveLength(2);
+    expect(() => service.sweep("milk")).toThrow("no feed milk");
+  });
+
+  it("take a seed, an algorithm and a retired key of their own", async () => {
+    const f = feeds();
+    Object.assign(f.feeds.tea ?? {}, { signing_seed_env: "TEA_SEED", signing_alg: "ml-dsa-65" });
+    f.env.TEA_SEED = "02".repeat(32);
+    const first = await f.start();
+    await first.sweep("coffee");
+    await first.sweep("tea");
+    expect((await itemsOf(first.url, "coffee"))[0]?.signature?.alg).toBe("ed25519");
+    expect((await itemsOf(first.url, "tea"))[0]?.signature?.alg).toBe("ml-dsa-65");
+    await f.stop();
+
+    f.env.TEA_SEED = "03".repeat(32);
+    const refusal = await f.start().then(String, (e: Error) => e.message);
+    expect(refusal).toMatch(/^feed tea: published items are signed with tea-ml-dsa-65-/);
+    expect(refusal).not.toContain("feed coffee");
+    f.set("retired.json", refusal.slice(refusal.indexOf("[")));
+    Object.assign(f.feeds.tea ?? {}, { retired_keys: "retired.json" });
+    const second = await f.start();
+    expect((await validated(second.url)).ok).toBe(true);
+  });
+
+  it("do not wait for each other: one whose source fails, or hangs, stays behind alone", async () => {
+    const f = feeds();
+    f.set("tea-broken");
+    const service = await f.start();
+    expect(await service.sweep("tea")).toBeNull();
+    expect((await service.sweep("coffee"))?.snapshots).toHaveLength(3);
+    const report = await validated(service.url);
+    expect(report.findings.filter((x) => x.status === "fail")).toEqual([]);
+    expect(await itemsOf(service.url, "coffee")).toHaveLength(9);
+
+    const status = await statusAt(service.url);
+    expect(status).toEqual({
+      feeds: [
+        expect.objectContaining({
+          feed_id: "coffee",
+          last_run: expect.objectContaining({ result: "ok" }),
+          newest_published: "2026-12-03",
+          days_behind: 0,
+        }),
+        expect.objectContaining({
+          feed_id: "tea",
+          last_run: expect.objectContaining({ result: "failed" }),
+          newest_published: null,
+          days_behind: 2,
+        }),
+      ],
+    });
+    // Neither the open log nor the status quotes what the source said.
+    expect(JSON.stringify([status, f.log.lines])).not.toContain("Acme");
+    const failed = f.log.lines.filter((l) => l.level === "error");
+    expect(failed.length).toBeGreaterThan(0);
+    for (const line of failed) expect(line.data).toMatchObject({ feedId: "tea" });
+
+    // Another day, while a run of tea does not end.
+    f.unset("tea-broken");
+    f.clock.set("2026-12-05T00:30:00Z");
+    const { ledger, reached } = silentLedger(f.ledger, 1, false);
+    await f.stop();
+    const next = await f.start({ ledger, shutdownWaitMs: 20 });
+    void next.sweep("tea");
+    await reached;
+    expect((await next.sweep("coffee"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-04"]);
+    const [coffee, tea] = (await statusAt(next.url)).feeds;
+    expect(coffee).toMatchObject({ running_since: null, days_behind: 0 });
+    expect(tea).toMatchObject({ running_since: "2026-12-05T00:30:00Z", days_behind: 3 });
+  });
+
+  it("run on their own schedules from the start", async () => {
+    const f = feeds();
+    f.set("coffee-broken");
+    const service = await f.start({ autoSweep: true });
+    await vi.waitFor(async () => {
+      const { feeds: all } = await statusAt(service.url);
+      expect(all.map((x) => x.last_run?.result)).toEqual(["failed", "ok"]);
+    });
+  });
+});
+
+describe("a restart", () => {
+  it("goes on with each feed, and publishes nothing twice", async () => {
+    const f = feeds();
+    const first = await f.start();
+    f.set("tea-broken");
+    await first.sweep("coffee");
+    await first.sweep("tea");
+    await f.stop();
+    f.unset("tea-broken");
+    const second = await f.start();
+    expect((await second.sweep("coffee"))?.snapshots).toEqual([]);
+    expect((await second.sweep("tea"))?.snapshots).toHaveLength(2);
+    expect(f.ledger.declarations).toHaveLength(3 + 2);
+    expect((await validated(second.url)).ok).toBe(true);
+  });
+
+  it("finishes what a crash between two steps left, in the feed it left it in", async () => {
+    const f = feeds();
+    // The second declaration of tea is on the ledger, and the process is gone before it hears so.
+    const { ledger, reached } = silentLedger(f.ledger, 2, true);
+    const dying = await f.start({ ledger, shutdownWaitMs: 20 });
+    await dying.sweep("coffee");
+    void dying.sweep("tea");
+    await reached;
+    // The disk as the next process finds it.
+    const disk = join(f.dir, "after-the-crash");
+    cpSync(f.stateDir, disk, { recursive: true });
+    f.env.CADF_STATE_DIR = disk;
+
+    const next = await f.start();
+    expect((await statusAt(next.url)).feeds.map((x) => x.days_behind)).toEqual([0, 1]);
+    expect((await next.sweep("coffee"))?.snapshots).toEqual([]);
+    expect((await next.sweep("tea"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-03"]);
+    expect(f.ledger.declarations).toHaveLength(3 + 2);
+    const report = await validated(next.url);
+    expect(report.findings.filter((x) => x.status === "fail")).toEqual([]);
+    expect(await itemsOf(next.url, "tea")).toHaveLength(2);
+  });
+});
+
+describe("the operator commands", () => {
+  it("name the feed, and correct one feed without touching the other", async () => {
+    const f = feeds();
+    const service = await f.start();
+    for (const id of both) await service.sweep(id);
+    const coffee = filesIn(join(f.stateDir, "feeds", "coffee"));
+    const env = { CADF_STATE_DIR: f.stateDir };
+    const correct = ["correct", "2026-12-02", "--series", STANDARD, ...person];
+    const freeze = ["freeze", STANDARD, ...person];
+    for (const argv of [correct, freeze, ["unfreeze", STANDARD, ...person], ["requests"]])
+      expect(await cadf(argv, undefined, env)).toMatchObject({
+        code: 2,
+        stdout: "",
+        stderr: expect.stringMatching(/several feeds: name one with --feed \(coffee, tea\)/),
+      });
+    const unknown = await cadf([...correct, "--feed", "milk"], undefined, env);
+    expect(unknown).toMatchObject({ code: 2, stderr: expect.stringContaining("no feed milk") });
+
+    f.set("tea-value", "41");
+    expect((await cadf([...correct, "--feed", "tea"], undefined, env)).code).toBe(0);
+    expect((await service.sweep("coffee"))?.correction).toBeNull();
+    expect((await service.sweep("tea"))?.correction).toMatchObject({ status: "done" });
+    expect(filesIn(join(f.stateDir, "feeds", "coffee"))).toEqual(coffee);
+    f.clock.advance(60_000);
+    const values = (await itemsOf(service.url, "tea")).map((i) => [
+      i?.value,
+      i?.replaces !== undefined,
+    ]);
+    expect(values).toContainEqual(["41", true]);
+    expect((await itemsOf(service.url, "coffee")).every((i) => i?.replaces === undefined)).toBe(
+      true,
+    );
+    expect((await validated(service.url)).ok).toBe(true);
+
+    const shown = await cadf(["requests", "--feed", "tea"], undefined, env);
+    expect(shown.stdout).toMatch(/2026-12-02 \S+ {2}done, revision 2/);
+    // A feed's own directory needs no name.
+    const own = ["--state-dir", join(f.stateDir, "feeds", "coffee")];
+    expect((await cadf(["requests", ...own])).stdout).toContain("Corrections: none");
+    expect((await cadf(["requests", ...own, "--feed", "tea"])).code).toBe(2);
+  });
+
+  it("freeze a series to get one feed going", async () => {
+    const f = feeds();
+    const service = await f.start();
+    await service.sweep("tea");
+    f.set("tea-broken");
+    f.clock.set("2026-12-05T00:30:00Z");
+    expect(await service.sweep("tea")).toBeNull();
+    const argv = ["freeze", STANDARD, ...person, "--feed", "tea", "--state-dir", f.stateDir];
+    expect((await cadf(argv)).code).toBe(0);
+    expect((await service.sweep("tea"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-04"]);
+    expect((await validated(service.url)).ok).toBe(true);
+  });
+});
+
+describe("a second feed for a service that has one", () => {
+  it("leaves the first feed's state where it is, and the way back is open", async () => {
+    const f = feeds();
+    const one = testService({
+      stateDir: f.stateDir,
+      sourcesModule: join(f.dir, "coffee.mjs"),
+    });
+    stops.push(one);
+    const parts = { ledger: f.ledger, clock: f.clock };
+    await (await one.start(parts)).sweep();
+    await one.stop();
+    const before = filesIn(f.stateDir);
+    expect([...before.keys()].filter((name) => name.startsWith("feeds"))).toEqual([]);
+
+    const two = await f.start();
+    const after = filesIn(f.stateDir);
+    for (const [name, text] of before)
+      if (name !== "service.json") expect(after.get(name), name).toBe(text);
+    expect(readdirSync(join(f.stateDir, "feeds"))).toEqual(["tea"]);
+    f.clock.set("2026-12-05T00:30:00Z");
+    expect((await two.sweep("coffee"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-04"]);
+    expect((await two.sweep("tea"))?.snapshots).toHaveLength(3);
+    expect((await validated(two.url)).ok).toBe(true);
+    const requests = await cadf(["requests", "--feed", "coffee", "--state-dir", f.stateDir]);
+    expect(requests.code).toBe(0);
+    await f.stop();
+
+    // Started again as before, it is a service of one feed for the commands too.
+    f.clock.set("2026-12-06T00:30:00Z");
+    expect((await (await one.start(parts)).sweep())?.snapshots).toHaveLength(1);
+    expect((await cadf(["requests", "--state-dir", f.stateDir])).code).toBe(0);
+  });
+
+  it("refuses to start a feed with no state while CADF_STATE_DIR holds it", async () => {
+    const f = feeds();
+    const one = testService({ stateDir: f.stateDir });
+    stops.push(one);
+    await one.start();
+    await one.stop();
+    const wanted = (coffee?: string) => () =>
+      feedStateDirs(f.stateDir, new Map([["coffee", coffee]]));
+    expect(wanted("elsewhere")).toThrow(/feed coffee: its state is in .*elsewhere holds none/);
+    expect(wanted(".")().get("coffee")).toBe(f.stateDir);
+    cpSync(join(f.stateDir, "service.json"), join(f.stateDir, "feeds/coffee/service.json"));
+    expect(wanted()).toThrow(/both .* hold its state/);
+    expect(wanted("feeds/coffee")().get("coffee")).toBe(join(f.stateDir, "feeds/coffee"));
+  });
+
+  it("asks whose a store of an earlier version is", () => {
+    const f = feeds();
+    mkdirSync(f.stateDir);
+    writeFileSync(join(f.stateDir, "store.json"), "{}");
+    const dirs = (dir?: string) =>
+      feedStateDirs(
+        f.stateDir,
+        new Map([
+          ["coffee", dir],
+          ["tea", undefined],
+        ]),
+      );
+    expect(() => dirs()).toThrow(/holds a store and no service\.json.*state_dir "\."/);
+    expect([...dirs(".").values()]).toEqual([f.stateDir, join(f.stateDir, "feeds", "tea")]);
+    expect(() => dirs("feeds/tea")).toThrow(/whose|holds a store/);
+    mkdirSync(join(f.dir, "empty"));
+    const same = new Map([
+      ["coffee", "x"],
+      ["tea", "./x/"],
+    ]);
+    expect(() => feedStateDirs(join(f.dir, "empty"), same)).toThrow(
+      /feeds coffee and tea have one state directory/,
+    );
+  });
+});
+
+describe("sources that are not there at the start", () => {
+  it("leave the feed served and behind, and are asked again by its next run", async () => {
+    const f = feeds();
+    const first = await f.start();
+    for (const id of both) await first.sweep(id);
+    await f.stop();
+    f.set("tea-down");
+    f.clock.set("2026-12-05T00:30:00Z");
+    const service = await f.start();
+    expect((await service.sweep("coffee"))?.snapshots).toHaveLength(1);
+    expect(await service.sweep("tea")).toBeNull();
+    expect(await itemsOf(service.url, "tea")).toHaveLength(2);
+    expect(JSON.stringify(f.log.lines)).not.toContain("Acme");
+    expect(f.log.lines).toContainEqual({
+      level: "error",
+      message: "cadf sources are not available; each run asks for them again",
+      data: { feedId: "tea", error: "SourcesUnavailableError" },
+    });
+    f.unset("tea-down");
+    expect((await service.sweep("tea"))?.snapshots).toHaveLength(1);
+  });
+
+  it("do not hold back the start of the others when their factory hangs", async () => {
+    const f = feeds();
+    f.set("hangs.mjs", "export const sources = () => new Promise(() => {});");
+    Object.assign(f.feeds.tea ?? {}, { sources: "hangs.mjs", source_timeout_seconds: 0.02 });
+    const service = await f.start();
+    expect((await service.sweep("coffee"))?.snapshots).toHaveLength(3);
+    expect(await service.sweep("tea")).toBeNull();
+  });
+
+  it("are closed once when two feeds share the module", async () => {
+    const f = feeds();
+    Object.assign(f.feeds.tea ?? {}, { sources: "./coffee.mjs" });
+    const service = await f.start();
+    await service.sweep("tea");
+    await f.stop();
+    expect(readFileSync(join(f.dir, "coffee-closed"), "utf8")).toBe("x");
+    expect(existsSync(join(f.dir, "tea-closed"))).toBe(false);
+  });
+});
+
+describe("a start that is refused", () => {
+  it("names every feed that does not hold, and leaves nothing open", async () => {
+    const f = feeds();
+    f.set("empty.mjs", "export const sources = {};");
+    f.set("bad.mjs", "export const sources = {}; export const close = 1;");
+    Object.assign(f.feeds.coffee ?? {}, { sources: "empty.mjs" });
+    Object.assign(f.feeds.tea ?? {}, { sources: "bad.mjs" });
+    await expect(f.start()).rejects.toThrow(
+      /^feed coffee: .*no source for source_key stock.*\nfeed tea: .*`close`, which must be a function$/,
+    );
+    expect(existsSync(f.stateDir)).toBe(false);
+  });
+
+  it("is so for a feed under another's id or methodology name", async () => {
+    const f = feeds();
+    const text = JSON.parse(readFileSync(String(f.feeds.tea?.methodology), "utf8"));
+    f.set("tea.json", JSON.stringify({ ...text, name: "coffee-0.1" }));
+    Object.assign(f.feeds.tea ?? {}, { methodology: "tea.json" });
+    await expect(f.start()).rejects.toThrow(
+      "feed tea: its methodology has the name coffee-0.1, as feed coffee's has",
+    );
+    f.feeds = { coffee: f.feeds.coffee ?? {}, green: f.feeds.tea ?? {} };
+    f.set("tea.json", JSON.stringify(text));
+    await expect(f.start()).rejects.toThrow("feed green: its methodology tea-0.1 is of feed tea");
+  });
+
+  it("is so for a name that another feed published before", async () => {
+    const f = feeds();
+    const first = await f.start();
+    for (const id of both) await first.sweep(id);
+    await f.stop();
+    const read = (id: string) => JSON.parse(readFileSync(String(f.feeds[id]?.methodology), "utf8"));
+    f.set("coffee.json", JSON.stringify({ ...read("coffee"), name: "coffee-0.2" }));
+    f.set("tea.json", JSON.stringify({ ...read("tea"), name: "coffee-0.1" }));
+    Object.assign(f.feeds.coffee ?? {}, { methodology: "coffee.json" });
+    Object.assign(f.feeds.tea ?? {}, { methodology: "tea.json" });
+    await expect(f.start()).rejects.toThrow(/serve a methodology named coffee-0\.1/);
+  });
+
+  it("is so for a host's signers that share a key id", async () => {
+    const f = feeds();
+    const signer = ed25519SeedSigner("shared", new Uint8Array(32).fill(5));
+    await expect(f.start({ parts: () => ({ signer }) })).rejects.toThrow(
+      /feeds coffee and tea sign under one key id, shared/,
+    );
+  });
+});
+
+describe("the feeds file", () => {
+  const problems = (f: TestFeeds, file: unknown): string => {
+    f.set("feeds.json", typeof file === "string" ? file : JSON.stringify(file));
+    try {
+      feedsConfigFromEnv(f.env, () => ({ ledger: {} }));
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+
+  it("gives a feed what it says, and the variables the rest", () => {
+    const f = feeds();
+    Object.assign(f.env, { CADF_MODE: "full", CADF_SWEEP_MINUTES: "30", TEA: "02".repeat(32) });
+    const tea = { ...f.feeds.tea, mode: "root", sweep_minutes: 5, feed_title: "Tea" };
+    const own = { signing_seed_env: "TEA", state_dir: "/srv/tea", source_timeout_seconds: 0 };
+    f.set(
+      "feeds.json",
+      JSON.stringify({ feeds: { coffee: f.feeds.coffee, tea: { ...tea, ...own } } }),
+    );
+    const config = feedsConfigFromEnv(f.env, () => ({ ledger: {} }));
+    expect(config.stateDir).toBe(f.stateDir);
+    expect(config.feeds.get("coffee")).toMatchObject({
+      sourcesModule: join(f.dir, "coffee.mjs"),
+      stateDir: join(f.stateDir, "feeds", "coffee"),
+      mode: "full",
+      sweepMinutes: 30,
+      feedTitle: null,
+      signingSeed: new Uint8Array(32).fill(1),
+    });
+    expect(config.feeds.get("tea")).toMatchObject({
+      stateDir: "/srv/tea",
+      mode: "root",
+      sweepMinutes: 5,
+      sourceTimeoutSeconds: 0,
+      feedTitle: "Tea",
+      feedStart: "2026-12-02",
+      signingSeed: new Uint8Array(32).fill(2),
+    });
+  });
+
+  it("is refused with every problem at once, and quotes no seed", () => {
+    const f = feeds();
+    f.env.CADF_PORT = "x";
+    f.env.CADF_SOURCES = "sources.mjs";
+    const seed = "ab".repeat(32);
+    const message = problems(f, {
+      feeds: {
+        coffee: { ...f.feeds.coffee, feed_start: "2026-02-30", base_url: "https://x", colour: 1 },
+        tea: { sources: 7, signing_seed: seed, signing_seed_env: "NOT_SET", sweep_minutes: 0 },
+        milk: { ...f.feeds.tea, signing_seed_env: seed, profiles: "profile.json" },
+        keys: f.feeds.tea,
+        "No Id": [],
+      },
+    });
+    expect(message.split("\n- ").slice(1)).toEqual([
+      expect.stringMatching(/^CADF_SOURCES is for a service of one feed/),
+      "feed coffee: base_url is the same for every feed: set CADF_BASE_URL",
+      "feed coffee: unknown member colour",
+      "feed coffee: feed_start must be a calendar date, YYYY-MM-DD",
+      "CADF_PORT must be a port number",
+      "feed tea: sources must be a text",
+      expect.stringMatching(/^feed tea: signing_seed is a secret/),
+      "feed tea: methodology is required",
+      "feed tea: feed_start is required",
+      expect.stringMatching(/^feed tea: sweep_minutes must be a number of minutes from 1/),
+      expect.stringMatching(/^feed tea: NOT_SET is required: a new key/),
+      "feed milk: profiles must be a list of file names",
+      "feed milk: signing_seed_env must be the name of an environment variable",
+      "feed keys: this feed id is reserved by the routes",
+      "feed No Id: is not a feed id (SPEC 3)",
+      "feed No Id: must be an object",
+    ]);
+    expect(message).not.toContain(seed);
+  });
+
+  it("is refused when it is not one", () => {
+    const f = feeds();
+    expect(problems(f, "{")).toMatch(/^CADF_FEEDS: .*feeds\.json is not strict JSON/);
+    expect(problems(f, '{"feeds":{"tea":{},"tea":{}}}')).toMatch(/not strict JSON/);
+    for (const other of [{}, { feeds: {} }, { feeds: [] }, { feeds: { tea: {} }, more: 1 }])
+      expect(problems(f, other)).toMatch(/must be \{ "feeds": /);
+    f.env.CADF_FEEDS = join(f.dir, "none.json");
+    expect(problems(f, {})).toMatch(/none\.json does not exist/);
+  });
+});

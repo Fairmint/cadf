@@ -36,6 +36,7 @@ export const SERVICE_ENV = {
   retiredKeys: "CADF_RETIRED_KEYS",
   sourceTimeoutSeconds: "CADF_SOURCE_TIMEOUT_SECONDS",
   logErrorDetail: "CADF_LOG_ERROR_DETAIL",
+  feeds: "CADF_FEEDS",
 } as const;
 
 /** What a source gets to answer in, unless configured: long for a query, short for a hung one. */
@@ -88,7 +89,7 @@ export interface ProvidedParts {
   sources?: unknown;
 }
 
-const HEX_SEED = /^[0-9a-fA-F]{64}$/;
+export const HEX_SEED = /^[0-9a-fA-F]{64}$/;
 
 /** setInterval treats a delay above 2^31 - 1 ms (about 24.8 days) as 1 ms. */
 const MAX_SWEEP_MINUTES = Math.floor(2_147_483_647 / 60_000);
@@ -108,6 +109,21 @@ function listOf(value: string | undefined): string[] {
  * `sources`, `CADF_SOURCES` is not.
  */
 export function serviceConfigFromEnv(env: Env, provided: ProvidedParts = {}): ServiceConfig {
+  const { config, problems } = readServiceConfig(env, provided);
+  throwProblems(problems);
+  return config;
+}
+
+/** Throws one error that lists `problems`, if there are any. */
+export function throwProblems(problems: readonly string[]): void {
+  if (problems.length > 0) throw new Error(`invalid configuration:\n- ${problems.join("\n- ")}`);
+}
+
+/** The configuration with every problem of it; one with a problem must not be used. */
+export function readServiceConfig(
+  env: Env,
+  provided: ProvidedParts,
+): { config: ServiceConfig; problems: string[] } {
   const problems: string[] = [];
   const text = (name: string): string | undefined => env[name]?.trim() || undefined;
   const required = (name: string): string => {
@@ -179,8 +195,7 @@ export function serviceConfigFromEnv(env: Env, provided: ProvidedParts = {}): Se
     );
   }
 
-  if (problems.length > 0) throw new Error(`invalid configuration:\n- ${problems.join("\n- ")}`);
-  return {
+  const config: ServiceConfig = {
     methodologyFile,
     sourcesModule,
     stateDir: text(SERVICE_ENV.stateDir) ?? "./cadf-state",
@@ -205,4 +220,5 @@ export function serviceConfigFromEnv(env: Env, provided: ProvidedParts = {}): Se
     sourceTimeoutSeconds,
     logErrorDetail: text(SERVICE_ENV.logErrorDetail) === "1",
   };
+  return { config, problems };
 }

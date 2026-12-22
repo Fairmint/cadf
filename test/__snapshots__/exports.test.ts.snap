@@ -347,7 +347,9 @@ exports[`package entries > ./service exports its documented names 1`] = `
   "FileStore",
   "SERVICE_ENV",
   "StoreChangedError",
+  "feedsConfigFromEnv",
   "serviceConfigFromEnv",
+  "startFeeds",
   "startService",
 ]
 `;

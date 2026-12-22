@@ -42,23 +42,80 @@ function registryOf(file: string, value: unknown): MetricSourceRegistry {
   return value as MetricSourceRegistry;
 }
 
-/**
- * Imports `file`, which runs its code, and builds its registry. A factory is
- * called with `env` and may be async; an optional `close` export is called
- * when the service stops.
- */
-export async function loadSources(file: string, env: Env): Promise<LoadedSources> {
+interface ImportedModule {
+  /** The module's export, built by its factory when it has one. */
+  build(): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+/** Imports `file`, which runs its code, and checks its `close`. */
+async function importSources(file: string, env: Env): Promise<ImportedModule> {
   const mod: unknown = await import(pathToFileURL(resolve(file)).href);
   const exports = isRecord(mod) ? mod : {};
   const { close } = exports;
   if (close !== undefined && typeof close !== "function")
     throw new Error(`${file} exports \`close\`, which must be a function`);
   const exported = (exports.sources ?? exports.default) as SourcesExport | undefined;
-  const sources = registryOf(file, typeof exported === "function" ? await exported(env) : exported);
   return {
-    sources,
+    build: async () => (typeof exported === "function" ? await exported(env) : exported),
     close: async () => {
       await (close as (() => unknown) | undefined)?.();
+    },
+  };
+}
+
+/**
+ * Imports `file`, which runs its code, and builds its registry. A factory is
+ * called with `env` and may be async; an optional `close` export is called
+ * when the service stops.
+ */
+export async function loadSources(file: string, env: Env): Promise<LoadedSources> {
+  const { build, close } = await importSources(file, env);
+  return { sources: registryOf(file, await build()), close };
+}
+
+/** The factory of a sources module failed or is not done: a database is down, for example. Restricted, by its cause. */
+export class SourcesUnavailableError extends Error {
+  constructor(file: string, options?: { cause: unknown }) {
+    super(`the sources of ${file} are not available`, options);
+    this.name = "SourcesUnavailableError";
+  }
+}
+
+/** A sources module whose factory may fail and be called again. */
+export interface ReopenedSources {
+  /** What the module exports, checked; one that is there already is not built again. */
+  open(): Promise<MetricSourceRegistry>;
+  /** Closes the module, when it was opened. */
+  close(): Promise<void>;
+}
+
+/**
+ * Imports `file` for a service of several feeds, where a feed whose sources
+ * cannot be opened must not hold back the others: `open` throws
+ * `SourcesUnavailableError` when the factory fails, and may be called again.
+ */
+export async function reopenedSources(file: string, env: Env): Promise<ReopenedSources> {
+  const { build, close } = await importSources(file, env);
+  let opening: Promise<unknown> | null = null;
+  let opened = false;
+  return {
+    async open() {
+      opening ??= build();
+      const mine = opening;
+      try {
+        const value = await mine;
+        opened = true;
+        return registryOf(file, value);
+      } catch (cause) {
+        if (opened) throw cause;
+        // Another feed with this module may have called the factory again.
+        if (opening === mine) opening = null;
+        throw new SourcesUnavailableError(file, { cause });
+      }
+    },
+    close: async () => {
+      if (opened) await close();
     },
   };
 }
@@ -75,3 +132,17 @@ export function sourceProblems(
   if (missing.length > 0) return [`${from} has no source for source_key ${missing.join(", ")}`];
   return checkSources(methodology, sources).map((p) => `${from}: ${p}`);
 }
+
+/** Throws unless `sources` computes `methodology`. */
+export function assertSources(
+  methodology: Methodology,
+  sources: MetricSourceRegistry,
+  from: string,
+): MetricSourceRegistry {
+  const problems = sourceProblems(methodology, sources, from);
+  if (problems.length > 0) throw new Error(problems.join("; "));
+  return sources;
+}
+
+/** Where sources came from that no module exports. */
+export const GIVEN = "the given sources";
