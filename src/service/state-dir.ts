@@ -175,31 +175,60 @@ function assertKnownStore(ops: FileOps, root: string): void {
     );
 }
 
-/** Throws when a feed would write into the state of another: of this start, or one of `leftOut`, which hold theirs. */
-function assertApart(
-  dirs: ReadonlyMap<string, string>,
-  leftOut: ReadonlyMap<string, string>,
-): void {
-  const taken = [...dirs, ...leftOut].map(([feedId, dir]) => ({
-    feedId,
-    dir,
-    real: realDir(dir),
-    parts: [...Object.values(stateFiles(dir)), ...SUBDIRECTORIES.map((d) => join(dir, d))].map(
-      realDir,
-    ),
-  }));
-  for (const [i, own] of taken.slice(0, dirs.size).entries())
-    for (const [j, other] of taken.entries()) {
-      if (i === j) continue;
-      if (own.real === other.real)
+/** A directory that something writes in, and the paths in it that are its own. */
+interface Place {
+  /** Null for the `CADF_STATE_DIR` of several feeds, which holds one file for all of them. */
+  feedId: string | null;
+  dir: string;
+  /** `dir`, and those paths in it, with symbolic links followed. */
+  real: string;
+  realParts: string[];
+}
+
+function placeOf(feedId: string | null, dir: string): Place {
+  const files = stateFiles(dir);
+  const parts =
+    feedId === null
+      ? [files.feeds]
+      : [...Object.values(files), ...SUBDIRECTORIES.map((name) => join(dir, name))];
+  return { feedId, dir, real: realDir(dir), realParts: parts.map(realDir) };
+}
+
+const ownerOf = ({ feedId }: Place): string =>
+  feedId === null ? SERVICE_ENV.stateDir : `feed ${feedId}`;
+
+/** Throws when the directory of `inner` is in a part of `outer`. */
+function assertOutside(inner: Place, outer: Place): void {
+  if (outer.realParts.some((part) => pathInside(part, inner.real) !== null))
+    throw new Error(
+      `${ownerOf(inner)}: ${inner.dir} is part of the state of ${ownerOf(outer)} in ${outer.dir}`,
+    );
+}
+
+/**
+ * Throws when a start that keeps its feeds in `dirs` would write into what
+ * another feed keeps, or have its own written into. One rule for every pair of
+ * the feeds of this start, `root` itself and the feeds left out whose state is
+ * still where a record says: the directory of one is not inside a part of the
+ * other. Inside the other's directory, beside its parts, is fine. Two feeds
+ * that share a part through links are let through: a shared `archive/` works.
+ */
+function assertApart(ops: FileOps, root: string, dirs: ReadonlyMap<string, string>): void {
+  const leftOut = [root, ...dirs.values()]
+    .flatMap((dir) => [...knownFeedDirs(ops, dir)])
+    .filter(([feedId, dir]) => !dirs.has(feedId) && mayHold(ops, dir, feedId))
+    .map(([feedId, dir]) => placeOf(feedId, dir));
+  const written = [...[...dirs].map(([id, dir]) => placeOf(id, dir)), placeOf(null, root)];
+  for (const [i, own] of written.entries())
+    for (const other of [...written.slice(i + 1), ...leftOut]) {
+      if (own.real !== other.real) {
+        assertOutside(own, other);
+        assertOutside(other, own);
+      } else if (own.feedId !== null && other.feedId !== null)
         throw new Error(
           dirs.has(other.feedId)
             ? `feeds ${own.feedId} and ${other.feedId} have one state directory, ${own.real}`
             : `feed ${own.feedId}: ${own.dir} holds the state of feed ${other.feedId}`,
-        );
-      if (other.parts.some((part) => pathInside(part, own.real) !== null))
-        throw new Error(
-          `feed ${own.feedId}: ${own.dir} is part of the state of feed ${other.feedId} in ${other.dir}`,
         );
     }
 }
@@ -209,7 +238,8 @@ function assertApart(
  * `root`, or `<root>/feeds/<feed_id>`. A feed that `root` itself belongs to,
  * because a service of that one feed was started with it, stays there: to add
  * a second feed moves nothing. Throws rather than start a feed with an empty
- * directory while its state is elsewhere, or with another feed's.
+ * directory while its state is elsewhere, or where it would share files with
+ * another (`assertApart`). With no feed in `wanted`, reads nothing.
  * Symbolic links are followed to compare directories, not in what it returns.
  */
 export function feedStateDirs(
@@ -217,8 +247,9 @@ export function feedStateDirs(
   wanted: ReadonlyMap<string, string | undefined>,
   ops: FileOps = nodeFiles,
 ): Map<string, string> {
-  const known = knownFeedDirs(ops, root);
   const dirs = new Map<string, string>();
+  if (wanted.size === 0) return dirs;
+  const known = knownFeedDirs(ops, root);
   for (const [feedId, given] of wanted) {
     const usual = usualDir(root, feedId);
     let dir = usual;
@@ -244,8 +275,7 @@ export function feedStateDirs(
     if (elsewhere !== null) throw lost(elsewhere);
     dirs.set(feedId, dir);
   }
-  const leftOut = [...known].filter(([id, dir]) => !wanted.has(id) && mayHold(ops, dir, id));
-  assertApart(dirs, new Map(leftOut));
+  assertApart(ops, root, dirs);
   if (![...dirs.values()].some((dir) => sameDir(dir, root))) assertKnownStore(ops, root);
   return dirs;
 }
@@ -253,7 +283,7 @@ export function feedStateDirs(
 /**
  * Throws when a service of the one feed `feedId` would start with nothing in
  * `root`, because a service of several feeds kept that feed's state elsewhere,
- * or would take the directory of another feed.
+ * or would share files with another feed (`assertApart`).
  */
 export function assertFeedIsAt(ops: FileOps, root: string, feedId: string): void {
   const elsewhere = keptElsewhere(ops, root, feedId);
@@ -266,6 +296,7 @@ export function assertFeedIsAt(ops: FileOps, root: string, feedId: string): void
     throw new Error(
       `${root} holds the state of feed ${owner}: set ${SERVICE_ENV.stateDir} to a directory of its own for feed ${feedId}`,
     );
+  assertApart(ops, root, new Map([[feedId, root]]));
 }
 
 interface FeedDir {

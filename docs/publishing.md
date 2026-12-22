@@ -285,11 +285,16 @@ At the next start the first feed's state stays in `CADF_STATE_DIR` itself, and t
 its feed to `"."`. To bring in a feed that another service published, stop that service and give the
 feed its directory as `state_dir`; items keep naming the base URL they were published with, so keep
 that one answering. To go back to one feed, start it with `CADF_STATE_DIR` set to that feed's own
-directory. A start that would leave a feed's state behind, or give a feed another one's directory or one
-inside what another keeps ([its `store/`, `archive/` and so on](#backup-and-recovery)), is refused, also
-after starts that left the feed out. Symbolic links are followed to find that out. The service
-knows whose a directory is from `service.json` in it and from `service-feeds.json` in `CADF_STATE_DIR`,
-so keep both: under another `CADF_STATE_DIR`, a directory without its `service.json` can go unnoticed.
+directory.
+
+**What a start refuses.** A start that would leave a feed's state behind is refused, and one where two
+feeds have one directory. A directory may be inside another, as `feeds/<feed_id>` is, but not inside what
+a feed keeps there ([its `store/`, `requests/` and so on](#backup-and-recovery)). That holds for the feeds
+of this start, those that it leaves out while their state is there, and `CADF_STATE_DIR` itself, and for
+a service of one feed too. Symbolic links are followed to find it out. A start with demo feeds only
+looks at no directory. The service knows whose a directory is from `service.json` in it and from
+`service-feeds.json` in `CADF_STATE_DIR`, so keep both: under another `CADF_STATE_DIR`, a directory
+without its `service.json` can go unnoticed, and so can a feed that the start leaves out, wherever it is.
 
 **Operate one of them.** `cadf correct`, `freeze`, `unfreeze` and `requests` take `--feed <feed_id>`,
 which is required when there are several. They find its directory from `service-feeds.json`, which the

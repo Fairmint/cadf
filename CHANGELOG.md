@@ -34,7 +34,10 @@ One `cadf serve` can publish several feeds.
 - `/status` of several feeds repeats the `newest_published` it knew last of a feed whose storage fails or
   takes longer than two seconds (null when it knew none), and logs a warning.
 
-- A `cadf serve` of one feed refuses a `CADF_STATE_DIR` that holds the state of another feed.
+- A start is refused when a feed would have the state directory of another, or when a feed's directory or
+  `CADF_STATE_DIR` is inside what a feed keeps in its own (`requests/`, `store/` and so on), also when that
+  other feed is left out of this start and `service.json` or `service-feeds.json` there says where it is.
+  A `cadf serve` of one feed refuses the same.
 
 ### Server
 
