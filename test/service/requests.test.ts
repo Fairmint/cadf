@@ -187,6 +187,19 @@ describe("claimRequests", () => {
 });
 
 describe("FileCorrectionQueue", () => {
+  it("gives no request an id that a host already gave another", async () => {
+    const { corrections } = targets(new CrashFiles());
+    const request = { feedId: "small", series: [PARTS], reason: "r", requestedBy: "ops" };
+    await corrections.request({ ...request, date: "2026-12-01" }, "correction-2");
+    const next = await corrections.request({ ...request, date: "2026-12-02" });
+    expect(next.id).toBe("correction-3");
+    await corrections.cancel(next.id, "ops");
+    expect((await corrections.list()).map((r) => [r.date, r.status])).toEqual([
+      ["2026-12-01", "pending"],
+      ["2026-12-02", "cancelled"],
+    ]);
+  });
+
   it("keeps the revision a correction runs as across a restart, before it is used", async () => {
     const files = new CrashFiles();
     const request = { feedId: "small", date: "2026-12-01", series: [PARTS], reason: "r" };

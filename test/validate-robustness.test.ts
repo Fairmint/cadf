@@ -408,6 +408,21 @@ describe("signal and fetch", () => {
     expect(requests).toBe(3);
   });
 
+  it("ends at its deadline and at an abort, also when fetch or the body ignores the signal", async () => {
+    const never = new Promise<never>(() => {});
+    for (const fetch of [
+      () => never,
+      async () => ({ status: 200, headers: { get: () => null }, text: () => never }),
+    ]) {
+      const late = fetchHttpClient({ fetch, timeoutMs: 20, retries: 0 });
+      await expect(late.get("https://x.example/")).rejects.toThrow(/timeout/i);
+      const stop = new AbortController();
+      const run = fetchHttpClient({ fetch }).get("https://x.example/", {}, { signal: stop.signal });
+      stop.abort(new Error("stopped"));
+      await expect(run).rejects.toThrow("stopped");
+    }
+  });
+
   it("bounds a body, and passes redirect and both signals on", async () => {
     const calls: { redirect: string; signal: AbortSignal }[] = [];
     const client = fetchHttpClient({

@@ -12,6 +12,7 @@ import {
   isRetryStatus,
   readBody,
   retryAfterMs,
+  untilAborted,
   withRetries,
 } from "../internal/request.js";
 
@@ -91,20 +92,23 @@ export function fetchHttpClient(options: FetchHttpClientOptions = {}): HttpClien
           ...(stop ? [stop] : []),
           ...(Number.isFinite(timeoutMs) ? [AbortSignal.timeout(timeoutMs)] : []),
         ];
-        const res = await doFetch(url, {
-          method: "GET",
-          headers: { accept: "application/json", "user-agent": userAgent, ...headers },
-          redirect,
-          signal: AbortSignal.any(limits),
+        const signal = AbortSignal.any(limits);
+        return untilAborted(signal, async () => {
+          const res = await doFetch(url, {
+            method: "GET",
+            headers: { accept: "application/json", "user-agent": userAgent, ...headers },
+            redirect,
+            signal,
+          });
+          const answer = { status: res.status, header: (name: string) => res.headers.get(name) };
+          if (isRetryStatus(res.status)) {
+            // The page of a host that is down says nothing, and its size must not stop the retry.
+            discardBody(res.body);
+            return { ...answer, body: "" };
+          }
+          const body = await readBody(res, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
+          return { ...answer, body };
         });
-        const answer = { status: res.status, header: (name: string) => res.headers.get(name) };
-        if (isRetryStatus(res.status)) {
-          // The page of a host that is down says nothing, and its size must not stop the retry.
-          discardBody(res.body);
-          return { ...answer, body: "" };
-        }
-        const body = await readBody(res, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
-        return { ...answer, body };
       };
       return withRetries({ ...options, ...(stop ? { signal: stop } : {}) }, attempt, (outcome) => {
         if ("value" in outcome)
