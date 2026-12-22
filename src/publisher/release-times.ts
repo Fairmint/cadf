@@ -11,7 +11,7 @@ import { compareUtcTimestamps } from "../internal/time.js";
 import { seriesKey } from "../rules/engine.js";
 import { CorrectionTooEarlyError, PublisherError, ReleaseTooEarlyError } from "./errors.js";
 import type { PublisherContext } from "./run.js";
-import type { PreviousRelease, SnapshotKey, SnapshotState, Store } from "./types.js";
+import type { DecideOutput, PreviousRelease, SnapshotKey, SnapshotState, Store } from "./types.js";
 
 /**
  * How far the local clock may be ahead of the ledger's. Twice the resolution
@@ -191,6 +191,33 @@ export function latestRelease(items: readonly HashedItem[]): string {
     .reduce((a, b) => (compareUtcTimestamps(a, b) >= 0 ? a : b), "0000-01-01T00:00:00Z");
 }
 
+/** The items of a decision that release a value, or that repeat a release. */
+function itemsOf(decide: DecideOutput, action: "release" | "hold"): HashedItem[] {
+  const series = new Set(
+    decide.decisions.flatMap((d) => (d.action === action ? [d.metric_key] : [])),
+  );
+  return decide.items.filter((i) => series.has(itemSeries(i)));
+}
+
+/**
+ * The first held item of a decided day that does not repeat its series' last
+ * release as it is now (SPEC.md 4.2, 4.4): a version before 0.16 could decide
+ * a day while a correction's declaration was submitted and its reply lost.
+ */
+async function staleHold(
+  store: Store,
+  { feed_id, date }: SnapshotKey,
+  decide: DecideOutput,
+): Promise<HashedItem | null> {
+  for (const item of itemsOf(decide, "hold")) {
+    const last = await store.loadPreviousRelease(feed_id, itemSeries(item), date);
+    if (!last) continue;
+    if (last.released_at !== item.release.released_at || last.published_value !== item.value)
+      return item;
+  }
+  return null;
+}
+
 /**
  * The first item of a decided day that releases a flow earlier than the flow's
  * last item in the log, which is what readers compare (VERIFY.md S2, S6), and
@@ -201,10 +228,10 @@ export function latestRelease(items: readonly HashedItem[]): string {
 async function releasedBeforeLast(
   store: Store,
   { feed_id, date }: SnapshotKey,
-  items: readonly HashedItem[],
+  decide: DecideOutput,
 ): Promise<{ item: HashedItem; last: string } | null> {
   const flows = new Map<string, { item: HashedItem; released: string }>();
-  for (const item of items) {
+  for (const item of itemsOf(decide, "release")) {
     if (item.period_end === undefined) continue;
     const release = await store.loadPreviousRelease(feed_id, itemSeries(item), date);
     if (release) flows.set(itemSeries(item), { item, released: release.date });
@@ -237,8 +264,9 @@ async function releasedBeforeLast(
  * Before a snapshot decided by an earlier run is anchored: its items must not
  * say they were released later than now. A flow's correction must be later
  * than the item it replaces (`replaced`), which a version before 0.15 did not
- * check, and a flow's release not earlier than the one before it, which a
- * version before 0.16 did not check. All stay wrong for good once anchored.
+ * check. A flow's release must not be earlier than the one before it, and a
+ * held item must repeat its release as last corrected, which a version before
+ * 0.16 did not check. All stay wrong for good once anchored.
  *
  * A decision is never taken back by the publisher (`Store`). Without a log
  * entry nothing of it was submitted, so a person may remove the snapshot from
@@ -272,9 +300,14 @@ export async function assertAnchorable(
       `${name} was decided by an earlier version, no later than ${early.item_id} was released (${early.release.released_at}); readers would refuse it and every item after it. Nothing was submitted: ${remove}`,
       { code: "correction_refused" },
     );
-  const back =
-    entered || key.revision > 1 ? null : await releasedBeforeLast(store, key, decide.items);
-  if (back !== null)
+  const day = entered || key.revision > 1 ? null : decide;
+  const stale = day && (await staleHold(store, key, day));
+  if (stale)
+    throw new PublisherError(
+      `${name} was decided by an earlier version while a correction was on its way: it holds ${itemSeries(stale)} at a release that was corrected since; readers would refuse that for good. Nothing was submitted: ${remove}`,
+    );
+  const back = day && (await releasedBeforeLast(store, key, day));
+  if (back)
     throw new PublisherError(
       `${name} was decided by an earlier version with the clock behind: it releases ${itemSeries(back.item)} at ${back.item.release.released_at}, before the release before it (${back.last}); readers would refuse that for good. Nothing was submitted: ${remove}`,
       { code: "release_too_early" },
