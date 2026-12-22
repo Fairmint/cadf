@@ -1,21 +1,18 @@
 /**
- * The platform's native, synchronous crypto, when it has one: Node.js's
- * `node:crypto` reached through `process.getBuiltinModule` (Node.js 22.3+),
- * never through an import, so `core` still bundles and runs in a browser.
- * Absent it (browsers, workers, older runtimes), `bytes.ts` and `signing.ts`
- * use `@noble`. Both paths give byte-identical hashes, public keys and
- * signatures; native SHA-256 and Ed25519 are many times faster, which matters
- * to publishers hashing and signing every item.
+ * The platform's synchronous crypto: Node.js's `node:crypto` reached through
+ * `process.getBuiltinModule` (Node.js 22.3+), never through an import, so `core`
+ * still bundles for a browser. Without it, `bytes.ts` and `signing.ts` use
+ * `@noble`, which gives the same bytes but is many times slower for SHA-256 and
+ * Ed25519.
  *
- * A module is used only if it passes a known-answer test once, when it is
- * resolved: some runtimes expose `node:crypto` but refuse Ed25519 or throw
- * "not implemented" (Node.js in FIPS mode on an OpenSSL 3.0/3.1 provider,
- * Cloudflare workerd's `nodejs_compat`, partial shims). Those get `@noble`.
+ * A module is used only if it passes a known-answer test: some runtimes expose
+ * `node:crypto` but refuse Ed25519 or throw "not implemented" (Node.js in FIPS
+ * mode on an OpenSSL 3.0/3.1 provider, Cloudflare workerd's `nodejs_compat`,
+ * partial shims).
  *
  * Only the few members used are typed here, so `core` needs no Node.js types.
  */
 
-/** The subset of `node:crypto` that `core` calls. */
 export interface NativeCrypto {
   createHash(algorithm: "sha256"): {
     update(data: Uint8Array): unknown;
@@ -37,7 +34,7 @@ export const PKCS8_ED25519_PREFIX = Uint8Array.from([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ]);
 
-/** DER prefix of an Ed25519 SubjectPublicKeyInfo (RFC 8410): 12 bytes, then the 32-byte key. */
+/** Bytes before the raw key in an Ed25519 SubjectPublicKeyInfo (RFC 8410). */
 const SPKI_PREFIX_LENGTH = 12;
 
 const hex = (h: string): Uint8Array =>
@@ -103,10 +100,7 @@ function load(): NativeCrypto | undefined {
   return undefined;
 }
 
-/**
- * The native crypto module, resolved once on first use and only if it passes
- * the known-answer test, or undefined.
- */
+/** The native crypto module, or undefined. Resolved once, on first use. */
 export function nativeCrypto(): NativeCrypto | undefined {
   if (disabled) return undefined;
   if (!resolved) {
@@ -118,7 +112,7 @@ export function nativeCrypto(): NativeCrypto | undefined {
 
 /**
  * Forces the `@noble` path (true) or restores native selection (false), so
- * tests can compare both paths on one runtime. Not exported from the package.
+ * tests can compare both. Not exported from the package.
  */
 export function forceNobleCryptoForTests(force: boolean): void {
   disabled = force;

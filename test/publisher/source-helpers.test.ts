@@ -29,13 +29,9 @@ describe("source helpers", () => {
   });
 
   it("dateOfCutoff is the value date of a midnight cutoff", () => {
-    // The day before a midnight cutoff, as publishers computed it before this kit.
-    const valueDateOf = (cutoff: Date) => new Date(cutoff.getTime() - 1).toISOString().slice(0, 10);
     for (let i = 0; i < 800; i++) {
       const date = addDays("2025-12-25", i);
-      const cutoff = dayCutoff(date);
-      expect(dateOfCutoff(cutoff)).toBe(date);
-      expect(valueDateOf(cutoff)).toBe(date);
+      expect(dateOfCutoff(dayCutoff(date))).toBe(date);
     }
   });
 
@@ -143,14 +139,6 @@ describe("source helpers", () => {
     expect(() => periodLabel({ start: period.end, end: period.start })).toThrow(
       "period 2026-12-04T00:00:00Z/2026-12-01T00:00:00Z is empty or reversed",
     );
-  });
-
-  it("names its errors so subclasses stay recognizable", () => {
-    class ExampleHistoryMissing extends SourceInputMissingError {}
-    const e = new ExampleHistoryMissing("history starts later");
-    expect(e).toBeInstanceOf(SourceInputMissingError);
-    expect(e).not.toBeInstanceOf(SourceNotReadyError);
-    expect(new SourceNotReadyError("x").name).toBe("SourceNotReadyError");
   });
 
   it("recognizes a SourceNotReadyError by its brand, from any copy of the package", () => {

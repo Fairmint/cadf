@@ -1,10 +1,7 @@
 /**
- * A fake publisher for the consumer tests, built from the spec's example
- * documents and the test vectors only (synthetic data, never a live feed):
- * the example discovery, methodology, archive and log, and a feed whose items a
- * test sets, paged by `pageSize` with `next` cursors, strong `ETag`s and
- * `304 Not Modified`. Every request is logged. A test can also fail a path,
- * hide the ETag or add unsigned supersessions. The demo's tests use it too.
+ * A fake publisher for the consumer and demo tests, built from the spec's example
+ * documents and the test vectors only (synthetic data, never a live feed). It
+ * pages `items` with `next` cursors and strong `ETag`s, and logs every request.
  */
 import { readFileSync } from "node:fs";
 import type { FetchLike, FetchResponse, JsonObject } from "../../src/consumer/index.js";
@@ -27,7 +24,6 @@ export function vector(name: string): JsonObject {
   return parseStrictJson(text) as JsonObject;
 }
 
-/** A deep copy, so a test can change it freely. */
 export function copy<T extends JsonValue>(value: T): T {
   return structuredClone(value);
 }

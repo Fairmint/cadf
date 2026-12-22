@@ -1,12 +1,8 @@
-/**
- * Delegating adapters for tests that wrap a store or ledger to inject a
- * fault in one method: the methods the test does not touch pass through.
- */
+/** Adapters that wrap a store or ledger to inject a fault in one method. */
 import type { LedgerClient, Store } from "../../src/publisher/index.js";
 
 type LogMethods = Pick<Store, "appendLog" | "loadLog" | "markArchived" | "saveObserverChange">;
 
-/** The store's log methods, passed through to `store`. */
 export function logMethodsOf(store: Store): LogMethods {
   return {
     appendLog: (f, from, keys) => store.appendLog(f, from, keys),

@@ -22,10 +22,8 @@
  * | `/<feed id>/log/consistency?from=` | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
  *
  * A feed-scoped handler answers 404 `feed_not_found` for a feed id the host
- * does not serve. Every input a reader sees is checked here: the archive date
- * (400 `invalid_date`), the cursor (400 `invalid_cursor`) and `limit` (400
- * `invalid_limit` unless an integer from 1 to `MAX_PAGE_SIZE`, so a page
- * always moves forward).
+ * does not serve. Every input a reader sees is checked here: 400
+ * `invalid_date`, `invalid_cursor` or `invalid_limit`.
  */
 import type { FeedDocument, SigningKey } from "../core/types.js";
 import {
@@ -88,7 +86,7 @@ function packageIdOf(ctx: FeedServerContext): string {
   return ctx.config.declarationPackageId ?? DECLARATION_PACKAGE_ID;
 }
 
-/** Paging settings a feed cannot serve with (a page that never advances, or a settle time that is not a time). */
+/** Paging settings a feed cannot serve with, or null. */
 function pagingProblem(config: ServingConfig): string | null {
   const { pageSize, settleSeconds } = config;
   if (!(Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)) {
@@ -101,12 +99,10 @@ function pagingProblem(config: ServingConfig): string | null {
 }
 
 /**
- * The feeds of a host, checked: at least one, distinct feed ids that the
- * route layout can serve, a `pageSize` from 1 to `MAX_PAGE_SIZE` and a
- * finite `settleSeconds` of 0 or more, the same base URL, network,
- * publisher, observers and declaration package id, and a methodology name
- * that two feeds bundle must have the same text (`/methodology/<name>` is
- * host-wide). Throws `FeedHttpError` 503 `host_misconfigured` otherwise.
+ * The feeds of a host, checked: at least one, distinct routable feed ids, valid
+ * paging settings, the same publisher-wide members, and one text per bundled
+ * methodology name (`/methodology/<name>` is host-wide). Throws `FeedHttpError`
+ * 503 `host_misconfigured` otherwise.
  */
 export function hostFeeds(host: FeedHost | FeedServerContext): readonly FeedServerContext[] {
   const feeds = "feeds" in host ? host.feeds : [host];
@@ -204,13 +200,12 @@ async function itemsToEnd(
 }
 
 /**
- * A feed page: the newest items, or the items after `since`. The newest page
- * (no `since`) is every item from the newest revision 1 snapshot on, the
- * corrections after it included, whatever `limit` and the page size say
- * (SPEC.md 9.2), with `has_more` false; `limit` and the page size bound
- * `since` pages only. Throws
- * `FeedHttpError` 400 `invalid_limit` when `limit` is given and is not an
- * integer from 1 to `MAX_PAGE_SIZE`.
+ * A feed page: the items after `since`, or without `since` the newest page,
+ * every item from the newest revision 1 snapshot on, later corrections included
+ * (SPEC.md 9.2). `limit` and the page size bound `since` pages only: the newest
+ * page is always whole, with `has_more` false. Throws `FeedHttpError` 400
+ * `invalid_limit` when `limit` is given and is not an integer from 1 to
+ * `MAX_PAGE_SIZE`.
  */
 export async function feedPage(
   ctx: FeedServerContext,
@@ -242,7 +237,6 @@ export async function feedPage(
     }
     emptyNext = query.since;
   } else {
-    // Newest: everything from the newest revision 1 snapshot on (corrections after it included).
     after = await ctx.reader.newestSnapshotStart(feedId, settled);
   }
   const [rows, latest] = await Promise.all([
@@ -253,7 +247,7 @@ export async function feedPage(
         : itemsToEnd(ctx, after, settled),
     ctx.reader.latestPublication(feedId, settled),
   ]);
-  // The newest response is never cut short (SPEC 9.2: at least every item of the latest snapshot).
+  // The newest page is never cut short (SPEC.md 9.2).
   const pageLimit = query.since === undefined ? rows.length : limit;
   const hasMore = rows.length > pageLimit;
   const items = rows.slice(0, pageLimit);
@@ -422,8 +416,7 @@ async function feedLogOf(ctx: FeedServerContext, feedId: string): Promise<Served
  * The feed's log document (SPEC.md 9.5): the head and one page of entries,
  * `query.start` (default 0) and `query.limit` (default and at most
  * `MAX_LOG_PAGE_SIZE`). 404 `log_not_found` for a feed whose log has no head
- * yet; 400 `invalid_start` for a
- * start past the log.
+ * yet; 400 `invalid_start` for a start past the log.
  */
 export async function logResponse(
   host: FeedHost | FeedServerContext,
@@ -460,10 +453,9 @@ export async function logConsistencyResponse(
 
 /**
  * A methodology version by name, from any feed of the host that serves it
- * (bundled, or archived for a published snapshot). A name is one document
- * under one base URL: when two feeds resolve it to different text the host
- * is misconfigured (503 `host_misconfigured`), since one feed's signed
- * methodology URL would otherwise resolve to another feed's content.
+ * (bundled, or archived for a published snapshot). Different text under one
+ * name is a 503 `host_misconfigured`, since one feed's signed methodology URL
+ * would otherwise resolve to another feed's content.
  */
 export async function methodologyResponse(
   host: FeedHost | FeedServerContext,

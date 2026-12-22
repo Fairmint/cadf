@@ -1,8 +1,7 @@
 /**
- * Runs the Code tab's Node.js snippets as a consumer would: written into a
- * project of their own whose `node_modules/@fairmint/cadf` is this
- * repository's current source, bundled (so no stale build is ever tested),
- * and run with `node` against the synthetic example publisher.
+ * Runs the Code tab's Node.js snippets as a consumer would: in a project of their
+ * own whose `node_modules/@fairmint/cadf` is this repository's current source,
+ * bundled, so no stale build is ever tested.
  */
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";

@@ -6,12 +6,7 @@
  * caller opts in with `{ numbers: "allow" }`, which serializes them as
  * RFC 8785 section 3.2.2.3 requires (the ECMAScript Number-to-String form).
  *
- * - Object members are sorted by their names' UTF-16 code units.
- * - Strings use the short escapes for U+0008, U+0009, U+000A, U+000C, U+000D,
- *   `"` and `\`, `\u00xx` (lowercase hex) for other code points below U+0020,
- *   and are otherwise emitted as is.
- * - No whitespace is emitted.
- * - Strings with unpaired surrogates are rejected (RFC 8785 requires I-JSON).
+ * Strings with unpaired surrogates are rejected (RFC 8785 requires I-JSON).
  */
 
 export type JsonPrimitive = string | boolean | null;
@@ -122,8 +117,7 @@ function serialize(
   ancestors.add(obj);
   let out: string;
   if (Array.isArray(obj)) {
-    // Array.from visits holes as undefined (map skips them), so a sparse array is
-    // refused like any undefined value instead of collapsing to a shorter array.
+    // Array.from visits holes as undefined (map skips them), so a sparse array is refused.
     out = `[${Array.from(obj, (v, i) => serialize(v, `${path}[${i}]`, ancestors, numbers)).join(",")}]`;
   } else {
     if (!isPlainObject(obj)) throw new CanonicalJsonError(`${path}: only plain objects allowed`);
@@ -245,9 +239,8 @@ export function parseStrictJson(text: string, options: CanonicalizeOptions = {})
     const c = text[pos];
     if (c === "{") {
       pos++;
-      // An ordinary object, filled with defineProperty so a member named
-      // "__proto__" stays an own data member (as with JSON.parse) instead of
-      // replacing the object's prototype.
+      // defineProperty keeps a member named "__proto__" an own data member (as
+      // with JSON.parse) instead of replacing the object's prototype.
       const obj: Record<string, JsonValue> = {};
       skipWs();
       if (text[pos] === "}") {

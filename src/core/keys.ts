@@ -1,6 +1,4 @@
-/**
- * Signing key ids and public key encodings (SPEC.md 7, "Key ids").
- */
+/** Signing key ids and public key encodings (SPEC.md 7, "Key ids"). */
 import { ALGORITHM_SIZES, type SignatureAlgorithm } from "./algorithms.js";
 import { sha256Hex } from "./bytes.js";
 
@@ -40,10 +38,9 @@ export function mlDsa65RawFromSpki(der: Uint8Array): Uint8Array {
 
 /**
  * The key id convention (SPEC.md 7): the feed id, the algorithm, and the first
- * 16 hex characters of the SHA-256 of the raw public key, joined by `-`. It
- * is public, changes on rotation by construction, and never names where the
- * private key is held. Throws when the key is not of `alg`'s size, so an id
- * never names the wrong algorithm.
+ * 16 hex characters of the SHA-256 of the raw public key, joined by `-`. It is
+ * public, so it never names where the private key is held. Throws when the key
+ * is not of `alg`'s size, so an id never names the wrong algorithm.
  */
 export function signingKeyIdFor(
   feedId: string,

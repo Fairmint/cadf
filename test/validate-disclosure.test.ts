@@ -1,7 +1,7 @@
 /**
- * The disclosure check (`cadf validate --ledger --disclosure`): any party
- * exercises `CadfDeclaration_Check` with the served blob as a disclosed
- * contract. Runs against a fake Ledger JSON API (no network).
+ * The disclosure check (`cadf validate --ledger --disclosure`) against a fake
+ * Ledger JSON API: any party exercises `CadfDeclaration_Check` with the served
+ * blob as a disclosed contract.
  */
 import { describe, expect, it } from "vitest";
 import { disclosureFetcherFromEnv } from "../src/cli-env.js";
@@ -134,7 +134,6 @@ describe("disclosure declaration fetcher", () => {
       "b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f",
     );
     expect(cadfCheckTemplateId(CADF_CHECK_PACKAGE_ID)).toBe(CHECK_TEMPLATE);
-    // A check runs the newest check package by default.
     expect(CADF_CHECK_PACKAGES.at(-1)?.package_id).toBe(CADF_CHECK_PACKAGE_ID);
     expect(() =>
       disclosureDeclarationFetcher({

@@ -1,9 +1,6 @@
 /**
- * `@fairmint/cadf/consumer`, `@fairmint/cadf/core` and `@fairmint/cadf/testing`
- * bundle for a browser:
- * esbuild with `platform: "browser"` cannot resolve a Node.js built-in, so
- * any `node:` import (direct or through a dependency) fails this test, and
- * the bundle must not lean on Node globals either.
+ * esbuild with `platform: "browser"` cannot resolve a Node.js built-in, so any
+ * `node:` import (direct or through a dependency) fails this test.
  */
 import { isBuiltin } from "node:module";
 import { fileURLToPath } from "node:url";

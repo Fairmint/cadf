@@ -1,11 +1,7 @@
 /**
- * The package's only runtime dependencies are the three `@noble` packages
- * core uses for SHA-256, Ed25519 and ML-DSA-65 (so core runs in a browser),
- * at exact versions. Every other module imports only Node built-ins and its own
- * files. A publisher's database, cloud or SDK code never moves in here (the
- * canton anchor takes a structural ledger API, and the runtime takes stores
- * and sinks as interfaces). The consumer and everything it imports use no
- * Node built-in at all, nor does the test feed.
+ * Forbidden dependencies. A publisher's database, cloud or SDK code never moves in
+ * here: the canton anchor takes a structural ledger API, and the runtime takes
+ * stores and sinks as interfaces.
  */
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";

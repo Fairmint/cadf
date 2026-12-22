@@ -1,7 +1,6 @@
 /**
- * What every public route answers from. The host builds it (configuration,
- * a reader over its storage, its archive, its active key) and passes it to
- * the handlers; the handlers never reach anything else.
+ * What every public route answers from. The host builds it and passes it to the
+ * handlers; the handlers never reach anything else.
  */
 import type { ServingConfig } from "./config.js";
 import type { PublicFeedReader } from "./reader.js";
@@ -30,11 +29,9 @@ export interface FeedServerContext {
 }
 
 /**
- * Every feed one base URL serves (SPEC.md 9). The publisher-wide routes
- * (discovery, methodology, keys) answer for all of them; the feed-scoped
- * routes take a feed id. Every feed shares the base URL, network, publisher,
- * observers and declaration package id. A single `FeedServerContext` is a
- * host of one feed wherever a host is expected.
+ * Every feed one base URL serves (SPEC.md 9). They share the base URL, network,
+ * publisher, observers and declaration package id. A single `FeedServerContext`
+ * is a host of one feed wherever a host is expected.
  */
 export interface FeedHost {
   feeds: readonly FeedServerContext[];

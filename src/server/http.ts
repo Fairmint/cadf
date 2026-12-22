@@ -10,7 +10,7 @@ export const CONTENT_TYPE = {
   atom: "application/atom+xml; charset=utf-8",
 } as const;
 
-/** Feed pages and discovery change when a snapshot is published; archived documents rarely. */
+/** Most documents change when a snapshot is published; methodologies and keys rarely. */
 export const CACHE_CONTROL = {
   feed: "public, max-age=60",
   document: "public, max-age=300",

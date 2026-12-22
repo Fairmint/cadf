@@ -1,8 +1,6 @@
 /**
- * The pure half of CNS discovery (SPEC.md 9.1): the Scan request that
- * resolves a CNS (ANS) name, the entry it answers with, and the check that
- * the discovery document it leads to is the entry owner's. The consumer
- * (`discoverByCns`) and `cadf validate --cns` fetch differently and share this.
+ * The pure half of CNS discovery (SPEC.md 9.1), shared by the consumer
+ * (`discoverByCns`) and `cadf validate --cns`, which fetch differently.
  */
 import type { JsonValue } from "../core/canonical-json.js";
 import type { DiscoveryDocument } from "../core/types.js";
@@ -65,8 +63,8 @@ export function parseCnsEntry(
     return { problem: "the entry lacks a string name, user or url" };
   if (got !== name) return { problem: `the answer is for ${got}, not ${name}` };
   if (typeof expires === "string") {
-    // Strict RFC 3339 with an explicit offset, at full fractional precision: Date.parse would read a
-    // zone-less value in the host's zone and roll an impossible date over to a real one.
+    // Strict RFC 3339: Date.parse would read a zone-less value in the host's zone and roll an
+    // impossible date over to a real one.
     const order = compareInstants(expires, now.toISOString());
     if (order === null) return { problem: `expires_at ${expires} is not a timestamp` };
     if (order <= 0) return { problem: `the entry expired at ${expires}` };
