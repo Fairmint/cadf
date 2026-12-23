@@ -145,7 +145,7 @@ jobs:
             console.log(`@fairmint/cadf/consumer: browser bundle ${r.outputFiles[0].contents.length} bytes`);
           '
           # The Daml JS bindings load with their optional peers installed.
-          npm install --no-audit --no-fund @daml/types@3.7.3 @mojotech/json-type-validation@3.1.0
+          npm install --no-audit --no-fund @daml/types@3.8.1 @mojotech/json-type-validation@3.1.0
           node -e '
             const { lookupTemplate } = require("@daml/types");
             const { packageId } = require("@fairmint/cadf/daml-js");

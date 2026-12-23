@@ -28,9 +28,7 @@ export const SCHEMA_FILES = {
 } as const;
 
 export type DocumentKind =
-  | Exclude<keyof typeof SCHEMA_FILES, "common">
-  | "servedItem"
-  | "logConsistency";
+  Exclude<keyof typeof SCHEMA_FILES, "common"> | "servedItem" | "logConsistency";
 
 /** Kinds defined inside another kind's schema file, by their JSON pointer there. */
 const SUB_SCHEMAS = {

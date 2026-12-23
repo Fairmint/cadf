@@ -75,46 +75,49 @@ describe("the methodology names of the feeds", () => {
   it.each([
     ["with Store.incompleteDates", true],
     ["without it", false],
-  ])("are not free while version 0.15 left a day behind later ones, a store %s", async (_how, lists) => {
-    const f = feeds();
-    const memory = new MemoryStore();
-    // `storeWith` gives the required methods only.
-    const plain = storeWith(memory, {});
-    const storageOf = (store: Store) => ({
-      storage: { store, reader: MemoryFeedReader.fromStore(memory, "coffee") },
-    });
-    const parts = (id: string) => (id === "coffee" ? storageOf(lists ? memory : plain) : {});
-    // A ledger that does not tell its active declaration: the day is decided and gets no log entry.
-    const down = ledgerWith(f.ledger, {
-      activeDeclarations: () => Promise.reject(new Error("the ledger is down")),
-    });
-    expect(await (await f.start({ parts, ledger: down })).sweep("coffee")).toBeNull();
-    await f.stop();
-    // That version looked at no earlier day, so the next days went past the first.
-    rename(f, "coffee", "coffee-0.2");
-    Object.assign(f.feeds.coffee ?? {}, { feed_start: "2026-12-02" });
-    const refusal =
-      "feed tea: its methodology has the name coffee-0.1, which feed coffee had before";
-    const { tea } = structuredClone(f.feeds);
-    // Also when the feed now starts after that day.
-    rename(f, "tea", "coffee-0.1");
-    await expect(f.start({ parts })).rejects.toThrow(refusal);
-    Object.assign(f.feeds, { tea });
-    const past = storeWith(memory, {
-      loadSnapshot: async (key) => (key.date === "2026-12-01" ? null : memory.loadSnapshot(key)),
-    });
-    const second = await f.start({ parts: (id) => (id === "coffee" ? storageOf(past) : {}) });
-    expect((await second.sweep("coffee"))?.snapshots).toHaveLength(2);
-    await f.stop();
-    Object.assign(f.feeds.coffee ?? {}, { feed_start: "2026-12-01" });
-    rename(f, "coffee", "coffee-0.3");
-    rename(f, "tea", "coffee-0.1");
-    await expect(f.start({ parts })).rejects.toThrow(refusal);
-    rename(f, "tea", "tea-0.2");
-    const next = await f.start({ parts });
-    expect((await next.sweep("coffee"))?.snapshots).toMatchObject([{ date: "2026-12-01" }]);
-    expect((await fetch(`${next.url}/methodology/coffee-0.1`)).status).toBe(200);
-  });
+  ])(
+    "are not free while version 0.15 left a day behind later ones, a store %s",
+    async (_how, lists) => {
+      const f = feeds();
+      const memory = new MemoryStore();
+      // `storeWith` gives the required methods only.
+      const plain = storeWith(memory, {});
+      const storageOf = (store: Store) => ({
+        storage: { store, reader: MemoryFeedReader.fromStore(memory, "coffee") },
+      });
+      const parts = (id: string) => (id === "coffee" ? storageOf(lists ? memory : plain) : {});
+      // A ledger that does not tell its active declaration: the day is decided and gets no log entry.
+      const down = ledgerWith(f.ledger, {
+        activeDeclarations: () => Promise.reject(new Error("the ledger is down")),
+      });
+      expect(await (await f.start({ parts, ledger: down })).sweep("coffee")).toBeNull();
+      await f.stop();
+      // That version looked at no earlier day, so the next days went past the first.
+      rename(f, "coffee", "coffee-0.2");
+      Object.assign(f.feeds.coffee ?? {}, { feed_start: "2026-12-02" });
+      const refusal =
+        "feed tea: its methodology has the name coffee-0.1, which feed coffee had before";
+      const { tea } = structuredClone(f.feeds);
+      // Also when the feed now starts after that day.
+      rename(f, "tea", "coffee-0.1");
+      await expect(f.start({ parts })).rejects.toThrow(refusal);
+      Object.assign(f.feeds, { tea });
+      const past = storeWith(memory, {
+        loadSnapshot: async (key) => (key.date === "2026-12-01" ? null : memory.loadSnapshot(key)),
+      });
+      const second = await f.start({ parts: (id) => (id === "coffee" ? storageOf(past) : {}) });
+      expect((await second.sweep("coffee"))?.snapshots).toHaveLength(2);
+      await f.stop();
+      Object.assign(f.feeds.coffee ?? {}, { feed_start: "2026-12-01" });
+      rename(f, "coffee", "coffee-0.3");
+      rename(f, "tea", "coffee-0.1");
+      await expect(f.start({ parts })).rejects.toThrow(refusal);
+      rename(f, "tea", "tea-0.2");
+      const next = await f.start({ parts });
+      expect((await next.sweep("coffee"))?.snapshots).toMatchObject([{ date: "2026-12-01" }]);
+      expect((await fetch(`${next.url}/methodology/coffee-0.1`)).status).toBe(200);
+    },
+  );
 
   it.each([
     ["not in the log, nor is the next", { logged: false, drops: false, next: ["fails"] }],
@@ -341,21 +344,26 @@ describe("the methodology names of the feeds", () => {
   it.each([
     ["short", "coffee-0.1", "coffee-0.2"],
     ["long", `house-${"x".repeat(110)}-1`, `house-${"x".repeat(110)}-2`],
-  ])("are not those of which another feed only published a freeze: %s", async (_what, name, later) => {
-    const f = feeds();
-    rename(f, "coffee", name);
-    const { freezes, record } = await frozen("coffee");
-    const parts = (id: string) => (id === "coffee" ? { freezes } : {});
-    const first = await f.start({ parts });
-    expect((await first.sweep("coffee"))?.snapshots).toHaveLength(3);
-    await f.stop();
-    rename(f, "coffee", later);
-    rename(f, "tea", name);
-    const { name: taken } = effectiveMethodology({ ...methodologyOf(f, "coffee"), name }, [record]);
-    await expect(f.start({ parts })).rejects.toThrow(
-      `feed tea: an operator freeze can give its methodology the name ${taken}, which feed coffee has`,
-    );
-  });
+  ])(
+    "are not those of which another feed only published a freeze: %s",
+    async (_what, name, later) => {
+      const f = feeds();
+      rename(f, "coffee", name);
+      const { freezes, record } = await frozen("coffee");
+      const parts = (id: string) => (id === "coffee" ? { freezes } : {});
+      const first = await f.start({ parts });
+      expect((await first.sweep("coffee"))?.snapshots).toHaveLength(3);
+      await f.stop();
+      rename(f, "coffee", later);
+      rename(f, "tea", name);
+      const { name: taken } = effectiveMethodology({ ...methodologyOf(f, "coffee"), name }, [
+        record,
+      ]);
+      await expect(f.start({ parts })).rejects.toThrow(
+        `feed tea: an operator freeze can give its methodology the name ${taken}, which feed coffee has`,
+      );
+    },
+  );
 
   it("cannot be shared by two feeds that each published under one before", async () => {
     const f = feeds();
@@ -678,31 +686,31 @@ describe("a feed whose storage fails or does not answer", () => {
     });
   });
 
-  it.each([
-    "fails",
-    "hangs",
-  ] as const)("which %s only for /status, does not hold up a start", async (mode) => {
-    const f = feeds();
-    const { storage } = ownStorage();
-    const newestSnapshotStart = (): Promise<never> =>
-      mode === "fails" ? Promise.reject(new Error("no database at Acme")) : new Promise(() => {});
-    // Frozen, as a host's reader may be.
-    const reader = Object.freeze({ ...storage.reader, newestSnapshotStart });
-    const own = { storage: { ...storage, reader } };
-    const before = performance.now();
-    const service = await f.start({ parts: (id) => (id === "tea" ? own : {}) });
-    expect(performance.now() - before).toBeLessThan(1_900);
-    await service.sweep("coffee");
-    expect((await statusAt(service.url)).feeds).toMatchObject([
-      { feed_id: "coffee", newest_published: "2026-12-03", days_behind: 0 },
-      { feed_id: "tea", newest_published: null, days_behind: 2 },
-    ]);
-    expect(f.log.lines).toContainEqual({
-      level: "warn",
-      message: "cadf status repeats what the storage said last, if anything",
-      data: { feedId: "tea", error: mode === "fails" ? "Error" : "StorageTimeoutError" },
-    });
-  });
+  it.each(["fails", "hangs"] as const)(
+    "which %s only for /status, does not hold up a start",
+    async (mode) => {
+      const f = feeds();
+      const { storage } = ownStorage();
+      const newestSnapshotStart = (): Promise<never> =>
+        mode === "fails" ? Promise.reject(new Error("no database at Acme")) : new Promise(() => {});
+      // Frozen, as a host's reader may be.
+      const reader = Object.freeze({ ...storage.reader, newestSnapshotStart });
+      const own = { storage: { ...storage, reader } };
+      const before = performance.now();
+      const service = await f.start({ parts: (id) => (id === "tea" ? own : {}) });
+      expect(performance.now() - before).toBeLessThan(1_900);
+      await service.sweep("coffee");
+      expect((await statusAt(service.url)).feeds).toMatchObject([
+        { feed_id: "coffee", newest_published: "2026-12-03", days_behind: 0 },
+        { feed_id: "tea", newest_published: null, days_behind: 2 },
+      ]);
+      expect(f.log.lines).toContainEqual({
+        level: "warn",
+        message: "cadf status repeats what the storage said last, if anything",
+        data: { feedId: "tea", error: mode === "fails" ? "Error" : "StorageTimeoutError" },
+      });
+    },
+  );
 });
 
 describe("a sources factory", () => {

@@ -89,22 +89,21 @@ describe("makeDirectory", () => {
     expect(synced.sort()).toEqual(parents.map((p) => realpathSync.native(join(root, p))).sort());
   });
 
-  it.each([
-    "missing/../owned/new",
-    "new/a/../a",
-    "new/a/../../b/../owned/c",
-  ])("leaves what was there when the sync of %s fails", (path) => {
-    mkdirSync(join(root, "owned"));
-    const failing = () => {
-      throw Object.assign(new Error("EIO"), { code: "EIO" });
-    };
-    // The second time too: nothing stayed that would pass for the caller's own.
-    for (let i = 0; i < 2; i++) {
-      expect(() => makeDirectory(`${root}/${path}`, failing)).toThrow("EIO");
-      expect(readdirSync(root)).toEqual(["owned"]);
-      expect(readdirSync(join(root, "owned"))).toEqual([]);
-    }
-  });
+  it.each(["missing/../owned/new", "new/a/../a", "new/a/../../b/../owned/c"])(
+    "leaves what was there when the sync of %s fails",
+    (path) => {
+      mkdirSync(join(root, "owned"));
+      const failing = () => {
+        throw Object.assign(new Error("EIO"), { code: "EIO" });
+      };
+      // The second time too: nothing stayed that would pass for the caller's own.
+      for (let i = 0; i < 2; i++) {
+        expect(() => makeDirectory(`${root}/${path}`, failing)).toThrow("EIO");
+        expect(readdirSync(root)).toEqual(["owned"]);
+        expect(readdirSync(join(root, "owned"))).toEqual([]);
+      }
+    },
+  );
 
   it("refuses a path through a file, and leaves nothing", () => {
     writeFileSync(join(root, "file"), "");
