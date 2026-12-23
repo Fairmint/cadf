@@ -107,17 +107,20 @@ describe("an observer change whose reply was lost", () => {
       ["obs-a"],
       [[], ["obs-b"], [], ["obs-a"]],
     ],
-  ])("is recorded when the observers are %s", async (_how, first, changed, step, then, expected) => {
-    const env = await started(first);
-    await interrupted(env, changed, step);
-    env.observe(then);
-    expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
-    expect(observersOf(await env.firstEntry())).toEqual(expected);
-    await checkRecorded(env);
-    await runThrough(env.ctx, day(2));
-    const active = await env.ledger.activeDeclarations(FEED);
-    expect(active.map((d) => [d.history?.size, d.observers])).toEqual([["3", then]]);
-  });
+  ])(
+    "is recorded when the observers are %s",
+    async (_how, first, changed, step, then, expected) => {
+      const env = await started(first);
+      await interrupted(env, changed, step);
+      env.observe(then);
+      expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
+      expect(observersOf(await env.firstEntry())).toEqual(expected);
+      await checkRecorded(env);
+      await runThrough(env.ctx, day(2));
+      const active = await env.ledger.activeDeclarations(FEED);
+      expect(active.map((d) => [d.history?.size, d.observers])).toEqual([["3", then]]);
+    },
+  );
 
   it("is told from a copy made by hand", async () => {
     const env = await started([]);

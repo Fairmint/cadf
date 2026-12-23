@@ -122,21 +122,22 @@ describe.each([
   ["with Store.incompleteDates", true],
   ["without it", false],
 ])("days left unfinished, a store %s", (_how, listsDates) => {
-  it.each(
-    everyOrder().map((days) => [days.join(", "), days] as const),
-  )("are finished by the next run: %s", async (_name, days) => {
-    for (const how of ["runJob", "runThrough"] as const) {
-      const env = await setup(listsDates);
-      await runSnapshot(env.ctx, day(0));
-      for (const [i, end] of days.entries()) await env.runAsBefore(i + 1, end);
-      const now = `${day(5)}T00:31:00Z`;
-      env.clock.set(now);
-      if (how === "runJob") await env.job(now);
-      else await runThrough(env.ctx, day(4));
-      expect(await env.logged()).toEqual(expectedLog(days));
-      expect(env.memory.list("small").every((s) => s.publish)).toBe(true);
-    }
-  });
+  it.each(everyOrder().map((days) => [days.join(", "), days] as const))(
+    "are finished by the next run: %s",
+    async (_name, days) => {
+      for (const how of ["runJob", "runThrough"] as const) {
+        const env = await setup(listsDates);
+        await runSnapshot(env.ctx, day(0));
+        for (const [i, end] of days.entries()) await env.runAsBefore(i + 1, end);
+        const now = `${day(5)}T00:31:00Z`;
+        env.clock.set(now);
+        if (how === "runJob") await env.job(now);
+        else await runThrough(env.ctx, day(4));
+        expect(await env.logged()).toEqual(expectedLog(days));
+        expect(env.memory.list("small").every((s) => s.publish)).toBe(true);
+      }
+    },
+  );
 
   it("a decided day waits, on resume too, for an earlier one that is not in the log", async () => {
     const env = await setup(listsDates);
@@ -178,19 +179,20 @@ describe.each([
     await runSnapshot(env.ctx, day(first + 2));
   });
 
-  it.each([
-    0, 1,
-  ])("is found though no series it holds is listed any more, day %i", async (first) => {
-    const env = await setup(listsDates);
-    if (first > 0) await runSnapshot(env.ctx, day(0));
-    await env.runAsBefore(first, "decided");
-    await env.runAsBefore(first + 1, "published", notReleasedYet());
-    const ctx = { ...env.ctx, methodology: notReleasedYet() };
-    env.clock.set(`${day(first + 3)}T00:31:00Z`);
-    await expect(runSnapshot(ctx, day(first + 2))).rejects.toThrow(LogEntryHeldError);
-    await runSnapshot(env.ctx, day(first));
-    await runSnapshot(ctx, day(first + 2));
-  });
+  it.each([0, 1])(
+    "is found though no series it holds is listed any more, day %i",
+    async (first) => {
+      const env = await setup(listsDates);
+      if (first > 0) await runSnapshot(env.ctx, day(0));
+      await env.runAsBefore(first, "decided");
+      await env.runAsBefore(first + 1, "published", notReleasedYet());
+      const ctx = { ...env.ctx, methodology: notReleasedYet() };
+      env.clock.set(`${day(first + 3)}T00:31:00Z`);
+      await expect(runSnapshot(ctx, day(first + 2))).rejects.toThrow(LogEntryHeldError);
+      await runSnapshot(env.ctx, day(first));
+      await runSnapshot(ctx, day(first + 2));
+    },
+  );
 
   it("is found when it was decided after a check that had passed", async () => {
     const env = await setup(listsDates);
@@ -205,25 +207,26 @@ describe.each([
     await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(LogEntryHeldError);
   });
 
-  it.each([
-    0, 1,
-  ])("is found when day %i was removed from the store and decided again", async (n) => {
-    const env = await setup(listsDates);
-    if (n > 0) await runSnapshot(env.ctx, day(0));
-    await env.runAsBefore(n, "published", notReleasedYet());
-    env.clock.set(`${day(n + 2)}T00:31:00Z`);
-    const { sources } = env.ctx.adapters;
-    env.ctx.adapters.sources = {};
-    await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow("source");
-    env.ctx.adapters.sources = sources;
-    const state = env.memory.export();
-    env.memory.restore({
-      ...state,
-      snapshots: state.snapshots.filter((s) => s.key.date !== day(n)),
-    });
-    await expect(runSnapshot(env.failing("decided"), day(n))).rejects.toThrow("stopped");
-    await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow(LogEntryHeldError);
-  });
+  it.each([0, 1])(
+    "is found when day %i was removed from the store and decided again",
+    async (n) => {
+      const env = await setup(listsDates);
+      if (n > 0) await runSnapshot(env.ctx, day(0));
+      await env.runAsBefore(n, "published", notReleasedYet());
+      env.clock.set(`${day(n + 2)}T00:31:00Z`);
+      const { sources } = env.ctx.adapters;
+      env.ctx.adapters.sources = {};
+      await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow("source");
+      env.ctx.adapters.sources = sources;
+      const state = env.memory.export();
+      env.memory.restore({
+        ...state,
+        snapshots: state.snapshots.filter((s) => s.key.date !== day(n)),
+      });
+      await expect(runSnapshot(env.failing("decided"), day(n))).rejects.toThrow("stopped");
+      await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow(LogEntryHeldError);
+    },
+  );
 
   it("is found from an earlier feed start than the check before it had", async () => {
     const env = await setup(listsDates);
@@ -260,21 +263,24 @@ describe.each([
   it.each([
     ["the first day of the feed", 0],
     ["a day in the log", 1],
-  ])("are looked for with as few reads after many days with no items since %s", async (_which, first) => {
-    const { ctx, clock, memory } = await setup(listsDates);
-    if (first > 0) await runSnapshot(ctx, day(0));
-    const reads = vi.spyOn(memory, "loadSnapshot");
-    const perDay: number[] = [];
-    for (let n = first; n < 12; n++) {
-      clock.set(`${day(n + 1)}T00:31:00Z`);
-      reads.mockClear();
-      await runSnapshot({ ...ctx, methodology: notReleasedYet() }, day(n));
-      perDay.push(reads.mock.calls.length);
-    }
-    const empty = memory.list("small").filter((s) => s.decide?.items.length === 0);
-    expect(empty).toHaveLength(perDay.length);
-    expect(perDay.at(-1)).toBe(perDay[1]);
-  });
+  ])(
+    "are looked for with as few reads after many days with no items since %s",
+    async (_which, first) => {
+      const { ctx, clock, memory } = await setup(listsDates);
+      if (first > 0) await runSnapshot(ctx, day(0));
+      const reads = vi.spyOn(memory, "loadSnapshot");
+      const perDay: number[] = [];
+      for (let n = first; n < 12; n++) {
+        clock.set(`${day(n + 1)}T00:31:00Z`);
+        reads.mockClear();
+        await runSnapshot({ ...ctx, methodology: notReleasedYet() }, day(n));
+        perDay.push(reads.mock.calls.length);
+      }
+      const empty = memory.list("small").filter((s) => s.decide?.items.length === 0);
+      expect(empty).toHaveLength(perDay.length);
+      expect(perDay.at(-1)).toBe(perDay[1]);
+    },
+  );
 
   it("does not wait for a day that a later day in the log went past", async () => {
     const env = await setup(listsDates);
@@ -296,58 +302,57 @@ describe.each([
     await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(LogEntryHeldError);
   });
 
-  it.each([
-    "runJob",
-    "runThrough",
-  ] as const)("%s finishes a day with its log entry before the others, though the clock is back before its end", async (how) => {
-    const env = await setup(listsDates);
-    await runSnapshot(env.ctx, day(0));
-    await env.runAsBefore(1, "decided");
-    await env.runAsBefore(2, "planned");
-    // Set back by three hours: the last full day is day 1.
-    const now = `${day(2)}T21:31:00Z`;
-    env.clock.set(now);
-    // Decided at 00:31 the day after, a time that has to come before anything is anchored.
-    await expect(env.job(now)).rejects.toThrow("that time has not come");
-    env.clock.set(`${day(3)}T00:31:00Z`);
-    if (how === "runJob") {
-      const { snapshots } = await env.job(now);
-      expect(snapshots.map((s) => s.date)).toEqual([day(2), day(1)]);
-    } else {
-      const done = await runThrough(env.ctx, day(1));
-      expect(done.map((s) => s.key.date)).toEqual([day(2), day(1)]);
-    }
-    expect(await env.logged()).toEqual([0, 2, 1].map((n) => `${day(n)} r1`));
-  });
-
-  it.each([
-    "reserved",
-    "planned",
-    "anchored",
-  ] as const)("are finished after a correction that is %s", async (end) => {
-    for (const correctionFirst of [true, false]) {
+  it.each(["runJob", "runThrough"] as const)(
+    "%s finishes a day with its log entry before the others, though the clock is back before its end",
+    async (how) => {
       const env = await setup(listsDates);
       await runSnapshot(env.ctx, day(0));
-      const correct = async () => {
-        const context = env.failing(end);
-        // Version 0.15 did not look at the later days.
-        context.adapters.store = storeWith(context.adapters.store, {
-          latestDecidedDate: async () => null,
-        });
-        await expect(runCorrection(context, day(0), [POINT])).rejects.toThrow("stopped");
-      };
-      if (correctionFirst) await correct();
       await env.runAsBefore(1, "decided");
-      await env.runAsBefore(2, "decided");
-      if (!correctionFirst) await correct();
-      env.clock.set(`${day(4)}T00:31:00Z`);
-      await env.job(`${day(4)}T00:31:00Z`);
-      expect(await env.logged()).toEqual([
-        `${day(0)} r1`,
-        `${day(0)} r2`,
-        ...[1, 2, 3].map((n) => `${day(n)} r1`),
-      ]);
-      expect(env.memory.list("small").every((s) => s.publish)).toBe(true);
-    }
-  });
+      await env.runAsBefore(2, "planned");
+      // Set back by three hours: the last full day is day 1.
+      const now = `${day(2)}T21:31:00Z`;
+      env.clock.set(now);
+      // Decided at 00:31 the day after, a time that has to come before anything is anchored.
+      await expect(env.job(now)).rejects.toThrow("that time has not come");
+      env.clock.set(`${day(3)}T00:31:00Z`);
+      if (how === "runJob") {
+        const { snapshots } = await env.job(now);
+        expect(snapshots.map((s) => s.date)).toEqual([day(2), day(1)]);
+      } else {
+        const done = await runThrough(env.ctx, day(1));
+        expect(done.map((s) => s.key.date)).toEqual([day(2), day(1)]);
+      }
+      expect(await env.logged()).toEqual([0, 2, 1].map((n) => `${day(n)} r1`));
+    },
+  );
+
+  it.each(["reserved", "planned", "anchored"] as const)(
+    "are finished after a correction that is %s",
+    async (end) => {
+      for (const correctionFirst of [true, false]) {
+        const env = await setup(listsDates);
+        await runSnapshot(env.ctx, day(0));
+        const correct = async () => {
+          const context = env.failing(end);
+          // Version 0.15 did not look at the later days.
+          context.adapters.store = storeWith(context.adapters.store, {
+            latestDecidedDate: async () => null,
+          });
+          await expect(runCorrection(context, day(0), [POINT])).rejects.toThrow("stopped");
+        };
+        if (correctionFirst) await correct();
+        await env.runAsBefore(1, "decided");
+        await env.runAsBefore(2, "decided");
+        if (!correctionFirst) await correct();
+        env.clock.set(`${day(4)}T00:31:00Z`);
+        await env.job(`${day(4)}T00:31:00Z`);
+        expect(await env.logged()).toEqual([
+          `${day(0)} r1`,
+          `${day(0)} r2`,
+          ...[1, 2, 3].map((n) => `${day(n)} r1`),
+        ]);
+        expect(env.memory.list("small").every((s) => s.publish)).toBe(true);
+      }
+    },
+  );
 });

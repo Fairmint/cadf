@@ -975,77 +975,78 @@ describe("validateFeed on a feed with a log", () => {
       ],
     ];
 
-    it.each(
-      oldHeadAnswers,
-    )("checks the archives read against a log read again after its head moved, the old head %s", async (_, oldHead) => {
-      const { publisher, archive, log, run } = setup();
-      const moved = structuredClone(log);
-      const newHead = `00${"cd".repeat(32)}`;
-      const newRoot = "99".repeat(32);
-      for (const e of moved.entries) e.active = false;
-      moved.entries.push({
-        log_index: "2",
-        as_of: "2026-12-31T23:59:59Z",
-        revision: "3",
-        merkle_root: newRoot,
-        contract_id: newHead,
-        active: true,
-      });
-      moved.head = {
-        ...moved.head,
-        contract_id: newHead,
-        merkle_root: newRoot,
-        history: {
-          size: "3",
-          root: logRoot(
-            moved.entries.map((e) => ({
-              feedId: moved.feed_id,
-              asOf: e.as_of,
-              revision: e.revision,
-              merkleRoot: e.merkle_root,
-            })),
-          ),
-          previous: log.head.contract_id,
-        },
-      };
-      const head = archive.snapshots[1] as ArchiveSnapshot;
-      const read = new Map<string, DeclarationLookup>([
-        [
-          newHead,
-          {
-            status: "active",
-            template_id: moved.head.template_id ?? null,
-            declaration: {
-              ...onLedger(head, log),
-              merkleRoot: newRoot,
-              revision: "3",
-              supersedes: head.declaration.contract_id,
-              history: moved.head.history,
-            },
+    it.each(oldHeadAnswers)(
+      "checks the archives read against a log read again after its head moved, the old head %s",
+      async (_, oldHead) => {
+        const { publisher, archive, log, run } = setup();
+        const moved = structuredClone(log);
+        const newHead = `00${"cd".repeat(32)}`;
+        const newRoot = "99".repeat(32);
+        for (const e of moved.entries) e.active = false;
+        moved.entries.push({
+          log_index: "2",
+          as_of: "2026-12-31T23:59:59Z",
+          revision: "3",
+          merkle_root: newRoot,
+          contract_id: newHead,
+          active: true,
+        });
+        moved.head = {
+          ...moved.head,
+          contract_id: newHead,
+          merkle_root: newRoot,
+          history: {
+            size: "3",
+            root: logRoot(
+              moved.entries.map((e) => ({
+                feedId: moved.feed_id,
+                asOf: e.as_of,
+                revision: e.revision,
+                merkleRoot: e.merkle_root,
+              })),
+            ),
+            previous: log.head.contract_id,
           },
-        ],
-      ]);
-      const fetcher: DeclarationFetcher = {
-        async fetchDeclaration(contractId) {
-          if (contractId === log.head.contract_id) {
-            publisher.model.log = moved as unknown as JsonObject;
-            return oldHead;
-          }
-          return read.get(contractId) ?? { status: "not_found" };
-        },
-      };
-      const report = await run({ ledger: fetcher, verbose: true });
-      expect(findings(report, "log")).toEqual(
-        expect.arrayContaining([
-          "pass read again after its head moved, the log of example-equity extends the one read first",
-          `fail log entry 2 (${newHead}) is not in the archive`,
-        ]),
-      );
-      expect(findings(report, "ledger")).toContainEqual(
-        "pass the head of example-equity is active and holds the log's root and size",
-      );
-      expect(report.heads).toEqual([]);
-    });
+        };
+        const head = archive.snapshots[1] as ArchiveSnapshot;
+        const read = new Map<string, DeclarationLookup>([
+          [
+            newHead,
+            {
+              status: "active",
+              template_id: moved.head.template_id ?? null,
+              declaration: {
+                ...onLedger(head, log),
+                merkleRoot: newRoot,
+                revision: "3",
+                supersedes: head.declaration.contract_id,
+                history: moved.head.history,
+              },
+            },
+          ],
+        ]);
+        const fetcher: DeclarationFetcher = {
+          async fetchDeclaration(contractId) {
+            if (contractId === log.head.contract_id) {
+              publisher.model.log = moved as unknown as JsonObject;
+              return oldHead;
+            }
+            return read.get(contractId) ?? { status: "not_found" };
+          },
+        };
+        const report = await run({ ledger: fetcher, verbose: true });
+        expect(findings(report, "log")).toEqual(
+          expect.arrayContaining([
+            "pass read again after its head moved, the log of example-equity extends the one read first",
+            `fail log entry 2 (${newHead}) is not in the archive`,
+          ]),
+        );
+        expect(findings(report, "ledger")).toContainEqual(
+          "pass the head of example-equity is active and holds the log's root and size",
+        );
+        expect(report.heads).toEqual([]);
+      },
+    );
 
     it("follows the feed's advance during a disclosure check (route B) to the new head", async () => {
       const { publisher, archive, log, run } = setup();

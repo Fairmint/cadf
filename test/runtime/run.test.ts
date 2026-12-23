@@ -868,25 +868,29 @@ describe("feed job: a correction anchored but not published", () => {
     expect((await corrections.list())[0]?.status).toBe("done");
   }, 60_000);
 
-  it.each([
-    1, 9,
-  ])("is finished with no request left, also after %i days published past it", async (days) => {
-    const h = harness();
-    await runJob(h.deps, now);
-    const down = archiveDown(h);
-    down.error = new Error("archive unavailable");
-    const ctx = h.deps.context(h.deps.methodology);
-    await expect(runCorrection(ctx, "2026-06-03", [POINT])).rejects.toThrow("archive unavailable");
-    down.error = null;
-    for (let n = 0; n < days; n++) await runSnapshot(ctx, addDays("2026-06-06", n));
-    expect(published(h)).not.toContain("2026-06-03 r2");
+  it.each([1, 9])(
+    "is finished with no request left, also after %i days published past it",
+    async (days) => {
+      const h = harness();
+      await runJob(h.deps, now);
+      const down = archiveDown(h);
+      down.error = new Error("archive unavailable");
+      const ctx = h.deps.context(h.deps.methodology);
+      await expect(runCorrection(ctx, "2026-06-03", [POINT])).rejects.toThrow(
+        "archive unavailable",
+      );
+      down.error = null;
+      for (let n = 0; n < days; n++) await runSnapshot(ctx, addDays("2026-06-06", n));
+      expect(published(h)).not.toContain("2026-06-03 r2");
 
-    const next = addDays("2026-06-06", days);
-    const done = await runJob(h.deps, new Date(`${addDays(next, 1)}T00:30:00Z`));
-    expect(done.correction).toMatchObject({ status: "done", revision: 2 });
-    expect(done.snapshots.map((x) => x.date)).toEqual([next]);
-    expect(published(h)).toContain("2026-06-03 r2");
-  }, 60_000);
+      const next = addDays("2026-06-06", days);
+      const done = await runJob(h.deps, new Date(`${addDays(next, 1)}T00:30:00Z`));
+      expect(done.correction).toMatchObject({ status: "done", revision: 2 });
+      expect(done.snapshots.map((x) => x.date)).toEqual([next]);
+      expect(published(h)).toContain("2026-06-03 r2");
+    },
+    60_000,
+  );
 
   it("does not stop the days when it cannot be finished and a later day is published already", async () => {
     const h = harness();

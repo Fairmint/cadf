@@ -147,24 +147,23 @@ describe("the Scan URL", () => {
     expect(requested).toEqual([]);
   });
 
-  it.each([
-    "http://localhost:5012",
-    "http://127.0.0.1:5012/api/scan",
-    "http://[::1]:5012",
-  ])("is accepted over plain http to loopback (%s)", async (scanUrl) => {
-    const requested: string[] = [];
-    const fetch: FetchLike = async (url) => {
-      requested.push(url);
-      return {
-        status: 200,
-        headers: { get: () => null },
-        text: async () => JSON.stringify(scanEntry()),
+  it.each(["http://localhost:5012", "http://127.0.0.1:5012/api/scan", "http://[::1]:5012"])(
+    "is accepted over plain http to loopback (%s)",
+    async (scanUrl) => {
+      const requested: string[] = [];
+      const fetch: FetchLike = async (url) => {
+        requested.push(url);
+        return {
+          status: 200,
+          headers: { get: () => null },
+          text: async () => JSON.stringify(scanEntry()),
+        };
       };
-    };
-    const entry = await lookupCnsEntry(NAME, scanUrl, { fetch });
-    expect(entry.party).toBe(PARTY);
-    expect(requested).toHaveLength(1);
-  });
+      const entry = await lookupCnsEntry(NAME, scanUrl, { fetch });
+      expect(entry.party).toBe(PARTY);
+      expect(requested).toHaveLength(1);
+    },
+  );
 });
 
 describe("lookupCnsEntry", () => {
