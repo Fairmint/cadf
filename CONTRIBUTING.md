@@ -121,8 +121,8 @@ kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued
 unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
 counts things MAY end in `_count`; keys registered before this rule (such as
 `equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired in a minor version; from 1.0
-it is deprecated first, with a sunset date, and retired at the sunset. A retired key moves to a
-**Retired keys** table ([format](extensions/README.md#retired-keys)) and is never used again.
+it is deprecated first, with a sunset date, and retired at the sunset. A retired key's row is
+removed, and the key is never used again.
 
 ## Spec changes
 

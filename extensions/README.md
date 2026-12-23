@@ -17,7 +17,7 @@ To register, open a pull request that adds `extensions/<dns-name>/README.md` wit
   methodology, which the item's hash fixes.
 - **Naming.** A flow's name SHOULD be a past-participle event (`widgets_shipped`,
   `shares_issued`), and a point's SHOULD name what is counted or measured. A measurement unit
-  (`bytes`, `cc`, `usd`, ...) goes only in **Unit**, never in a new key's name (`traffic_consumed`
+  (`bytes`, `cc`, `usd`, ...) goes only in **Unit**, never in a new key's name (`traffic_charged`
   in `bytes`, not `traffic_bytes`); a point that counts things MAY end in `_count`
   (`widgets_count`). Keys registered before this rule, such as `equity/valuation_usd`, keep their
   names: a registered key never changes.
@@ -30,18 +30,9 @@ A registered key never changes meaning; a new meaning is a new key. See
 
 ## Retired keys
 
-A key whose definition was wrong is retired, never redefined. Before 1.0 a key MAY be retired in a
-minor version, with no deprecation period: readers of an older spec version already refuse the new
-one. From 1.0 a key is first deprecated, with a sunset date at least one minor version later, and is
-retired at the sunset. A retired key is never used again, with any meaning.
-
-A retired key moves from the active table to a **Retired keys** table in the same file, which keeps
-its registration as it was:
-
-| Key | Unit | Kind (as registered) | Dimensions (as registered) | Definition (as registered) | Retired in | Replaced by | Reason |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `example.com/widgets_shipped_count` | `count` | point | none | Widgets shipped on the snapshot's day | spec 0.3 / cadf 0.11.0 | `example.com/widgets_shipped` | Registered as a point but measured one day's activity |
-
-**Replaced by** names an active key, or says `none`.
+The registry lists the keys in use. Before 1.0 a key MAY be retired in a minor version, with no
+deprecation period. From 1.0 a key is first deprecated, with a sunset date at least one minor
+version later, and is retired at the sunset. A retired key's row is removed, and the key is never
+used again, with any meaning.
 
 Registered: [`fairmint.com`](fairmint.com/README.md), Fairmint's own counts and Canton activity.
