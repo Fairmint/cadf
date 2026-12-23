@@ -120,8 +120,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@noble/curves": "2.5.0",
-    "@noble/hashes": "2.5.0",
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
     "@noble/post-quantum": "0.8.0"
   },
   "peerDependencies": {
@@ -153,13 +153,13 @@
     "daml-js": "bun scripts/codegen-daml-js.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.11",
-    "@daml/types": "3.7.3",
+    "@biomejs/biome": "2.6.11",
+    "@daml/types": "3.8.1",
     "@mojotech/json-type-validation": "3.1.0",
-    "@types/node": "25.6.0",
+    "@types/node": "25.9.13",
     "esbuild": "0.28.2",
-    "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "packageManager": "bun@1.4.4"
 }
