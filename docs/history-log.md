@@ -67,17 +67,17 @@ create or an advance is refused, never anchored. The log has one writer per feed
 an earlier one holds a position it has not anchored. Nor may a later snapshot be published while an
 earlier one is anchored and not published: readers would take the earlier one for a snapshot the
 host left out (`SyncResult.unserved`). So `runJob` finishes a correction that has its position,
-anchored or not, before any later day, also when the queue lost its request. While it cannot be
-finished, the days wait. They go on when a later snapshot is published already (by 0.14, or by a host
-that publishes days itself): the job alerts it, and tries it again on each run while it is one of the
+anchored or not, before any later snapshot, also when the queue lost its request. While it cannot be
+finished, the other snapshots wait. They go on when a later snapshot is published already (by a host
+that publishes snapshots itself): the job alerts it, and tries it again on each run while it is one of the
 ten newest log entries. The publisher does not check that itself: a host that calls
 `runCorrection` and `runSnapshot` directly finishes the correction first. It does check three cases, and
 throws `LogEntryHeldError`, with nothing more decided or submitted: a correction is not started while a
-later day is decided and not published; a day is neither started nor finished while an earlier day decided
+later one is decided and not published; a snapshot is neither started nor finished while an earlier one decided
 with items is not in the log (for example because the ledger was down); and no snapshot is decided while
 another holds a position it has not anchored. A held item could otherwise repeat a value that was
 corrected before it, or be recorded before the release it repeats. The message names the snapshot to
-finish first. `runJob` and `runThrough` finish a day that has its position before the other days.
+finish first. `runJob` and `runThrough` finish a snapshot that has its position before the others.
 
 </details>
 
@@ -131,7 +131,7 @@ advanced under 0.6.0. A feed on 0.5.0 starts again:
 4. Start the publisher on 0.6.0 with an empty store and archive, with a first snapshot after every one
    the old release anchored or archived, including a snapshot it did not finish publishing. Its
    first declaration starts a new log, under the same feed id. Not earlier: a declaration's command
-   id is `cadf-<feed_id>-<date>-r<revision>`, so a date already anchored would reuse a command id
+   id is `cadf-<feed_id>-<as_of>-r<revision>`, so an `as_of` already anchored would reuse a command id
    the ledger may deduplicate, and an archive in write-once storage refuses different bytes at a
    key it already holds.
 

@@ -38,7 +38,7 @@ sequenceDiagram
   participant P as Publisher
   participant C as Canton
   participant R as Reader
-  P->>S: How many holders at the end of the day?
+  P->>S: How many holders at midnight UTC?
   S-->>P: 12,345
   Note over P: The methodology says: round down<br/>to the nearest thousand, so 12,000
   P->>C: Declaration with the root of the snapshot's items
@@ -48,7 +48,8 @@ sequenceDiagram
   Note over R: Checks them all, then uses 12,000
 ```
 
-- **Nothing new to release?** The last released value is repeated and marked as such.
+- **When?** Whenever the publisher likes: every minute, once a quarter, or only when something changes.
+- **Nothing new for a metric?** The last released value is repeated and marked as such, or the metric is left out.
 - **A mistake?** The publisher signs a new item that names the one it replaces. The old one stays in the feed.
 - **Only aggregates leave the publisher.** The records behind a number are never in the feed.
 
@@ -57,7 +58,7 @@ sequenceDiagram
 | | Point | Flow |
 | --- | --- | --- |
 | Is | A level at one moment | An amount over a period |
-| For example | Holders at the end of the day | Shares issued during the day |
+| For example | Holders at midnight | Shares issued during June |
 | Adding them up | Means nothing | Works, once per period |
 
 ## What verification proves, and what it does not
@@ -86,13 +87,13 @@ The link leads to the definition that counts.
 | Term | In short | Defined in |
 | --- | --- | --- |
 | Feed | One publisher's stream of items | [SPEC 2](../spec/SPEC.md#2-model) |
-| Snapshot | A feed's items for one day. A correction is a new revision of it | [SPEC 2](../spec/SPEC.md#2-model) |
+| Snapshot | A feed's items for one instant. A correction is a new revision of it | [SPEC 2](../spec/SPEC.md#2-model) |
 | Item | One number, for one metric, at one time. It never changes | [SPEC 3](../spec/SPEC.md#3-items) |
-| Point | A level at the end of the day, such as holders. Never add points up | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows) |
+| Point | A level at one instant, such as holders. Never add points up | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows) |
 | Flow | An amount over a period, such as shares issued. Periods add up | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows), [reading flows](../spec/SPEC.md#96-reading-flows) |
-| Cutoff | The end of the snapshot's day in UTC. Later data belongs to the next day | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows) |
+| `as_of` | The instant a snapshot describes. It holds everything before that instant, and nothing at or after it | [SPEC 3.1](../spec/SPEC.md#31-snapshots-and-time) |
 | Held | Repeats the last released value, because nothing new was released | [SPEC 4.2](../spec/SPEC.md#42-held-values) |
-| Release rule | When a value may be published and how it is limited, such as quarterly or rounded down | [SPEC 4.3](../spec/SPEC.md#43-release-rules) |
+| Release rule | When a value may be published and how it is limited, such as once a quarter or rounded down. Optional | [SPEC 4.3](../spec/SPEC.md#43-release-rules) |
 | Methodology | The publisher's file of metrics, sources and release rules | [SPEC 10](../spec/SPEC.md#10-methodology) |
 | Profile | A shared vocabulary of metrics for one kind of asset, such as equity | [SPEC 11](../spec/SPEC.md#11-profiles) |
 | Extension key | A publisher's own metric name, under a domain name it controls | [SPEC 3.2](../spec/SPEC.md#32-metric-keys-and-extensions) |

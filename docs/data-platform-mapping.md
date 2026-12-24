@@ -416,13 +416,13 @@ run that exited 0, not from the value.
 
 The feed does not decide these; a platform integration does:
 
-- The warehouse dialect, the schema and table names, and the column types for dates and timestamps.
+- The warehouse dialect, the schema and table names, and the column types for timestamps.
 - Which feeds and metrics to expose, their display names, descriptions and units of presentation
   (the metric key and `unit` are the stable identity).
 - The mapping from `asset_id` (a registry-scoped or standard id,
   [SPEC 3.4](../spec/SPEC.md#34-asset-ids)) to the platform's own entity
   identifier, and which `asset_class` values become which product categories.
-- Whether a chart of a point shows every day (`as_of`) or only releases (`value_as_of`), and how it
+- Whether a chart of a point shows every snapshot (`as_of`) or only releases (`value_as_of`), and how it
   labels a held value and a rounded value.
 - Whether corrected values replace earlier ones in published data or are shown as revisions, and the
   retention of replaced rows.

@@ -15,8 +15,8 @@ is wrong right now? Go to [Troubleshooting](troubleshooting.md).
 
 ## How the feed works
 
-The feed publishes one **snapshot** per UTC day, with one **item** per released metric (and per dimension set). Each snapshot is
-committed on Canton as the Merkle root of its items, and each item is signed.
+The feed publishes a **snapshot** at each instant of its schedule (`CADF_EVERY`, once a day by default), with one **item** per
+released metric and dimension set. Each snapshot is committed on Canton as the Merkle root of its items, and each item is signed.
 
 For each snapshot the job computes the true value of each metric. The metric's **release rule** then decides what is published:
 
@@ -43,9 +43,9 @@ Releases are automatic: no person approves a number. A person can only hold a me
 correction passes the same rule as any other change.
 
 <details>
-<summary>Release days on which the number stays, rule names, and what a reader can check</summary>
+<summary>Releases that keep the number, rule names, and what a reader can check</summary>
 
-- On a release day a rule part can still keep the number: `never_decrease` keeps it when the new value is lower, and an unmet
+- A rule part can keep the number in a release: `never_decrease` keeps it when the new value is lower, and an unmet
   `min_contributors` keeps it until enough contributors changed. That is still a release: `value_as_of` and `released_at`
   advance while the number stays the same, so `value_as_of` does not reveal that a rule fired.
 - `privacy.suppression` on each item names the rule parts that apply to it
@@ -97,10 +97,10 @@ edge rule, so adjacent periods still add up.
 - A correction left unfinished with its log entry reserved comes before all of these ([Anchoring](history-log.md#one-writer-one-order)).
 - A snapshot that has its log entry and is not published is finished first, also when the clock was set back past its `as_of`.
 - A correction that must wait for its time ([Clocks](troubleshooting.md#clocks)) does not count as the one of step 4: the next one
-  runs. When a day was refused with `release_too_early`, the correction still runs, since it may be what puts the time right, and
-  the run then fails with the day's error.
+  runs. When a snapshot was refused with `release_too_early`, the correction still runs, since it may be what puts the time right, and
+  the run then fails with the snapshot's error.
 - The preview holds true values, contributors and values not yet released, so a sink forwards only its safe lines (`previewLines`:
-  metric, release date, action and outcomes, no value), as it does `report.summary` for a snapshot. To see a preview's values
+  metric, release time, action and outcomes, no value), as it does `report.summary` for a snapshot. To see a preview's values
   (`previews[i].decision.published_value`), write a sink for a restricted channel.
 
 </details>
@@ -123,12 +123,12 @@ cadf requests
 - **`cadf correct`** asks for a correction of one snapshot, by its `as_of`. Put the source right first: the service
   computes the named series again, under the same release rule, and publishes them as a new revision
   ([below](#corrections)). Nobody types a value. A request is refused
-  when the date was never published, has no item of the series, or has another request open.
+  when that snapshot was never published, has no item of the series, or has another request open.
 - **`cadf freeze`** holds a series, or every series with a `--tag`, at its last released value, from
-  the next day decided on. A frozen series is not asked of its source, so a freeze also gets a feed
-  going whose day is stuck on a broken source. The freeze is public: items under it name a
+  the next snapshot decided on. A frozen series is not asked of its source, so a freeze also gets a feed
+  going whose snapshot is stuck on a broken source. The freeze is public: items under it name a
   methodology version that states it ([below](#freezes)).
-- **`cadf unfreeze`** lifts it. A day that ended while the freeze was in force stays held.
+- **`cadf unfreeze`** lifts it. A snapshot whose `as_of` fell within the freeze stays held.
 - **`cadf requests`** shows what waits, what was refused and why, every correction with its revision,
   and the freezes in force; `--json` adds every freeze change ever made. Its output is restricted.
 
@@ -141,7 +141,7 @@ request the service has not taken up yet, delete its file, `<state-dir>/requests
 
 ## Corrections
 
-Items and declarations are never changed. A correction of a past day publishes a new revision of that day's snapshot
+Items and declarations are never changed. A correction publishes a new revision of the snapshot it corrects
 ([SPEC 8](../spec/SPEC.md#8-corrections)):
 
 ```mermaid
@@ -162,8 +162,8 @@ flowchart LR
 - Nobody types a value: the job computes the series again from the sources, under the same release rule.
 - A corrected flow keeps the period of the item it replaces.
 
-**A correction is refused when the rule would hold the series** instead of releasing it: a frozen series, a day its schedule does not
-release, or inputs the rule holds. A held value is the previous release, so publishing it would turn the date back to older data. A
+**A correction is refused when the rule would hold the series** instead of releasing it: a frozen series, a snapshot in which its
+schedule releases nothing, or inputs the rule holds. A held value is the previous release, so publishing it would replace the value with older data. A
 held flow item is never corrected: correct the release of its period instead.
 
 <details>
@@ -180,7 +180,7 @@ held flow item is never corrected: correct the release of its period instead.
   file a new one after fixing the cause. Any other error (the ledger, the archive, the store, a time that has not come) leaves the
   request running, and the next run resumes the same revision (`JobResult.correction.status` is `retrying`). Freeze or schedule refusals
   open no revision.
-- **Once anchored it is finished**, whatever stopped it, never failed: it counts for the release rules of later days, and readers find it
+- **Once anchored it is finished**, whatever stopped it, never failed: it counts for the release rules of later snapshots, and readers find it
   in the log. An unfinished correction resumes only with the same series.
 
 </details>
@@ -191,14 +191,14 @@ An operator can hold one series, or every metric with a tag (for example every m
 `customer`), at its last released value. The item then carries `freeze` in `privacy.suppression`,
 repeats its last release, and has no `next_release_not_before`. A metric frozen before its
 first release stays absent. A frozen flow repeats its last period; once the freeze is cleared, its
-next release covers every frozen day as one period.
+next release covers the frozen time as one period.
 
 - **It is public.** A freeze makes a new methodology version, named `<name>.freeze-<suffix>`, with its own hash, so it shows in every
   declaration it affects.
 - **Clearing it returns the metric to the file's rule**, and never loosens the file: a metric the methodology file itself freezes stays
   frozen. To release it, publish a new methodology file.
 - **It can get a stuck feed going**, because a frozen series is not asked of its source
-  ([Unblocking a stuck day](troubleshooting.md#unblocking-a-stuck-day)).
+  ([Unblocking a stuck snapshot](troubleshooting.md#unblocking-a-stuck-snapshot)).
 
 <details>
 <summary>Freezes in the library, and how a version's name is made</summary>
@@ -214,14 +214,14 @@ problems with a target (an unknown series or tag) as a list; it does not throw, 
 store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
 list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
 freezes in force at a snapshot's `as_of` on top of the file (see
-[Unblocking a stuck day](troubleshooting.md#unblocking-a-stuck-day) for those made later), and `freezeStatus` lists
+[Unblocking a stuck snapshot](troubleshooting.md#unblocking-a-stuck-snapshot) for those made later), and `freezeStatus` lists
 what holds each series. `methodologyWithHash` (the job's required `methodologyFor`) finds by its hash
 the file plus the freezes a snapshot was decided under, which the snapshot saved with its values
-(`ComputeOutput.frozen`; for one of version 0.15 or earlier it tries the freezes of past times). A
+(`ComputeOutput.frozen`). A
 correction that reserved its log entry with no request left in the queue finishes under the
-methodology it was decided with, even after the freezes changed, and so does a day decided but not
+methodology it was decided with, even after the freezes changed, and so does a snapshot decided but not
 finished (its anchor failed, say). When nothing reproduces that hash, the run alerts the correction
-or day as failed, naming the hash, and every later snapshot waits for it. A day computed but not decided is computed again under the freezes in force.
+or snapshot as failed, naming the hash, and every later snapshot waits for it. A snapshot computed but not decided is computed again under the freezes in force.
 
 </details>
 
@@ -243,10 +243,8 @@ Run [`cadf check --previous`](cli.md#cadf-check) before you deploy a new file.
 
 - The publisher archives the file just before it saves the first decision under it. `assertMethodologyName(archive, methodology)` is the
   same check for a service to make at start, before it serves the file.
-- It compares the file with each series' last release, or with that release's latest anchored correction, before it computes a day or a
+- It compares the file with each series' last release, or with that release's latest anchored correction, before it computes a snapshot or a
   correction. `assertSeriesKept(store, methodology)` is the same check for a service's start.
-- After a correction that changed the unit (versions before 0.16 allowed one), validators report the series once more on its next day in
-  the corrected unit (VERIFY S9); a new key avoids that.
 - `checkMethodologyProfiles` checks a new file against its profiles' rules (keys, dimensions, aggregation level, asset), which an item
   would otherwise fail only once it is anchored. Set `PublisherConfig.profiles` (for example to `bundledProfiles()` from
   `@fairmint/cadf/validate`), and the publisher makes the check itself. The profiles you set are added to the bundled ones, which always
@@ -254,10 +252,10 @@ Run [`cadf check --previous`](cli.md#cadf-check) before you deploy a new file.
   item.
 - Two things only the host can check. Every key that signed must stay listed with a validity that covers the record time of what it signed
   (`cadf serve` checks its keys at start). And the feed's log has one writer: a declaration made by hand is outside it.
-- A day decided under the earlier file and not finished needs that file once more: pass the earlier files to
+- A snapshot decided under the earlier file and not finished needs that file once more: pass the earlier files to
   `methodologyWithHash(freezes, methodology, [earlier])`, newest first. Without them the run stops with `methodology_mismatch`.
 - A flow's periods stay contiguous across a change: the first release under the new version starts where the last one ended. A version
-  that raises a flow's `lag_days` holds it until the new rule's period would end after the last one, so it never publishes an empty
+  that raises a flow's `lag` holds it until the new rule's period would end after the last one, so it never publishes an empty
   period.
 - The reference server serves the current version from the bundled file as soon as it is deployed, even before a snapshot uses it. When that
   file was edited in place and the archive holds the published content of its name, the archived text is served. Older versions come from
