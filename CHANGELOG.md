@@ -11,6 +11,30 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.20.0
+
+**Stricter checks on Canton.** The format of a feed and the Daml contract are unchanged. If you run `cadf validate --ledger`,
+or pass a ledger fetcher to `followFeed`, upgrade.
+
+- **The declaration must be signed by the publisher.** The ledger fetchers read who signed a contract, and a check fails
+  unless it is the publisher alone. Contracts of other parties are left out of the list of active declarations.
+- **The declaration must come from a released `cadf-declaration` package** ([SPEC 15](spec/SPEC.md#15-reference-contract)).
+  Another package that discovery pins is no longer enough.
+- Its `specVersion` must be the one discovery names.
+- **More than 200 active declarations.** The validator and `jsonApiLedger` read a list that the participant refuses over HTTP
+  (413) through its WebSocket. Both take a `webSocketImpl`; the default is the runtime's own.
+- The publisher's ledger client skips declarations that another party signed.
+- A disclosure check refused because a participant has not vetted the package is reported as not checked, also with the code
+  `PACKAGE_SELECTION_FAILED`, and names the party when the ledger does.
+- **The docs say more exactly what a check on Canton shows**, and to whom ([Confirm it on Canton](docs/trust.md#confirm-it-on-canton)).
+
+### Migrating
+
+- **A ledger fetcher of your own** returns `signatories` with every declaration it returns, active or archived: the parties that
+  signed it, as the ledger names them. Leave contracts the publisher did not sign out of `listActiveDeclarations`.
+- **A `DeclarationLedgerApi` of your own** keeps `signatories` on the created events it returns. The publisher stops
+  at an active declaration without them.
+
 ## 0.19.0
 
 **Specification 0.4, with fewer restrictions.** A publisher decides how often it publishes and what a snapshot holds. A 0.3

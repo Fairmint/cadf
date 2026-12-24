@@ -93,6 +93,7 @@ describe("disclosure declaration fetcher", () => {
     expect(lookup).toEqual({
       status: "active",
       template_id: TEMPLATE_ID,
+      signatories: null,
       declaration: DECLARATION,
     });
     const seen = must(ledger.seen[0]);
@@ -154,7 +155,12 @@ describe("disclosure declaration fetcher", () => {
       declaration: { ...SERVED, template_id: unknown },
     });
     // The fetcher reports the creation package; the validator fails it against discovery.
-    expect(lookup).toEqual({ status: "active", template_id: unknown, declaration: DECLARATION });
+    expect(lookup).toEqual({
+      status: "active",
+      template_id: unknown,
+      signatories: null,
+      declaration: DECLARATION,
+    });
     const body = must(ledger.seen[0]).body;
     expect(body.commands.commands[0]?.ExerciseCommand?.templateId).toBe(BY_NAME);
     expect(body.commands.packageIdSelectionPreference).toEqual([CADF_CHECK_PACKAGE_ID]);
@@ -184,7 +190,12 @@ describe("disclosure declaration fetcher", () => {
     const { ledger, ctx } = setup();
     const { template_id: _t, synchronizer_id: _s, ...older } = SERVED;
     const lookup = await fetcher(ledger).fetchDeclaration(CID, { ...ctx, declaration: older });
-    expect(lookup).toEqual({ status: "active", template_id: null, declaration: DECLARATION });
+    expect(lookup).toEqual({
+      status: "active",
+      template_id: null,
+      signatories: null,
+      declaration: DECLARATION,
+    });
     const body = must(ledger.seen[0]).body;
     expect(body.commands.disclosedContracts).toEqual([
       { contractId: CID, createdEventBlob: BLOB, synchronizerId: "" },
@@ -341,7 +352,7 @@ describe("disclosure declaration fetcher", () => {
       const lookup = await fetcher(ledger).fetchDeclaration(CID, { ...ctx, declaration: served });
       expect(lookup.status).toBe("uncheckable");
       if (lookup.status === "uncheckable") {
-        expect(lookup.reason).toMatch(/only the publisher can change/);
+        expect(lookup.reason).toMatch(/only its operator can change/);
         expect(lookup.reason).toContain("cadf-declaration 0.6.0 (b5cf3630");
         expect(lookup.reason).toContain(`(${code})`);
       }
@@ -358,6 +369,38 @@ describe("disclosure declaration fetcher", () => {
     if (lookup.status === "uncheckable") {
       expect(lookup.reason).toContain("(PACKAGE_NOT_VETTED_BY_RECIPIENTS)");
     }
+  });
+
+  it("names the party whose participant has not vetted the check package, when the ledger does", async () => {
+    // Canton 3.4's answers, its party ids shortened as it shortens them.
+    const none =
+      "No synchronizer satisfies the vetting requirements. Discarded synchronizers: List((s,";
+    const cases = [
+      [
+        `${none}No package with package-name 'cadf-declaration' is consistently vetted by all hosting participants of party checker::1220ab....))`,
+        "the participant of checker::1220ab.... has not vetted",
+      ],
+      [
+        `JSON_API_PACKAGE_SELECTION_FAILED(9,186a17d1): ${none}No vetted package candidate satisfies the package-id filter))`,
+        "a participant of the check (the publisher's or your own) has not vetted",
+      ],
+    ] as const;
+    for (const code of ["JSON_API_PACKAGE_SELECTION_FAILED", "PACKAGE_SELECTION_FAILED"])
+      for (const [cause, reason] of cases) {
+        const { ledger, ctx } = setup();
+        ledger.failWith = { status: 400, body: { code, cause } };
+        expect(await fetcher(ledger).fetchDeclaration(CID, ctx)).toMatchObject({
+          status: "uncheckable",
+          reason: expect.stringContaining(reason),
+        });
+      }
+    // The same code for any other reason is a failed lookup.
+    const { ledger, ctx } = setup();
+    ledger.failWith = {
+      status: 400,
+      body: { code: "PACKAGE_SELECTION_FAILED", cause: "Package-name is unknown" },
+    };
+    await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(LedgerError);
   });
 
   it("throws on other routing refusals, and on an unknown-package reason anywhere but the cause's start", async () => {
