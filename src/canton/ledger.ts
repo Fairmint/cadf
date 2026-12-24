@@ -423,6 +423,7 @@ export interface CantonLedgerOptions {
 /**
  * The active declarations `publisher` signed. Another party's contract can name the publisher in its
  * arguments, and even have it as an observer: the publisher's log has nothing to do with it.
+ * Throws on one the ledger client returned without its signatories: it may be the publisher's.
  */
 function activeEventsOf(response: unknown, publisher: string): Record<string, unknown>[] {
   return (Array.isArray(response) ? response : [])
@@ -436,8 +437,16 @@ function activeEventsOf(response: unknown, publisher: string): Record<string, un
         e !== null &&
         isDeclarationTemplate(e.templateId) &&
         isRecord(e.createArgument) &&
-        !(Array.isArray(e.signatories) && !e.signatories.includes(publisher)),
+        signatoriesOf(e).includes(publisher),
     );
+}
+
+function signatoriesOf(event: Record<string, unknown>): readonly unknown[] {
+  if (Array.isArray(event.signatories)) return event.signatories;
+  throw new LedgerAnchorError(
+    `the ledger client returned the active declaration ${String(event.contractId)} without its signatories`,
+    { code: "ledger_answer_invalid" },
+  );
 }
 
 /** Whether a declaration with this `history` was created before the entry `expected` appends. */

@@ -15,6 +15,7 @@ import {
   type LedgerDeclaration,
   type ListedDeclaration,
   signatoryErrors,
+  templateErrors,
 } from "./ledger.js";
 import { declarationsOf, type FeedLog } from "./log.js";
 
@@ -131,9 +132,10 @@ export async function previousCheck(
   if ((lookup.status === "active" || lookup.status === "archived") && lookup.declaration) {
     const which = `the head's previous declaration ${previous}`;
     const problems = [
-      ...signatoryErrors(lookup.signatories, discovery.publisher.party_id).map(
-        (e) => `${which}: ${e}`,
-      ),
+      ...[
+        ...templateErrors(lookup.template_id, undefined, discovery),
+        ...signatoryErrors(lookup.signatories, discovery.publisher.party_id),
+      ].map((e) => `${which}: ${e}`),
       ...prefixErrors(log, previous, lookup.declaration, which),
     ];
     // Advance archives the declaration it follows, so a feed has one active declaration, its head.

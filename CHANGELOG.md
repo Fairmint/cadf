@@ -30,9 +30,10 @@ or pass a ledger fetcher to `followFeed`, upgrade.
 
 ### Migrating
 
-- **A ledger fetcher of your own** returns `signatories` with an active declaration: the parties that signed it, as the ledger
-  names them. Leave contracts the publisher did not sign out of `listActiveDeclarations`.
-- **A `DeclarationLedgerApi` of your own** keeps `signatories` on the created events it returns.
+- **A ledger fetcher of your own** returns `signatories` with every declaration it returns, active or archived: the parties that
+  signed it, as the ledger names them. Leave contracts the publisher did not sign out of `listActiveDeclarations`.
+- **A `DeclarationLedgerApi` of your own** keeps `signatories` on the created events it returns. The publisher stops
+  at an active declaration without them.
 
 ## 0.19.0
 

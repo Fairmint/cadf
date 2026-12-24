@@ -265,7 +265,7 @@ export function parseDeclarationArgument(arg: unknown): LedgerDeclaration {
  * and the template id the feed serves. `found` is null when a disclosure
  * check confirmed the contract without saying which package created it.
  */
-function templateErrors(
+export function templateErrors(
   found: string | null,
   served: string | undefined,
   discovery: DiscoveryDocument,
@@ -307,6 +307,13 @@ export function signatoryErrors(
   return signatories.length === 1 && signatories[0] === publisher
     ? []
     : [`it is signed by ${signatories.join(", ") || "nobody"}, not by the publisher ${publisher}`];
+}
+
+/** A feed keeps one `spec_version`: discovery's is that of every declaration. */
+function specVersionErrors(x: LedgerDeclaration, discovery: DiscoveryDocument): string[] {
+  return x.specVersion === discovery.spec_version
+    ? []
+    : [`specVersion ${x.specVersion} is not ${discovery.spec_version}`];
 }
 
 function historyText(h: DeclarationHistory | null): string {
@@ -356,8 +363,8 @@ export type FoundDeclaration = Pick<
 /**
  * Compares the head read from the ledger with the log document's `head`
  * (VERIFY route A steps 2 and 3, route B step 1): template and package,
- * signatory, publisher, feed, mode, root, `history`, and when the fetcher read them the create's
- * update id and record time. Returns the mismatches.
+ * signatory, publisher, feed, specification version, mode, root, `history`, and when the fetcher
+ * read them the create's update id and record time. Returns the mismatches.
  */
 export function headMatchErrors(
   found: FoundDeclaration,
@@ -373,6 +380,7 @@ export function headMatchErrors(
   if (x.publisher !== discovery.publisher.party_id)
     errors.push("publisher is not the discovery document's party");
   if (x.feedId !== feedId) errors.push(`feedId ${x.feedId} is not ${feedId}`);
+  errors.push(...specVersionErrors(x, discovery));
   if (x.mode.toLowerCase() !== head.mode) errors.push(`mode ${x.mode} is not ${head.mode}`);
   if (x.merkleRoot !== head.merkle_root)
     errors.push(`wrong root: ledger has ${x.merkleRoot}, the log's head ${head.merkle_root}`);
@@ -416,9 +424,7 @@ export function declarationMatchErrors(
     errors.push("methodologyHash differs from the served methodology hash");
   if (x.signingKeyId !== s.signing_key_id)
     errors.push(`signingKeyId ${x.signingKeyId} is not ${s.signing_key_id}`);
-  // A feed keeps one `spec_version`: discovery's is the archive's.
-  if (x.specVersion !== discovery.spec_version)
-    errors.push(`specVersion ${x.specVersion} is not ${discovery.spec_version}`);
+  errors.push(...specVersionErrors(x, discovery));
   if (x.mode.toLowerCase() !== s.declaration.mode)
     errors.push(`mode ${x.mode} is not ${s.declaration.mode}`);
   if (x.revision === null)

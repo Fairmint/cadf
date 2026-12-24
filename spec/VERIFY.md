@@ -478,7 +478,8 @@ them:
    specification lists, and its signatory is the publisher party from
    discovery. When the log document serves `head.template_id`, it equals the
    contract's template id.
-3. It is active, and its `feedId` is the feed's, and its `merkleRoot` and
+3. It is active, its `feedId` is the feed's, its `specVersion` is
+   discovery's `spec_version`, and its `merkleRoot` and
    `history` (`size`, `root`, `previous`) equal the log document's
    `head`. Its create's update id and record time (read with
    `/v2/updates/update-by-offset` at the create's offset) equal
@@ -489,8 +490,9 @@ them:
    still names the archived head, the host is behind Canton, and the check of
    the head fails.
    While the participant still holds the archived declaration
-   `head.history.previous`, read it too: its `history` must be a prefix of
-   the head's log as in step 5 below. `CadfDeclaration_Advance` does not
+   `head.history.previous`, read it too: its template and signatory as in
+   step 2, and its `history` must be a prefix of the head's log as in step 5
+   below. `CadfDeclaration_Advance` does not
    check the log's root, so before pruning this is Canton's own evidence
    that the head's log extends the one it replaced. An observer change
    (SPEC section 6) copies a declaration with its `history`: a `previous`

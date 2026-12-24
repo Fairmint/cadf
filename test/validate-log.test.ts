@@ -412,9 +412,17 @@ describe("the ledger's history", () => {
         ? `${discovery.declaration_template.package_id}:Cadf.Declaration:CadfDeclaration`
         : null,
       signatories: ["p::1"],
-      declaration: { ...ledgerDeclaration(), history: doc.head.history },
+      declaration: {
+        ...ledgerDeclaration(),
+        specVersion: d.spec_version,
+        history: doc.head.history,
+      },
     };
     expect(headMatchErrors(found, doc.head, FEED, d)).toEqual([]);
+    const older = { ...found, declaration: { ...found.declaration, specVersion: "0.1" } };
+    expect(headMatchErrors(older, doc.head, FEED, d)).toEqual([
+      `specVersion 0.1 is not ${d.spec_version}`,
+    ]);
     const stale = { ...found, declaration: { ...found.declaration, history: null } };
     expect(headMatchErrors(stale, doc.head, FEED, d)).toEqual([
       "the declaration has no history; every declaration carries one",

@@ -171,17 +171,22 @@ describe("CantonDeclarationLedger", () => {
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     await ledger.createDeclaration(ARGS, "cmd-1");
     const list = fake.getActiveContracts.bind(fake);
-    const signedBy = (party: string) => {
+    const answer = (signatories: string[] | undefined) => {
       fake.getActiveContracts = async (params) => {
         const entries = structuredClone(await list(params));
         for (const e of entries)
-          Object.assign(e.contractEntry.JsActiveContract.createdEvent, { signatories: [party] });
+          Object.assign(e.contractEntry.JsActiveContract.createdEvent, { signatories });
         return entries;
       };
     };
-    signedBy(PUBLISHER);
+    answer([PUBLISHER]);
     expect(await ledger.activeDeclarations(ARGS.feed_id)).toHaveLength(1);
-    signedBy("someone-else::1220aa");
+    // One whose signatories the client leaves out may be the publisher's: not skipped in silence.
+    answer(undefined);
+    await expect(ledger.activeDeclarations(ARGS.feed_id)).rejects.toMatchObject({
+      code: "ledger_answer_invalid",
+    });
+    answer(["someone-else::1220aa"]);
     expect(await ledger.activeDeclarations(ARGS.feed_id)).toEqual([]);
     // It does not take the place of the publisher's own.
     expect((await ledger.createDeclaration(ARGS, "cmd-2")).contract_id).toBe("00cid2");
