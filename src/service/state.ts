@@ -30,7 +30,7 @@ export interface ServiceState {
   freezes: Pick<FreezeStore, "load" | "history">;
   /** Where operator requests are recorded; null when the service takes none. */
   requests: RequestTargets | null;
-  /** The feed's earlier methodology files, under which a day may still have to finish. */
+  /** The feed's earlier methodology files, under which a snapshot may still have to finish. */
   earlier: Methodology[];
 }
 

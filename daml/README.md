@@ -23,7 +23,7 @@ DAR is small and vets on any participant. Section 6 of the
 | `observers` | `[Party]` | Observers, no duplicates, never the publisher. Each observer's participant must vet this package first |
 | `feedId` | `Text` | Non-empty |
 | `asOf` | `Time` | The instant the snapshot describes |
-| `specVersion` | `Text` | For example `0.3` |
+| `specVersion` | `Text` | For example `0.4` |
 | `profiles` | `[Text]` | For example `["equity/0.1"]` |
 | `methodologyHash` | `Text` | 64 lowercase hexadecimal characters |
 | `mode` | `Mode` (`Root` or `Full`) | |

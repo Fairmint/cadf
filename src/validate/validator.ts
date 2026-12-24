@@ -9,13 +9,12 @@
  *    release block, profile rules.
  * 4. The log document: rebuilt to its head's root, and
  *    extending every head recorded before (`recordedHeads`).
- * 5. Archive for every date seen: revisions, `supersedes` chain, corrections
+ * 5. Archive of every snapshot seen: revisions, `supersedes` chain, corrections
  *    replacing the latest earlier revision, each root rebuilt from its items
  *    and padding leaves, and each snapshot's entry, history and proofs
  *    against the log.
- * 6. Flow series over consecutive snapshots read: each item a hold or a
- *    release, periods contiguous from `series_start` (`flowSeriesProblems`).
- *    Point series against their rule parts, as warnings (`pointSeriesWarnings`).
+ * 6. The items of each series over the snapshots read, against each other and
+ *    the methodology's rule (`seriesProblems`).
  * 7. Optionally (`ledger`), on Canton: the head is active, holds the log's
  *    root and size and is the feed's one active declaration, and each
  *    archived snapshot is covered by the head.
@@ -25,7 +24,7 @@
 import type { DiscoveryFeed } from "../core/types.js";
 import { SPEC_VERSION } from "../core/types.js";
 import { PACKAGE_VERSION } from "../internal/version.js";
-import { checkArchive, recheckMovedDates } from "./check-archive.js";
+import { checkArchive, recheckMoved } from "./check-archive.js";
 import {
   checkCnsBinding,
   checkDiscovery,
@@ -38,7 +37,7 @@ import { checkAtom, walkFeed } from "./check-feed.js";
 import { checkItems } from "./check-item.js";
 import { checkLedger } from "./check-ledger.js";
 import { checkLog, recordVerifiedHeads, reportNoLog } from "./check-log.js";
-import { checkUnserved, unservedDates } from "./check-unserved.js";
+import { checkUnserved, unservedSnapshots } from "./check-unserved.js";
 import type { ExpectedPublisher } from "./expect.js";
 import type { HttpClient, ValidateFetch } from "./http.js";
 import type { RecordedKey } from "./keys.js";
@@ -46,7 +45,7 @@ import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { FeedCoverage, ValidationReport } from "./report.js";
-import { flowSeriesProblems, pointSeriesWarnings, type SeriesInput } from "./series.js";
+import { seriesProblems } from "./series.js";
 import { Session } from "./session.js";
 
 export interface ValidateOptions {
@@ -80,8 +79,8 @@ export interface ValidateOptions {
   ledger?: DeclarationFetcher;
   /** Also walk the feed with `?since=` from this cursor (for example a stored one), to the end. */
   since?: string;
-  /** Extra archive dates to check, beyond the dates of the items seen. */
-  dates?: readonly string[];
+  /** Extra snapshots to check by `as_of`, beyond those of the items seen. */
+  asOfs?: readonly string[];
   /** Only this feed of the discovery document. Default: every feed. */
   feedId?: string;
   /** Upper bound on pages walked per feed. Default 1000. */
@@ -203,11 +202,11 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
     if (nothingServed || (await checkLog(s, feed))) reportNoLog(s, feed, nothingServed);
   }
   await checkAtom(s, feed, newestIds);
-  const dates = new Set<string>(s.opts.dates ?? []);
-  for (const seen of s.feedItems(feed.feed_id)) dates.add(seen.item.as_of.slice(0, 10));
-  for (const date of unservedDates(s, feed, walked)) dates.add(date);
-  for (const date of [...dates].sort()) await checkArchive(s, feed, date);
-  await recheckMovedDates(s, feed);
+  const asOfs = new Set<string>(s.opts.asOfs ?? []);
+  for (const seen of s.feedItems(feed.feed_id)) asOfs.add(seen.item.as_of);
+  for (const asOf of unservedSnapshots(s, feed, walked)) asOfs.add(asOf);
+  for (const asOf of [...asOfs].sort()) await checkArchive(s, feed, asOf);
+  await recheckMoved(s, feed);
   checkUnserved(s, feed, walked);
 
   // The newest page carries at least every item of the latest snapshot.
@@ -237,31 +236,18 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
 }
 
 /**
- * VERIFY "Check the release rules" over the archives read. It reads only
- * methodologies the item checks already read, never a new URL. A point that
- * breaks a rule is a warning, so it changes neither `ok` nor the exit code.
+ * VERIFY "Check the series" over the archives read. It reads only
+ * methodologies the item checks already read, never a new URL.
  */
 function checkSeries(s: Session, feed: DiscoveryFeed): void {
   const log = s.logs.get(feed.feed_id);
-  const input: SeriesInput = {
+  const { errors, compared } = seriesProblems({
     archives: s.archives.get(feed.feed_id) ?? new Map(),
-    ...(log ? { snapshotDates: log.entries.map((e) => e.as_of.slice(0, 10)) } : {}),
+    ...(log ? { asOfs: log.entries.map((e) => e.as_of) } : {}),
     methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
-  };
-  try {
-    const { errors, warnings, compared } = flowSeriesProblems(input);
-    for (const e of errors) s.r.fail("series", e.subject, e.message);
-    // A pass claims only what was compared: some pair of flow items, and nothing left unchecked.
-    if (errors.length === 0 && warnings.length === 0 && compared > 0)
-      s.r.pass("series", feed.feed_id, "flow series are contiguous");
-    for (const w of warnings) s.r.warn("series", w.subject, w.message);
-  } catch (e) {
-    // A schema-valid rule can still be out of date range (a lag of a billion days).
-    s.r.fail("series", feed.feed_id, `flow series could not be checked: ${(e as Error).message}`);
-  }
-  try {
-    for (const w of pointSeriesWarnings(input)) s.r.warn("series", w.subject, w.message);
-  } catch (e) {
-    s.r.warn("series", feed.feed_id, `point series could not be checked: ${(e as Error).message}`);
-  }
+  });
+  for (const e of errors) s.r.fail("series", e.subject, e.message);
+  // A pass claims only what was compared.
+  if (errors.length === 0 && compared > 0)
+    s.r.pass("series", feed.feed_id, "each series agrees across the snapshots read");
 }

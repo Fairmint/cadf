@@ -10,15 +10,15 @@ import { utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps, isoSeconds } from "../internal/time.js";
-import { addDays, daysBetween } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
+import { addSeconds, scheduledBetween } from "../rules/schedule.js";
 import {
   correctionErrors,
   itemIdErrors,
   itemPeriodErrors,
   methodologyDocumentErrors,
   methodologyErrors,
-  releaseProblems,
+  releaseErrors,
 } from "../validate/checks.js";
 import { bundledProfiles } from "../validate/profiles.js";
 import { schemaProblem, validateDocument } from "../validate/schemas.js";
@@ -33,7 +33,7 @@ import {
 } from "./errors.js";
 import { holdsEntry, newestDeclaration } from "./log.js";
 import { archiveMethodologyKey, checkMethodologyProfiles, holdoutErrors } from "./methodology.js";
-import { CLOCK_TOLERANCE_MS, hasLogEntry, latestRelease, releaseTime } from "./release-times.js";
+import { CLOCK_TOLERANCE_MS, latestRelease, releaseTime } from "./release-times.js";
 import type { PublisherContext } from "./run.js";
 import type {
   ActiveDeclaration,
@@ -66,7 +66,7 @@ function nameReused(methodology: Methodology, cause?: unknown): PublisherError {
  * Refuses a methodology whose name the archive already holds with different
  * content. A name is published once: every item decided under it names it with
  * the hash of what it held then. Call it when a service starts, before it
- * serves the file; the publisher refuses it too, before it decides a day.
+ * serves the file; the publisher refuses it too, before it decides a snapshot.
  */
 export async function assertMethodologyName(
   archive: Pick<Required<ArchiveWriter>, "get">,
@@ -93,7 +93,7 @@ async function isConflict(
 /**
  * Archives the methodology before the first decision under it is saved, so a
  * name reused for different content is refused while nothing depends on it:
- * the day is computed again under whatever file comes next. Any other failure
+ * the snapshot is computed again under whatever file comes next. Any other failure
  * of the archive is thrown as it is, and the next run tries again.
  */
 export async function archiveMethodology(ctx: PublisherContext): Promise<void> {
@@ -113,17 +113,17 @@ export async function archiveMethodology(ctx: PublisherContext): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 /**
- * The revisions of `date` that count for `Store.loadPreviousRelease`, oldest
+ * The revisions of `asOf` that count for `Store.loadPreviousRelease`, oldest
  * first: a correction only once it is anchored.
  */
 async function countedRevisions(
   store: Pick<Store, "loadSnapshot">,
   feedId: string,
-  date: string,
+  asOf: string,
 ): Promise<SnapshotState[]> {
   const out: SnapshotState[] = [];
   for (let revision = 1; ; revision++) {
-    const state = await store.loadSnapshot({ feed_id: feedId, date, revision });
+    const state = await store.loadSnapshot({ feed_id: feedId, as_of: asOf, revision });
     if (!state) return out;
     if (revision === 1 || state.anchor) out.push(state);
   }
@@ -131,7 +131,7 @@ async function countedRevisions(
 
 /**
  * Where the methodology changes what `metric`'s series keeps from its last
- * release (S7, S9); `revisions` are those of that release's date. The last one
+ * release (VERIFY.md S5); `revisions` are those of the snapshot that released it. The last one
  * with an item of the series holds the item in effect.
  */
 function seriesChanges(
@@ -149,47 +149,34 @@ function seriesChanges(
     .at(-1)?.unit;
   if (unit !== undefined && unit !== metric.unit)
     changes.push(`unit changed from ${unit} to ${metric.unit}`);
-  const problems = changes.map(
+  return changes.map(
     (c) => `${series}: ${c}; a series keeps both for good, so publish it under a new key`,
   );
-  if (was === "point" || metric.kind === "point") return problems;
-  const first = last.first_period_start;
-  if (first === undefined)
-    throw new PublisherError(
-      `${series}: the store returned a flow release without its first_period_start`,
-      { code: "store_invalid" },
-    );
-  if (first !== `${metric.series_start}T00:00:00Z`)
-    problems.push(
-      `${series}: series_start ${metric.series_start} differs from its first released period, which starts ${first}; a released flow keeps its series_start`,
-    );
-  return problems;
 }
 
 /**
  * Refuses a methodology that changes the unit or the kind of a series already
- * released, or a released flow's `series_start`: readers refuse the series for
- * good from that item on (VERIFY.md S7 and S9). After an anchored correction
- * that changed the unit, the corrected unit is the one to keep: a held item
- * repeats the corrected value. Call it when a service starts; the publisher
- * refuses it too, before it computes a day or a correction.
+ * released: readers refuse the series from that item on (VERIFY.md S5). After
+ * an anchored correction that changed the unit, the corrected unit is the one
+ * to keep. Call it when a service starts; the publisher refuses it too, before
+ * it computes a snapshot or a correction.
  */
 export async function assertSeriesKept(
-  store: Pick<Store, "latestDecidedDate" | "loadPreviousRelease" | "loadSnapshot">,
+  store: Pick<Store, "latestDecided" | "loadPreviousRelease" | "loadSnapshot">,
   methodology: Methodology,
 ): Promise<void> {
   const feedId = methodology.feed_id;
-  const latest = await store.latestDecidedDate(feedId);
+  const latest = await store.latestDecided(feedId);
   if (latest === null) return;
   const problems: string[] = [];
-  /** Most series were released on the same day. */
-  const days = new Map<string, SnapshotState[]>();
+  /** Most series were released in the same snapshot. */
+  const released = new Map<string, SnapshotState[]>();
   for (const metric of methodology.metrics) {
-    const last = await store.loadPreviousRelease(feedId, seriesKey(metric), addDays(latest, 1));
+    const last = await store.loadPreviousRelease(feedId, seriesKey(metric), addSeconds(latest, 1));
     if (!last) continue;
-    const { date } = last;
-    const revisions = days.get(date) ?? (await countedRevisions(store, feedId, date));
-    days.set(date, revisions);
+    const { as_of: asOf } = last;
+    const revisions = released.get(asOf) ?? (await countedRevisions(store, feedId, asOf));
+    released.set(asOf, revisions);
     problems.push(...seriesChanges(metric, last, revisions));
   }
   if (problems.length > 0)
@@ -240,7 +227,7 @@ export function assertItemsReadable(methodology: Methodology, items: readonly Ha
       ...(correctionErrors(item) ?? []),
       ...methodologyErrors(item, methodology),
       ...itemPeriodErrors(item, methodology),
-      ...releaseProblems(item).errors,
+      ...releaseErrors(item),
     ].map((problem) => `${item.item_id}: ${problem}`),
   );
   if (problems.length === 0) return;
@@ -254,162 +241,71 @@ export function assertItemsReadable(methodology: Methodology, items: readonly Ha
 /* ------------------------------------------------------------------ */
 
 /**
- * The dates from `from` through `through` whose snapshot may not be complete:
- * all of them for a store without `Store.incompleteDates`.
+ * The snapshots a run through `through` has to finish: every one the feed's
+ * schedule names since its first that is not complete, and every one opened
+ * and not complete, also after `through` (the clock was set back after it was
+ * decided). Those that hold a log entry come first, in the log's order: no
+ * other snapshot can enter the log while one of them is not anchored. The
+ * others follow, oldest first, since each one's rules read the releases
+ * before it. One that a later snapshot went past is left out: it can no
+ * longer be decided.
  */
-export async function datesToFinish(
-  store: Store,
-  feedId: string,
-  from: string,
-  through: string,
-): Promise<string[]> {
-  if (store.incompleteDates) return store.incompleteDates(feedId, from, through);
-  return Array.from({ length: daysBetween(from, through) + 1 }, (_, i) => addDays(from, i));
-}
-
-/**
- * Refuses to start a correction while a later day is decided and not
- * published. A held item of that day repeats the release as it was when the
- * day was decided, so a correction recorded before it would make it wrong for
- * good (SPEC.md 4.2, 4.4), and a correction published before it leaves readers
- * a gap. Every later day is looked at: a host that runs days itself can publish
- * one while the day before it is anchored and not published. A day decided
- * with no items is never published. A correction that has its log entry already
- * is finished first instead, since the day waits for it.
- */
-export async function assertLaterDaysPublished(
-  ctx: PublisherContext,
-  key: SnapshotKey,
-): Promise<void> {
+export async function snapshotsToFinish(ctx: PublisherContext, through: string): Promise<string[]> {
   const { store } = ctx.adapters;
-  const { feed_id, date, revision } = key;
-  const newest = await store.latestDecidedDate(feed_id);
-  if (newest === null || newest <= date) return;
-  if (await hasLogEntry(store, key)) return;
-  for (const day of await datesToFinish(store, feed_id, addDays(date, 1), newest)) {
-    const state = await store.loadSnapshot({ feed_id, date: day, revision: 1 });
-    if (state?.decide?.items.length && !state.publish)
-      throw new LogEntryHeldError(
-        `snapshot ${day} r1 is decided and not published; finish it before the correction ${date} r${revision}`,
-      );
+  const { feed_id: feedId } = ctx.methodology;
+  const { schedule } = ctx.config;
+  const latest = await store.latestDecided(feedId);
+  const first = schedule?.from ?? EARLIEST;
+  const last = latest !== null && latest > through ? latest : through;
+  const opened = await store.listSnapshots(feedId, first, last);
+  const complete = new Set(opened.flatMap((o) => (o.complete ? [o.as_of] : [])));
+  const planned = schedule ? scheduledBetween(schedule, first, through) : [];
+  const decided = new Set<string>();
+  const unfinished = [...new Set([...opened.map((o) => o.as_of), ...planned])]
+    .filter((asOf) => !complete.has(asOf))
+    .sort();
+  for (const { as_of } of opened) {
+    if (complete.has(as_of) || latest === null || as_of > latest) continue;
+    if ((await store.loadSnapshot({ feed_id: feedId, as_of, revision: 1 }))?.decide)
+      decided.add(as_of);
   }
+  const due = unfinished.filter((asOf) => latest === null || asOf > latest || decided.has(asOf));
+  const logged = (await store.loadLog(feedId)).flatMap(({ key }) =>
+    key.revision === 1 && decided.has(key.as_of) ? [key.as_of] : [],
+  );
+  return [...new Set([...logged, ...due])];
 }
 
-/** Per store and feed, the dates among which `assertEarlierDaysLogged` found nothing. */
-const settledDays = new WeakMap<Store, Map<string, { from: string; through: string }>>();
+/** Before every instant a feed can name. */
+export const EARLIEST = "0000-01-01T00:00:00Z";
 
 /**
- * Before the day `key` is decided. Settled days are decided for good, unless
- * someone removed them from the store: then this one can end without an entry.
+ * Refuses to go on with a snapshot that has no log entry while an earlier one
+ * is decided with items and has none: its log step failed, or the process
+ * stopped there. The log keeps the order of the first revisions' `as_of`
+ * (SPEC.md 5.7), so the earlier one must enter it first.
  */
-export function forgetSettled(store: Store, { feed_id, date }: SnapshotKey): void {
-  const settled = settledDays.get(store);
-  if ((settled?.get(feed_id)?.through ?? "") >= date) settled?.delete(feed_id);
-}
-
-/**
- * Where to start looking for a day that is decided and not in the log: after
- * `newest`, the newest day before `key` in the log, since that one went past
- * the days before it, which can no longer be put right. With no such day, at
- * the feed's start, or at the earliest date known to be decided when that is
- * earlier: without `feedStart`, a day is known by a series still listed.
- */
-async function firstUnloggedDate(
-  ctx: PublisherContext,
-  { feed_id, date }: SnapshotKey,
-  newest: string | undefined,
-  latest: string,
-): Promise<string> {
-  if (newest !== undefined) return addDays(newest, 1);
-  const dates = [ctx.config.feedStart ?? latest, latest];
-  for (const metric of ctx.methodology.metrics) {
-    const last = await ctx.adapters.store.loadPreviousRelease(feed_id, seriesKey(metric), date);
-    if (last) dates.push(last.date);
-  }
-  return dates.sort()[0] as string;
-}
-
-/**
- * Refuses to go on with a day that has no log entry while an earlier one is
- * decided with items and has none: its log step failed, or the process stopped
- * there. This day may hold what that one released and would be recorded before
- * it, which readers refuse for good (SPEC.md 4.2, 4.4). A day decided already
- * waits too: a version before 0.16 decided it without this check. It looks at
- * earlier days only, so the earliest one can always be finished. The day it
- * names may itself wait for an earlier one.
- */
-export async function assertEarlierDaysLogged(
-  ctx: PublisherContext,
-  key: SnapshotKey,
-  latest: string,
-): Promise<void> {
+export async function assertEarlierLogged(ctx: PublisherContext, key: SnapshotKey): Promise<void> {
   const { store } = ctx.adapters;
-  const { feed_id, date } = key;
+  const { feed_id, as_of: asOf } = key;
   const logged = (await store.loadLog(feed_id)).flatMap((r) =>
-    r.key.revision === 1 ? [r.key.date] : [],
+    r.key.revision === 1 ? [r.key.as_of] : [],
   );
   // With its own entry it is finished first: every other snapshot waits for it.
-  if (logged.includes(date)) return;
+  if (logged.includes(asOf)) return;
   const newest = logged
-    .filter((d) => d < date)
+    .filter((d) => d < asOf)
     .sort()
     .at(-1);
-  const dayBefore = addDays(date, -1);
-  // The usual case: the day before is in the log.
-  if (newest === dayBefore) return;
-  const settled = settledDays.get(store) ?? new Map<string, { from: string; through: string }>();
-  settledDays.set(store, settled);
-  const first = await firstUnloggedDate(ctx, key, newest, latest);
-  const done = settled.get(feed_id);
-  const known = done !== undefined && done.from <= first && first <= done.through;
-  const from = known ? addDays(done.through, 1) : first;
-  if (from <= dayBefore)
-    for (const day of await datesToFinish(store, feed_id, from, dayBefore)) {
-      const state = await store.loadSnapshot({ ...key, date: day });
-      if (state?.decide?.items.length)
-        throw new LogEntryHeldError(
-          `snapshot ${day} r1 is decided and not in the feed's log; finish it before ${date} r1`,
-        );
-    }
-  // No day up to the latest decided one can be decided any more; a later one can.
-  const through = latest < dayBefore ? latest : dayBefore;
-  if (through >= from) settled.set(feed_id, { from: known ? done.from : first, through });
-}
-
-/**
- * `dates`, the days a run through `through` looks at, with the logged days that
- * are not published first, in the log's order. No other day can enter the log
- * while one of them is not anchored, and none may be published before it. One
- * that a published day went past holds up nothing, so it comes after those, and
- * before the days without an entry: one of these may have been left out for
- * good. A day after `through` is among them when the clock was set back over
- * midnight after it was decided.
- */
-export async function loggedDaysFirst(
-  store: Store,
-  feedId: string,
-  dates: readonly string[],
-  through: string,
-): Promise<string[]> {
-  const log = await store.loadLog(feedId);
-  const newest = log.length === 0 ? null : await store.latestDecidedDate(feedId);
-  const later =
-    newest === null || newest <= through
-      ? []
-      : await datesToFinish(store, feedId, addDays(through, 1), newest);
-  const asked = new Set([...dates, ...later]);
-  const begun: string[] = [];
-  const wentPast: string[] = [];
-  let passed = false;
-  for (const { key } of log.slice().reverse()) {
-    const { date, revision } = key;
-    // Without `incompleteDates` every day is asked for: those up to `through` are not all read here too.
-    const looked = asked.has(date) && (date > through || store.incompleteDates !== undefined);
-    if (revision !== 1 || (passed && !looked)) continue;
-    if ((await store.loadSnapshot(key))?.publish) passed = true;
-    else if (asked.has(date)) (passed ? wentPast : begun).unshift(date);
+  const from = newest === undefined ? EARLIEST : addSeconds(newest, 1);
+  for (const earlier of await store.listSnapshots(feed_id, from, addSeconds(asOf, -1))) {
+    if (earlier.complete) continue;
+    const state = await store.loadSnapshot({ ...key, as_of: earlier.as_of });
+    if (state?.decide)
+      throw new LogEntryHeldError(
+        `snapshot ${earlier.as_of} r1 is decided and not in the feed's log; finish it before ${asOf} r1`,
+      );
   }
-  return [...new Set([...begun, ...wentPast, ...dates])];
 }
 
 /* ------------------------------------------------------------------ */
@@ -417,7 +313,7 @@ export async function loggedDaysFirst(
 /* ------------------------------------------------------------------ */
 
 /**
- * Refuses to go on from a store that misses entries of the feed's log: a day
+ * Refuses to go on from a store that misses entries of the feed's log: a snapshot
  * computed again gets new salts and another release time, so it can never
  * match the declaration the ledger holds.
  *
@@ -449,7 +345,7 @@ export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string
     if (active.some((d) => d.contract_id === head || holdsEntry(d, anchored))) return;
   }
   throw new StoreBehindLedgerError(
-    `the ledger is ahead of the store: ${feedId}'s active declaration ${longest.contract_id} commits to ${onLedger} log entries and the store holds ${log.length}, so the store is ${log.length === 0 ? "empty" : "an old copy"}. Restore the newest copy; if there is none, start a new log (docs/operating.md, "Restoring the store")`,
+    `the ledger is ahead of the store: ${feedId}'s active declaration ${longest.contract_id} commits to ${onLedger} log entries and the store holds ${log.length}, so the store is ${log.length === 0 ? "empty" : "an old copy"}. Restore the newest copy; if there is none, start a new log (docs/troubleshooting.md, "Restoring the store")`,
   );
 }
 
@@ -479,7 +375,7 @@ export function releasedAfterRecord(state: SnapshotState): SnapshotWarning | nul
   if (compareUtcTimestamps(latest, anchor.record_time) <= 0) return null;
   return new SnapshotWarning(
     "released_after_record",
-    `snapshot ${key.date} r${key.revision}: released_at ${latest} is after the declaration's record time ${anchor.record_time}, so its items fail validation for good; the local clock is ahead of the ledger's`,
+    `snapshot ${key.as_of} r${key.revision}: released_at ${latest} is after the declaration's record time ${anchor.record_time}, so its items fail validation for good; the local clock is ahead of the ledger's`,
   );
 }
 
@@ -498,24 +394,24 @@ interface Published {
   key: SnapshotKey;
 }
 
-/** The feed's order of snapshots: publication time, then date, then revision (SPEC.md 9.2). */
+/** The feed's order of snapshots: publication time, then `as_of`, then revision (SPEC.md 9.2). */
 function compareInFeed(a: Published, b: Published): number {
   if (a.at !== b.at) return compareUtcTimestamps(a.at, b.at);
-  if (a.key.date !== b.key.date) return a.key.date < b.key.date ? -1 : 1;
+  if (a.key.as_of !== b.key.as_of) return a.key.as_of < b.key.as_of ? -1 : 1;
   return a.key.revision - b.key.revision;
 }
 
 /**
  * The published snapshot of the feed that sorts last, other than `key`. Reads
- * the newest published day, and any correction near the end of the log: one
- * can be published after days that entered the log later.
+ * the newest published snapshot, and any correction near the end of the log: one
+ * can be published after snapshots that entered the log later.
  */
 async function newestPublished(ctx: PublisherContext, key: SnapshotKey): Promise<Published | null> {
   const { store } = ctx.adapters;
   let newest: Published | null = null;
   // One more: the snapshot itself is in the log by now.
   for (const record of (await store.loadLog(key.feed_id)).slice(-RECENT_ENTRIES - 1).reverse()) {
-    if (record.key.date === key.date && record.key.revision === key.revision) continue;
+    if (record.key.as_of === key.as_of && record.key.revision === key.revision) continue;
     if (newest !== null && record.key.revision === 1) continue;
     const at = (await store.loadSnapshot(record.key))?.publish?.published_at;
     if (at === undefined) continue;
@@ -552,7 +448,7 @@ export async function publicationTime(
         ? null
         : new SnapshotWarning(
             "published_at_moved",
-            `snapshot ${key.date} r${key.revision}: published at ${published_at}, not ${now}, to stay after the feed's newest snapshot; the local clock is behind, or was ahead when that one was published. Readers see it from ${published_at} on`,
+            `snapshot ${key.as_of} r${key.revision}: published at ${published_at}, not ${now}, to stay after the feed's newest snapshot; the local clock is behind, or was ahead when that one was published. Readers see it from ${published_at} on`,
           ),
   };
 }

@@ -97,7 +97,7 @@ export class Sweeper {
       for (const file of unreadable)
         log.error("cadf operator request could not be read", { ...file });
     } catch (error) {
-      // Requests that cannot be recorded must not stop the day from being published.
+      // Requests that cannot be recorded must not stop a snapshot from being published.
       const errno = errnoOf(error);
       log.error("cadf operator requests could not be taken up", {
         ...errorLogFields(error, { errorDetail }),

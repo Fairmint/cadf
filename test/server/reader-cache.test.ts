@@ -20,7 +20,12 @@ import { SMALL_SCENARIO, smallFeed } from "../helpers/small-feed.js";
 
 const FEED = "small";
 const LATER = "2027-01-01T00:00:00Z";
-const DATES = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"];
+const DATES = [
+  "2026-12-02T00:00:00Z",
+  "2026-12-03T00:00:00Z",
+  "2026-12-04T00:00:00Z",
+  "2026-12-05T00:00:00Z",
+];
 
 /** Everything a reader answers, over cut-off times between the publications. */
 async function answers(reader: PublicFeedReader): Promise<unknown> {
@@ -160,7 +165,7 @@ describe("MemoryStore.version", () => {
     const feed = await smallFeed(store);
     for (const step of SMALL_SCENARIO) await step.run(feed);
     const version = store.version();
-    const key = { feed_id: FEED, date: "2026-12-01", revision: 1 };
+    const key = { feed_id: FEED, as_of: "2026-12-02T00:00:00Z", revision: 1 };
     const state = await store.openSnapshot(key, null);
     await store.saveStep(key, "publish", state.publish as NonNullable<typeof state.publish>);
     await store.markArchived(FEED, [(await store.loadLog(FEED))[0]?.contract_id ?? ""]);
@@ -171,7 +176,7 @@ describe("MemoryStore.version", () => {
 
 describe("the test feed", () => {
   it("serves a tampered item after the feed was already read", async () => {
-    const feed = await createTestFeed({ days: 2 });
+    const feed = await createTestFeed({ snapshots: 2 });
     const url = `${feed.baseUrl}/${feed.feedId}/feed.json`;
     const before = await (await feed.fetch(url)).text();
     const target = feed.items().at(-1)?.item_id ?? "";

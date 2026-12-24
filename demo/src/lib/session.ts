@@ -7,12 +7,12 @@
  * 2. feed and keys: `selectFeed(discovery, feedId)`; the keys come with discovery
  * 3-6. `syncFeed`: poll from the stored cursor, verify every item (and every
  *    held copy that did not pass yet), read the feed's history log, check
- *    each archive date and bind the items to it, and store them. Its `onEvent` hook reports each of those
+ *    each archive and bind the items to it, and store them. Its `onEvent` hook reports each of those
  *    steps as it happens, so the page shows them without doing any of them.
  * 7. store the cursor: the sync's `state`
  *
  * The session keeps the cursor, the store, the methodology cache and the log
- * heads it saw between runs, as a consumer keeps them between daily polls.
+ * heads it saw between runs, as a consumer keeps them between polls.
  */
 import {
   type AddOutcome,
@@ -48,7 +48,7 @@ export const STEP_TITLES: Readonly<Record<StepId, string>> = {
   keys: "Pick the feed and load its signing keys",
   poll: "Download the items added since the last visit",
   verify: "Verify every item",
-  archive: "Check the feed's history log and each day's archive",
+  archive: "Check the feed's history log and each archive",
   store: "Store the items, each one once",
   cursor: "Remember where to go on next time (the cursor)",
 };
@@ -85,7 +85,7 @@ export interface Step {
 
 /**
  * - `first`: a new consumer, from `start`.
- * - `again`: the next daily poll, from the stored cursor.
+ * - `again`: the next poll, from the stored cursor.
  * - `replay`: from `start` again into the same store, to show replays skipped.
  */
 export type RunMode = "first" | "again" | "replay";
@@ -228,7 +228,7 @@ export class ConsumerSession {
   state: PollState | null = null;
   readonly store = new ItemStore();
   readonly records: ItemRecord[] = [];
-  /** The latest archive verification of each date. */
+  /** The latest archive verification of each `as_of`. */
   readonly archives = new Map<string, ArchiveVerification>();
   readonly runs: RunSummary[] = [];
   /** Every log head seen so far: each later log must extend them, or the publisher rebuilt its history. */
@@ -414,10 +414,8 @@ export class ConsumerSession {
           } else if (event.type === "archive") {
             advance("archive");
             log.archives.push(event.archive);
-            this.archives.set(event.archive.date, event.archive);
+            this.archives.set(event.archive.asOf, event.archive);
           } else if (event.type === "stored") {
-            // They come together at the end: the archive step reads them all, to
-            // say whether the log's head was recorded.
             log.stored.push(event);
           } else if (event.type === "recovered") log.recovered.push(event.item);
         },
@@ -576,7 +574,8 @@ function discoveryStep(discovery: Discovery): StepResult {
     details: [
       "Parsed strictly (a duplicate member or a JSON number rejects it) and checked against discovery.schema.json; feed ids and key ids are each listed once.",
       ...doc.feeds.map(
-        (f) => `Feed ${f.feed_id}: ${f.title} (${f.mode} mode, ${f.profiles.join(", ")})`,
+        (f) =>
+          `Feed ${f.feed_id}: ${f.title} (${f.mode} mode, ${f.profiles?.join(", ") ?? "no profile"})`,
       ),
     ],
   };
@@ -667,27 +666,22 @@ function verifyStep(log: SyncLog): StepResult {
 function archiveStep(log: SyncLog): StepResult {
   const { archives, logCheck } = log;
   if (archives.length === 0 && logCheck === null)
-    return { status: "skipped", summary: "No dates to check", details: [] };
+    return { status: "skipped", summary: "No snapshots to check", details: [] };
   const failed = archives.filter((a) => !a.ok).length;
   const logFailed = logCheck !== null && !logCheck.ok;
   const dates =
     failed > 0
-      ? `${failed} of ${plural(archives.length, "date")} failed`
-      : `${plural(archives.length, "date")} checked: every snapshot root rebuilds and every item is the archive's item`;
-  const notRecorded = logCheck && !logFailed ? headNotRecorded(log) : null;
+      ? `${failed} of ${plural(archives.length, "snapshot date")} failed`
+      : `${plural(archives.length, "snapshot date")} checked: every snapshot root rebuilds and every item is the archive's item`;
   return {
-    status: failed > 0 || logFailed ? "fail" : notRecorded !== null ? "warn" : "ok",
-    summary: logFailed
-      ? `The history log failed; ${dates}`
-      : notRecorded !== null
-        ? `The log's head was not recorded; ${dates}`
-        : dates,
+    status: failed > 0 || logFailed ? "fail" : "ok",
+    summary: logFailed ? `The history log failed; ${dates}` : dates,
     details: [
-      ...(logCheck ? [logLine(logCheck, notRecorded)] : []),
+      ...(logCheck ? [logLine(logCheck)] : []),
       ...archives.map((archive) => {
         const bound = archive.bindings.filter((b) => b.ok).length;
         const snapshotProblem = archive.snapshots.find((s) => !s.ok)?.problems[0];
-        return `${archive.date}: ${archive.ok ? "ok" : "FAIL"}, ${plural(archive.snapshots.length, "snapshot")} (roots rebuilt, revision chain checked), ${bound} of ${plural(archive.bindings.length, "item")} bound${archive.problems[0] ? `; ${archive.problems[0]}` : ""}${snapshotProblem ? `; ${snapshotProblem}` : ""}`;
+        return `${archive.asOf}: ${archive.ok ? "ok" : "FAIL"}, ${plural(archive.snapshots.length, "snapshot")} (roots rebuilt, revision chain checked), ${bound} of ${plural(archive.bindings.length, "item")} bound${archive.problems[0] ? `; ${archive.problems[0]}` : ""}${snapshotProblem ? `; ${snapshotProblem}` : ""}`;
       }),
     ],
   };
@@ -698,27 +692,11 @@ function archiveStep(log: SyncLog): StepResult {
  * the log's head, the declaration that stays active on Canton; this page
  * checks the log as served, not the head on the ledger.
  */
-function logLine(check: LogVerification, notRecorded: string | null): string {
+function logLine(check: LogVerification): string {
   if (!check.ok || check.log === null) return `History log: FAIL; ${check.problems.join("; ")}`;
   const { head, size } = check.log;
   const rebuilt = `${plural(size, "entry", "entries")} rebuild to the root of head ${shorten(head.contract_id, 12)}, and the log extends every head this page saw before`;
-  return notRecorded === null
-    ? `History log: ok, ${rebuilt}`
-    : `History log: head NOT recorded, so every item checked stays pending: ${notRecorded}. The ${rebuilt}`;
-}
-
-/**
- * Why the sync did not record the log's head (VERIFY "Check the log" step
- * 4), or null when it did: the stored items' `log: head not recorded`
- * problem. A head is withheld only for an archive read this sync, so for an
- * item stored with that problem.
- */
-function headNotRecorded(log: SyncLog): string | null {
-  const prefix = "log: head not recorded: ";
-  const problem = log.stored
-    .flatMap((s) => s.item.archiveProblems)
-    .find((p) => p.startsWith(prefix));
-  return problem === undefined ? null : problem.slice(prefix.length);
+  return `History log: ok, ${rebuilt}`;
 }
 
 function storeStep(
@@ -750,7 +728,7 @@ function storeStep(
     ...result.unserved.map((id) => `LEFT OUT: the feed's pages should have served ${id}`),
     ...result.blocked.map((reason) => `Held back: ${reason}`),
     `${plural(store.size, "id")} held, ${store.effective().length} effective (verified, not conflicted, not replaced by a correction)`,
-    "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.1).",
+    "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.6).",
     // Page supersessions are not signed: they retire nothing on their own. Only a
     // verified correction whose signed `replaces` names the item does (SPEC 8).
     ...supersessions.map((s) =>

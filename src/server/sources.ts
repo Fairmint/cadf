@@ -29,12 +29,12 @@ export interface BundledMethodology {
 export function bundledMethodologyFrom(methodology: {
   feed_id: string;
   name: string;
-  metrics: readonly { profile: string }[];
+  metrics: readonly { profile?: string | undefined }[];
 }): BundledMethodology {
   return {
     feedId: methodology.feed_id,
     name: methodology.name,
-    profiles: [...new Set(methodology.metrics.map((x) => x.profile))].sort(),
+    profiles: [...new Set(methodology.metrics.flatMap((x) => x.profile ?? []))].sort(),
     text: canonicalize(methodology),
   };
 }

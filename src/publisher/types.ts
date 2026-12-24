@@ -1,5 +1,5 @@
 /**
- * Adapter interfaces of the CADF publisher (the seven-step daily run) and
+ * Adapter interfaces of the CADF publisher (the seven-step run) and
  * the methodology file that configures it.
  *
  * Which metrics a feed publishes, and their release rules, are data in a
@@ -19,28 +19,25 @@ import type {
   CadfItem,
   DeclarationHistory,
   HashedItem,
+  Meta,
   MetricKind,
   Network,
   PublicationMode,
+  Source,
   Trust,
 } from "../core/types.js";
+import type { Schedule } from "../rules/schedule.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
 
 export type { Signer } from "../core/signing.js";
+export type { Schedule } from "../rules/schedule.js";
 
 /* ------------------------------------------------------------------ */
 /* Methodology file                                                    */
 /* ------------------------------------------------------------------ */
 
 /** Methodology file format version. */
-export const METHODOLOGY_FORMAT = "0.2";
-
-/** When a release is allowed. */
-export type Schedule =
-  /** Every snapshot. */
-  | "daily"
-  /** Only the snapshot for a quarter's last day (31 Mar, 30 Jun, 30 Sep, 31 Dec). */
-  | "quarter_start";
+export const METHODOLOGY_FORMAT = "0.3";
 
 /** One threshold step of `large_change_holdout`. */
 export interface HoldoutStep {
@@ -56,37 +53,40 @@ export interface HoldoutStep {
  */
 export interface LargeChangeHoldout {
   /**
-   * Metric key whose true value at the cutoff selects the step (for example
-   * the register count), or null to always use the first step.
+   * Metric key whose true value selects the step (for example the number of
+   * contributors). Absent: always the first step.
    */
-  threshold_by: string | null;
+  threshold_by?: string;
   /** Steps in ascending `at_least` order; the first step's `at_least` is `0`. */
   steps: HoldoutStep[];
-  /** Contributor disclosures that exempt it from the holdout and `max_share`. */
-  exempt: Disclosure[];
+  /** Contributor disclosures that exempt it from the holdout and `max_share`. Absent: none. */
+  exempt?: Disclosure[];
 }
 
 /**
- * A metric's release rule. Every part is always present so the file states
- * the whole rule; `null` or `false` turns a part off. Decimal parameters are
- * strings (no JSON numbers in CADF documents).
+ * A metric's release rule (SPEC.md section 4 and RULES.md). Every part is
+ * optional and an absent one is off. Decimal parameters are strings (no JSON
+ * numbers in CADF documents).
  */
 export interface ReleaseRule {
-  schedule: Schedule;
-  /** Publish the value for the day this many days before the snapshot date. Unsigned integer string. */
-  lag_days: string;
-  /** Round the published value down to a multiple of this step, or null. */
-  round_down: string | null;
+  /** The instants whose data may be released. Absent: every snapshot may release a new value. */
+  schedule?: Schedule;
+  /** Release a value only this long after the instant it describes, for example `P2D` or `PT1H`. */
+  lag?: string;
+  /** Round the published value down to a multiple of this step. */
+  round_down?: string;
   /** Keep the last published value when the new one would be lower. */
-  never_decrease: boolean;
+  never_decrease?: boolean;
   /** Hold a contributor at its previously counted value when its change exceeds a threshold. */
-  large_change_holdout: LargeChangeHoldout | null;
-  /** Hold out a contributor whose counted value is above this share of the total (for example `0.3`), or null. */
-  max_share: string | null;
-  /** Release only when changes from at least this many distinct contributors have built up, or null. */
-  min_contributors: string | null;
+  large_change_holdout?: LargeChangeHoldout;
+  /** Hold out a contributor whose counted value is above this share of the total (for example `0.3`). */
+  max_share?: string;
+  /** Release only when changes from at least this many distinct contributors have built up. */
+  min_contributors?: string;
   /** Operator switch: hold the metric at its last released value. */
-  freeze: boolean;
+  freeze?: boolean;
+  /** Rule parts of your own, under a DNS name you control. This library publishes them and applies none. */
+  [extension: `${string}/${string}`]: CadfJson;
 }
 
 /**
@@ -103,27 +103,31 @@ export interface MethodologyMetric {
   /** Unit of the value, for example `usd` or `count`. For a profile key, the profile's unit. */
   unit: string;
   /** Profile and version, for example `equity/0.1`. */
-  profile: string;
-  /** Registry key of the `MetricSource` that computes it. */
-  source_key: string;
+  profile?: string;
+  /** Registry key of the `MetricSource` that computes it. This publisher needs one; the format does not. */
+  source_key?: string;
   /** Opaque parameters passed to the source, for example a dated list. */
-  source_params: { [key: string]: CadfJson };
+  source_params?: { [key: string]: CadfJson };
   /** What the number is, in words. Public. */
   description: string;
-  /** Dimension names and values, part of the series and of each item's id; `{}` for none. */
-  dimensions: Record<string, string>;
+  /** Dimension names and values, part of the series and of each item's id. Absent: none. */
+  dimensions?: Record<string, string>;
   /** Overrides the methodology's default asset. */
   asset?: Asset;
   /** How far a reader can check the value (SPEC.md 3), copied to each item. */
   trust: Trust;
   /** What the value adds up, copied to each item. A public aggregate profile requires `publisher`. */
-  aggregation: Aggregation;
+  aggregation?: Aggregation;
+  /** Where the data comes from and its license, copied to each item. */
+  source?: Source;
+  /** Extension members, copied to each item (SPEC.md 3.7). */
+  meta?: Meta;
   /** Free labels; `freeze_tags` at file level freezes every metric carrying one. */
-  tags: string[];
-  /** First date the series has data for, if later than the feed's start. Required for a flow. */
+  tags?: string[];
+  /** The series describes nothing before this instant. This publisher needs it for a flow, whose first period starts here. */
   series_start?: string;
   /** When its value is released, and what is held back. */
-  rule: ReleaseRule;
+  rule?: ReleaseRule;
 }
 
 /**
@@ -137,11 +141,11 @@ export interface Methodology {
   name: string;
   feed_id: string;
   spec_version: string;
-  description: string;
-  /** Default asset of every item. */
-  asset: Asset;
+  description?: string;
+  /** Default asset of every item. Needed unless every metric names its own. */
+  asset?: Asset;
   /** Freeze every metric with any of these tags (for example `customer`). */
-  freeze_tags: string[];
+  freeze_tags?: string[];
   metrics: MethodologyMetric[];
 }
 
@@ -175,8 +179,8 @@ export interface InputHash {
 export type SourceParams = { [key: string]: CadfJson };
 
 /**
- * A flow's period `[start, end)`: both RFC 3339 UTC midnights
- * (`YYYY-MM-DDT00:00:00Z`), start before end (SPEC.md section 3.3).
+ * A flow's period `[start, end)`: two UTC instants, start before end
+ * (SPEC.md section 3.3).
  */
 export interface Period {
   readonly start: string;
@@ -208,7 +212,7 @@ export interface ComputeRequestSeries {
 
 /**
  * What the publisher asks a source for. A point is a level at the exclusive
- * `cutoff` (the start of the day after the value date). A flow is the amount
+ * `cutoff`: everything before that instant counts, nothing at or after it. A flow is the amount
  * over `period`, start included, end excluded. The answer echoes
  * `metric_key` as given, without dimensions.
  */
@@ -250,10 +254,15 @@ export interface MetricValue {
  * A point value echoes the request's `cutoff`. A flow value echoes the
  * period: `period_start` is its start and `cutoff` its end. The publisher
  * refuses a value that does not.
+ *
+ * `null` means that the source has no value for this request yet. The metric
+ * then repeats its last release, or is left out before its first, and the
+ * snapshot goes on. A source that throws stops the snapshot, which is tried
+ * again.
  */
 export interface MetricSource {
   readonly kinds: readonly MetricKind[];
-  compute(request: ComputeRequest): Promise<MetricValue>;
+  compute(request: ComputeRequest): Promise<MetricValue | null>;
 }
 
 /** The publisher's sources by `source_key`, as the methodology names them. */
@@ -275,11 +284,11 @@ export const STEPS = [
 ] as const;
 export type StepName = (typeof STEPS)[number];
 
-/** One snapshot: one feed, one UTC day, one revision (1, or 2+ for a correction). */
+/** One snapshot: one feed, one instant, one revision (1, or 2+ for a correction). */
 export interface SnapshotKey {
   feed_id: string;
-  /** `YYYY-MM-DD`, the day described. */
-  date: string;
+  /** The instant described, UTC in whole seconds: everything before it counts, nothing at or after it. */
+  as_of: string;
   revision: number;
 }
 
@@ -313,14 +322,12 @@ export type DecisionOutcome =
   | "decrease_held"
   /** `min_contributors` was not met: a point's counted values did not move; a flow is held. */
   | "min_contributors_not_met"
-  /** The schedule does not allow a release in this snapshot. */
-  | "not_release_day"
+  /** The rule allows no newer value than the last release yet. */
+  | "not_due"
   /** `freeze` (or a `freeze_tags` tag) holds the metric. */
   | "frozen"
-  /** No true value for the value date (before `series_start`). */
+  /** A newer value is due and there is none: the source returned `null`, or it is before `series_start`. */
   | "no_value"
-  /** A flow whose value date is not after its last released period: there is nothing new to release. */
-  | "no_new_period"
   /** The rule needs per-contributor values and the source returned none: held, fail closed. */
   | "rule_input_missing"
   /** Never released: no item in this snapshot. */
@@ -331,9 +338,9 @@ export interface MetricDecision {
   /** Series key: the metric key, plus `:<dims>` when the metric has dimensions (`seriesKey`). */
   metric_key: string;
   action: "release" | "hold";
-  /** Human-readable reason, for example `quarter_start: not a release day`. */
+  /** Human-readable reason, for example `no newer value is due`. */
   reason: string;
-  /** True value for the value date, or null when none was computed. */
+  /** The true value the decision read, or null when there was none. */
   true_value: string | null;
   /** Value of the item in this snapshot, or null when the metric is absent (never released). */
   published_value: string | null;
@@ -506,8 +513,8 @@ export interface LogRecord {
 /** Last release of a metric, for the rule engine and held values. */
 export interface PreviousRelease {
   metric_key: string;
-  /** Snapshot date of the release. */
-  date: string;
+  /** The snapshot that released it. */
+  as_of: string;
   published_value: string;
   value_as_of: string;
   released_at: string;
@@ -515,12 +522,6 @@ export interface PreviousRelease {
   /** A flow's released period; absent on a point. */
   period_start?: string;
   period_end?: string;
-  /**
-   * A flow's first released period's `period_start`, which is its
-   * `series_start` (SPEC.md 4.4); absent on a point. Required on a flow: the
-   * publisher refuses a methodology whose `series_start` differs from it.
-   */
-  first_period_start?: string;
 }
 
 /**
@@ -560,45 +561,45 @@ export interface Store {
   saveStep<S extends StepName>(key: SnapshotKey, step: S, output: StepOutputs[S]): Promise<void>;
   /**
    * The latest release of the series `metricKey` (see `seriesKey`) in snapshots
-   * dated before `beforeDate` whose decide step is saved, each date read at its
+   * before `before` whose decide step is saved, each instant read at its
    * effective revision (a correction's decision replaces the earlier one). A
    * saved decision never changes, so a decided revision 1 snapshot counts even
    * before it is published. A correction (revision 2 or later) counts only
    * once its anchor step is saved: a hold repeats the latest revision recorded
-   * on the ledger before it (SPEC.md 4.4), and a correction decided but not
+   * on the ledger before it (SPEC.md 4.2), and a correction decided but not
    * yet anchored, for example after a failure, is recorded after the hold.
    */
   loadPreviousRelease(
     feedId: string,
     metricKey: string,
-    beforeDate: string,
+    before: string,
   ): Promise<PreviousRelease | null>;
   /**
-   * The latest snapshot date of the feed with a saved decide step (any
-   * revision), or null. A new date is decided only after every earlier one:
-   * the release rules read the releases before it, so deciding an older date
-   * after a later one would, for a flow, overlap the later period.
+   * The latest `as_of` of the feed with a saved decide step (any revision), or
+   * null. A new snapshot is decided only after every earlier one, since its
+   * rules read the releases before it.
    */
-  latestDecidedDate(feedId: string): Promise<string | null>;
+  latestDecided(feedId: string): Promise<string | null>;
   /**
    * Drops the saved compute step of a snapshot whose decide step is not saved,
    * returning it to `open`, so it can be computed again: a correction refused
    * at its decide step, or a snapshot computed before the methodology changed
-   * or an earlier date was released. Nothing has been decided, committed or
+   * or an earlier snapshot released. Nothing has been decided, committed or
    * published from that compute. A no-op when nothing is computed; refuses
    * (throws) once the decide step is saved.
    */
   discardCompute(key: SnapshotKey): Promise<void>;
   /**
-   * Optional. The dates from `from` through `through` (inclusive, oldest
-   * first) whose revision 1 snapshot is not complete: no snapshot, or one
-   * neither published nor decided with no items. With it, a run reads only
-   * those days instead of every day since the feed's start; implement it as
-   * one indexed query.
+   * The revision 1 snapshots opened with an `as_of` from `from` through
+   * `through` (both included), oldest first. `complete` when it is published,
+   * or decided with no items: nothing is left to do. A run asks on every
+   * start, so make it one indexed query.
    */
-  incompleteDates?(feedId: string, from: string, through: string): Promise<string[]>;
-  /** Stored true values of a metric for a date range, for rule replays and lagged metrics. */
-  loadMetricValue(feedId: string, metricKey: string, date: string): Promise<MetricValue | null>;
+  listSnapshots(
+    feedId: string,
+    from: string,
+    through: string,
+  ): Promise<{ as_of: string; complete: boolean }[]>;
   /**
    * Appends `keys` to the feed's log at positions `from`, `from + 1`, ... in
    * one atomic write. The log has one writer per feed: the append must fail
@@ -709,7 +710,7 @@ export interface LedgerClient {
   archiveDeclaration(contractId: string, commandId: string): Promise<void>;
   /**
    * Every active declaration of the feed, now: not from a copy that lags
-   * behind the ledger. Before a new day is computed it also tells the
+   * behind the ledger. Before a new snapshot is computed it also tells the
    * publisher whether the store is behind the ledger, and before a snapshot is
    * planned whether an observer change whose reply was lost replaced the head.
    */
@@ -717,7 +718,7 @@ export interface LedgerClient {
   /**
    * Optional. The ledger's time now, or null when it cannot tell (for example
    * the `Date` header of a cheap read). With it the publisher refuses to
-   * decide a day while the local clock is more than 2 seconds ahead, since the
+   * decide a snapshot while the local clock is more than 2 seconds ahead, since the
    * items would state a `released_at` after their declaration's record time.
    * A held item and a snapshot decided by an earlier run are compared with it
    * too, instead of with the local clock and with no tolerance
@@ -736,7 +737,7 @@ export interface LedgerClient {
 export interface ArchiveWriter {
   /**
    * Writes an object and returns its version id. Writing the same bytes again
-   * succeeds and returns the stored version (a resumed run does, and each day
+   * succeeds and returns the stored version (a resumed run does, and each snapshot
    * writes its methodology again). Different bytes under a key it holds are
    * refused, never written: throw `ArchiveConflictError`, or an error with
    * that `name`, so the publisher can say that a methodology name was reused.
@@ -776,8 +777,13 @@ export interface PublisherConfig {
    * observer change is submitted.
    */
   publisherParty?: string;
-  /** First snapshot date of the feed; `runThrough` starts here. */
-  feedStart?: string;
+  /**
+   * The snapshots `runThrough` and the feed job publish: one at `from`, then
+   * one every `every`, for example `{ every: "P1D", from: "2027-01-01T00:00:00Z" }`.
+   * Leave it out to choose each snapshot yourself with `runSnapshot`, for
+   * example when something changed.
+   */
+  schedule?: Schedule;
   /**
    * How long one source may take to answer, in milliseconds. A source that
    * takes longer fails the run with `SourceTimeoutError`, its request's
@@ -795,7 +801,7 @@ export interface PublisherConfig {
   /**
    * Profiles by `<profile>/<version>`, for example `bundledProfiles()` and your
    * own (`parseProfile`). With them the publisher refuses a methodology that
-   * breaks its profile's rules before it computes a day under it
+   * breaks its profile's rules before it computes a snapshot under it
    * (`checkMethodologyProfiles`). They are added to the bundled profiles and
    * never replace one, since readers check against those; a profile in neither
    * is not checked. Absent (the default): a host calls

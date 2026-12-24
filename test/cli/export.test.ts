@@ -29,7 +29,7 @@ import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
 import { hostOf } from "../helpers/host.js";
 import { cadf, serve, withoutRetryDelays } from "./run.js";
 
-const METRIC = "example.com/companies_onboarded_count";
+const METRIC = "example.com/issuers_count";
 
 let feed: TestFeed;
 let dir: string;
@@ -44,7 +44,7 @@ const ids = (items: readonly { item_id: string }[]) => items.map((i) => i.item_i
 const run = (...options: string[]) => cadf(["export", feed.baseUrl, ...options]);
 
 beforeEach(async () => {
-  feed = await createTestFeed({ days: 3 });
+  feed = await createTestFeed({ snapshots: 3 });
   serve(feed);
   dir = mkdtempSync(join(tmpdir(), "cadf-export-"));
 });
@@ -74,8 +74,8 @@ describe("cadf export to stdout", () => {
     const state = ["--state", file("state.json")];
     expect(rowsOf((await run(...state)).stdout)).toHaveLength(18);
     expect((await run(...state)).stdout).toBe("");
-    const day = await feed.publishDay();
-    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    const day = await feed.publish();
+    const [corrected] = await feed.correct("2027-01-02T00:00:00Z", METRIC, "99");
     const { code, stdout } = await run(...state);
     expect(code).toBe(0);
     const rows = rowsOf(stdout);
@@ -148,7 +148,7 @@ describe("cadf export --out", () => {
   it("appends new rows and keeps the corrected one", async () => {
     const argv = ["--out", file("items.jsonl"), "--state", file("state.json")];
     expect(await run(...argv)).toMatchObject({ code: 0, stdout: "" });
-    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    const [corrected] = await feed.correct("2027-01-02T00:00:00Z", METRIC, "99");
     expect((await run(...argv)).code).toBe(0);
     expect((await run(...argv)).stderr).toMatch(/^0 row\(s\) written/);
     const rows = rowsOf(read("items.jsonl"));
@@ -174,7 +174,7 @@ describe("cadf export --out", () => {
   });
 
   it("leaves a file to load when the feed has no items yet", async () => {
-    feed = await createTestFeed({ days: 0 });
+    feed = await createTestFeed({ snapshots: 0 });
     serve(feed);
     expect((await run("--out", file("items.csv"))).code).toBe(0);
     expect(read("items.csv")).toBe(itemCsvHeader());
@@ -183,7 +183,7 @@ describe("cadf export --out", () => {
   it("replaces the file with --latest", async () => {
     const argv = ["--latest", "--out", file("latest.jsonl"), "--state", file("state.json")];
     await run(...argv);
-    await feed.publishDay();
+    await feed.publish();
     expect((await run(...argv)).code).toBe(0);
     const reader = followFeed(feed.baseUrl, { fetch: feed.fetch });
     await reader.sync();
@@ -287,7 +287,7 @@ describe("cadf export: items that are not in effect", () => {
     argv.push("--retired", file("retired.csv"));
     await run(...argv);
     expect(read("retired.csv")).toBe("item_id\r\n");
-    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
+    const [corrected] = await feed.correct("2027-01-02T00:00:00Z", METRIC, "99");
     expect((await run(...argv)).code).toBe(0);
     expect(read("retired.csv")).toBe(`item_id\r\n${corrected?.replaces}\r\n`);
   });
@@ -311,8 +311,8 @@ describe("cadf export: items that are not in effect", () => {
   });
 
   it("names no row to drop for an id signed twice whose correction --keep-days dropped", async () => {
-    const [corrected] = await feed.correct("2027-01-01", METRIC, "99");
-    for (let i = 0; i < 4; i++) await feed.publishDay();
+    const [corrected] = await feed.correct("2027-01-02T00:00:00Z", METRIC, "99");
+    for (let i = 0; i < 4; i++) await feed.publish();
     for (const keep of [[], ["--keep-days", "1"]]) {
       const state = file(`state-${keep.length}.json`);
       await run("--state", state, ...keep);
@@ -330,7 +330,7 @@ describe("cadf export: items that are not in effect", () => {
   });
 
   it("writes no altered item, holds back its day, says so and exits 1", async () => {
-    const [fresh] = (await feed.publishDay()) as [CadfItem];
+    const [fresh] = (await feed.publish()) as [CadfItem];
     feed.tamper(fresh.item_id);
     const argv = ["--state", file("state.json")];
     const { code, stdout, stderr } = await run(...argv);
@@ -342,11 +342,11 @@ describe("cadf export: items that are not in effect", () => {
 
   it("writes what an outage held back on the next run", async () => {
     withoutRetryDelays();
-    serve(feed, (url) => url.includes("2027-01-01"));
+    serve(feed, (url) => url.includes("2027-01-02T00:00:00Z"));
     const state = ["--state", file("state.json")];
     const first = await run(...state);
     expect(first.code).toBe(1);
-    expect(first.stderr).toMatch(/held back: .*\n {2}archive 2027-01-01: .*503/);
+    expect(first.stderr).toMatch(/held back: .*\n {2}archive 2027-01-02T00:00:00Z: .*503/);
     serve(feed);
     const second = await run(...state);
     expect(second.code).toBe(0);
@@ -360,7 +360,7 @@ describe("cadf export: a changed key", () => {
     const state = ["--state", file("state.json")];
     expect((await run(...state)).code).toBe(0);
     const before = read("state.json");
-    await feed.publishDay();
+    await feed.publish();
     const host = hostOf(feed);
     host.edit = (_path, doc) => {
       for (const key of (doc.signing_keys ?? []) as SigningKey[])
@@ -386,8 +386,8 @@ describe("cadf export --keep-days", () => {
       expect(a.code).toBe(0);
       expect(rowsOf(a.stdout).length).toBeGreaterThan(0);
       expect(read("few.csv").split("\n").sort()).toEqual(read("all.csv").split("\n").sort());
-      await feed.publishDay();
-      await feed.correct("2026-12-31", METRIC, String(90 + round));
+      await feed.publish();
+      await feed.correct("2027-01-01T00:00:00Z", METRIC, String(90 + round));
     }
     const { store } = JSON.parse(read("few.json")) as FollowState;
     expect(store.compacted?.length).toBeGreaterThan(10);
@@ -492,7 +492,7 @@ describe("cadf export: a run that is refused", () => {
     const text = read("items.jsonl");
     // Killed while it wrote the last row.
     writeFileSync(out, text.slice(0, -500));
-    serve(feed, (url) => url.includes("2027-01-02"));
+    serve(feed, (url) => url.includes("2027-01-03T00:00:00Z"));
     expect((await run("--out", out)).code).toBe(1);
     expect(read("items.jsonl")).toMatch(/\n$/);
     expect(text.startsWith(read("items.jsonl"))).toBe(true);
@@ -526,7 +526,7 @@ describe("cadf export --latest and --format table", () => {
     const [header = "", ...rows] = stdout.trimEnd().split("\n");
     expect(header).toMatch(/^metric +value +unit +period +as_of +value_as_of$/);
     expect(rows).toHaveLength(6);
-    for (const row of rows) expect(row.slice(header.indexOf("as_of"))).toMatch(/^2027-01-02T/);
+    for (const row of rows) expect(row.slice(header.indexOf("as_of"))).toMatch(/^2027-01-03T/);
     expect(rows.some((r) => /2027-01-02\/2027-01-03/.test(r))).toBe(true);
   });
 });

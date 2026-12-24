@@ -57,16 +57,52 @@ export function formatDay(date: string): string {
   return d ? DAY.format(d) : date;
 }
 
+/** True when an instant is a midnight UTC, the end of a whole day. */
+function midnight(instant: string): boolean {
+  return /T00:00:00Z$/.test(instant) && utcDay(instant) !== null;
+}
+
+function dayBefore(date: Date): Date {
+  return new Date(date.getTime() - 86_400_000);
+}
+
 /**
- * A flow period `[start, end)` (SPEC 3.3) by the days it covers: `Dec 9, 2026`
- * for one day, `Oct 1 – Dec 31, 2026` for several. The last day is the day
- * before `end`. Anything that is not a period boundary is shown unchanged.
+ * The instant a value describes, as a reader says it. The instant is exclusive
+ * (SPEC 2), so a midnight is the day that ended there: `2027-01-01T00:00:00Z`
+ * is `Dec 31, 2026`. Any other instant is shown with its time.
+ */
+export function formatValueInstant(instant: string): string {
+  const d = midnight(instant) ? utcDay(instant) : null;
+  return d ? DATE.format(dayBefore(d)) : formatTimestamp(instant);
+}
+
+/** `formatValueInstant` as a short chart label: `Dec 31`, or `Dec 31, 14:00`. */
+export function formatValueTick(instant: string): string {
+  const d = midnight(instant) ? utcDay(instant) : null;
+  return d ? DAY.format(dayBefore(d)) : formatStartTick(instant);
+}
+
+/** The start of a period as a short chart label: `Dec 31`, or `Dec 31, 14:00`. */
+export function formatStartTick(instant: string): string {
+  const time = midnight(instant) ? undefined : /T(\d{2}:\d{2})/.exec(instant)?.[1];
+  return time ? `${formatDay(instant)}, ${time}` : formatDay(instant);
+}
+
+/**
+ * A flow period `[start, end)` (SPEC 3.3). Whole days are named by the days
+ * covered: `Dec 9, 2026` for one, `Oct 1 – Dec 31, 2026` for several. Any
+ * other period is shown with its times.
  */
 export function formatPeriod(start: string, end: string): string {
   const first = utcDay(start);
   const after = utcDay(end);
   if (!first || !after) return `${start} – ${end}`;
-  const last = new Date(after.getTime() - 86_400_000);
+  if (!midnight(start) || !midnight(end)) {
+    const sameDay = first.getTime() === after.getTime();
+    const from = formatTimestamp(start).replace(/ UTC$/, "");
+    return `${from} – ${sameDay ? `${end.slice(11, 16)} UTC` : formatTimestamp(end)}`;
+  }
+  const last = dayBefore(after);
   if (last.getTime() <= first.getTime()) return DATE.format(first);
   const from =
     first.getUTCFullYear() === last.getUTCFullYear() ? DAY.format(first) : DATE.format(first);
@@ -74,13 +110,13 @@ export function formatPeriod(start: string, end: string): string {
 }
 
 /**
- * The date a value is for, in words: a flow's period (SPEC 9.6), or a point's
+ * What a value is for, in words: a flow's period (SPEC 9.6), or a point's
  * `release.value_as_of`.
  */
 export function valueDate(item: CadfItem): string {
   return item.period_start !== undefined && item.period_end !== undefined
     ? formatPeriod(item.period_start, item.period_end)
-    : formatDate(item.release.value_as_of);
+    : formatValueInstant(item.release.value_as_of);
 }
 
 /** A number for a chart axis: `1.2K`, `$3.4M`. */
@@ -89,118 +125,42 @@ export function compactValue(n: number, unit: string): string {
   return unit === "usd" ? `$${number}` : number;
 }
 
-/** The UTC date of an RFC 3339 timestamp. */
-export function dateOf(timestamp: string): string {
-  return timestamp.slice(0, 10);
-}
-
-/** `date` plus `days`, or null when either is not a usable date (an invalid date, an extreme lag). */
-function addDays(date: string, days: number): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(days)) return null;
-  const d = new Date(`${date}T00:00:00Z`);
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) return null;
-  d.setUTCDate(d.getUTCDate() + days);
-  if (Number.isNaN(d.getTime())) return null;
-  const out = d.toISOString();
-  return /^\d{4}-/.test(out) ? out.slice(0, 10) : null;
-}
-
-/** `N` from a `lag_days-N` part of `privacy.suppression` (SPEC 4.3); 0 without one. */
-export function lagDaysOf(suppression: string): number {
-  const m = /(?:^|; )lag_days-(\d+)(?:;|$)/.exec(suppression);
-  return m ? Number(m[1]) : 0;
-}
-
 export interface HeldState {
-  /**
-   * True when the item repeats an earlier release (SPEC 4.2); null when that
-   * cannot be computed (an invalid `as_of` or an out-of-range lag).
-   */
-  readonly held: boolean | null;
-  /** Why, in words, from the served `release` and `privacy.suppression`; null when released. */
+  /** True when the item repeats an earlier release (SPEC 4.2). */
+  readonly held: boolean;
+  /** Why, in words; null when the item is a release. */
   readonly reason: string | null;
-  /** `release.next_release_not_before`, or a note when it is null. */
+  /** `release.next_release_not_before` in words, or that the publisher gives none. */
   readonly nextRelease: string;
 }
 
-/** `N` from a `min_contributors-N` part of `privacy.suppression` (SPEC 4.3); null without one. */
-export function minContributorsOf(suppression: string): number | null {
-  const m = /(?:^|; )min_contributors-(\d+)(?:;|$)/.exec(suppression);
-  return m ? Number(m[1]) : null;
-}
-
-/** True when `quarter_start` releases on snapshot day `date`: a quarter's last day (SPEC 4.3). */
-function quarterEnd(date: string): boolean {
-  return /-(03-31|06-30|09-30|12-31)$/.test(date);
-}
-
 /**
- * SPEC 4.2 and 4.4: on a day the rule does not release, the item repeats the
- * last released value with its old `value_as_of`. A release on snapshot day D
- * with a lag of N days has `value_as_of` D - N, so an older one is held, and
- * so is a newer one (a raised lag: nothing after it is releasable yet), and
- * so is a flow whose `released_at` comes before this snapshot's cutoff (a lag
- * raised by exactly the time since its last release). The
- * reason is the one the item's own `release` and `privacy.suppression` give:
- * a freeze, a schedule that does not release on D, a flow's `min_contributors`
- * gate, or a raised lag. `series` is the series' items: for a flow released
- * for this snapshot's value date, only an earlier snapshot carrying the same
- * period tells a hold from a release; without it that state is unknown.
+ * SPEC 4.2: a held item repeats its last release, `value_as_of` and
+ * `released_at` included. So it is held when it was released before this
+ * snapshot's instant, or when an earlier snapshot in `series` carries the same
+ * release (a publisher that catches up releases several snapshots late).
  */
-export function heldState(item: CadfItem, series?: readonly CadfItem[]): HeldState {
-  const suppression = item.privacy.suppression;
-  const lag = lagDaysOf(suppression);
-  const snapshot = dateOf(item.as_of);
-  const releasedFor = addDays(snapshot, -lag);
-  const nextRelease = item.release.next_release_not_before ?? "not scheduled (frozen)";
-  if (releasedFor === null)
-    return {
-      held: null,
-      reason: `Whether it is held cannot be computed from as_of ${item.as_of} and ${suppression}`,
-      nextRelease,
-    };
-  const valueAsOf = item.release.value_as_of;
-  const flow = item.period_start !== undefined && item.period_end !== undefined;
-  // A flow whose lag was raised by exactly the time since its last release
-  // has E equal to P (SPEC 4.4): the hold repeats a value_as_of that matches
-  // this snapshot's value date. A release on this snapshot is decided once the
-  // day has ended, so a released_at before the cutoff is an earlier one; a later
-  // released_at proves nothing (a catch-up run publishes late), so an earlier
-  // snapshot of the series carrying the same period decides it.
-  if (flow && valueAsOf === releasedFor) {
-    const cutoff = `${addDays(snapshot, 1)}T00:00:00Z`;
-    const early = Date.parse(item.release.released_at) < Date.parse(cutoff);
-    const seenBefore = series?.some(
+export function heldState(item: CadfItem, series: readonly CadfItem[] = []): HeldState {
+  const { value_as_of, released_at, next_release_not_before: next } = item.release;
+  const asOf = Date.parse(item.as_of);
+  const held =
+    Date.parse(released_at) < asOf ||
+    series.some(
       (other) =>
-        other.metric === item.metric &&
-        dimensionsLabel(other.dimensions) === dimensionsLabel(item.dimensions) &&
-        Date.parse(other.as_of) < Date.parse(item.as_of) &&
-        other.period_start === item.period_start &&
-        other.period_end === item.period_end,
+        Date.parse(other.as_of) < asOf &&
+        other.release.value_as_of === value_as_of &&
+        other.release.released_at === released_at,
     );
-    if (!early && !seenBefore) {
-      if (series === undefined)
-        return {
-          held: null,
-          reason: "Whether this period is new or repeated needs the series' earlier snapshots",
-          nextRelease,
-        };
-      return { held: false, reason: null, nextRelease };
-    }
-  } else if (valueAsOf === releasedFor) return { held: false, reason: null, nextRelease };
-  const since = formatDate(valueAsOf);
-  const gate = minContributorsOf(suppression);
-  const reason =
-    valueAsOf >= releasedFor
-      ? `Held at the value as of ${since}: a lag of ${plural(lag, "day")} puts this snapshot's value date at ${formatDate(releasedFor)}, which that value already covers`
-      : /(?:^|; )freeze(?:;|$)/.test(suppression)
-        ? `Frozen by the publisher at the value as of ${since}`
-        : item.release.schedule === "quarter_start" && !quarterEnd(snapshot)
-          ? `Released once a quarter; the value as of ${since} is repeated until the next release`
-          : flow && gate !== null
-            ? `Held by its minimum of ${plural(gate, "contributor")}: a period is released only when at least ${gate} have a non-zero amount in it. Not released since ${since}`
-            : `Not released since ${since} (release rule: ${suppression})`;
-  return { held: true, reason, nextRelease };
+  return {
+    held,
+    reason: held
+      ? `The publisher has released nothing newer: this repeats the value of ${formatTimestamp(released_at)}`
+      : null,
+    nextRelease:
+      next === undefined
+        ? "Not stated"
+        : `Not before ${midnight(next) ? formatDate(next) : formatTimestamp(next)}`,
+  };
 }
 
 export interface MetricInfo {
@@ -236,7 +196,7 @@ export function describeMetric(metric: string, methodology: Methodology | null):
   return { name: lead[1], description: capitalize(description.slice(lead[0].length)) || null };
 }
 
-/** `key=value` pairs sorted by key, or `all` (the item id's `<dims>`, SPEC 3.1). */
+/** `key=value` pairs sorted by key, or `all` (the item id's `<dims>`, SPEC 3.6). */
 export function dimensionsLabel(dimensions: Readonly<Record<string, string>>): string {
   const keys = Object.keys(dimensions).sort();
   return keys.length === 0 ? "all" : keys.map((k) => `${k}=${dimensions[k] ?? ""}`).join(",");

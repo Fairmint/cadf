@@ -27,7 +27,7 @@ import { MetricDetail } from "./components/MetricDetail";
 import { SamplePanel } from "./components/SamplePanel";
 import { VerifyDrawer } from "./components/VerifyDrawer";
 import { declarationsOf, runFinishedLine } from "./lib/canton";
-import { formatDate, plural } from "./lib/format";
+import { formatValueInstant, plural } from "./lib/format";
 import { SAMPLE_METRIC } from "./lib/sample";
 import { buildSeries, heldNow } from "./lib/series";
 import { EXAMPLE_BASE_URL } from "./lib/snippets";
@@ -161,7 +161,7 @@ export function App() {
   const publisher = discovery?.publisher.display_name ?? "";
   const byline = [
     feed?.title.startsWith(publisher) ? null : publisher,
-    latest ? `Updated ${formatDate(latest)}` : null,
+    latest ? `Updated ${formatValueInstant(latest)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -209,9 +209,9 @@ export function App() {
           Numbers you can check yourself
         </Title>
         <Text mt="xs" mb={40} maw={680}>
-          A publisher signs numbers about its assets every day and records a fingerprint of them on
-          the Canton ledger. This page downloads such a feed, checks every number in your browser
-          and shows only those that pass.{" "}
+          A publisher signs numbers about its assets and records a fingerprint of them on the Canton
+          ledger. This page downloads such a feed, checks every number in your browser and shows
+          only those that pass.{" "}
           <Anchor href={`${REPO}/blob/main/docs/concepts.md`}>How it works</Anchor>
         </Text>
 
@@ -242,9 +242,8 @@ export function App() {
                     {source.kind === "sample" ? SAMPLE_LABEL : feed.title}
                   </Title>
                   <InfoTip label="What is checked">
-                    Your browser checks each number's signature, its place in the day's published
-                    set and the feed's history before showing it. It does not read the Canton
-                    ledger.
+                    Your browser checks each number's signature, its place in the published set and
+                    the feed's history before showing it. It does not read the Canton ledger.
                   </InfoTip>
                 </Group>
               ) : null}

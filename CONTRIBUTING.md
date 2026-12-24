@@ -121,7 +121,7 @@ name it controls. Registering it here lets others find and reuse it. Open a pull
 dimensions and a one-sentence definition. An extension that two publishers use, or that consumers
 ask for, is a good candidate for a profile key; the extension key keeps its meaning.
 
-For every key, profile or extension: the kind is `point` (a level at the cutoff) or `flow` (an
+For every key, profile or extension: the kind is `point` (a level at an instant) or `flow` (an
 amount over the item's period), and the methodology entry that publishes the key states the same
 kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
 unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that

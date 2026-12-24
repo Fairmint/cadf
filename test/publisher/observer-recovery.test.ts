@@ -15,10 +15,10 @@ import {
   runSnapshot,
   runThrough,
 } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
 import { FakeLedger, PUBLISHER } from "../helpers/fake-canton-ledger.js";
 import { FEED_START, feedEnv } from "../helpers/feed.js";
+import { addDays } from "../helpers/time.js";
 
 const FEED = "example-equity";
 const day = (n: number) => addDays(FEED_START, n);
@@ -63,7 +63,7 @@ async function interrupted(env: Env, observers: string[], step: "remove" | "add"
 }
 
 const secondDay = (env: Env) =>
-  env.store.loadSnapshot({ feed_id: FEED, date: day(1), revision: 1 });
+  env.store.loadSnapshot({ feed_id: FEED, as_of: day(1), revision: 1 });
 
 const observersOf = (record: LogRecord) => record.observer_changes.map((c) => c.observers);
 

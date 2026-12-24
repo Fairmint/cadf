@@ -14,7 +14,6 @@ import {
   SourceNotReadyError,
   stringListParam,
 } from "../../src/publisher/index.js";
-import { addDays, dateOfCutoff, dayCutoff } from "../../src/rules/index.js";
 
 describe("source helpers", () => {
   it("hashes an input over its canonical JSON", () => {
@@ -26,13 +25,6 @@ describe("source helpers", () => {
 
   it("writes the cutoff with no fractional seconds", () => {
     expect(cutoffIso(new Date("2026-12-02T00:00:00.000Z"))).toBe("2026-12-02T00:00:00Z");
-  });
-
-  it("dateOfCutoff is the value date of a midnight cutoff", () => {
-    for (let i = 0; i < 800; i++) {
-      const date = addDays("2025-12-25", i);
-      expect(dateOfCutoff(dayCutoff(date))).toBe(date);
-    }
   });
 
   it("reads parameters strictly", () => {
@@ -89,7 +81,7 @@ describe("source helpers", () => {
     const request = {
       kind: "point" as const,
       metric_key: "k",
-      cutoff: dayCutoff("2026-06-01"),
+      cutoff: new Date("2026-06-02T00:00:00Z"),
       params: {},
     };
     await expect(source.compute(request)).rejects.toBeInstanceOf(SourceNotReadyError);
@@ -113,7 +105,7 @@ describe("source helpers", () => {
     const request = {
       kind: "point" as const,
       metric_key: "k",
-      cutoff: dayCutoff("2026-06-01"),
+      cutoff: new Date("2026-06-02T00:00:00Z"),
       params: {},
     };
     await expect(source.compute(request)).rejects.toThrow(
@@ -124,17 +116,14 @@ describe("source helpers", () => {
     expect(loads).toBe(2);
   });
 
-  it("labels a period as an ISO 8601 interval, and refuses one off the day grid", () => {
+  it("labels a period as an ISO 8601 interval, and refuses an empty one", () => {
     const period = {
       start: new Date("2026-12-01T00:00:00Z"),
       end: new Date("2026-12-04T00:00:00Z"),
     };
     expect(periodLabel(period)).toBe("2026-12-01T00:00:00Z/2026-12-04T00:00:00Z");
-    expect(() => periodLabel({ ...period, end: new Date("2026-12-04T06:00:00Z") })).toThrow(
-      "period boundary 2026-12-04T06:00:00.000Z is not a UTC midnight",
-    );
-    expect(() => periodLabel({ ...period, start: new Date("2026-12-01T00:00:00.500Z") })).toThrow(
-      /is not a UTC midnight/,
+    expect(periodLabel({ ...period, end: new Date("2026-12-01T00:15:00Z") })).toBe(
+      "2026-12-01T00:00:00Z/2026-12-01T00:15:00Z",
     );
     expect(() => periodLabel({ start: period.end, end: period.start })).toThrow(
       "period 2026-12-04T00:00:00Z/2026-12-01T00:00:00Z is empty or reversed",

@@ -1,28 +1,26 @@
 /**
- * One run of the feed job: the daily run (00:30 UTC) and the hourly sweep
- * call the same function. It
+ * One run of the feed job, called as often as the feed publishes or more. It
  *
- * 1. finishes every snapshot from the feed's start through yesterday that is
- *    not complete, oldest first (a late run still publishes the missed day
- *    under that day's `as_of`); a day whose inputs are not ingested yet stops
- *    the run, and the next sweep retries it. With the snapshot of the day
- *    `previewDays` before a quarter ends, it sends the restricted preview of
- *    what that quarter-start release would publish, from whichever run
- *    completes that day (with a `PreviewLog`, at least once: a later run
- *    sends a preview a failed or interrupted run did not);
+ * 1. finishes every snapshot of the publication schedule
+ *    (`PublisherConfig.schedule`) up to now that is not complete, oldest first,
+ *    a late one still under its own `as_of`, and every other one a run began.
+ *    A snapshot whose inputs are not ready yet stops the run, and the next run
+ *    retries it;
  * 2. resumes or starts at most one correction a person requested, as the
  *    revision recorded for it before anything is published (so a run that
  *    stopped before `complete` never publishes a second revision for it).
  *    Only a `PublisherError` (a refusal that a retry cannot change) fails the
  *    request; any other error leaves it running for the next sweep. One that
  *    waits until its release time may come (`CorrectionTooEarlyError`) holds
- *    back neither the days nor the next request.
+ *    back neither the snapshots nor the next request;
+ * 3. sends the restricted preview of a release that is `previewLead` away or
+ *    less, once per release (`JobDeps.previews`).
  *
- * A day refused because a release time has not come (`ReleaseTooEarlyError`)
+ * A snapshot refused because a release time has not come (`ReleaseTooEarlyError`)
  * does not stop the correction, which may put that time right; the run then
- * throws the day's error. A day that has its log entry and is not published is
- * finished before the other days, since they cannot be anchored while it is
- * not, even when the clock was set back to before its end.
+ * throws that error. A snapshot that has its log entry and is not published is
+ * finished before the others, since they cannot be anchored while it is not,
+ * even when the clock was set back to before its `as_of`.
  *
  * A snapshot's log entry is reserved before its declaration is submitted. No
  * later snapshot can take an entry until that one is anchored, and none may be
@@ -30,8 +28,8 @@
  * later one is there, for one the host left out. So a correction left
  * unfinished with its entry reserved or anchored is resumed first, by its own
  * key (with or without its request, under the methodology it was decided
- * with), before any day, and the days wait until it is done; a refusal there
- * is alerted as blocking, never reported to the queue as a failure. The days
+ * with), before any other snapshot, and they wait until it is done; a refusal there
+ * is alerted as blocking, never reported to the queue as a failure. They
  * do not wait for one that a published snapshot already went past.
  *
  * Runs of one feed must not overlap: schedule them one at a time or hold a
@@ -40,14 +38,14 @@
  *
  * Which metrics exist and how they release is the methodology's business:
  * nothing here names a metric. Operator freezes are applied on top of the
- * methodology as they stood at each snapshot's cutoff (for a correction, when
+ * methodology as they stood at each snapshot's `as_of` (for a correction, when
  * it was requested), and, if the host chose so, as they stand now
  * (`effectiveMethodologyAt`). A snapshot computed but not yet decided when the
  * methodology changes is computed again under the new one; one already
  * decided finishes only under the methodology it was decided with, which
  * `methodologyFor` finds by its hash (none found fails the run).
  *
- * `JobDeps.signal` stops a run early: between days and before each step, never
+ * `JobDeps.signal` stops a run early: between snapshots and before each step, never
  * while a declaration is being submitted. Everything saved is kept, so the
  * next run goes on from there.
  */
@@ -57,7 +55,7 @@ import {
   ReleaseTooEarlyError,
   RunStoppedError,
 } from "../publisher/errors.js";
-import { loggedDaysFirst, RECENT_ENTRIES } from "../publisher/guards.js";
+import { RECENT_ENTRIES, snapshotsToFinish } from "../publisher/guards.js";
 import {
   type ComputeOutput,
   isSnapshotComplete,
@@ -76,14 +74,22 @@ import {
   snapshotReport,
 } from "../publisher/index.js";
 import { SourceNotReadyError } from "../publisher/source-helpers.js";
-import { addDays, dayCutoff, daysBetween, isQuarterEnd, seriesKey } from "../rules/index.js";
+import {
+  addDuration,
+  nextReleaseAt,
+  ruleOf,
+  type Schedule,
+  secondsBetween,
+  seriesKey,
+  toInstant,
+} from "../rules/index.js";
 import type { AlertSink } from "./alerts.js";
 import type { PreviewLog } from "./previews.js";
 
 /** A request for a correction, as the publisher's correction queue holds it. */
 export interface CorrectionTask {
   id: string;
-  date: string;
+  asOf: string;
   series: string[];
   /** When it was requested: the operator freezes in force then apply. */
   requestedAt: Date;
@@ -109,7 +115,7 @@ export interface CorrectionQueue {
    * Records the revision a claimed request runs as, before anything is
    * published; `running` returns it as `CorrectionTask.revision`. A run that
    * stopped after publishing but before `complete` then finishes that same
-   * revision instead of correcting the date again.
+   * revision instead of correcting the snapshot again.
    */
   assign(id: string, revision: number): Promise<void>;
   /** The correction is published as `revision`. A run that stopped just after may call it again. */
@@ -128,23 +134,23 @@ export interface JobDeps {
   methodology: Methodology;
   /**
    * The methodology with the operator freezes in force at `asOf` applied
-   * (`effectiveMethodologyAt`): `asOf` is a day's cutoff, or when a correction
+   * (`effectiveMethodologyAt`): `asOf` is a snapshot's cutoff, or when a correction
    * was requested.
    */
   effectiveMethodology(asOf: Date): Promise<Methodology>;
   /**
    * The methodology, freezes included, whose hash is `sha256`, or null
    * (`methodologyWithHash`). A held correction with no running request
-   * finishes under it, and so does a day decided but not finished: the
+   * finishes under it, and so does a snapshot decided but not finished: the
    * methodology or the freezes in force now may differ from those it was
-   * decided under. Null blocks that correction or day, alerted as failed.
+   * decided under. Null blocks that snapshot, alerted as failed.
    * `frozen` is what the snapshot saved about its freezes
    * (`ComputeOutput.frozen`); a host's own function may ignore it.
    */
   methodologyFor(sha256: string, frozen?: ComputeOutput["frozen"]): Promise<Methodology | null>;
   /**
    * The publisher context for a methodology. Adapters and config are fixed
-   * for the run: the job reads the store and `config.feedStart` from it.
+   * for the run: the job reads the store and `config.schedule` from it.
    */
   context(methodology: Methodology): PublisherContext;
   /** Where the job reports. What reaches it is restricted (`AlertSink`). */
@@ -157,16 +163,18 @@ export interface JobDeps {
    * recognizes one from another copy of the package).
    */
   isNotReady?(error: unknown): boolean;
-  /** Days before a quarter's last day on which the daily run sends the preview. Default 7. */
-  previewDays?: number;
   /**
-   * Which previews were sent. With it, a preview that failed or was never
-   * reached after its day completed is sent by the next run (at least once);
-   * without it, only the run that completes the day sends it (at most once).
+   * Which previews were sent. With it, the job sends one restricted preview of
+   * each coming release (`AlertSink.preview`), at least once; without it, none.
    */
   previews?: PreviewLog;
   /**
-   * Asks the run to stop, for example on SIGTERM: it is read between days and
+   * How long before a release its preview is sent, a fixed duration. Metrics
+   * that release at least this often have no preview. Default `P7D`.
+   */
+  previewLead?: string;
+  /**
+   * Asks the run to stop, for example on SIGTERM: it is read between snapshots and
    * before each step, and a source being waited for is abandoned. A write to
    * the ledger is always waited for. The run then returns what it did with
    * `JobResult.stopped`; nothing is alerted, and the next run resumes. Set on
@@ -177,38 +185,32 @@ export interface JobDeps {
 
 /** What one run did. */
 export interface JobResult {
-  /** The last date the run was asked for: the last full UTC day. */
+  /** The instant the run went up to: when it started. */
   through: string;
-  /** The snapshots it finished, in order: oldest first, after a day that had its log entry already. */
-  snapshots: { date: string; status: SnapshotResult["status"] }[];
-  /** The day whose inputs are not ready; later days wait for it. `reason` is restricted. */
-  waiting: { date: string; reason: string } | null;
+  /** The snapshots it finished, in order: oldest first, after one that had its log entry already. */
+  snapshots: { asOf: string; status: SnapshotResult["status"] }[];
+  /** The snapshot whose inputs are not ready; later ones wait for it. `reason` is restricted. */
+  waiting: { asOf: string; reason: string } | null;
   /**
    * The correction this run worked on last: `done`, `failed` (refused, the queue
    * was told) or `retrying` (an infrastructure error, or it is too early for
    * it; the next run resumes it).
    */
   correction: { id: string; status: "done" | "failed" | "retrying"; revision?: number } | null;
-  /** The quarter end whose release preview the run sent, or null. */
+  /** The `as_of` of the release whose preview the run sent, or null. */
   preview: string | null;
   /** True when `JobDeps.signal` ended the run before it was done; absent otherwise. */
   stopped?: true;
 }
 
-/** The UTC date before `now`: the last full day. */
-export function lastFullDay(now: Date): string {
-  return addDays(now.toISOString().slice(0, 10), -1);
-}
-
-/** The next quarter's last day on or after `date`. */
-export function nextQuarterEnd(date: string): string {
-  let d = date;
-  while (!isQuarterEnd(d)) d = addDays(d, 1);
-  return d;
-}
-
-function schedules(methodology: Methodology): Map<string, string> {
-  return new Map(methodology.metrics.map((m) => [seriesKey(m), m.rule.schedule]));
+/** The release schedule of each series that has one, by series key. */
+function schedules(methodology: Methodology): Map<string, Schedule> {
+  return new Map(
+    methodology.metrics.flatMap((m) => {
+      const { schedule } = ruleOf(m);
+      return schedule ? [[seriesKey(m), schedule] as const] : [];
+    }),
+  );
 }
 
 function notReady(deps: JobDeps, error: unknown): boolean {
@@ -279,47 +281,12 @@ interface LateFailure {
   error?: { cause: unknown };
 }
 
-/**
- * Preview days from `feedStart` through `through` whose preview may still be
- * due: the day `previewDays` before each quarter end on or after `through`.
- */
-function previewDaysIn(deps: JobDeps, feedStart: string, through: string): string[] {
-  const out: string[] = [];
-  const lead = deps.previewDays ?? 7;
-  for (let q = nextQuarterEnd(through); ; q = nextQuarterEnd(addDays(q, 1))) {
-    const day = addDays(q, -lead);
-    if (day > through) return out;
-    if (day >= feedStart && previewDue(deps, day, through)) out.push(day);
-  }
-}
-
-/**
- * The dates the run must look at, oldest first: with `Store.incompleteDates`,
- * only the incomplete days and the preview days; otherwise every day.
- */
-async function datesToVisit(
-  deps: JobDeps,
-  ctx: PublisherContext,
-  feedStart: string,
-  through: string,
-): Promise<string[]> {
-  const { store } = ctx.adapters;
-  if (!store.incompleteDates) {
-    return Array.from({ length: daysBetween(feedStart, through) + 1 }, (_, i) =>
-      addDays(feedStart, i),
-    );
-  }
-  const incomplete = await store.incompleteDates(ctx.methodology.feed_id, feedStart, through);
-  const previews = deps.previews ? previewDaysIn(deps, feedStart, through) : [];
-  return [...new Set([...incomplete, ...previews])].sort();
-}
-
-/** Whether a day was refused, with nothing of it decided, because a release time has not come. */
+/** Whether a snapshot was refused, with nothing of it decided, because a release time has not come. */
 function undecidedForNow(error: unknown): boolean {
   return error instanceof ReleaseTooEarlyError && errorContext(error).step === "decide";
 }
 
-async function runDays(
+async function runScheduled(
   deps: JobDeps,
   through: string,
   result: JobResult,
@@ -327,47 +294,32 @@ async function runDays(
 ): Promise<void> {
   const feedId = deps.methodology.feed_id;
   const base = contextFor(deps, deps.methodology);
-  const feedStart = base.config.feedStart;
-  if (!feedStart) {
-    throw new PublisherError("config.feedStart is required to run the feed job", {
-      code: "config_invalid",
-    });
-  }
-  const due = through < feedStart ? [] : await datesToVisit(deps, base, feedStart, through);
-  for (const date of await loggedDaysFirst(base.adapters.store, feedId, due, through)) {
+  for (const asOf of await snapshotsToFinish(base, through)) {
     if (stopping(deps, result)) return;
-    const key = { feed_id: feedId, date, revision: 1 };
+    const key = { feed_id: feedId, as_of: asOf, revision: 1 };
     const state = await base.adapters.store.loadSnapshot(key);
-    if (isSnapshotComplete(state)) {
-      // A preview its day's run did not get to send (failed, or the process died).
-      if (deps.previews && previewDue(deps, date, through)) {
-        await sendPreview(deps, date, through, result, failure);
-      }
-      continue;
-    }
     let methodology: Methodology;
     let snapshot: SnapshotResult;
     try {
-      methodology = await methodologyOf(deps, dayCutoff(date), state, `snapshot ${date}`);
-      snapshot = await runSnapshot(contextFor(deps, methodology), date);
+      methodology = await methodologyOf(deps, new Date(asOf), state, `snapshot ${asOf}`);
+      snapshot = await runSnapshot(contextFor(deps, methodology), asOf);
     } catch (error) {
       if (isStop(error, result)) return;
       if (notReady(deps, error)) {
-        // Later days' rules read this day's release, so they wait too.
-        result.waiting = { date, reason: errorMessage(error) };
-        deps.alerts.waiting(date, errorMessage(error), error);
+        // Later snapshots' rules read this one's releases, so they wait too.
+        result.waiting = { asOf, reason: errorMessage(error) };
+        deps.alerts.waiting(asOf, errorMessage(error), error);
         return;
       }
-      deps.alerts.failed(`snapshot ${date}`, error);
+      deps.alerts.failed(`snapshot ${asOf}`, error);
       if (!undecidedForNow(error)) throw error;
-      // The next days wait too, but a correction may be what puts the wrong time right.
+      // The next ones wait too, but a correction may be what puts the wrong time right.
       failure.error ??= { cause: error };
       return;
     }
-    result.snapshots.push({ date, status: snapshot.status });
+    result.snapshots.push({ asOf, status: snapshot.status });
     deps.alerts.snapshot(snapshotReport(snapshot.state), snapshot.status, schedules(methodology));
-    alertWarnings(deps, `snapshot ${date}`, snapshot);
-    await sendPreview(deps, date, through, result, failure);
+    alertWarnings(deps, `snapshot ${asOf}`, snapshot);
   }
 }
 
@@ -378,14 +330,14 @@ async function logOf(deps: JobDeps): Promise<LogRecord[]> {
 }
 
 /**
- * Whether the correction `date` r`revision` must be finished: it has an entry
+ * Whether the correction of `asOf` r`revision` must be finished: it has an entry
  * in the feed's log, anchored or not, and is not published. (A caller that ran
  * `runCorrection` itself may have published a request's revision with other
  * series; that request is refused.)
  */
-async function mustFinish(deps: JobDeps, date: string, revision: number | undefined) {
+async function mustFinish(deps: JobDeps, asOf: string, revision: number | undefined) {
   const entry = (await logOf(deps)).find(
-    ({ key }) => key.date === date && key.revision === revision,
+    ({ key }) => key.as_of === asOf && key.revision === revision,
   );
   if (!entry) return false;
   const { store } = contextFor(deps, deps.methodology).adapters;
@@ -396,7 +348,7 @@ async function mustFinish(deps: JobDeps, date: string, revision: number | undefi
  * Works on one correction: one claimed earlier, or else the oldest pending
  * one. One that only waits for its time is passed over, or a clock that once
  * ran far ahead would hold back every other request as long. Requests for one
- * date still run in turn: each takes the date's next revision.
+ * snapshot still run in turn: each takes its next revision.
  */
 async function runNextCorrection(deps: JobDeps, result: JobResult): Promise<void> {
   const queue = deps.corrections;
@@ -408,8 +360,8 @@ async function runNextCorrection(deps: JobDeps, result: JobResult): Promise<void
   // A queue that gives out the same request again has no other.
   while (task && !seen.has(task.id)) {
     seen.add(task.id);
-    if (!waiting.has(task.date) && !(await waitsAfterRun(deps, queue, task, result))) return;
-    waiting.add(task.date);
+    if (!waiting.has(task.asOf) && !(await waitsAfterRun(deps, queue, task, result))) return;
+    waiting.add(task.asOf);
     if (stopping(deps, result)) return;
     task = claimed.shift() ?? (await queue.claim());
   }
@@ -425,38 +377,38 @@ async function waitsAfterRun(
   let revision = task.revision;
   try {
     if (revision === undefined) {
-      revision = await nextCorrectionRevision(contextFor(deps, deps.methodology), task.date);
+      revision = await nextCorrectionRevision(contextFor(deps, deps.methodology), task.asOf);
       await queue.assign(task.id, revision);
     }
-    const key = { feed_id: deps.methodology.feed_id, date: task.date, revision };
+    const key = { feed_id: deps.methodology.feed_id, as_of: task.asOf, revision };
     const { store } = contextFor(deps, deps.methodology).adapters;
     const methodology = await methodologyOf(
       deps,
       task.requestedAt,
       await store.loadSnapshot(key),
-      `correction ${task.date} r${revision}`,
+      `correction ${task.asOf} r${revision}`,
     );
     const ctx = contextFor(deps, methodology);
-    const done = await runCorrection(ctx, task.date, task.series, { revision });
+    const done = await runCorrection(ctx, task.asOf, task.series, { revision });
     await queue.complete(task.id, done.key.revision);
     result.correction = { id: task.id, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
-    alertWarnings(deps, `correction ${task.id} of ${task.date}`, done);
+    alertWarnings(deps, `correction ${task.id} of ${task.asOf}`, done);
   } catch (error) {
     if (isStop(error, result)) {
       result.correction = { id: task.id, status: "retrying" };
       return false;
     }
     if (notReady(deps, error)) {
-      deps.alerts.waiting(task.date, errorMessage(error), error);
+      deps.alerts.waiting(task.asOf, errorMessage(error), error);
       return false;
     }
-    deps.alerts.failed(`correction ${task.id} of ${task.date}`, error);
+    deps.alerts.failed(`correction ${task.id} of ${task.asOf}`, error);
     // An infrastructure error (ledger, archive, store) passes. A correction
     // with a log entry must be finished whatever stopped it: before it is
     // anchored no later snapshot can be, and once it is, readers look for it.
     // Either way the task stays running and the next run resumes it.
-    if (!(error instanceof PublisherError) || (await mustFinish(deps, task.date, revision))) {
+    if (!(error instanceof PublisherError) || (await mustFinish(deps, task.asOf, revision))) {
       result.correction = { id: task.id, status: "retrying" };
       return error instanceof CorrectionTooEarlyError || error instanceof ReleaseTooEarlyError;
     }
@@ -471,14 +423,14 @@ async function waitsAfterRun(
 interface Unfinished {
   key: SnapshotKey;
   anchored: boolean;
-  /** A later entry is published already, so holding back the days would keep no order. */
+  /** A later entry is published already, so holding back the others would keep no order. */
   passed: boolean;
 }
 
 /**
  * The unfinished corrections near the end of the log, oldest first. This job
  * leaves one only as the newest entry; a few more are searched for one that an
- * earlier version, or a host that publishes days itself, went past.
+ * earlier version, or a host that publishes itself, went past.
  */
 async function unfinishedCorrections(deps: JobDeps): Promise<Unfinished[]> {
   const { store } = contextFor(deps, deps.methodology).adapters;
@@ -504,7 +456,7 @@ async function unfinishedCorrections(deps: JobDeps): Promise<Unfinished[]> {
  * revision, gives the freezes in force and is completed; otherwise, or when
  * those do not give the methodology its decision names, it finishes under the
  * methodology `methodologyFor` finds by that hash, and none found blocks it. A failure is never reported to the queue as a refusal: the
- * revision must be finished, and the run says when the days are blocked.
+ * revision must be finished, and the run says when the others are blocked.
  * Returns whether it is finished.
  */
 async function resumeCorrection(
@@ -515,9 +467,9 @@ async function resumeCorrection(
 ): Promise<boolean> {
   const queue = deps.corrections;
   const task = (await queue?.running())?.find(
-    (t) => t.date === key.date && t.revision === key.revision,
+    (t) => t.asOf === key.as_of && t.revision === key.revision,
   );
-  const held = `correction ${key.date} r${key.revision}`;
+  const held = `correction ${key.as_of} r${key.revision}`;
   try {
     const state = await contextFor(deps, deps.methodology).adapters.store.loadSnapshot(key);
     const methodology = await methodologyOf(deps, task?.requestedAt ?? now, state, held);
@@ -529,7 +481,7 @@ async function resumeCorrection(
         ),
       ),
     ];
-    const done = await runCorrection(ctx, key.date, series, { revision: key.revision });
+    const done = await runCorrection(ctx, key.as_of, series, { revision: key.revision });
     if (task && queue) await queue.complete(task.id, done.key.revision);
     result.correction = { id: task?.id ?? held, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
@@ -549,74 +501,78 @@ async function resumeCorrection(
       deps.alerts.failed(held, error);
       return false;
     }
-    result.waiting = { date: key.date, reason };
-    if (notReady(deps, error)) deps.alerts.waiting(key.date, reason, error);
+    result.waiting = { asOf: key.as_of, reason };
+    if (notReady(deps, error)) deps.alerts.waiting(key.as_of, reason, error);
     else deps.alerts.failed(`${held}; every later snapshot waits for it`, error);
     return false;
   }
 }
 
-/** Whether `date` is a preview day whose quarter end is not past `through`. */
-function previewDue(deps: JobDeps, date: string, through: string): boolean {
-  const quarterEnd = nextQuarterEnd(date);
-  return daysBetween(date, quarterEnd) === (deps.previewDays ?? 7) && quarterEnd >= through;
+/** The releases of the next `lead` for which a person may want to act first, soonest first. */
+function comingReleases(methodology: Methodology, now: string, lead: string): string[] {
+  const horizon = addDuration(now, lead);
+  const wait = secondsBetween(now, horizon);
+  const found = new Set<string>();
+  for (const metric of methodology.metrics) {
+    const rule = ruleOf(metric);
+    const at = nextReleaseAt(rule, now);
+    if (metric.kind === "flow" || at === null || at > horizon) continue;
+    const after = nextReleaseAt(rule, at);
+    if (after !== null && secondsBetween(at, after) > wait) found.add(at);
+  }
+  return [...found].sort();
 }
 
 /**
- * The week-before release alert. It goes out after the snapshot of the day
- * `previewDays` before a quarter ends, from whichever run (daily or sweep)
- * completes that day, so a waiting or failed daily run delays it instead of
- * dropping it. With `deps.previews` it is delivered at least once: it is
- * recorded as sent only after the sink took it, and every run checks the
- * completed preview day again until it is recorded, so a failed preview or a
- * process that died after publishing the day is sent by a later run (a crash
- * between the sink and the record sends it twice). Without a log it goes out
- * only from the run that completes the day, at most once. A quarter end
- * already past `through` (a backfill) sends nothing.
+ * Sends the preview of each release that is `previewLead` away or less and
+ * was not sent yet. It is recorded as sent only after the sink took it, so a
+ * failed one, or one lost to a process that died, goes out with a later run (a
+ * crash between the sink and the record sends it twice).
  *
  * A failed preview alerts `failed` and is recorded in `failure`; it never
- * stops the run's later days or its correction (a preview that keeps failing
- * must not hold back the release it announces). `runJob` rethrows it at the end.
+ * holds back a snapshot or a correction. `runJob` rethrows it at the end.
  */
-async function sendPreview(
+async function sendPreviews(
   deps: JobDeps,
-  date: string,
-  through: string,
+  now: string,
   result: JobResult,
   failure: LateFailure,
 ): Promise<void> {
-  if (!previewDue(deps, date, through)) return;
-  const quarterEnd = nextQuarterEnd(date);
+  const { previews: log } = deps;
+  if (!log) return;
   const feedId = deps.methodology.feed_id;
-  try {
-    if (deps.previews && (await deps.previews.sent(feedId, quarterEnd))) return;
-    const methodology = await deps.effectiveMethodology(dayCutoff(date));
-    const previews = (await previewNextReleases(contextFor(deps, methodology), date)).filter(
-      (p) => p.releaseDate === quarterEnd,
-    );
-    const quarterly = schedules(methodology);
-    const relevant = previews.filter((p) => (quarterly.get(p.metricKey) ?? "daily") !== "daily");
-    if (relevant.length > 0) {
-      deps.alerts.preview(date, relevant);
-      result.preview = quarterEnd;
+  const lead = deps.previewLead ?? "P7D";
+  for (const releaseAt of comingReleases(deps.methodology, now, lead)) {
+    if (stopping(deps, result)) return;
+    try {
+      if (await log.sent(feedId, releaseAt)) continue;
+      const methodology = await deps.effectiveMethodology(new Date(now));
+      const ctx = contextFor(deps, methodology);
+      // The values of the newest snapshot: the sources have its data already.
+      const asOf = await ctx.adapters.store.latestDecided(feedId);
+      if (asOf === null) return;
+      const previews = (await previewNextReleases(ctx, asOf)).filter(
+        (p) => p.releaseAt === releaseAt,
+      );
+      if (previews.length > 0) {
+        deps.alerts.preview(asOf, previews);
+        result.preview = releaseAt;
+      }
+      // Nothing to preview is settled too: later runs do not ask again.
+      await log.markSent(feedId, releaseAt, asOf);
+    } catch (error) {
+      if (isStop(error, result)) return;
+      deps.alerts.failed(`preview of ${releaseAt}`, error);
+      failure.error ??= { cause: error };
     }
-    // Nothing to preview is settled too: later runs do not ask again.
-    await deps.previews?.markSent(feedId, quarterEnd, date);
-  } catch (error) {
-    if (isStop(error, result)) return;
-    // The snapshot is already published; a failed preview alerts, the run goes
-    // on, and runJob fails it once the days and the correction ran.
-    deps.alerts.failed(`preview ${date}`, error);
-    failure.error ??= { cause: error };
   }
 }
 
 /**
- * One run of the feed job through the last full UTC day before `now`. The
- * daily run and the hourly sweep are the same call.
+ * One run of the feed job up to `now`: see the module comment.
  */
 export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<JobResult> {
-  const through = lastFullDay(now);
+  const through = toInstant(now);
   const result: JobResult = {
     through,
     snapshots: [],
@@ -631,9 +587,10 @@ export async function runJob(deps: JobDeps, now: Date = new Date()): Promise<Job
     if (await resumeCorrection(deps, unfinished, now, result)) resumed = true;
     else if (!unfinished.passed || result.stopped) return result;
   }
-  await runDays(deps, through, result, failure);
+  await runScheduled(deps, through, result, failure);
   if (!resumed && result.waiting === null && !stopping(deps, result))
     await runNextCorrection(deps, result);
+  if (!stopping(deps, result)) await sendPreviews(deps, through, result, failure);
   if (failure.error) throw failure.error.cause;
   return result;
 }

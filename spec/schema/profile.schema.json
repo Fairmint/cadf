@@ -1,38 +1,87 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.3/profile.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.4/profile.schema.json",
   "title": "CADF profile (machine-readable part)",
   "type": "object",
-  "required": ["profile", "version", "status", "kind", "asset_class", "metrics"],
+  "required": [
+    "profile",
+    "version",
+    "status",
+    "kind",
+    "metrics"
+  ],
   "additionalProperties": false,
   "properties": {
-    "profile": { "$ref": "common.schema.json#/$defs/profileName" },
-    "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
-    "status": { "enum": ["placeholder", "draft", "stable", "deprecated"] },
-    "kind": { "enum": ["public_aggregate", "restricted"] },
-    "asset_class": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+    "profile": {
+      "$ref": "common.schema.json#/$defs/profileName"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "status": {
+      "enum": [
+        "placeholder",
+        "draft",
+        "stable",
+        "deprecated"
+      ]
+    },
+    "kind": {
+      "enum": [
+        "public_aggregate",
+        "general"
+      ]
+    },
+    "asset_class": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
     "metrics": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["key", "unit", "kind", "dimensions", "description"],
+        "required": [
+          "key",
+          "unit",
+          "kind",
+          "description"
+        ],
         "additionalProperties": false,
         "properties": {
-          "key": { "$ref": "common.schema.json#/$defs/metricKey" },
-          "unit": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "kind": { "enum": ["point", "flow"] },
+          "key": {
+            "$ref": "common.schema.json#/$defs/metricKey"
+          },
+          "unit": {
+            "$ref": "common.schema.json#/$defs/unit"
+          },
+          "kind": {
+            "enum": [
+              "point",
+              "flow"
+            ]
+          },
           "dimensions": {
             "type": "object",
-            "propertyNames": { "pattern": "^[a-z0-9][a-z0-9_.-]*$" },
+            "description": "Each dimension with its allowed values; an empty list allows any value.",
+            "propertyNames": {
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+            },
             "additionalProperties": {
               "type": "array",
-              "minItems": 1,
-              "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$" }
+              "items": {
+                "$ref": "common.schema.json#/$defs/nonEmpty"
+              }
             }
           },
-          "description": { "type": "string", "minLength": 1 },
-          "sunset": { "$ref": "common.schema.json#/$defs/date" }
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sunset": {
+            "$ref": "common.schema.json#/$defs/date"
+          }
         }
       }
     }

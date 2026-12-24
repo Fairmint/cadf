@@ -28,8 +28,8 @@ describe("createFeedHandler", () => {
     ["/keys/%E0", "invalid_path"],
     ["/%E0/feed.json", "invalid_path"],
     ["/methodology/.hidden", "invalid_path"],
-    [`/${FEED_ID}/archive/2026-02-30`, "invalid_date"],
-    [`/${FEED_ID}/archive/..%2Fx`, "invalid_date"],
+    [`/${FEED_ID}/archive/2026-02-30`, "invalid_as_of"],
+    [`/${FEED_ID}/archive/..%2Fx`, "invalid_as_of"],
     [`/${FEED_ID}/feed.json?limit=0`, "invalid_limit"],
     [`/${FEED_ID}/feed.json?limit=${MAX_PAGE_SIZE + 1}`, "invalid_limit"],
     [`/${FEED_ID}/feed.json?limit=1e2`, "invalid_limit"],
@@ -155,22 +155,22 @@ describe("parseFeedQuery", () => {
 });
 
 describe("handlers called directly", () => {
-  it("refuse an archive date that is not a calendar date before the reader sees it", async () => {
+  it("refuse an archive as_of that is no instant before the reader sees it", async () => {
     const seen: string[] = [];
     const watched: FeedServerContext = {
       ...context,
       reader: {
         ...context.reader,
-        snapshotsOn: async (feedId, date) => {
-          seen.push(date);
-          return context.reader.snapshotsOn(feedId, date);
+        snapshotsOn: async (feedId, asOf) => {
+          seen.push(asOf);
+          return context.reader.snapshotsOn(feedId, asOf);
         },
       },
     };
-    for (const date of ["2026-02-30", "../x", "2026-1-1"]) {
-      await expect(archiveResponse(watched, FEED_ID, date)).rejects.toMatchObject({
+    for (const asOf of ["2026-02-30", "../x", "2026-1-1"]) {
+      await expect(archiveResponse(watched, FEED_ID, asOf)).rejects.toMatchObject({
         status: 400,
-        code: "invalid_date",
+        code: "invalid_as_of",
       });
     }
     expect(seen).toEqual([]);

@@ -7,11 +7,9 @@ import type {
 } from "../src/publisher/types.js";
 import { decAbs, decAdd } from "../src/rules/decimal.js";
 import {
-  addDays,
+  addDuration,
+  addSeconds,
   countContributors,
-  dateOfCutoff,
-  dayCutoff,
-  daysBetween,
   decCmp,
   decideMetric,
   decisionReport,
@@ -19,25 +17,29 @@ import {
   decRoundDown,
   decSub,
   decSum,
+  durationSeconds,
   holdoutThreshold,
   isDecimal,
-  isQuarterEnd,
-  isReleaseDay,
-  nextReleaseDate,
-  nextReleaseNotBefore,
+  isInstant,
+  isScheduled,
+  latestScheduled,
+  nextReleaseAt,
+  nextScheduled,
   normalizeDecimal,
   previewNextRelease,
   type RuleInput,
+  scheduledBetween,
+  secondsBetween,
   seriesKey,
   suppressionString,
+  valueInstant,
 } from "../src/rules/index.js";
 
 const M = 1_000_000;
 const usd = (millions: number) => String(millions * M);
 
 const totalRule = (over: Partial<ReleaseRule> = {}): ReleaseRule => ({
-  schedule: "quarter_start",
-  lag_days: "0",
+  schedule: { every: "P3M", from: "2026-01-01T00:00:00Z" },
   round_down: "100000000",
   never_decrease: true,
   large_change_holdout: {
@@ -50,8 +52,6 @@ const totalRule = (over: Partial<ReleaseRule> = {}): ReleaseRule => ({
     exempt: ["public", "agreed"],
   },
   max_share: "0.3",
-  min_contributors: null,
-  freeze: false,
   ...over,
 });
 
@@ -80,9 +80,9 @@ const ten = (): Contribution[] =>
 
 const previous = (counted: Contribution[], published: string): PreviousRelease => ({
   metric_key: "test/total_usd",
-  date: "2026-09-30",
+  as_of: "2026-10-01T00:00:00Z",
   published_value: published,
-  value_as_of: "2026-09-30",
+  value_as_of: "2026-10-01T00:00:00Z",
   released_at: "2026-10-01T00:31:00Z",
   counted,
 });
@@ -93,7 +93,7 @@ const input = (
 ): RuleInput => ({
   metric: metric(totalRule()),
   frozen: false,
-  date: "2026-12-31",
+  asOf: "2027-01-01T00:00:00Z",
   value: {
     metric_key: "test/total_usd",
     cutoff: "2027-01-01T00:00:00Z",
@@ -125,20 +125,102 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
-describe("dates and schedules", () => {
-  it("knows quarter ends", () => {
-    expect(["2026-03-31", "2026-06-30", "2026-09-30", "2026-12-31"].every(isQuarterEnd)).toBe(true);
-    expect(["2026-03-30", "2026-04-01", "2026-12-30", "2027-01-01"].some(isQuarterEnd)).toBe(false);
-    expect(isReleaseDay("daily", "2026-11-27")).toBe(true);
-    expect(isReleaseDay("quarter_start", "2026-11-27")).toBe(false);
+describe("instants and durations", () => {
+  it("takes real UTC instants in whole seconds only", () => {
+    expect(isInstant("2028-02-29T23:59:59Z")).toBe(true);
+    for (const text of [
+      "2027-02-29T00:00:00Z",
+      "2027-01-01T24:00:00Z",
+      "2027-01-01T00:00:00.5Z",
+      "2027-01-01T00:00:00+00:00",
+      "2027-01-01",
+      "",
+    ]) {
+      expect(isInstant(text)).toBe(false);
+      expect(() => addSeconds(text, 1)).toThrow(/not a UTC instant in whole seconds/);
+    }
   });
-  it("computes the next release and next_release_not_before as in SPEC.md 4.1", () => {
-    expect(nextReleaseDate("quarter_start", "2026-12-31")).toBe("2027-03-31");
-    expect(nextReleaseNotBefore("quarter_start", "2026-12-31")).toBe("2027-04-01");
-    expect(nextReleaseNotBefore("quarter_start", "2027-01-15")).toBe("2027-04-01");
-    expect(nextReleaseNotBefore("quarter_start", "2026-10-01")).toBe("2027-01-01");
-    expect(nextReleaseNotBefore("daily", "2026-12-31")).toBe("2027-01-02");
-    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+
+  it.each([
+    ["PT1S", 1],
+    ["PT90S", 90],
+    ["PT15M", 900],
+    ["PT1H", 3600],
+    ["P1D", 86_400],
+    ["P2W", 1_209_600],
+  ])("%s is %i seconds", (duration, seconds) => {
+    expect(durationSeconds(duration)).toBe(seconds);
+  });
+
+  it.each(["P1M", "P1Y", "P0D", "PT0H", "P1DT1H", "1D", "P-1D", "p1d", "P1.5D", ""])(
+    "%j is not a fixed duration",
+    (text) => {
+      expect(() => durationSeconds(text)).toThrow(/not a fixed duration/);
+    },
+  );
+
+  it("counts across leap days and year ends, in both directions", () => {
+    expect(addDuration("2028-02-28T00:00:00Z", "P2D")).toBe("2028-03-01T00:00:00Z");
+    expect(addSeconds("2027-01-01T00:00:00Z", -1)).toBe("2026-12-31T23:59:59Z");
+    expect(secondsBetween("2028-01-01T00:00:00Z", "2029-01-01T00:00:00Z")).toBe(366 * 86_400);
+    expect(secondsBetween("2027-01-01T00:00:01Z", "2027-01-01T00:00:00Z")).toBe(-1);
+  });
+});
+
+describe("schedules", () => {
+  const quarterly = { every: "P3M", from: "2026-01-01T00:00:00Z" };
+  const hourly = { every: "PT1H", from: "2027-01-01T00:30:00Z" };
+
+  it("a quarter runs from one quarter's start to the next", () => {
+    expect(scheduledBetween(quarterly, "2026-02-01T00:00:00Z", "2027-04-01T00:00:00Z")).toEqual([
+      "2026-04-01T00:00:00Z",
+      "2026-07-01T00:00:00Z",
+      "2026-10-01T00:00:00Z",
+      "2027-01-01T00:00:00Z",
+      "2027-04-01T00:00:00Z",
+    ]);
+    expect(isScheduled(quarterly, "2027-01-01T00:00:00Z")).toBe(true);
+    expect(isScheduled(quarterly, "2027-01-01T00:00:01Z")).toBe(false);
+    expect(nextScheduled(quarterly, "2027-01-01T00:00:00Z")).toBe("2027-04-01T00:00:00Z");
+  });
+
+  it("runs at any interval, from any instant", () => {
+    expect(latestScheduled(hourly, "2027-01-01T05:29:59Z")).toBe("2027-01-01T04:30:00Z");
+    expect(nextScheduled(hourly, "2027-01-01T05:30:00Z")).toBe("2027-01-01T06:30:00Z");
+    const fortnightly = { every: "P2W", from: "2027-01-04T17:00:00Z" };
+    expect(nextScheduled(fortnightly, "2027-01-05T00:00:00Z")).toBe("2027-01-18T17:00:00Z");
+  });
+
+  it("has nothing before its first instant", () => {
+    expect(latestScheduled(hourly, "2027-01-01T00:29:59Z")).toBeNull();
+    expect(isScheduled(hourly, "2026-12-31T23:30:00Z")).toBe(false);
+    expect(nextScheduled(hourly, "2020-01-01T00:00:00Z")).toBe(hourly.from);
+    expect(scheduledBetween(hourly, "2020-01-01T00:00:00Z", hourly.from)).toEqual([hourly.from]);
+  });
+
+  it("clamps a day the month does not have, and comes back to it", () => {
+    const monthly = { every: "P1M", from: "2027-12-31T18:00:00Z" };
+    expect(scheduledBetween(monthly, monthly.from, "2028-05-01T00:00:00Z")).toEqual([
+      "2027-12-31T18:00:00Z",
+      "2028-01-31T18:00:00Z",
+      "2028-02-29T18:00:00Z",
+      "2028-03-31T18:00:00Z",
+      "2028-04-30T18:00:00Z",
+    ]);
+    const yearly = { every: "P1Y", from: "2028-02-29T00:00:00Z" };
+    expect(nextScheduled(yearly, "2028-02-29T00:00:00Z")).toBe("2029-02-28T00:00:00Z");
+    expect(isScheduled(yearly, "2032-02-29T00:00:00Z")).toBe(true);
+  });
+
+  it("names the value a snapshot can release, and when the next can come", () => {
+    const rule = { schedule: quarterly, lag: "P2D" };
+    expect(valueInstant(rule, "2027-01-02T23:59:59Z")).toBe("2026-10-01T00:00:00Z");
+    expect(valueInstant(rule, "2027-01-03T00:00:00Z")).toBe("2027-01-01T00:00:00Z");
+    expect(nextReleaseAt(rule, "2027-01-02T00:00:00Z")).toBe("2027-01-03T00:00:00Z");
+    expect(nextReleaseAt(rule, "2027-01-03T00:00:00Z")).toBe("2027-04-03T00:00:00Z");
+    expect(valueInstant({}, "2027-01-03T10:20:30Z")).toBe("2027-01-03T10:20:30Z");
+    expect(valueInstant({ lag: "PT1H" }, "2027-01-03T10:20:30Z")).toBe("2027-01-03T09:20:30Z");
+    expect(nextReleaseAt({ lag: "PT1H" }, "2027-01-03T10:20:30Z")).toBeNull();
   });
 });
 
@@ -237,63 +319,22 @@ describe("decimal arithmetic", () => {
   });
 });
 
-describe("UTC dates", () => {
-  it.each([
-    ["2026-03-30", "2026-03-31"],
-    ["2026-03-31", "2026-06-30"],
-    ["2026-06-30", "2026-09-30"],
-    ["2026-09-30", "2026-12-31"],
-    ["2026-12-31", "2027-03-31"],
-    ["2026-01-01", "2026-03-31"],
-  ])("the quarter_start release after %s is %s", (date, next) => {
-    expect(nextReleaseDate("quarter_start", date)).toBe(next);
-    expect(isQuarterEnd(next)).toBe(true);
-  });
-
-  it("refuses dates that are not YYYY-MM-DD calendar dates", () => {
-    expect(() => addDays("2026-02-30", 1)).toThrow(/not a calendar date/);
-    expect(() => addDays("2026-2-1", 1)).toThrow(/not a date/);
-    expect(() => daysBetween("2026-13-01", "2026-01-01")).toThrow(/not a (calendar )?date/);
-    expect(() => isQuarterEnd("2026-06-31")).toThrow(/not a calendar date/);
-  });
-
-  it("counts days in UTC across leap days and year ends", () => {
-    expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
-    expect(daysBetween("2026-12-31", "2027-01-01")).toBe(1);
-    expect(daysBetween("2028-01-01", "2029-01-01")).toBe(366);
-    expect(addDays("2026-03-28", 2)).toBe("2026-03-30");
-  });
-
-  it("maps a cutoff to the day it closes", () => {
-    expect(dayCutoff("2026-12-31").toISOString()).toBe("2027-01-01T00:00:00.000Z");
-    expect(dateOfCutoff("2027-01-01T00:00:00Z")).toBe("2026-12-31");
-    // A cutoff inside a day closes that day.
-    expect(dateOfCutoff("2027-01-01T12:00:00Z")).toBe("2027-01-01");
-    expect(dateOfCutoff(new Date("2027-01-01T00:00:00.001Z"))).toBe("2027-01-01");
-    expect(() => dateOfCutoff("garbage")).toThrow(/not a cutoff time/);
-  });
-});
-
 describe("suppression strings", () => {
   it("lists configured parts in SPEC.md table order", () => {
     expect(suppressionString(totalRule(), false)).toBe(
-      "quarter_start; round_down-100000000; never_decrease; large_change_holdout; max_share-0.3",
+      "round_down-100000000; never_decrease; large_change_holdout; max_share-0.3",
     );
     expect(
       suppressionString(
         {
-          ...totalRule(),
-          schedule: "daily",
-          lag_days: "2",
-          large_change_holdout: null,
-          max_share: null,
-          round_down: null,
-          never_decrease: false,
+          schedule: { every: "P1D", from: "2026-01-01T00:00:00Z" },
+          lag: "P2D",
           min_contributors: "3",
         },
         true,
       ),
-    ).toBe("daily; lag_days-2; min_contributors-3; freeze");
+    ).toBe("min_contributors-3; freeze");
+    expect(suppressionString({}, false)).toBe("none");
   });
 });
 
@@ -317,7 +358,7 @@ describe("total value algorithm", () => {
     expect(r.decision.true_value).toBe(usd(1040));
     expect(r.decision.published_value).toBe(usd(1000));
     expect(r.decision.outcomes).toContain("unchanged");
-    expect(r.release?.value_as_of).toBe("2026-12-31");
+    expect(r.release?.value_as_of).toBe("2027-01-01T00:00:00Z");
     expect(r.release?.released_at).toBe("2027-01-01T00:31:00Z");
   });
 
@@ -367,18 +408,18 @@ describe("total value algorithm", () => {
   });
 
   it("values a contributor that left the scope at 0", () => {
-    const r = countContributors(totalRule({ never_decrease: false }), ten().slice(1), ten(), "100");
+    const r = countContributors(totalRule({}), ten().slice(1), ten(), "100");
     expect(r.total).toBe(usd(900));
     expect(r.counted.some((c) => c.contributor_id === "c00")).toBe(false);
   });
 
   it("min_contributors keeps the number until enough contributors changed", () => {
-    const rule = totalRule({ min_contributors: "2", round_down: null });
+    const rule = totalRule({ min_contributors: "2" });
     const one = decideMetric(input(set(ten(), "c01", usd(150)), { metric: metric(rule) }));
     expect(one.decision.action).toBe("release");
     expect(one.decision.published_value).toBe(usd(1000));
     expect(one.decision.outcomes).toContain("min_contributors_not_met");
-    expect(one.release?.value_as_of).toBe("2026-12-31");
+    expect(one.release?.value_as_of).toBe("2027-01-01T00:00:00Z");
     const two = decideMetric(
       input(set(set(ten(), "c01", usd(150)), "c02", usd(150)), { metric: metric(rule) }),
     );
@@ -395,51 +436,53 @@ describe("total value algorithm", () => {
 
 describe("held values and absence", () => {
   it("repeats value, value_as_of and released_at on a day the schedule does not allow", () => {
-    const r = decideMetric(input(set(ten(), "c01", usd(150)), { date: "2027-01-15" }));
+    const r = decideMetric(input(set(ten(), "c01", usd(150)), { asOf: "2026-12-16T00:00:00Z" }));
     expect(r.decision.action).toBe("hold");
     expect(r.decision.published_value).toBe(usd(1000));
     expect(r.release).toEqual({
-      schedule: "quarter_start",
-      value_as_of: "2026-09-30",
+      value_as_of: "2026-10-01T00:00:00Z",
       released_at: "2026-10-01T00:31:00Z",
-      next_release_not_before: "2027-04-01",
+      next_release_not_before: "2027-01-01T00:00:00Z",
     });
   });
-  it("holds a frozen metric with next_release_not_before null", () => {
+  it("holds a frozen metric, with no next release", () => {
     const r = decideMetric(input(ten(), { frozen: true }));
     expect(r.decision.outcomes).toEqual(["frozen"]);
-    expect(r.release?.next_release_not_before).toBeNull();
+    expect(r.release).not.toHaveProperty("next_release_not_before");
     expect(r.suppression.endsWith("; freeze")).toBe(true);
   });
   it("is absent until its first release", () => {
-    const r = decideMetric(input(ten(), { previous: null, date: "2026-12-30" }));
+    const rule = totalRule({ schedule: { every: "P3M", from: "2027-01-01T00:00:00Z" } });
+    const r = decideMetric(
+      input(ten(), { metric: metric(rule), previous: null, asOf: "2026-12-31T00:00:00Z" }),
+    );
     expect(r.release).toBeNull();
     expect(r.decision.published_value).toBeNull();
     expect(r.decision.outcomes).toContain("absent");
   });
-  it("applies lag_days to value_as_of", () => {
+  it("applies the lag to value_as_of", () => {
     const m = metric({
-      ...totalRule(),
-      schedule: "daily",
-      lag_days: "2",
-      large_change_holdout: null,
-      max_share: null,
-      round_down: null,
+      schedule: { every: "P1D", from: "2026-01-01T00:00:00Z" },
+      lag: "P2D",
     });
-    const r = decideMetric(input(undefined, { metric: m, previous: null, date: "2026-11-27" }));
-    expect(r.release?.value_as_of).toBe("2026-11-25");
-    expect(r.release?.next_release_not_before).toBe("2026-11-29");
+    const r = decideMetric(
+      input(undefined, { metric: m, previous: null, asOf: "2026-11-28T00:00:00Z" }),
+    );
+    expect(r.release?.value_as_of).toBe("2026-11-26T00:00:00Z");
+    expect(r.release?.next_release_not_before).toBe("2026-11-29T00:00:00Z");
   });
 });
 
 describe("preview and report", () => {
   it("previews what the next quarter start would release", () => {
-    const p = previewNextRelease(
-      input([...ten(), { contributor_id: "new", value: usd(250), disclosure: null }], {
-        date: "2027-03-20",
-      }),
+    const p = must(
+      previewNextRelease(
+        input([...ten(), { contributor_id: "new", value: usd(250), disclosure: null }], {
+          asOf: "2027-03-21T00:00:00Z",
+        }),
+      ),
     );
-    expect(p.releaseDate).toBe("2027-03-31");
+    expect(p.releaseAt).toBe("2027-04-01T00:00:00Z");
     expect(p.decision.action).toBe("release");
     expect(p.decision.held_out?.[0]?.contributor_id).toBe("new");
   });
@@ -447,7 +490,9 @@ describe("preview and report", () => {
     const r = decideMetric(
       input([...ten(), { contributor_id: "secret-co", value: usd(250), disclosure: null }]),
     );
-    const report = decisionReport({ feed_id: "f", date: "2026-12-31", revision: 1 }, [r.decision]);
+    const report = decisionReport({ feed_id: "f", as_of: "2027-01-01T00:00:00Z", revision: 1 }, [
+      r.decision,
+    ]);
     expect(report.restricted).toBe(true);
     expect(report.summary.join("\n")).not.toContain("secret-co");
     expect(report.summary[0]).toContain("1 held out");

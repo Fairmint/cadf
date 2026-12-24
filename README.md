@@ -32,7 +32,7 @@ npm install @fairmint/cadf
 import { followFeed } from "@fairmint/cadf";
 import { createTestFeed } from "@fairmint/cadf/testing";
 
-const testFeed = await createTestFeed({ days: 3 });
+const testFeed = await createTestFeed({ snapshots: 3 });
 const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
 const { ok, items } = await feed.sync();
 

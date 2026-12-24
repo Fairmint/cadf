@@ -61,11 +61,8 @@ import {
 
 /** Archive reads in flight at once, by default. */
 export const DEFAULT_CONCURRENCY = 6;
-/**
- * Archive dates checked together. A long read is accepted one such batch at a
- * time, so a host that stops answering half way costs one batch, not all of it.
- */
-const BATCH_DATES = 24;
+/** Archives checked together: a long read is accepted one such batch at a time. */
+const BATCH_ARCHIVES = 24;
 
 /**
  * One step of a sync, in the order it happens, for a caller that shows its
@@ -93,7 +90,7 @@ export type SyncEvent =
     }
   /** The log read; again when a snapshot was published during the sync. */
   | { readonly type: "log"; readonly log: LogVerification }
-  /** An archive date checked, in date order; again when the date got a new snapshot during the sync. */
+  /** An archive checked, oldest first; again when it got a new revision during the sync. */
   | { readonly type: "archive"; readonly archive: ArchiveVerification }
   | {
       /** An item added to the store: a polled one (`recheck` false) or a held copy checked again. */
@@ -124,7 +121,7 @@ export interface SyncOptions extends FetchOptions {
   /** Reused across syncs to fetch each methodology once. Default: a new cache. */
   methodologies?: MethodologyCache;
   /**
-   * Also check each new item's date in the archive and bind the item to it
+   * Also check each new item's archive and bind the item to its snapshot
    * (VERIFY "Check a snapshot"), and read the log and
    * check each snapshot through it. Default true.
    */
@@ -153,14 +150,14 @@ export interface SyncOptions extends FetchOptions {
   maxPages?: number;
   /** Log pages one sync reads at most; a longer log fails. Default 1000 (10 million entries). */
   maxLogPages?: number;
-  /** Archive dates read at once. Default 6. Results and events stay in date order. */
+  /** Archives read at once. Default 6. Results and events stay in order. */
   concurrency?: number;
   /**
    * Check again the held `pending` copies (`store.pending()`): a copy that
    * failed only because its archive or methodology could not be fetched, or
    * its key was not in discovery yet, is verified on a later sync and becomes
-   * effective. Each sync fetches the archive of every date that has a pending
-   * copy whose item checks now pass. Copies whose own bytes failed are
+   * effective. Each sync fetches the archive of every pending copy whose item
+   * checks now pass. Copies whose own bytes failed are
    * `rejected` and never checked again, and so is a copy whose key is still
    * not in discovery a week after it was first held (`UNKNOWN_KEY_GRACE_MS`).
    * Default true.
@@ -180,13 +177,12 @@ export interface SyncedItem {
   readonly verification: ItemVerification;
   /**
    * Problems binding it to its archived snapshot, and the feed's log problems
-   * (`log: ...`, including `log: head not recorded: ...`); empty when it
-   * bound, or the archive was not checked, and the log's head was recorded.
+   * (`log: ...`); empty when it bound, or when the archive was not checked.
    */
   readonly archiveProblems: readonly string[];
   /**
    * Whether this sync checked it against its archive. False when `checkArchive`
-   * is off, when the item has no date, or for a held copy that still fails its
+   * is off, when the item has no `as_of`, or for a held copy that still fails its
    * item checks: empty `archiveProblems` then says nothing about the archive.
    */
   readonly archiveChecked: boolean;
@@ -276,21 +272,11 @@ export interface SyncResult {
   readonly log: LogVerification | null;
   /**
    * The heads to keep for the next sync: `heads`, with this sync's head in
-   * place of the feed's earlier ones once
-   * (VERIFY "Check the log" step 4) the log rebuilt and extends every recorded
-   * head, the ledger (if any) confirmed it, the fork check (a fetcher that
-   * lists) found no fork, every archive read served every log entry of its
-   * date (one that cannot be read serves none), every snapshot checked
-   * passed its own checks (log entry and proofs, root rebuilt, every item
-   * of the feed), and every item checked, polled or held, whose own checks
-   * passed bound to its snapshot. An item that fails only its own checks does
-   * not hold the head back, nor does an archive that cannot be read for a date
-   * with no log entry.
-   *
-   * A long read is checked 24 archive dates at a time, oldest first. The
-   * dates before one that fails are accepted; from the first batch that fails
-   * on, no more archives are read, and every item is held pending
-   * (`log: head not recorded: ...`) until a later sync.
+   * place of the feed's earlier ones once (VERIFY "Check the log" step 4) the
+   * log rebuilt and extends every recorded head, the ledger (if any) confirmed
+   * it, and the fork check (a fetcher that lists) found no fork. An archive
+   * that is missing or fails does not hold the head back: it keeps the items
+   * of its own snapshots pending, and no others.
    */
   readonly heads: readonly RecordedHead[];
   /** Ids this sync made conflicted: two verified copies with different bytes. */
@@ -327,42 +313,18 @@ function statusOf(
 }
 
 /**
- * Why a log that verified still must not have its head recorded (VERIFY
- * "Check the log" step 4): an archive read this sync has a problem of its
- * own (another feed or date, a log entry it does not serve), a snapshot
- * checked failed, or an item whose own checks passed did not bind to its
- * snapshot. An item failing only its own checks (a bad signature) is not a
- * reason, or one bad item per poll would keep the head from ever being
- * recorded. So an archive that could not be read withholds the head only
- * when the log has an entry of its date: one read only for an item with a
- * made-up date does not.
+ * What failed in the archives read, for a reader. An archive that could not be
+ * read counts only when the log lists a snapshot of it: one read for an item
+ * with a made-up `as_of` says nothing about the feed.
  */
-function headWithheld(
-  log: FeedLog,
-  archives: readonly ArchiveVerification[],
-  verifications: readonly ItemVerification[],
-  bindingProblems: readonly (readonly string[])[],
-): { archives: string[]; bindings: string[] } {
-  const reasons: string[] = [];
-  const bindings: string[] = [];
-  for (const a of archives) {
-    if (a.archive !== null || log.entries.some((e) => e.as_of.slice(0, 10) === a.date))
-      for (const p of a.problems) reasons.push(`archive ${a.date}: ${p}`);
-    for (const s of a.snapshots)
-      if (s.snapshotProblems.length > 0) reasons.push(`snapshot ${a.date} r${s.revision} failed`);
-  }
-  for (const [i, v] of verifications.entries())
-    if (v.ok && (bindingProblems[i]?.length ?? 0) > 0)
-      bindings.push(`${v.itemId ?? `item ${i}`} did not bind to its snapshot`);
-  return { archives: reasons, bindings };
-}
-
-/** The reasons of `headWithheld` for a reader: a failed snapshot with what failed. */
-function archiveReasons(archives: readonly ArchiveVerification[]): string[] {
+function archiveReasons(log: FeedLog, archives: readonly ArchiveVerification[]): string[] {
+  const listed = new Set(log.entries.map((e) => e.as_of));
   return archives.flatMap((a) => [
-    ...a.problems.map((p) => `archive ${a.date}: ${p}`),
+    ...(a.archive !== null || listed.has(a.asOf)
+      ? a.problems.map((p) => `archive ${a.asOf}: ${p}`)
+      : []),
     ...a.snapshots.flatMap((x) =>
-      x.snapshotProblems.map((p) => `snapshot ${a.date} r${x.revision}: ${p}`),
+      x.snapshotProblems.map((p) => `snapshot ${a.asOf} r${x.revision}: ${p}`),
     ),
   ]);
 }
@@ -448,7 +410,7 @@ interface CheckedItems {
   readonly blocked: readonly string[];
   /** The log compared with what was received; null when no log verified. */
   readonly comparison: LogComparison | null;
-  /** The archives accepted: their verified items may be stored. */
+  /** The archives read while the log held: their verified items may be stored. */
   readonly accepted: readonly ArchiveVerification[];
 }
 
@@ -459,28 +421,29 @@ interface ItemsToCheck {
   readonly polled: number;
 }
 
-/** The indexes of the items to bind to each archive date. */
-function indexesByDate({ verifications, polled }: ItemsToCheck): Map<string, number[]> {
-  const byDate = new Map<string, number[]>();
+/** The indexes of the items to bind to each archive. */
+function indexesByAsOf({ verifications, polled }: ItemsToCheck): Map<string, number[]> {
+  const byAsOf = new Map<string, number[]>();
   for (const [i, v] of verifications.entries()) {
     // A held copy that still fails its item checks stays pending whatever
     // the archive says: fetching it again would only cost a request per sync.
     if (i >= polled && !v.ok) continue;
-    const date = v.item?.as_of.slice(0, 10);
-    if (date === undefined) continue;
-    const list = byDate.get(date);
+    const asOf = v.item?.as_of;
+    if (asOf === undefined) continue;
+    const list = byAsOf.get(asOf);
     if (list) list.push(i);
-    else byDate.set(date, [i]);
+    else byAsOf.set(asOf, [i]);
   }
-  return byDate;
+  return byAsOf;
 }
 
 /**
- * Reads the log and the archives of the items, 24 dates at a time, and binds
- * each item. Each batch is one read in VERIFY's sense: when it passes, its
- * items are accepted and the head is recorded; the first that fails ends the
- * reading, and it and every date after it wait for a later sync. The dates of
- * snapshots the pages left out are read with the others.
+ * Reads the log and the archives of the items, 24 at a time, and binds each
+ * item. An archive that is missing or fails holds back the items of its own
+ * snapshots only. A log that fails holds back everything not accepted before
+ * it. The archives of snapshots the pages left out are read with the others.
+ * When a whole batch cannot be read, the newest archive decides whether the
+ * host still answers; if not, the rest waits for a later sync.
  */
 async function checkThroughLog(
   options: SyncOptions,
@@ -492,7 +455,7 @@ async function checkThroughLog(
 ): Promise<CheckedItems> {
   const { feed, store } = options;
   const { raws, verifications } = items;
-  const byDate = indexesByDate(items);
+  const byAsOf = indexesByAsOf(items);
   const problems: string[][] = raws.map(() => []);
   const archiveChecked = new Set<number>();
   const archives = new Map<string, ArchiveVerification>();
@@ -503,7 +466,7 @@ async function checkThroughLog(
     discovery: options.discovery,
     methodologies,
     concurrency: options.concurrency ?? DEFAULT_CONCURRENCY,
-    bind: (date) => (byDate.get(date) ?? []).map((i) => raws[i]),
+    bind: (asOf) => (byAsOf.get(asOf) ?? []).map((i) => raws[i]),
     onLog: (log) => emit({ type: "log", log }),
     onArchive: (archive) => emit({ type: "archive", archive }),
     ...(options.heads ? { heads: options.heads } : {}),
@@ -517,9 +480,9 @@ async function checkThroughLog(
     const { ok, log } = reader.log;
     if (ok && log) heads = advanceRecordedHead(heads, log.recorded(new Date().toISOString()));
   };
-  let withheld: string[] = [];
-  let blocked: string[] = [];
+  const blocked: string[] = [];
   const waiting = new Set(raws.keys());
+  let isProbe = false;
   for (;;) {
     // Compared again with a log read again. One that fails says nothing about what is missing.
     const compared: FeedLog | null = reader.log.ok ? reader.log.log : null;
@@ -532,18 +495,18 @@ async function checkThroughLog(
         options.state,
         poll.complete,
       );
-    const dates = [...new Set([...byDate.keys(), ...(comparison?.missingDates ?? [])])]
-      .filter((date) => !archives.has(date))
-      .sort()
-      .slice(0, BATCH_DATES);
-    if (dates.length === 0) break;
+    const left = [...new Set([...byAsOf.keys(), ...(comparison?.missing ?? [])])]
+      .filter((asOf) => !archives.has(asOf))
+      .sort();
+    const asOfs = isProbe ? left.slice(-1) : left.slice(0, BATCH_ARCHIVES);
+    if (asOfs.length === 0) break;
     throwIfAborted(fetchOptions, feed.feed_url);
-    const read = await reader.check(dates);
+    const read = await reader.check(asOfs);
     const batch: number[] = [];
     for (const archive of read) {
-      archives.set(archive.date, archive);
-      // A date of an earlier batch read again keeps what that batch accepted.
-      for (const [k, i] of (byDate.get(archive.date) ?? []).entries()) {
+      archives.set(archive.asOf, archive);
+      // An archive of an earlier batch read again keeps what that batch accepted.
+      for (const [k, i] of (byAsOf.get(archive.asOf) ?? []).entries()) {
         if (!waiting.has(i)) continue;
         batch.push(i);
         archiveChecked.add(i);
@@ -552,29 +515,25 @@ async function checkThroughLog(
     }
     const { log } = reader.log;
     if (!reader.log.ok || !log) break;
-    const reasons = headWithheld(
-      log,
-      read,
-      batch.map((i) => verifications[i] as ItemVerification),
-      batch.map((i) => problems[i] ?? []),
-    );
-    withheld = [...reasons.archives, ...reasons.bindings];
-    if (withheld.length > 0) {
-      blocked = [...archiveReasons(read), ...reasons.bindings];
-      break;
-    }
-    for (const archive of read) accepted.set(archive.date, archive);
+    blocked.push(...archiveReasons(log, read));
+    for (const i of batch)
+      if (verifications[i]?.ok && (problems[i]?.length ?? 0) > 0)
+        blocked.push(`${verifications[i]?.itemId ?? `item ${i}`} did not bind to its snapshot`);
+    for (const archive of read) accepted.set(archive.asOf, archive);
     for (const i of batch) waiting.delete(i);
     record();
+    const isDead = read.every((a) => a.archive === null);
+    if (isDead && isProbe) break;
+    isProbe = isDead;
   }
-  // Every item is committed through the log, so a log that fails, or whose head
-  // was not recorded, holds every item not accepted before it pending.
-  const reasons = reader.log.ok
-    ? withheld.length > 0
-      ? [`log: head not recorded: ${withheld.join("; ")}`]
-      : []
-    : reader.log.problems.map((p) => `log: ${p}`);
-  for (const i of waiting) problems[i]?.push(...reasons);
+  // Every item is committed through the log, so a log that fails holds every
+  // item not accepted before it pending.
+  const reasons = reader.log.problems.map((p) => `log: ${p}`);
+  if (!reader.log.ok) for (const i of waiting) problems[i]?.push(...reasons);
+  // A held copy that fails its own checks asks for no archive, and none was missed for it.
+  else
+    for (const i of [...byAsOf.values()].flat())
+      if (waiting.has(i)) problems[i]?.push("archive: not read, the host stopped answering");
   // With no archive to read, the log alone decides.
   if (archives.size === 0) record();
   return {
@@ -583,7 +542,7 @@ async function checkThroughLog(
     archives: [...archives.values()],
     log: reader.log,
     heads,
-    blocked: reader.log.ok ? blocked : reasons,
+    blocked: reader.log.ok ? [...new Set(blocked)] : reasons,
     comparison,
     accepted: [...accepted.values()],
   };

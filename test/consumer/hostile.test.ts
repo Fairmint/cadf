@@ -29,7 +29,7 @@ const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
 
 function page(over: Record<string, JsonValue>): string {
   return canonicalize({
-    spec_version: "0.3",
+    spec_version: "0.4",
     feed_id: "example-equity",
     publisher: example("feed.json").publisher as JsonValue,
     network: "devnet",
@@ -254,7 +254,7 @@ describe("a hostile feed page", () => {
 describe("items that do not verify", () => {
   it("an item that does not parse is rejected and causes no archive fetch", async () => {
     const { publisher, discovery, feed } = await setup();
-    publisher.model.items = [{ item_id: "example-equity:nothing:all:2026-12-31" }];
+    publisher.model.items = [{ item_id: "example-equity:nothing:all:2027-01-01T00:00:00Z" }];
     const store = new ItemStore();
     const run = await syncFeed({ discovery, feed, store, state: null, fetch: publisher.fetch });
     expect(run.items[0]?.status).toBe("rejected");
@@ -351,12 +351,12 @@ describe("items that do not verify", () => {
 describe("forged copies under a key id nobody published", () => {
   /** An item under a made-up key id with a one-leaf tree: no signature, but nothing else fails. */
   function forge(base: JsonObject, year: number): JsonObject {
-    const date = `${year}-01-01`;
+    const asOf = `${year}-01-01T00:00:00Z`;
     const x = copy(base);
-    x.as_of = `${date}T00:00:00Z`;
+    x.as_of = asOf;
     const release = x.release as JsonObject;
-    release.value_as_of = date;
-    x.item_id = (x.item_id as string).replace(/\d{4}-\d{2}-\d{2}$/, date);
+    release.value_as_of = asOf;
+    x.item_id = (x.item_id as string).replace(/\d{4}-\d{2}-\d{2}T[\d:]+Z$/, asOf);
     (x.signature as JsonObject).key_id = `nope-${year}`;
     const anchor = (x.evidence as JsonObject).anchor as JsonObject;
     Object.assign(anchor, { tree_size: "1", leaf_index: "0", inclusion_path: [] });

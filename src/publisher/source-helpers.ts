@@ -2,7 +2,7 @@
  * A kit for writing metric sources.
  *
  * A source returns the true value it was asked for, a point's level at an
- * exclusive cutoff (the start of the day after the value date, UTC) or a
+ * exclusive cutoff (what happened before that instant counts) or a
  * flow's amount over a period `[start, end)`, and the hashes of what it read,
  * so a reviewer with record access can recompute the value.
  */
@@ -27,19 +27,11 @@ export function cutoffIso(cutoff: Date): string {
  * A flow request's period as an ISO 8601 interval, `<start>/<end>`
  * (`2026-12-01T00:00:00Z/2026-12-02T00:00:00Z`). Label a flow's inputs
  * `<input>@<start>/<end>`, so a reviewer sees which period each hash covers.
- * Refuses a boundary that is not a UTC midnight and an empty or reversed period.
+ * Refuses an empty or reversed period.
  */
 export function periodLabel(period: { start: Date; end: Date }): string {
   const start = cutoffIso(period.start);
   const end = cutoffIso(period.end);
-  for (const [boundary, at] of [
-    [start, period.start],
-    [end, period.end],
-  ] as const) {
-    if (!boundary.endsWith("T00:00:00Z") || at.getUTCMilliseconds() !== 0) {
-      throw new Error(`period boundary ${at.toISOString()} is not a UTC midnight`);
-    }
-  }
   if (period.end.getTime() <= period.start.getTime()) {
     throw new Error(`period ${start}/${end} is empty or reversed`);
   }
@@ -136,9 +128,9 @@ export function lazySource(
 const SOURCE_NOT_READY: unique symbol = Symbol.for("cadf.SourceNotReady") as never;
 
 /**
- * The source's inputs for this day are not there yet (not ingested, not
- * settled). Retryable: the job stops at the day and the next sweep tries
- * again. Extend it for a source's own cases.
+ * The source's inputs are not there yet and the snapshot should wait for them:
+ * the job stops there and tries again. To let the other metrics go on without
+ * this one, return `null` instead. Extend it for a source's own cases.
  *
  * Recognize it with `SourceNotReadyError.is(error)`, not `instanceof`: it reads
  * a `Symbol.for` brand, so it also holds when two copies of the package are
@@ -163,7 +155,7 @@ export class SourceNotReadyError extends Error {
 }
 
 /**
- * The source will never hold the inputs for this day (history that starts
+ * The source will never hold these inputs (history that starts
  * after it, or a gap). Not retried: the run fails and alerts, and a person
  * decides. Extend it for a source's own cases.
  */

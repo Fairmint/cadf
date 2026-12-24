@@ -4,8 +4,8 @@ import type { DeclarationArgs } from "../../src/publisher/types.js";
 
 const ARGS: DeclarationArgs = {
   feed_id: "example-equity",
-  as_of: "2026-11-30T23:59:59Z",
-  spec_version: "0.3",
+  as_of: "2026-12-01T00:00:00Z",
+  spec_version: "0.4",
   profiles: ["equity/0.1"],
   methodology_sha256: "a".repeat(64),
   mode: "root",

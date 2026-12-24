@@ -140,7 +140,7 @@ export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
     methodologyUrl: feedUrls(config.baseUrl, methodology.feed_id).methodology,
     observers: config.observers,
     publisherParty,
-    feedStart: config.feedStart,
+    schedule: config.schedule,
     ...(timeout > 0 ? { sourceTimeoutMs: timeout * 1000 } : {}),
   };
   const adapters: Omit<PublisherContext["adapters"], "sources"> = {
@@ -152,7 +152,7 @@ export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
   };
   return {
     methodology,
-    // A freeze made to get a stuck day going must hold for that day too.
+    // A freeze made to get a stuck snapshot going must hold for that snapshot too.
     effectiveMethodology: effectiveMethodologyAt(state.freezes, methodology, {
       includeCurrent: true,
     }),
@@ -176,6 +176,9 @@ export function serverContextOf(feed: Feed): FeedServerContext {
       network: config.network,
       publisher: { partyId: publisherParty, displayName: config.displayName, cnsName: null },
       feedTitle: config.feedTitle ?? methodology.name,
+      ...(config.access ? { access: config.access } : {}),
+      ...(config.updatePolicy ? { updatePolicy: config.updatePolicy } : {}),
+      ...(config.maxInterval ? { maxInterval: config.maxInterval } : {}),
       mode: config.mode,
       observers: config.observers,
       configuredKeys,
@@ -187,7 +190,7 @@ export function serverContextOf(feed: Feed): FeedServerContext {
     archive: state.archive,
     activeKey: async () => active,
     baseUrl: config.baseUrl,
-    feedStart: config.feedStart,
+    feedStart: config.schedule.from,
     now: () => clock.now(),
   };
 }

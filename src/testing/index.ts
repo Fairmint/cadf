@@ -6,7 +6,7 @@
  * `createFeedHandler`. Items are signed and anchored exactly as a live
  * feed's are, so a consumer verifies them with no special case.
  *
- *     const feed = await createTestFeed({ days: 3 });
+ *     const feed = await createTestFeed({ snapshots: 3 });
  *     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
  *     await followed.sync();
  *
@@ -21,9 +21,9 @@ import type { SignatureAlgorithm } from "../core/algorithms.js";
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { ed25519SeedSigner, mlDsa65SeedSigner } from "../core/signing.js";
 import type { CadfItem } from "../core/types.js";
+import { isoSeconds } from "../internal/time.js";
 import {
   type Contribution,
-  dailySumSource,
   datedListSource,
   type FixtureValue,
   fixtureSource,
@@ -32,13 +32,14 @@ import {
   MemoryLedger,
   MemoryStore,
   type Methodology,
+  type MetricSource,
   type PublisherContext,
   parseMethodology,
   runCorrection,
   runSnapshot,
   type SnapshotResult,
 } from "../publisher/index.js";
-import { addDays, daysBetween } from "../rules/dates.js";
+import { isInstant, nextScheduled } from "../rules/schedule.js";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
@@ -63,13 +64,15 @@ export function exampleMethodology(): Methodology {
 export interface TestFeedOptions {
   /** The algorithm the feed signs with. Default `ed25519`; `ml-dsa-65` tests the post-quantum path. */
   signingAlg?: SignatureAlgorithm;
-  /** Days to publish before `createTestFeed` returns. Default 3. */
-  days?: number;
+  /** Snapshots to publish before `createTestFeed` returns. Default 3. */
+  snapshots?: number;
   /**
-   * The feed's first day. Default `2026-12-31`, a quarter end, so the first
-   * day releases the quarterly metrics as well as the daily ones.
+   * The first snapshot's `as_of`. Default `2027-01-01T00:00:00Z`, when the
+   * quarterly metrics release too.
    */
-  startDate?: string;
+  start?: string;
+  /** The time from one snapshot to the next, for example `PT1H`. Default `P1D`. */
+  every?: string;
   /** Where the feed claims to be served. Default `https://feed.example.test`. Ignored with `listen`. */
   baseUrl?: string;
   /**
@@ -88,8 +91,8 @@ export interface TestFeed {
   readonly baseUrl: string;
   readonly feedId: string;
   readonly methodology: Methodology;
-  /** The newest day published, or null before the first. */
-  readonly lastDate: string | null;
+  /** The `as_of` of the newest snapshot, or null before the first. */
+  readonly lastAsOf: string | null;
   /**
    * A `fetch` that answers from the feed in process, with no port. Pass it as
    * the consumer's `fetch` option. A URL on another origin fails as an
@@ -100,14 +103,14 @@ export interface TestFeed {
   readonly handler: (request: Request) => Promise<Response>;
   /** Every published item, in publication order, as signed (tampering does not show here). */
   items(): CadfItem[];
-  /** Publishes the next day and returns its items. */
-  publishDay(): Promise<CadfItem[]>;
+  /** Publishes the next snapshot and returns its items. */
+  publish(): Promise<CadfItem[]>;
   /**
-   * Publishes a correction of `metric` on `date` with a new value and
+   * Publishes a correction of `metric` in the snapshot at `asOf` with a new value and
    * returns its items (none when the methodology's rules hold the value).
    * A consumer sees the correction replace the original.
    */
-  correct(date: string, metric: string, value: string): Promise<CadfItem[]>;
+  correct(asOf: string, metric: string, value: string): Promise<CadfItem[]>;
   /**
    * Serves `itemId` changed from now on, in its feed page and its archive,
    * with its signature untouched, as a compromised server or cache would.
@@ -119,7 +122,7 @@ export interface TestFeed {
   close(): Promise<void>;
 }
 
-const DEFAULT_START = "2026-12-31";
+const DEFAULT_START = "2027-01-01T00:00:00Z";
 // A fixed, public test key: anything it signed is test data.
 const TEST_SEED = new Uint8Array(32).fill(7);
 
@@ -127,19 +130,37 @@ function changedValue(item: CadfItem): CadfItem {
   return { ...item, value: item.value === "0" ? "1" : "0" };
 }
 
+/** A flow source that takes the amount of each period from its end. */
+function amountSource(amount: (metric: string, end: string) => string): MetricSource {
+  return {
+    kinds: ["flow"],
+    async compute(request) {
+      if (request.kind !== "flow") throw new Error(`${request.metric_key} is not a flow`);
+      const end = isoSeconds(request.period.end);
+      const value = amount(request.metric_key, end);
+      return {
+        metric_key: request.metric_key,
+        period_start: isoSeconds(request.period.start),
+        cutoff: end,
+        value,
+        input_hashes: [{ input: `${request.metric_key}@${end}`, sha256: sha256Hex(utf8(value)) }],
+      };
+    },
+  };
+}
+
 /**
  * Example values for each source the example methodology names: counts that
- * grow day by day, a valuation split over six companies (so the max share
- * rule applies), and daily amounts for the flows. `overrides` holds corrected
- * values by metric and date (for a flow, that day's amount).
+ * grow with each snapshot, a valuation split over six companies (so the max
+ * share rule applies), and amounts for the flows. `overrides` holds corrected
+ * values by metric and instant.
  */
-function exampleSources(start: string, overrides: Map<string, string>) {
-  const day = (date: string) => Math.max(0, daysBetween(start, date));
+function exampleSources(numberOf: (asOf: string) => number, overrides: Map<string, string>) {
   const lookup =
-    (base: (date: string) => FixtureValue) =>
-    (metric: string, date: string): FixtureValue => {
-      const value = base(date);
-      const override = overrides.get(`${metric}@${date}`);
+    (base: (n: number) => FixtureValue) =>
+    (metric: string, asOf: string): FixtureValue => {
+      const value = base(numberOf(asOf));
+      const override = overrides.get(`${metric}@${asOf}`);
       if (override === undefined) return value;
       if (typeof value === "string" || !value.contributions) return override;
       // Keep the parts adding up to the total: the difference goes to the first contributor.
@@ -151,12 +172,16 @@ function exampleSources(start: string, overrides: Map<string, string>) {
         contributions: [{ ...first, value: String(BigInt(first.value) + delta) }, ...rest],
       };
     };
-  const count = (base: number, perDay: number) =>
-    fixtureSource(lookup((date) => String(base + day(date) * perDay)));
-  const valuations = (date: string): FixtureValue => {
+  const count = (base: number, step: number) =>
+    fixtureSource(lookup((n) => String(base + n * step)));
+  const amount = (base: number, step: number) =>
+    amountSource(
+      (metric, end) => overrides.get(`${metric}@${end}`) ?? String(base + numberOf(end) * step),
+    );
+  const valuations = (n: number): FixtureValue => {
     const contributions: Contribution[] = Array.from({ length: 6 }, (_, i) => ({
       contributor_id: `company-${i}`,
-      value: String(200_000_000 + i * 30_000_000 + day(date) * 1_500_000),
+      value: String(200_000_000 + i * 30_000_000 + n * 1_500_000),
       disclosure: i === 0 ? "public" : null,
     }));
     const total = contributions.reduce((s, c) => s + BigInt(c.value), 0n);
@@ -168,22 +193,24 @@ function exampleSources(start: string, overrides: Map<string, string>) {
     dated_list: datedListSource,
     "example.valuations": fixtureSource(lookup(valuations)),
     "example.holders": count(12_000, 37),
-    "example.share_issuances": dailySumSource(lookup((date) => String(25_000 + day(date) * 500))),
-    "example.ledger_activity": dailySumSource(lookup((date) => String(400 + day(date) * 3))),
+    "example.share_issuances": amount(25_000, 500),
+    "example.transactions": amount(400, 3),
   };
 }
 
 /**
- * Publishes the example feed for `days` days and serves it. Use `fetch` (no
+ * Publishes `snapshots` snapshots of the example feed and serves it. Use `fetch` (no
  * port, works in a browser) or `listen` (a real local server) to read it,
- * `publishDay` to publish more, `correct` to publish a correction and
+ * `publish` to publish more, `correct` to publish a correction and
  * `tamper` to serve an altered item.
  */
 export async function createTestFeed(options: TestFeedOptions = {}): Promise<TestFeed> {
-  const days = options.days ?? 3;
-  if (!Number.isInteger(days) || days < 0)
-    throw new TypeError("days must be a whole number, 0 or more");
-  const start = options.startDate ?? DEFAULT_START;
+  const snapshots = options.snapshots ?? 3;
+  if (!Number.isInteger(snapshots) || snapshots < 0)
+    throw new TypeError("snapshots must be a whole number, 0 or more");
+  const start = options.start ?? DEFAULT_START;
+  if (!isInstant(start)) throw new TypeError(`start must be YYYY-MM-DDTHH:MM:SSZ, not ${start}`);
+  const schedule = { every: options.every ?? "P1D", from: start };
   const methodology = exampleMethodology();
   const feedId = methodology.feed_id;
 
@@ -203,9 +230,11 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
   const seedSigner = alg === "ml-dsa-65" ? mlDsa65SeedSigner : ed25519SeedSigner;
   const active = activeKeyFor(feedId, await seedSigner("probe", TEST_SEED).publicKey(), alg);
   const store = new MemoryStore();
-  const clock = new ManualClock(`${start}T00:00:00Z`);
+  const clock = new ManualClock(start);
   const archive = new MemoryArchive();
   const overrides = new Map<string, string>();
+  /** The `as_of` of every snapshot, in order: its place gives the example values. */
+  const asOfs: string[] = [];
   const tampered = new Map<string, (item: CadfItem) => CadfItem>();
   /** How often `tamper` was called: what is served changes with it too. */
   let edits = 0;
@@ -218,10 +247,10 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
       mode: "root",
       padToTreeSize: 8,
       methodologyUrl: feedUrls(baseUrl, feedId).methodology,
-      feedStart: start,
+      schedule,
     },
     adapters: {
-      sources: exampleSources(start, overrides),
+      sources: exampleSources((asOf) => Math.max(0, asOfs.indexOf(asOf)), overrides),
       store,
       ledger: new MemoryLedger(clock),
       signer: seedSigner(active.keyId, TEST_SEED),
@@ -289,29 +318,27 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
     clock.set(new Date(next));
   };
 
-  let lastDate: string | null = null;
   const feed: TestFeed = {
     baseUrl,
     feedId,
     methodology,
-    get lastDate() {
-      return lastDate;
+    get lastAsOf() {
+      return asOfs.at(-1) ?? null;
     },
     fetch,
     handler: (request) => handler(request),
     items: () => published().flatMap((s) => s.items),
-    async publishDay() {
-      const date = lastDate === null ? start : addDays(lastDate, 1);
-      // Shortly after the day's cutoff, as a daily job runs.
-      tick(`${addDays(date, 1)}T00:31:00Z`);
-      const result = await runSnapshot(ctx, date);
-      lastDate = date;
-      return itemsOf(result);
+    async publish() {
+      const last = asOfs.at(-1);
+      const asOf = last === undefined ? start : nextScheduled(schedule, last);
+      asOfs.push(asOf);
+      tick(asOf);
+      return itemsOf(await runSnapshot(ctx, asOf));
     },
-    async correct(date, metric, value) {
-      overrides.set(`${metric}@${date}`, value);
+    async correct(asOf, metric, value) {
+      overrides.set(`${metric}@${asOf}`, value);
       tick(clock.now().toISOString());
-      return itemsOf(await runCorrection(ctx, date, [metric]));
+      return itemsOf(await runCorrection(ctx, asOf, [metric]));
     },
     tamper(itemId, edit = changedValue) {
       tampered.set(itemId, edit);
@@ -322,7 +349,7 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
     },
   };
   try {
-    for (let i = 0; i < days; i++) await feed.publishDay();
+    for (let i = 0; i < snapshots; i++) await feed.publish();
   } catch (e) {
     await feed.close();
     throw e;

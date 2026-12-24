@@ -28,7 +28,6 @@ import {
   runCorrection,
   runThrough,
 } from "../src/publisher/index.js";
-import { addDays } from "../src/rules/dates.js";
 import { publishedLogOf } from "../src/server/index.js";
 import { loadMethodology } from "../src/validate/check-discovery.js";
 import {
@@ -42,7 +41,6 @@ import {
   jsonApiDeclarationFetcher,
   parseDeclarationArgument,
   parseProfile,
-  snapshotChainErrors,
   snapshotRootErrors,
   type ValidationReport,
   validateFeed,
@@ -195,7 +193,7 @@ describe("cadf validate against a fixture feed", () => {
       ],
     });
     const r = await validate(model);
-    expectFailure(r, "item.profile", /company-level item: dimension 'company'/);
+    expectFailure(r, "item.profile", /dimension 'company' is not declared by profile/);
     // Everything else about the item is valid: only the profile rule catches it.
     expect(fails(r).every((f) => f.check === "item.profile")).toBe(true);
   });
@@ -313,15 +311,15 @@ describe("cadf validate against a fixture feed", () => {
   it("fails a correction of an item no earlier snapshot of the date holds", async () => {
     const model = await buildModel(server.base);
     const original = must(model.snapshots[1]);
-    original.items = original.items.filter((i) => i.metric !== "example.com/cap_tables_count");
+    original.items = original.items.filter((i) => i.metric !== "example.com/registers_count");
     const r = await validate(model);
-    expectFailure(r, "correction", /corrects an item that no earlier snapshot of the date holds/);
+    expectFailure(r, "correction", /corrects an item that no earlier revision holds/);
   });
 
   it("counts the leaves of a snapshot with very many padding leaves", async () => {
     const { snapshot } = await buildSnapshot(server.base, fixtureMethodology(), {
-      date: "2026-12-31",
-      values: [{ metric: "example.com/cap_tables_count", value: "5" }],
+      asOf: "2027-01-01T00:00:00Z",
+      values: [{ metric: "example.com/registers_count", value: "5" }],
     });
     const padding_leaves = Array.from({ length: 130_000 }, () => "ab".repeat(32));
     expect(snapshotRootErrors({ ...snapshot, padding_leaves })).toEqual([
@@ -366,21 +364,6 @@ describe("an archived snapshot (VERIFY, Check a snapshot)", () => {
     };
     expect(snapshotRootErrors(twice)).toEqual([`item ${item.item_id} is listed more than once`]);
   });
-
-  it("fails with a full-mode blob served for a restricted item", async () => {
-    const s = await first();
-    const date = s.as_of.slice(0, 10);
-    const full = (visibility: "public" | "restricted", blob: string | null): ArchiveSnapshot => ({
-      ...s,
-      items: s.items.map((i) => ({ ...i, privacy: { ...i.privacy, visibility } })),
-      declaration: { ...s.declaration, mode: "full", created_event_blob: blob },
-    });
-    expect(snapshotChainErrors(date, full("restricted", "AA=="), 0, null)).toEqual([
-      "a full-mode created-event blob is served while some items are restricted",
-    ]);
-    expect(snapshotChainErrors(date, full("restricted", null), 0, null)).toEqual([]);
-    expect(snapshotChainErrors(date, full("public", "AA=="), 0, null)).toEqual([]);
-  });
 });
 
 describe("profile rules", () => {
@@ -391,27 +374,26 @@ describe("profile rules", () => {
     expect(checkItemProfile(await base(), profiles).errors).toEqual([]);
   });
 
-  it("reject a single-security asset, record aggregation and a restricted item", async () => {
+  it("reject a single-security asset and record aggregation", async () => {
     const item = await base();
     const bad: CadfItem = {
       ...item,
       asset: { id_scheme: "isin", id: "US0000000000", asset_class: "equity" },
-      privacy: { ...item.privacy, aggregation: "record", visibility: "restricted" },
+      privacy: { ...item.privacy, aggregation: "record" },
     };
     const errors = checkItemProfile(bad, profiles).errors.join("\n");
     expect(errors).toMatch(/names a single security/);
     expect(errors).toMatch(/aggregation 'record'/);
-    expect(errors).toMatch(/visibility restricted/);
   });
 
-  it("reject holder dimensions on an extension metric and an unknown profile key", async () => {
+  it("warn of a holder dimension on an extension metric, and reject an unknown profile key", async () => {
     const item = await base();
     expect(
       checkItemProfile(
         { ...item, metric: "example.com/flows", dimensions: { holder: "h1" } },
         profiles,
-      ).errors.join(),
-    ).toMatch(/identifies a holder/);
+      ),
+    ).toMatchObject({ errors: [], warnings: [expect.stringMatching(/may identify a holder/)] });
     expect(
       checkItemProfile({ ...item, metric: "equity/share_price" }, profiles).errors.join(),
     ).toMatch(/not a key of profile/);
@@ -454,7 +436,7 @@ describe("profile rules", () => {
   it("accept extension keys outside the profile vocabulary", async () => {
     const item = await base();
     for (const metric of [
-      "example.com/companies_onboarded_count",
+      "example.com/issuers_count",
       "example.org/canton_traffic_cc_spent",
       "data.example-registry.co.uk/ledger_transactions_count",
     ]) {
@@ -476,10 +458,8 @@ describe("profile rules", () => {
 
   it("still apply disclosure rules to extension keys", async () => {
     const item = await base();
-    const ext = { ...item, metric: "example.com/cap_tables_count" };
+    const ext = { ...item, metric: "example.com/registers_count" };
     for (const [bad, re] of [
-      [{ ...ext, dimensions: { company: "acme" } }, /identifies a company/],
-      [{ ...ext, dimensions: { cap_table: "t1" } }, /identifies a register/],
       [{ ...ext, privacy: { ...ext.privacy, aggregation: "asset" as const } }, /aggregation/],
       [{ ...ext, privacy: { ...ext.privacy, suppression: "" } }, /release rule/],
       [
@@ -494,13 +474,13 @@ describe("profile rules", () => {
   it("reject malformed metric keys", async () => {
     const item = await base();
     for (const metric of [
-      "example/cap_tables_count",
-      "Example.com/cap_tables_count",
-      "example..com/cap_tables_count",
-      "-example.com/cap_tables_count",
-      "example-.com/cap_tables_count",
-      "example.com./cap_tables_count",
-      "example.123/cap_tables_count",
+      "example/registers_count",
+      "Example.com/registers_count",
+      "example..com/registers_count",
+      "-example.com/registers_count",
+      "example-.com/registers_count",
+      "example.com./registers_count",
+      "example.123/registers_count",
       "example.com/Cap_tables",
       "example.com/a/b",
       "example.com/",
@@ -543,7 +523,7 @@ describe("profile rules", () => {
     for (const metric of [
       "equity/issuers_count",
       "equity/registers_count",
-      "equity/tokenized_securities_count",
+      "equity/products_count",
     ]) {
       expect(checkItemProfile({ ...item, metric }, profiles).errors.join()).toMatch(
         /not a key of profile/,
@@ -587,16 +567,16 @@ async function publisherRunModel(
   const ledger = new MemoryLedger(clock, ledgerOptions);
   const archive = new MemoryArchive();
   let salt = 0;
-  const count = (b: number) => fixtureSource((_k, date) => String(b + Number(date.slice(8, 10))));
+  const count = (b: number) => fixtureSource((_k, asOf) => String(b + Number(asOf.slice(8, 10))));
   const ctx: PublisherContext = {
     methodology,
     config: {
       network: "devnet",
       mode,
       padToTreeSize: 8,
+      schedule: { every: "P1D", from: "2027-01-02T00:00:00Z" },
       methodologyUrl: (name) => `${server.base}/methodology/${name}`,
       observers: [],
-      feedStart: "2026-12-28",
       serveDisclosureReference: serveDisclosureReference,
     },
     adapters: {
@@ -606,10 +586,10 @@ async function publisherRunModel(
         dated_list: datedListSource,
         "example.valuations": count(900_000_000),
         "example.holders": count(12_000),
-        "example.share_issuances": dailySumSource((_k, date) =>
-          String(1_000 + 10 * Number(date.slice(8, 10))),
+        "example.share_issuances": dailySumSource((_k, asOf) =>
+          String(1_000 + 10 * Number(asOf.slice(8, 10))),
         ),
-        "example.ledger_activity": dailySumSource(() => "3"),
+        "example.transactions": dailySumSource(() => "3"),
       },
       store,
       ledger,
@@ -619,10 +599,11 @@ async function publisherRunModel(
       salt: () => sha256Hex(utf8(`run-salt-${salt++}`)),
     },
   };
-  const results = await runThrough(ctx, "2027-01-03");
-  await runCorrection(ctx, "2027-01-02", ["example.com/cap_tables_count"]);
+  const results = await runThrough(ctx, "2027-01-04T00:00:00Z");
+  clock.advance(1000);
+  await runCorrection(ctx, "2027-01-03T00:00:00Z", ["example.com/registers_count"]);
   const published = [...results.filter((x) => x.status === "published").map((x) => x.key)];
-  published.push({ feed_id: methodology.feed_id, date: "2027-01-02", revision: 2 });
+  published.push({ feed_id: methodology.feed_id, as_of: "2027-01-03T00:00:00Z", revision: 2 });
   const snapshots = published.map((k) => JSON.parse(must(archive.text(archiveSnapshotKey(k)))));
   const model: FeedModel = {
     discovery: await discoveryFor(server.base, methodology, [keyA]),
@@ -898,8 +879,8 @@ describe("ledger JSON API fetcher", () => {
     publisher: PARTY,
     observers: [],
     feedId: "example-equity",
-    asOf: "2027-01-01T23:59:59Z",
-    specVersion: "0.3",
+    asOf: "2027-01-02T00:00:00Z",
+    specVersion: "0.4",
     profiles: ["equity/0.1"],
     methodologyHash: "a".repeat(64),
     mode: "Root",
@@ -1017,7 +998,10 @@ describe("a methodology URL shared by feeds", () => {
 
 describe("flows", () => {
   const SHIPPED = "example.com/widgets_shipped";
-  const flowMethodology = (rule: Partial<Methodology["metrics"][number]["rule"]> = {}) =>
+  const flowMethodology = (
+    rule: NonNullable<Methodology["metrics"][number]["rule"]> = {},
+    seriesStart = "2027-01-01T00:00:00Z",
+  ) =>
     fixtureMethodology([
       {
         key: SHIPPED,
@@ -1025,47 +1009,33 @@ describe("flows", () => {
         unit: "count",
         profile: "equity/0.1",
         source_key: "fixture.widgets",
-        source_params: {},
         description: "Widgets shipped in the period, for the fixture.",
         dimensions: {},
         trust: "declared",
         aggregation: "publisher",
         tags: ["publisher"],
-        series_start: "2027-01-01",
-        rule: {
-          schedule: "daily",
-          lag_days: "0",
-          round_down: null,
-          never_decrease: false,
-          large_change_holdout: null,
-          max_share: null,
-          // A gate lets the fixture's flow hold on a release day (SPEC 4.4).
-          min_contributors: "2",
-          freeze: false,
-          ...rule,
-        },
+        series_start: seriesStart,
+        rule,
       },
     ]);
   type Value = SnapshotSpec["values"][number];
-  const point: Value = { metric: "example.com/cap_tables_count", value: "30" };
+  const point: Value = { metric: "example.com/registers_count", value: "30" };
   const shipped = (value: string, start: string, end: string, extra: Partial<Value> = {}) => ({
     metric: SHIPPED,
     value,
     period: [start, end] as const,
     ...extra,
   });
-  /** Released on 2027-01-01, held on 2027-01-02, released over both days since on 2027-01-03. */
+  const DAY = (n: number) => `2027-01-0${n}T00:00:00Z`;
+  /** Released at day 2, repeated at day 3, released over the two days since at day 4. */
   const series = (): SnapshotSpec[] => [
-    { date: "2026-12-31", values: [point] },
-    { date: "2027-01-01", values: [point, shipped("4", "2027-01-01", "2027-01-02")] },
+    { asOf: DAY(1), values: [point] },
+    { asOf: DAY(2), values: [point, shipped("4", DAY(1), DAY(2))] },
     {
-      date: "2027-01-02",
-      values: [
-        point,
-        shipped("4", "2027-01-01", "2027-01-02", { releasedAt: "2027-01-02T00:31:00Z" }),
-      ],
+      asOf: DAY(3),
+      values: [point, shipped("4", DAY(1), DAY(2), { releasedAt: "2027-01-02T00:31:00Z" })],
     },
-    { date: "2027-01-03", values: [point, shipped("9", "2027-01-02", "2027-01-04")] },
+    { asOf: DAY(4), values: [point, shipped("9", DAY(2), DAY(4))] },
   ];
 
   async function flowModel(
@@ -1075,7 +1045,7 @@ describe("flows", () => {
   ): Promise<FeedModel> {
     const built: Awaited<ReturnType<typeof buildSnapshot>>[] = [];
     for (const spec of specs) {
-      const r1 = [...built].reverse().find((b) => b.snapshot.as_of.startsWith(spec.date));
+      const r1 = [...built].reverse().find((b) => b.snapshot.as_of === spec.asOf);
       built.push(
         await buildSnapshot(server.base, m, {
           ...spec,
@@ -1093,91 +1063,130 @@ describe("flows", () => {
 
   const findings = (r: ValidationReport, status: Finding["status"], check: Finding["check"]) =>
     r.findings.filter((f) => f.status === status && f.check === check).map((f) => f.message);
-  const id = (date: string, revision = 1) =>
-    makeItemId({ feedId: "example-equity", metric: SHIPPED, date, revision });
+  const id = (asOf: string, revision = 1) =>
+    makeItemId({ feedId: "example-equity", metric: SHIPPED, asOf, revision });
 
-  it("pass a series of releases and holds, each period starting where the last ended", async () => {
+  /** The series findings of `series()` with the values of its last snapshot replaced. */
+  async function lastShipped(value: SnapshotSpec["values"][number], m?: Methodology) {
+    const specs = series();
+    must(specs[3]).values = [point, value];
+    const r = await validate(await flowModel(specs, m));
+    return fails(r).map((f) => [f.check, f.subject, f.message]);
+  }
+
+  it("pass a series of releases and holds", async () => {
     const r = await validate(await flowModel(series()));
     if (!r.ok) throw new Error(formatReport(r));
     expect(r.counts.series).toMatchObject({ pass: 1, fail: 0, warn: 0 });
     expect(r.counts["item.period"].fail).toBe(0);
   });
 
-  it("fail a gap between two releases (S2)", async () => {
-    const specs = series();
-    must(specs[3]).values = [point, shipped("9", "2027-01-03", "2027-01-04")];
-    const r = await validate(await flowModel(specs));
-    expect(findings(r, "fail", "series")).toEqual([
-      `flow ${SHIPPED} released 2027-01-03T00:00:00Z/2027-01-04T00:00:00Z but the previous period ended 2027-01-02T00:00:00Z`,
-    ]);
-    expect(fails(r).find((f) => f.check === "series")?.subject).toBe(id("2027-01-03"));
-  });
-
-  it("fail a first release that does not start at series_start (S1)", async () => {
-    const specs = series();
-    must(specs[1]).values = [point];
-    must(specs[2]).values = [point];
-    const r = await validate(await flowModel(specs));
-    expect(findings(r, "fail", "series")).toEqual([
-      `flow ${SHIPPED} first released 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z, not from its series_start 2027-01-01`,
-    ]);
-  });
-
-  it("fail a hold of a flow whose rule releases on that day (S5)", async () => {
-    const r = await validate(
-      await flowModel(series(), flowMethodology({ min_contributors: null })),
-    );
-    expect(findings(r, "fail", "series")).toEqual([
-      `flow ${SHIPPED} held 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-02, but its rule releases a period ending 2027-01-03T00:00:00Z on that snapshot`,
-    ]);
-  });
-
-  it("fail a series missing from a snapshot (S6)", async () => {
+  it("pass a gap between two periods, and a series left out of a snapshot", async () => {
+    expect(await lastShipped(shipped("9", DAY(3), DAY(4)))).toEqual([]);
     const specs = series();
     must(specs[2]).values = [point];
-    const r = await validate(await flowModel(specs));
+    expect(fails(await validate(await flowModel(specs)))).toEqual([]);
+  });
+
+  it("fail another value for a release already made (S1)", async () => {
+    expect(
+      await lastShipped(shipped("5", DAY(1), DAY(2), { releasedAt: "2027-01-02T00:31:00Z" })),
+    ).toEqual([
+      ["series", id(DAY(4)), `repeats the release of ${id(DAY(2))} with another value or period`],
+    ]);
+  });
+
+  it("fail a value_as_of that goes back (S2)", async () => {
+    const m = flowMethodology({}, "2026-12-01T00:00:00Z");
+    expect(await lastShipped(shipped("9", "2026-12-31T00:00:00Z", DAY(1)), m)).toContainEqual([
+      "series",
+      id(DAY(4)),
+      `value_as_of ${DAY(1)} goes back from ${DAY(2)} in ${id(DAY(3))}`,
+    ]);
+  });
+
+  it("fail two periods that overlap (S3)", async () => {
+    expect(await lastShipped(shipped("9", "2027-01-01T12:00:00Z", DAY(4)))).toEqual([
+      [
+        "series",
+        id(DAY(4)),
+        `period 2027-01-01T12:00:00Z/${DAY(4)} overlaps ${DAY(1)}/${DAY(2)} in ${id(DAY(2))}`,
+      ],
+    ]);
+  });
+
+  it("fail a release restated without a correction (S4)", async () => {
+    expect(await lastShipped(shipped("5", DAY(1), DAY(2)))).toEqual([
+      [
+        "series",
+        id(DAY(4)),
+        `restates ${id(DAY(2))} with another released_at, and no correction does`,
+      ],
+    ]);
+  });
+
+  it("fail a series that changes its kind (S5)", async () => {
+    const errors = await lastShipped({ metric: SHIPPED, value: "9" });
+    expect(errors).toContainEqual(["series", id(DAY(4)), "is a point, and the series is a flow"]);
+  });
+
+  it.each<[string, Parameters<typeof flowMethodology>, string[]]>([
+    ["series_start", [{}, DAY(2)], [`describes ${DAY(1)}, before series_start ${DAY(2)}`]],
+    [
+      "lag",
+      [{ lag: "PT1H" }],
+      [
+        `value_as_of ${DAY(2)} is less than PT1H before as_of ${DAY(2)}`,
+        `value_as_of ${DAY(4)} is less than PT1H before as_of ${DAY(4)}`,
+      ],
+    ],
+    [
+      "schedule",
+      [{ schedule: { every: "P3D", from: DAY(1) } }],
+      [`value_as_of ${DAY(2)} is not on the schedule P3D from ${DAY(1)}`],
+    ],
+    [
+      "freeze",
+      [{ freeze: true }],
+      Array(2).fill("is released while its methodology freezes it") as string[],
+    ],
+  ])("fail a new release against its methodology's %s (S6)", async (_, args, messages) => {
+    const r = await validate(await flowModel(series(), flowMethodology(...args)));
+    expect(findings(r, "fail", "series")).toEqual(messages);
+  });
+
+  it("fail a new release that round_down or never_decrease rules out (S7)", async () => {
+    const m = fixtureMethodology();
+    must(m.metrics[1]).rule = { never_decrease: true, round_down: "5" };
+    const specs = ["30", "31", "25"].map((value, i) => ({
+      asOf: DAY(i + 1),
+      values: [{ ...point, value }],
+    }));
+    const r = await validate(await flowModel(specs, m));
     expect(findings(r, "fail", "series")).toEqual([
-      `series ${SHIPPED} is missing from the snapshot of 2027-01-02`,
+      "value 31 is not a multiple of round_down 5",
+      "value 25 is below 31 before it, under never_decrease",
     ]);
   });
 
-  it("fail a release made while frozen (S4)", async () => {
-    const r = await validate(await flowModel(series(), flowMethodology({ freeze: true })));
-    expect(findings(r, "fail", "series")).toEqual([
-      `flow ${SHIPPED} released 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z on 2027-01-01 while frozen`,
-      `flow ${SHIPPED} released 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z on 2027-01-03 while frozen`,
+  it("fail an item whose value_as_of is not its period's end (I3)", async () => {
+    expect(await lastShipped(shipped("9", DAY(2), DAY(4), { valueAsOf: DAY(3) }))).toContainEqual([
+      "item.period",
+      id(DAY(4)),
+      `value_as_of ${DAY(3)} is not the end of period ${DAY(2)}/${DAY(4)}`,
     ]);
   });
 
-  it("fail an item whose value_as_of is not its period's last day (I4)", async () => {
-    const specs = series();
-    must(specs[3]).values = [
-      point,
-      shipped("9", "2027-01-02", "2027-01-04", { valueAsOf: "2027-01-02" }),
-    ];
-    const r = await validate(await flowModel(specs));
-    expect(findings(r, "fail", "item.period")).toEqual([
-      "value_as_of 2027-01-02 is not the last day of period 2027-01-02T00:00:00Z/2027-01-04T00:00:00Z",
-    ]);
-  });
-
-  it("fail a correction that moves its period (I5)", async () => {
+  it("fail a correction that moves its period (I4)", async () => {
     const specs = series();
     specs.splice(2, 0, {
-      date: "2027-01-01",
+      asOf: DAY(2),
       revision: 2,
-      values: [
-        shipped("5", "2027-01-01", "2027-01-03", {
-          valueAsOf: "2027-01-01",
-          releasedAt: "2027-01-02T00:10:00Z",
-          replaces: id("2027-01-01"),
-        }),
-      ],
-      recordTime: "2027-01-02T00:10:30Z",
+      values: [shipped("5", "2027-01-01T12:00:00Z", DAY(2), { replaces: id(DAY(2)) })],
     });
     const r = await validate(await flowModel(specs));
     expect(findings(r, "fail", "correction")).toEqual([
-      `correction ${id("2027-01-01", 2)} changed the period of ${id("2027-01-01")}`,
+      `correction ${id(DAY(2), 2)} changed the value_as_of or period of ${id(DAY(2))}`,
     ]);
   });
 
@@ -1193,46 +1202,34 @@ describe("flows", () => {
     };
     const r = await validate(await flowModel(series(), m));
     expect(findings(r, "fail", "methodology")).toEqual([
-      `example.com/companies_onboarded_count: threshold_by names the flow ${SHIPPED}`,
+      `example.com/issuers_count: threshold_by names the flow ${SHIPPED}`,
     ]);
   });
 
-  it("fail, not crash, when a schema-valid lag puts the release end out of date range", async () => {
-    const r = await validate(
-      await flowModel(series(), flowMethodology({ lag_days: "1000000000" })),
-    );
-    expect(findings(r, "fail", "series")).toEqual([
-      expect.stringMatching(/^flow series could not be checked: /),
-    ]);
+  it("fail, not crash, when a schema-valid duration is longer than any date", async () => {
+    const digits = "9".repeat(400);
+    for (const lag of ["P1000000000D", `P${digits}D`]) {
+      const r = await validate(await flowModel(series(), flowMethodology({ lag })));
+      expect(findings(r, "fail", "series")).toHaveLength(2);
+    }
+    for (const every of [`P${digits}D`, `P${digits}Y`]) {
+      const schedule = { every, from: DAY(2) };
+      const r = await validate(await flowModel(series(), flowMethodology({ schedule })));
+      expect(findings(r, "fail", "series")).toHaveLength(1);
+    }
   });
 
-  it("report on points also when the flows could not be checked", async () => {
-    const specs = series().map((s, i) => ({
-      ...s,
-      values: s.values.map((v) =>
-        v.metric === point.metric ? { ...v, value: i ? "3" : "100" } : v,
-      ),
+  it("does not check the rule of a release whose earlier snapshots were not read", async () => {
+    const specs: SnapshotSpec[] = [2, 3, 4, 5].map((n) => ({
+      asOf: DAY(n),
+      // Below the release before it, which only the whole series shows.
+      values: [{ ...point, value: String(9 - n) }],
     }));
-    const r = await validate(await flowModel(specs, flowMethodology({ lag_days: "1000000000" })));
-    expect(findings(r, "fail", "series")).toHaveLength(1);
-    expect(findings(r, "warn", "series")).toEqual([
-      expect.stringContaining("below the 100 released before it"),
-    ]);
-  });
-
-  it("report a series read in part as not checked, never as a gap", async () => {
-    const specs: SnapshotSpec[] = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].map(
-      (date) => ({ date, values: [point, shipped("1", date, addDays(date, 1))] }),
-    );
-    server.model = await flowModel(specs, flowMethodology(), 2);
-    // The first page from the start and the newest page: 2027-01-01 and 2027-01-04 only.
+    server.model = await flowModel(specs, fixtureMethodology(), 1);
+    expect(findings(await validate(server.model), "fail", "series")).toHaveLength(3);
+    // The first page from the start and the newest page: the first and the last snapshot only.
     const r = await validateFeed({ baseUrl: server.base, since: "start", maxPages: 1 });
     if (!r.ok) throw new Error(formatReport(r));
-    expect(findings(r, "warn", "series")).toEqual([
-      `series ${SHIPPED} not checked between 2027-01-01 and 2027-01-04`,
-    ]);
     expect(r.counts.series.fail).toBe(0);
-    // Nothing was compared, so nothing passes.
-    expect(r.counts.series.pass).toBe(0);
   });
 });

@@ -22,7 +22,7 @@ import { createTestFeed } from "../../src/testing/index.js";
 import { snapshotCorrectionErrors } from "../../src/validate/checks.js";
 import { BASE, copy, exampleItems, fakePublisher } from "./publisher.js";
 
-const CORRECTED = "example-equity:example.com/companies_onboarded_count:all:2026-12-31";
+const CORRECTED = "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z";
 
 describe("followFeed", () => {
   it("is the whole consumer: sync, latest values, one state to save", async () => {
@@ -34,10 +34,10 @@ describe("followFeed", () => {
       ["equity/holders_count", "12000"],
       ["equity/shares_issued", "25000"],
       ["equity/valuation_usd", "1600000000"],
-      ["example.com/cap_tables_count", "149"],
-      ["example.com/companies_onboarded_count", "151"],
-      ["example.com/ledger_transactions_submitted", "37"],
-      ["example.com/tokenized_securities_count", "1"],
+      ["example.com/issuers_count", "151"],
+      ["example.com/products_count", "1"],
+      ["example.com/registers_count", "149"],
+      ["example.com/transactions_count", "37"],
     ]);
     expect(feed.feedId).toBe("example-equity");
 
@@ -107,7 +107,7 @@ describe("followFeed", () => {
       "/example-equity/feed.json",
       "/methodology/example-equity-0.1",
       "/example-equity/log",
-      "/example-equity/archive/2026-12-31",
+      "/example-equity/archive/2027-01-01T00:00:00Z",
     ]);
     expect(events.filter((e) => e.type === "stored")).toHaveLength(8);
   });
@@ -163,15 +163,15 @@ describe("syncFeed results", () => {
   });
 
   it("newlyEffective holds upgraded copies and corrections, and noLongerEffective what they retire", async () => {
-    const feed = await createTestFeed({ days: 1 });
+    const feed = await createTestFeed({ snapshots: 1 });
     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
     const first = await followed.sync();
-    const original = feed.items().find((i) => i.metric === "example.com/companies_onboarded_count");
+    const original = feed.items().find((i) => i.metric === "example.com/issuers_count");
     if (!original) throw new Error("no item to correct");
     expect(first.newlyEffective.map((i) => i.item_id)).toContain(original.item_id);
     const [correction] = await feed.correct(
-      "2026-12-31",
-      "example.com/companies_onboarded_count",
+      "2027-01-01T00:00:00Z",
+      "example.com/issuers_count",
       "41",
     );
     const second = await followed.sync();
@@ -212,7 +212,7 @@ describe("series", () => {
   it("a series is asset (scheme and id), metric, dimensions and unit", () => {
     const a = item({});
     expect(itemSeriesKey(a)).toBe(
-      itemSeriesKey(item({ value: "9", as_of: "2027-01-01T23:59:59Z" })),
+      itemSeriesKey(item({ value: "9", as_of: "2027-01-02T00:00:00Z" })),
     );
     expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ unit: "usd" })));
     expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ dimensions: { class: "a" } })));
@@ -222,30 +222,43 @@ describe("series", () => {
     );
   });
 
-  it("latestBySeries keeps the newest as_of of each series", () => {
-    const old = item({ item_id: "x:2026-12-30", as_of: "2026-12-30T23:59:59Z", value: "1" });
-    const now = item({ item_id: "x:2026-12-31", as_of: "2026-12-31T23:59:59Z", value: "2" });
+  it("latestBySeries takes the newest value_as_of, at its latest released_at", () => {
+    const at = (value: string, as_of: string, value_as_of: string, released_at: string) =>
+      item({
+        item_id: `x:${as_of}:${value}`,
+        as_of,
+        value,
+        release: { value_as_of, released_at },
+      });
+    const [day1, day2, day3] = [1, 2, 3].map((d) => `2027-01-0${d}T00:00:00Z`) as [
+      string,
+      string,
+      string,
+    ];
+    const old = at("1", day1, day1, "2027-01-01T00:31:00Z");
+    const now = at("2", day2, day2, "2027-01-02T00:31:00Z");
+    const hold = at("2", day3, day2, "2027-01-02T00:31:00Z");
+    const corrected = at("4", day2, day2, "2027-01-02T09:00:00Z");
     const other = item({ unit: "usd", value: "3" });
-    expect(latestBySeries([now, other, old]).map((i) => i.value)).toEqual(
-      itemSeriesKey(now) < itemSeriesKey(other) ? ["2", "3"] : ["3", "2"],
-    );
+    const ids = (items: CadfItem[]) =>
+      latestBySeries(items).flatMap((i) => (i.unit === "usd" ? [] : [i.item_id]));
+    expect(latestBySeries([now, other, old])).toHaveLength(2);
+    expect(ids([now, other, old])).toEqual([now.item_id]);
+    // The newest snapshot that repeats the release, unless a correction was released since.
+    expect(ids([hold, now, old])).toEqual([hold.item_id]);
+    expect(ids([hold, corrected, now, old])).toEqual([corrected.item_id]);
     expect(
       seriesOf([now, old])
         .get(itemSeriesKey(now))
         ?.map((i) => i.value),
     ).toEqual(["1", "2"]);
   });
-
-  it("orders as_of below a millisecond, before the item id", () => {
-    const later = item({ item_id: "x:a", as_of: "2026-12-31T23:59:59.0000002Z", value: "new" });
-    const earlier = item({ item_id: "x:b", as_of: "2026-12-31T23:59:59.0000001Z", value: "old" });
-    expect(latestBySeries([later, earlier]).map((i) => i.value)).toEqual(["new"]);
-  });
 });
 
 describe("the correction chain (SPEC.md 8)", () => {
   const revision = (n: number, replaces?: string) => ({
     item_id: n === 1 ? CORRECTED : `${CORRECTED}:r${n}`,
+    release: { value_as_of: "2027-01-01T00:00:00Z", released_at: `2027-01-0${n}T00:31:00Z` },
     ...(replaces ? { replaces } : {}),
   });
   const snapshot = (n: number, ...items: object[]) =>
@@ -262,9 +275,9 @@ describe("the correction chain (SPEC.md 8)", () => {
     expect(snapshotCorrectionErrors(snapshot(3, revision(3, CORRECTED)), [r1, r2])).toEqual([
       `${CORRECTED}:r3 replaces ${CORRECTED}; the latest earlier revision is ${CORRECTED}:r2`,
     ]);
-    expect(snapshotCorrectionErrors(r2, [snapshot(1, { item_id: "f:m:all:2026-12-31" })])).toEqual([
-      `${CORRECTED}:r2 corrects an item that no earlier snapshot of the date holds`,
-    ]);
+    expect(
+      snapshotCorrectionErrors(r2, [snapshot(1, { item_id: "f:m:all:2027-01-01T00:00:00Z" })]),
+    ).toEqual([`${CORRECTED}:r2 corrects an item that no earlier revision holds`]);
   });
 
   it("the store keeps only the latest verified revision of a metric and date effective", () => {

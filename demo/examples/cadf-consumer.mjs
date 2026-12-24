@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * A CADF consumer to run once a day (cron, a scheduled job). Each run reads only
+ * A CADF consumer to run on a schedule (cron, a scheduled job). Each run reads only
  * what the feed published since the last one, verifies it, and appends every item
  * that became usable to items.jsonl. Node.js 22 or later.
  *

@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import type { Env } from "../cli-env.js";
 import { canonicalize, parseStrictJson } from "../core/canonical-json.js";
+import { isoSeconds } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import {
   checkMethodology,
@@ -143,30 +144,30 @@ class CheckedModules {
 
 function compareSeries(
   before: MethodologyMetric,
-  now: MethodologyMetric,
-  today: string,
+  after: MethodologyMetric,
+  now: string,
   { errors, warnings }: Findings,
 ): void {
-  const series = seriesKey(now);
+  const series = seriesKey(after);
   for (const member of ["kind", "unit"] as const)
-    if (before[member] !== now[member])
+    if (before[member] !== after[member])
       errors.push(
-        `${series}: ${member} changed from ${before[member]} to ${now[member]}; a series keeps both for good, so publish it under a new key`,
+        `${series}: ${member} changed from ${before[member]} to ${after[member]}; a series keeps both for good, so publish it under a new key`,
       );
-  if (before.kind !== "flow" || now.kind !== "flow" || before.series_start === now.series_start)
+  if (before.kind !== "flow" || after.kind !== "flow" || before.series_start === after.series_start)
     return;
-  const change = `${series}: series_start changed from ${before.series_start} to ${now.series_start}`;
-  // Before its first day is over nothing can have been released.
-  if ((before.series_start ?? "") < today)
+  const change = `${series}: series_start changed from ${before.series_start} to ${after.series_start}`;
+  // Before the series starts nothing can have been released.
+  if ((before.series_start ?? "") < now)
     errors.push(`${change}; a flow that was released keeps its series_start`);
   else warnings.push(`${change}; that is allowed only while the flow was never released`);
 }
 
-/** The rules that hold between two versions of one feed's methodology (SPEC.md 3.3, 4.4 and 10). */
+/** The rules that hold between two versions of one feed's methodology (SPEC.md 3.3 and 10). */
 export function compareMethodologies(
   previous: Methodology,
   next: Methodology,
-  today: string,
+  now: string,
 ): Findings {
   const findings: Findings = { errors: [], warnings: [] };
   const { errors, warnings } = findings;
@@ -181,10 +182,10 @@ export function compareMethodologies(
       );
     return findings;
   }
-  const now = new Map(next.metrics.map((m) => [seriesKey(m), m]));
+  const after = new Map(next.metrics.map((m) => [seriesKey(m), m]));
   for (const before of previous.metrics) {
-    const same = now.get(seriesKey(before));
-    if (same) compareSeries(before, same, today, findings);
+    const same = after.get(seriesKey(before));
+    if (same) compareSeries(before, same, now, findings);
     else warnings.push(`${seriesKey(before)} is no longer published`);
   }
   return findings;
@@ -237,8 +238,7 @@ async function checkText(
       findings.warnings.push(...more.warnings);
     };
     if (profiles) add(checkMethodologyProfiles(methodology, profiles));
-    if (previous)
-      add(compareMethodologies(previous, methodology, new Date().toISOString().slice(0, 10)));
+    if (previous) add(compareMethodologies(previous, methodology, isoSeconds(new Date())));
     if (sources !== null) await modules.check(sources, methodology, findings);
   }
   const report = {

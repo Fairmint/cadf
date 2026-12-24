@@ -4,7 +4,7 @@ A public aggregate profile for private-company equity registers. Every
 item is one aggregate across all the registers a publisher operates.
 
 **Status: draft.** A changed meaning is always a new key, never a new
-definition of an old one. Further metrics are added as profile revisions, by
+definition of an old one. Further metrics may be added, by
 pull request to this repository (see
 [`CONTRIBUTING.md`](../../../CONTRIBUTING.md)).
 
@@ -23,20 +23,18 @@ of its items carries `class_type`. The other metrics carry no dimensions,
 which their item ids write as `all`.
 
 The profile is a vocabulary. A publisher publishes the metrics its
-methodology lists, which may be a subset: a publisher whose daily share
+methodology lists, which may be a subset: a publisher whose share
 totals would expose one register's change does not publish them.
 
 ## Disclosure rules
 
-- `privacy.visibility` is `public` and `privacy.aggregation` is `publisher`.
+- `privacy.aggregation` is `publisher`.
 - No item may carry a company, register, holder or position identifier, a
   per-company figure or a share price. No asset id may name a single
   security (`isin`, `cusip`, `cip0056-instrument`).
-- There is no `company` dimension: any company-level item would let a reader
-  count and identify registers.
 - Every item names its release rule in `privacy.suppression`. A value that
   could expose one register needs a rule that stops a single company's change
-  from showing, such as `quarter_start` with `round_down` and
+  from showing, such as a quarterly `schedule` with `round_down` and
   `large_change_holdout`. The rule, its parameters and the threshold for each
   total are in the methodology, hashed into every declaration.
 - These rules apply to every item that names this profile, extension items

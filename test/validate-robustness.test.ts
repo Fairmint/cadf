@@ -17,8 +17,8 @@ import {
 } from "../src/validate/index.js";
 import { type Host, hideItems, hostOf, ledgerOf } from "./helpers/host.js";
 
-const METRIC = "example.com/companies_onboarded_count";
-const START = "2026-12-31";
+const METRIC = "example.com/issuers_count";
+const START = "2027-01-01T00:00:00Z";
 
 function validate(host: Host, options: Partial<ValidateOptions> = {}): Promise<ValidationReport> {
   return validateFeed({
@@ -38,14 +38,14 @@ function lastLine(report: ValidationReport): string {
 
 describe("a snapshot published while the feed is validated", () => {
   it("is no failure: the log, and archives read before it, are read again", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const host = hostOf(test);
     let raced = false;
     host.answer = async (path) => {
-      if (path.endsWith("/archive/2027-01-01") && !raced) {
+      if (path.endsWith("/archive/2027-01-02T00:00:00Z") && !raced) {
         raced = true;
         await test.correct(START, METRIC, "99");
-        await test.correct("2027-01-01", METRIC, "98");
+        await test.correct("2027-01-02T00:00:00Z", METRIC, "98");
       }
       return undefined;
     };
@@ -53,12 +53,12 @@ describe("a snapshot published while the feed is validated", () => {
     expect(problems(report)).toEqual([]);
     expect(raced).toBe(true);
     expect(report.heads.map((h) => h.size)).toEqual(["5"]);
-    expect(report.stats).toMatchObject({ archive_dates: 3, snapshots: 5, declarations: 5 });
+    expect(report.stats).toMatchObject({ archives: 3, snapshots: 5, declarations: 5 });
     expect(host.log.filter((p) => p.endsWith(`/archive/${START}`))).toHaveLength(2);
   });
 
   it("is no failure between a document and its conditional request, or the log and its proof", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const heads = (await validate(host)).heads;
     const raceAt = async (nth: number, matches: (path: string) => boolean, since?: string) => {
@@ -83,7 +83,7 @@ describe("a snapshot published while the feed is validated", () => {
   });
 
   it("is no failure before the ledger check either, whose fork check it would look like", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const ledger = ledgerOf(test);
     const lookUp = ledger.fetchDeclaration.bind(ledger);
@@ -105,9 +105,9 @@ describe("a snapshot published while the feed is validated", () => {
 
 describe("items the pages leave out", () => {
   it("fail a whole walk from start, and only that", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     await test.correct(START, METRIC, "99");
-    await test.publishDay();
+    await test.publish();
     const host = hostOf(test);
     expect(problems(await validate(host, { since: "start" }))).toEqual([]);
 
@@ -117,7 +117,7 @@ describe("items the pages leave out", () => {
       problems(report).filter((p) => p.startsWith("feed.paging: the walk from start")),
     ).toEqual([
       expect.stringMatching(
-        /^feed\.paging: the walk from start leaves out \d item\(s\) of the snapshot 2026-12-31 r2 \(.*:r2\), though the log lists it and the pages serve it or a newer one$/,
+        /^feed\.paging: the walk from start leaves out \d item\(s\) of the snapshot 2027-01-01T00:00:00Z r2 \(.*:r2\), though the log lists it and the pages serve it or a newer one$/,
       ),
     ]);
     expect(report.ok).toBe(false);
@@ -133,9 +133,9 @@ describe("items the pages leave out", () => {
     ["cut short", [START]],
   ] as [string, string[]][])
     it(`fail when the walk is ${how} and the newest page shows newer snapshots`, async () => {
-      const test = await createTestFeed({ days: 3 });
+      const test = await createTestFeed({ snapshots: 3 });
       const host = hostOf(test);
-      const hide = hideItems((id) => !kept.some((date) => id.includes(date)));
+      const hide = hideItems((id) => !kept.some((asOf) => id.includes(asOf)));
       host.edit = (path, doc) => {
         if (!path.includes("since=start")) return;
         hide(path, doc);
@@ -144,16 +144,18 @@ describe("items the pages leave out", () => {
       };
       const report = await validate(host, { since: "start" });
       expect(report.ok).toBe(false);
-      const missing = [START, "2027-01-01", "2027-01-02"].filter((d) => !kept.includes(d));
+      const missing = [START, "2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"].filter(
+        (d) => !kept.includes(d),
+      );
       expect(problems(report).filter((p) => p.includes("leaves out"))).toEqual(
         missing.map((d) => expect.stringContaining(`of the snapshot ${d} r1`)),
       );
     });
 
   it("only warn when they are the newest: the pages may be about to serve them", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const host = hostOf(test);
-    host.edit = hideItems((id) => id.includes("2027-01-02"));
+    host.edit = hideItems((id) => id.includes("2027-01-03T00:00:00Z"));
     const report = await validate(host, { since: "start" });
     expect(problems(report)).toEqual([]);
     expect(problems(report, "warn")).toContain(
@@ -164,7 +166,7 @@ describe("items the pages leave out", () => {
 
 describe("a feed with nothing published", () => {
   it("passes with a log route that answers 404, and says it is empty", async () => {
-    const host = hostOf(await createTestFeed({ days: 0 }));
+    const host = hostOf(await createTestFeed({ snapshots: 0 }));
     const report = await validate(host, { since: "start" });
     expect(problems(report)).toEqual([]);
     expect(problems(report, "skip")).toContain("log: HTTP 404: the feed has published nothing yet");
@@ -172,10 +174,10 @@ describe("a feed with nothing published", () => {
   });
 
   it("passes when the first snapshot is published after its log answered 404", async () => {
-    const test = await createTestFeed({ days: 0 });
+    const test = await createTestFeed({ snapshots: 0 });
     const host = hostOf(test);
     host.answer = async (path) => {
-      if (path.endsWith("/feed.json") && test.lastDate === null) await test.publishDay();
+      if (path.endsWith("/feed.json") && test.lastAsOf === null) await test.publish();
       return undefined;
     };
     const report = await validate(host, { since: "start" });
@@ -184,14 +186,14 @@ describe("a feed with nothing published", () => {
   });
 
   it("fails for a missing log once an item is served or a head was recorded", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const host = hostOf(test);
     const heads = (await validate(host)).heads;
     expect(heads).toHaveLength(1);
     host.answer = (path) => (path.endsWith("/log") ? new Response("", { status: 404 }) : undefined);
     expect(problems(await validate(host))).toContain("log: HTTP 404, expected 200");
 
-    const empty = hostOf(await createTestFeed({ days: 0 }));
+    const empty = hostOf(await createTestFeed({ snapshots: 0 }));
     const report = await validate(empty, { recordedHeads: heads });
     expect(problems(report)).toContain("log: HTTP 404, expected 200");
     expect(report.heads).toEqual(heads);
@@ -200,7 +202,7 @@ describe("a feed with nothing published", () => {
 
 describe("the report", () => {
   it("says how much of the feed it covers", async () => {
-    const host = hostOf(await createTestFeed({ days: 4 }));
+    const host = hostOf(await createTestFeed({ snapshots: 4 }));
     const newest = await validate(host);
     expect(newest.coverage).toEqual([
       {
@@ -224,12 +226,12 @@ describe("the report", () => {
   it("names the versions it was made with", async () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(PACKAGE_VERSION).toBe(pkg.version);
-    const report = await validate(hostOf(await createTestFeed({ days: 0 })));
-    expect(report).toMatchObject({ version: pkg.version, spec_version: "0.3" });
+    const report = await validate(hostOf(await createTestFeed({ snapshots: 0 })));
+    expect(report).toMatchObject({ version: pkg.version, spec_version: "0.4" });
   });
 
   it("tells an outage from an invalid feed", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const host = hostOf(test);
     expect((await validate(host)).reachable).toBe(true);
     // An answer that is wrong is an answer.
@@ -256,7 +258,7 @@ describe("the report", () => {
     expect(problems(report)).toEqual([
       "discovery: the URL has no scheme: did you mean https://feed.example.com?",
     ]);
-    const host = hostOf(await createTestFeed({ days: 0 }));
+    const host = hostOf(await createTestFeed({ snapshots: 0 }));
     expect(problems(await validate(host, { feedId: "other" }))).toEqual([
       "discovery: no such feed in discovery, which lists example-equity",
     ]);
@@ -265,7 +267,7 @@ describe("the report", () => {
 
 describe("expect", () => {
   it("fails another publisher or network, and records none of its heads", async () => {
-    const host = hostOf(await createTestFeed({ days: 1 }));
+    const host = hostOf(await createTestFeed({ snapshots: 1 }));
     const right = { partyId: "test-publisher::1220test", network: "devnet" };
     const good = await validate(host, { expect: right });
     expect(good.ok).toBe(true);
@@ -283,12 +285,12 @@ describe("expect", () => {
 
 describe("recorded heads", () => {
   it("cost one consistency request however many there are, and the new head replaces them", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const host = hostOf(test);
     const heads: ValidationReport["heads"] = [];
     for (let day = 0; day < 3; day++) {
       heads.push(...(await validate(host)).heads);
-      await test.publishDay();
+      await test.publish();
     }
     expect(heads.map((h) => h.size)).toEqual(["1", "2", "3"]);
     host.log.length = 0;
@@ -308,7 +310,7 @@ describe("recorded heads", () => {
 
 describe("signal and fetch", () => {
   it("throws the reason when aborted, instead of returning a report", async () => {
-    const host = hostOf(await createTestFeed({ days: 3 }));
+    const host = hostOf(await createTestFeed({ snapshots: 3 }));
     const stop = new AbortController();
     host.answer = (path) => {
       if (path.includes("/archive/")) stop.abort(new Error("shutting down"));

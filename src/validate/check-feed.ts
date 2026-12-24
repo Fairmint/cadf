@@ -23,8 +23,7 @@ interface Page {
  * The page envelope (`checkPageEnvelope`, as a consumer's `pollFeed` checks
  * it). Each item is checked on its own (`addItem`, `checkItem`), so one bad
  * item hides no other: it is reported here and as `item.schema`, and left out
- * of `doc.items`. Null when the envelope fails its schema; an envelope that is
- * not this feed's withholds the head.
+ * of `doc.items`. Null when the envelope fails its schema.
  */
 function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed): Page | null {
   const d = s.discovery;
@@ -52,7 +51,6 @@ function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed)
     );
   }
   for (const problem of e.discovery) s.r.fail("feed.schema", url, problem);
-  if (e.discovery.length > 0) s.withholdHead(feed.feed_id, `feed page ${url} is not this feed's`);
   s.stats.pages++;
   return { doc: { ...p, items }, served };
 }
@@ -177,10 +175,7 @@ async function walkFrom(
     const pageUrl = withQuery(url, "since", cursor);
     const res = await s.getJson("feed.schema", pageUrl, pages === 0 ? { etag: "feed.etag" } : {});
     const page = res && checkPage(s, res.value, pageUrl, feed);
-    if (!page) {
-      s.withholdHead(feed.feed_id, `feed page ${pageUrl} could not be read`);
-      break;
-    }
+    if (!page) break;
     const p = page.doc;
     if (
       promisedEnd !== null &&
@@ -249,8 +244,7 @@ export interface Walked {
 
 /**
  * Reads the newest page (`feed_url` with no cursor), then walks the feed
- * from `opts.since` (when given) and from the newest page's `next`. A page
- * that cannot be read withholds the feed's head.
+ * from `opts.since` (when given) and from the newest page's `next`.
  */
 export async function walkFeed(s: Session, feed: DiscoveryFeed): Promise<Walked> {
   const url = feed.feed_url;
@@ -258,8 +252,7 @@ export async function walkFeed(s: Session, feed: DiscoveryFeed): Promise<Walked>
   const page = got && checkPage(s, got.value, url, feed);
   const newest = page ? page.doc : null;
   const newestIds = new Set<string>();
-  if (!page) s.withholdHead(feed.feed_id, `feed page ${url} could not be read`);
-  else {
+  if (page) {
     checkSupersessions(s, page.doc, url);
     checkOrder(s, page.doc.items, url);
     for (const [i, raw] of page.served.entries()) {
@@ -288,7 +281,7 @@ export async function walkFeed(s: Session, feed: DiscoveryFeed): Promise<Walked>
 }
 
 /**
- * The Atom feed is Atom 1.0 and lists the same items as `feed.json`, the
+ * The Atom feed, when there is one, is Atom 1.0 and lists the same items as `feed.json`, the
  * newest page: `newestIds` is every id it served, one that fails its schema
  * included.
  */
@@ -297,20 +290,22 @@ export async function checkAtom(
   feed: DiscoveryFeed,
   newestIds: ReadonlySet<string>,
 ): Promise<void> {
+  const url = feed.atom_url;
+  if (url === undefined) return;
   let res: HttpResponse;
   try {
-    res = await s.get(feed.atom_url, { accept: "application/atom+xml" });
+    res = await s.get(url, { accept: "application/atom+xml" });
   } catch (e) {
     s.throwIfAborted();
-    s.r.fail("feed.atom", feed.atom_url, `request failed: ${requestErrorText(e)}`);
+    s.r.fail("feed.atom", url, `request failed: ${requestErrorText(e)}`);
     return;
   }
   if (res.status !== 200) {
-    s.r.fail("feed.atom", feed.atom_url, `HTTP ${res.status}, expected 200`);
+    s.r.fail("feed.atom", url, `HTTP ${res.status}, expected 200`);
     return;
   }
   if (!hasAtomFeedElement(res.body)) {
-    s.r.fail("feed.atom", feed.atom_url, "not an Atom 1.0 feed");
+    s.r.fail("feed.atom", url, "not an Atom 1.0 feed");
     return;
   }
   const entryIds = atomEntryIds(res.body);
@@ -318,15 +313,15 @@ export async function checkAtom(
   for (const id of entryIds) {
     if (!newestIds.has(id)) {
       ok = false;
-      s.r.warn("feed.atom", feed.atom_url, `entry ${id} is not an item of feed.json`);
+      s.r.warn("feed.atom", url, `entry ${id} is not an item of feed.json`);
     }
   }
   const atomIds = new Set(entryIds);
   for (const id of newestIds) {
     if (!atomIds.has(id)) {
       ok = false;
-      s.r.warn("feed.atom", feed.atom_url, `newest item ${id} is not in the Atom feed`);
+      s.r.warn("feed.atom", url, `newest item ${id} is not in the Atom feed`);
     }
   }
-  if (ok) s.r.pass("feed.atom", feed.atom_url, `${entryIds.length} entries match feed.json`);
+  if (ok) s.r.pass("feed.atom", url, `${entryIds.length} entries match feed.json`);
 }

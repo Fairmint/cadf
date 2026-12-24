@@ -156,7 +156,7 @@ export function sourceProblems(
   from: string,
 ): string[] {
   const missing = [...new Set(methodology.metrics.map((m) => m.source_key))].filter(
-    (k) => !(k in sources),
+    (k) => k !== undefined && !(k in sources),
   );
   if (missing.length > 0) return [`${from} has no source for source_key ${missing.join(", ")}`];
   return checkSources(methodology, sources).map((p) => `${from}: ${p}`);

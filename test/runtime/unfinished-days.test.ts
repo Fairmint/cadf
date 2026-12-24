@@ -8,18 +8,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   LogEntryHeldError,
+  ManualClock,
   MemoryStore,
   type Methodology,
   type PublisherContext,
   runCorrection,
   runSnapshot,
   runThrough,
-  type Store,
 } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/index.js";
 import { type JobDeps, runJob } from "../../src/runtime/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
 import { SMALL_START, smallFeed, smallMethodology } from "../helpers/small-feed.js";
+import { addDays, at } from "../helpers/time.js";
 
 const POINT = "example.com/parts";
 const day = (n: number) => addDays(SMALL_START, n);
@@ -31,12 +31,10 @@ const day = (n: number) => addDays(SMALL_START, n);
  */
 type End = "published" | "decided" | "reserved" | "planned" | "anchored";
 
-async function setup(listsDates = true) {
+async function setup() {
   const memory = new MemoryStore();
   const { ctx, clock } = await smallFeed(memory);
-  const { incompleteDates: _none, ...plain } = storeWith(memory, {});
-  const store: Store = listsDates ? memory : plain;
-  ctx.adapters.store = store;
+  ctx.adapters.store = memory;
   const fail = () => Promise.reject(new Error("stopped"));
 
   /** `ctx` with the fault that ends a run at `end`. */
@@ -59,13 +57,13 @@ async function setup(listsDates = true) {
 
   /** Runs day `n` as 0.15 did, which looked at no earlier day. */
   const runAsBefore = async (n: number, end: End, methodology: Methodology = ctx.methodology) => {
-    clock.set(`${day(n + 1)}T00:31:00Z`);
+    clock.set(at(day(n), "00:31:00"));
     const context = failing(end);
     const inner = context.adapters.store;
     context.adapters.store = storeWith(inner, {
       loadSnapshot: async (k) => {
         const state = await memory.loadSnapshot(k);
-        return k.date === day(n) || state?.anchor ? state : null;
+        return k.as_of === day(n) || state?.anchor ? state : null;
       },
       loadLog: async (f) => {
         const log = await memory.loadLog(f);
@@ -78,7 +76,7 @@ async function setup(listsDates = true) {
   };
 
   const logged = async () =>
-    (await memory.loadLog("small")).map((r) => `${r.key.date} r${r.key.revision}`);
+    (await memory.loadLog("small")).map((r) => `${r.key.as_of} r${r.key.revision}`);
   const job = async (now: string) => {
     const deps: JobDeps = {
       methodology: ctx.methodology,
@@ -96,7 +94,7 @@ async function setup(listsDates = true) {
 function notReleasedYet(): Methodology {
   const m = smallMethodology();
   const point = m.metrics.find((x) => x.key === POINT) as Methodology["metrics"][number];
-  const rule = { ...point.rule, schedule: "quarter_start" as const };
+  const rule = { ...point.rule, schedule: { every: "P3M", from: "2027-01-01T00:00:00Z" } };
   return { ...m, name: "small-0.2", metrics: [{ ...point, key: "example.com/returns", rule }] };
 }
 
@@ -112,24 +110,21 @@ function everyOrder(): End[][] {
 
 /** The log when every unfinished day entered it as early as it could. */
 function expectedLog(days: End[]): string[] {
-  const dates = days.map((_end, i) => day(i + 1));
-  const inLog = dates.filter((_d, i) => days[i] !== "decided");
-  const after = dates.filter((_d, i) => days[i] === "decided");
+  const asOfs = days.map((_end, i) => day(i + 1));
+  const inLog = asOfs.filter((_d, i) => days[i] !== "decided");
+  const after = asOfs.filter((_d, i) => days[i] === "decided");
   return [day(0), ...inLog, ...after, day(4)].map((d) => `${d} r1`);
 }
 
-describe.each([
-  ["with Store.incompleteDates", true],
-  ["without it", false],
-])("days left unfinished, a store %s", (_how, listsDates) => {
+describe("days left unfinished", () => {
   it.each(everyOrder().map((days) => [days.join(", "), days] as const))(
     "are finished by the next run: %s",
     async (_name, days) => {
       for (const how of ["runJob", "runThrough"] as const) {
-        const env = await setup(listsDates);
+        const env = await setup();
         await runSnapshot(env.ctx, day(0));
         for (const [i, end] of days.entries()) await env.runAsBefore(i + 1, end);
-        const now = `${day(5)}T00:31:00Z`;
+        const now = at(day(4), "00:31:00");
         env.clock.set(now);
         if (how === "runJob") await env.job(now);
         else await runThrough(env.ctx, day(4));
@@ -140,7 +135,7 @@ describe.each([
   );
 
   it("a decided day waits, on resume too, for an earlier one that is not in the log", async () => {
-    const env = await setup(listsDates);
+    const env = await setup();
     await runSnapshot(env.ctx, day(0));
     await env.runAsBefore(1, "decided");
     await env.runAsBefore(2, "decided");
@@ -159,21 +154,21 @@ describe.each([
     ["the first day of the feed", 0],
     ["a later day", 1],
   ])("is found behind a day decided with no items: %s", async (_which, first) => {
-    const env = await setup(listsDates);
+    const env = await setup();
     if (first > 0) await runSnapshot(env.ctx, day(0));
     await env.runAsBefore(first, "decided");
     await env.runAsBefore(first + 1, "published", notReleasedYet());
-    env.clock.set(`${day(first + 3)}T00:31:00Z`);
+    env.clock.set(at(addDays(day(first + 3), -1), "00:31:00"));
     await expect(runSnapshot(env.ctx, day(first + 2))).rejects.toThrow(
       `snapshot ${day(first)} r1 is decided and not in the feed's log`,
     );
-    // Also for a host that states no start.
-    const { feedStart: _none, ...config } = env.ctx.config;
+    // Also for a host that runs no schedule.
+    const { schedule: _none, ...config } = env.ctx.config;
     await expect(runSnapshot({ ...env.ctx, config }, day(first + 2))).rejects.toThrow(
       LogEntryHeldError,
     );
     expect(
-      await env.memory.loadSnapshot({ feed_id: "small", date: day(first + 2), revision: 1 }),
+      await env.memory.loadSnapshot({ feed_id: "small", as_of: day(first + 2), revision: 1 }),
     ).toBeNull();
     await runSnapshot(env.ctx, day(first));
     await runSnapshot(env.ctx, day(first + 2));
@@ -182,12 +177,12 @@ describe.each([
   it.each([0, 1])(
     "is found though no series it holds is listed any more, day %i",
     async (first) => {
-      const env = await setup(listsDates);
+      const env = await setup();
       if (first > 0) await runSnapshot(env.ctx, day(0));
       await env.runAsBefore(first, "decided");
       await env.runAsBefore(first + 1, "published", notReleasedYet());
       const ctx = { ...env.ctx, methodology: notReleasedYet() };
-      env.clock.set(`${day(first + 3)}T00:31:00Z`);
+      env.clock.set(at(addDays(day(first + 3), -1), "00:31:00"));
       await expect(runSnapshot(ctx, day(first + 2))).rejects.toThrow(LogEntryHeldError);
       await runSnapshot(env.ctx, day(first));
       await runSnapshot(ctx, day(first + 2));
@@ -195,10 +190,10 @@ describe.each([
   );
 
   it("is found when it was decided after a check that had passed", async () => {
-    const env = await setup(listsDates);
+    const env = await setup();
     await runSnapshot(env.ctx, day(0));
     // Day 2 starts while day 1 was never run, and is not decided.
-    env.clock.set(`${day(3)}T00:31:00Z`);
+    env.clock.set(at(day(2), "00:31:00"));
     const { sources } = env.ctx.adapters;
     env.ctx.adapters.sources = {};
     await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow();
@@ -210,10 +205,10 @@ describe.each([
   it.each([0, 1])(
     "is found when day %i was removed from the store and decided again",
     async (n) => {
-      const env = await setup(listsDates);
+      const env = await setup();
       if (n > 0) await runSnapshot(env.ctx, day(0));
       await env.runAsBefore(n, "published", notReleasedYet());
-      env.clock.set(`${day(n + 2)}T00:31:00Z`);
+      env.clock.set(at(addDays(day(n + 2), -1), "00:31:00"));
       const { sources } = env.ctx.adapters;
       env.ctx.adapters.sources = {};
       await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow("source");
@@ -221,42 +216,27 @@ describe.each([
       const state = env.memory.export();
       env.memory.restore({
         ...state,
-        snapshots: state.snapshots.filter((s) => s.key.date !== day(n)),
+        snapshots: state.snapshots.filter((s) => s.key.as_of !== day(n)),
       });
       await expect(runSnapshot(env.failing("decided"), day(n))).rejects.toThrow("stopped");
       await expect(runSnapshot(env.ctx, day(n + 1))).rejects.toThrow(LogEntryHeldError);
     },
   );
 
-  it("is found from an earlier feed start than the check before it had", async () => {
-    const env = await setup(listsDates);
-    await env.runAsBefore(0, "decided");
-    await env.runAsBefore(1, "published", notReleasedYet());
-    env.clock.set(`${day(3)}T00:31:00Z`);
-    const ctx = { ...env.ctx, methodology: notReleasedYet() };
-    const later = {
-      ...ctx,
-      config: { ...ctx.config, feedStart: day(1) },
-      adapters: { ...ctx.adapters, sources: {} },
-    };
-    await expect(runSnapshot(later, day(2))).rejects.toThrow("source");
-    await expect(runSnapshot(ctx, day(2))).rejects.toThrow(LogEntryHeldError);
-  });
-
   it("does not hide what is wrong with a methodology built in code", async () => {
-    const env = await setup(listsDates);
+    const env = await setup();
     await env.runAsBefore(0, "published", notReleasedYet());
     const { metrics: _none, ...broken } = env.ctx.methodology;
-    env.clock.set(`${day(2)}T00:31:00Z`);
+    env.clock.set(at(day(1), "00:31:00"));
     const run = runSnapshot({ ...env.ctx, methodology: broken as Methodology }, day(1));
     await expect(run).rejects.toMatchObject({ code: "methodology_invalid" });
   });
 
   it("runThrough finishes the first day though the clock is back before its end", async () => {
-    const env = await setup(listsDates);
+    const env = await setup();
     await env.runAsBefore(0, "anchored");
     const done = await runThrough(env.ctx, day(-1));
-    expect(done.map((s) => [s.key.date, s.status])).toEqual([[day(0), "published"]]);
+    expect(done.map((s) => [s.key.as_of, s.status])).toEqual([[day(0), "published"]]);
     expect(await runThrough(env.ctx, day(-1))).toEqual([]);
   });
 
@@ -266,12 +246,12 @@ describe.each([
   ])(
     "are looked for with as few reads after many days with no items since %s",
     async (_which, first) => {
-      const { ctx, clock, memory } = await setup(listsDates);
+      const { ctx, clock, memory } = await setup();
       if (first > 0) await runSnapshot(ctx, day(0));
       const reads = vi.spyOn(memory, "loadSnapshot");
       const perDay: number[] = [];
       for (let n = first; n < 12; n++) {
-        clock.set(`${day(n + 1)}T00:31:00Z`);
+        clock.set(at(day(n), "00:31:00"));
         reads.mockClear();
         await runSnapshot({ ...ctx, methodology: notReleasedYet() }, day(n));
         perDay.push(reads.mock.calls.length);
@@ -283,18 +263,18 @@ describe.each([
   );
 
   it("does not wait for a day that a later day in the log went past", async () => {
-    const env = await setup(listsDates);
+    const env = await setup();
     await runSnapshot(env.ctx, day(0));
     await env.runAsBefore(1, "decided");
     await env.runAsBefore(2, "published");
-    env.clock.set(`${day(4)}T00:31:00Z`);
+    env.clock.set(at(day(3), "00:31:00"));
     await runSnapshot(env.ctx, day(3));
     await runSnapshot(env.ctx, day(1));
     expect(await env.logged()).toEqual([0, 2, 3, 1].map((n) => `${day(n)} r1`));
   });
 
   it("an earlier day still goes first when a day after both is in the log", async () => {
-    const env = await setup(listsDates);
+    const env = await setup();
     await runSnapshot(env.ctx, day(0));
     await env.runAsBefore(1, "decided");
     await env.runAsBefore(2, "decided");
@@ -305,22 +285,22 @@ describe.each([
   it.each(["runJob", "runThrough"] as const)(
     "%s finishes a day with its log entry before the others, though the clock is back before its end",
     async (how) => {
-      const env = await setup(listsDates);
+      const env = await setup();
       await runSnapshot(env.ctx, day(0));
       await env.runAsBefore(1, "decided");
       await env.runAsBefore(2, "planned");
       // Set back by three hours: the last full day is day 1.
-      const now = `${day(2)}T21:31:00Z`;
+      const now = at(day(1), "21:31:00");
       env.clock.set(now);
       // Decided at 00:31 the day after, a time that has to come before anything is anchored.
       await expect(env.job(now)).rejects.toThrow("that time has not come");
-      env.clock.set(`${day(3)}T00:31:00Z`);
+      env.clock.set(at(day(2), "00:31:00"));
       if (how === "runJob") {
         const { snapshots } = await env.job(now);
-        expect(snapshots.map((s) => s.date)).toEqual([day(2), day(1)]);
+        expect(snapshots.map((s) => s.asOf)).toEqual([day(2), day(1)]);
       } else {
         const done = await runThrough(env.ctx, day(1));
-        expect(done.map((s) => s.key.date)).toEqual([day(2), day(1)]);
+        expect(done.map((s) => s.key.as_of)).toEqual([day(2), day(1)]);
       }
       expect(await env.logged()).toEqual([0, 2, 1].map((n) => `${day(n)} r1`));
     },
@@ -330,13 +310,14 @@ describe.each([
     "are finished after a correction that is %s",
     async (end) => {
       for (const correctionFirst of [true, false]) {
-        const env = await setup(listsDates);
+        const env = await setup();
         await runSnapshot(env.ctx, day(0));
         const correct = async () => {
           const context = env.failing(end);
+          context.adapters.clock = new ManualClock(at(day(0), "12:00:01"));
           // Version 0.15 did not look at the later days.
           context.adapters.store = storeWith(context.adapters.store, {
-            latestDecidedDate: async () => null,
+            latestDecided: async () => null,
           });
           await expect(runCorrection(context, day(0), [POINT])).rejects.toThrow("stopped");
         };
@@ -344,8 +325,8 @@ describe.each([
         await env.runAsBefore(1, "decided");
         await env.runAsBefore(2, "decided");
         if (!correctionFirst) await correct();
-        env.clock.set(`${day(4)}T00:31:00Z`);
-        await env.job(`${day(4)}T00:31:00Z`);
+        env.clock.set(at(day(3), "00:31:00"));
+        await env.job(at(day(3), "00:31:00"));
         expect(await env.logged()).toEqual([
           `${day(0)} r1`,
           `${day(0)} r2`,

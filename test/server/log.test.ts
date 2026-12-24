@@ -35,7 +35,6 @@ import {
   runCorrection,
   runThrough,
 } from "../../src/publisher/index.js";
-import { daysBetween } from "../../src/rules/dates.js";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
@@ -56,10 +55,11 @@ import {
   validateDocument,
   validateFeed,
 } from "../../src/validate/index.js";
+import { daysBetween } from "../helpers/time.js";
 
 const BASE_URL = "https://feed.example/cadf";
 const PARTY = "example-publisher::1220aaaa";
-const FEED_START = "2026-12-27";
+const FEED_START = "2026-12-28T00:00:00Z";
 const TEMPLATE_ID = `${DECLARATION_PACKAGE_ID}:${DECLARATION_TEMPLATE}`;
 
 interface HistoryFeed {
@@ -89,8 +89,8 @@ async function historyFeed(args: {
   const store = new MemoryStore();
   const clock = new ManualClock("2026-12-28T00:31:00Z");
   const ledger = new MemoryLedger(clock, { templateId: TEMPLATE_ID });
-  const day = (date: string) => daysBetween(FEED_START, date);
-  const count = (base: number) => fixtureSource((_k, date) => String(base + day(date)));
+  const day = (asOf: string) => daysBetween(FEED_START, asOf);
+  const count = (base: number) => fixtureSource((_k, asOf) => String(base + day(asOf)));
   let salt = 0;
   const ctx: PublisherContext = {
     methodology,
@@ -100,7 +100,7 @@ async function historyFeed(args: {
       padToTreeSize: 8,
       methodologyUrl: feedUrls(BASE_URL, methodology.feed_id).methodology,
       observers: [],
-      feedStart: FEED_START,
+      schedule: { every: "P1D", from: FEED_START },
     },
     adapters: {
       sources: {
@@ -109,10 +109,10 @@ async function historyFeed(args: {
         dated_list: datedListSource,
         "example.valuations": count(1_234_567_890),
         "example.holders": count(4_321),
-        "example.share_issuances": dailySumSource((_k, date) =>
-          String(1_000 + 10 * Number(date.slice(8, 10))),
+        "example.share_issuances": dailySumSource((_k, asOf) =>
+          String(1_000 + 10 * Number(asOf.slice(8, 10))),
         ),
-        "example.ledger_activity": dailySumSource(() => "3"),
+        "example.transactions": dailySumSource(() => "3"),
       },
       store,
       ledger,
@@ -122,11 +122,11 @@ async function historyFeed(args: {
       salt: () => sha256Hex(utf8(`salt-${salt++}`)),
     },
   };
-  clock.set(new Date(`${args.through}T23:59:59Z`));
+  clock.set(new Date(args.through));
   await runThrough(ctx, args.through);
   if (args.correct) {
     clock.advance(3600_000);
-    await runCorrection(ctx, args.correct, ["example.com/companies_onboarded_count"]);
+    await runCorrection(ctx, args.correct, ["example.com/issuers_count"]);
   }
   const context: FeedServerContext = {
     config: {
@@ -144,17 +144,17 @@ async function historyFeed(args: {
     reader: MemoryFeedReader.fromStore(store, methodology.feed_id),
     archive: null,
     activeKey: async () => active,
+    feedStart: null,
     baseUrl: BASE_URL,
-    feedStart: FEED_START,
     now: () => new Date("2027-02-01T00:00:00Z"),
   };
   return { ctx, ledger, store, clock, context, feedId: methodology.feed_id };
 }
 
 /** Publishes the next day of `feed` (the day after its newest snapshot). */
-async function publishNextDay(feed: HistoryFeed, date: string): Promise<void> {
-  feed.clock.set(new Date(`${date}T23:59:59Z`));
-  await runThrough(feed.ctx, date);
+async function publishNextDay(feed: HistoryFeed, asOf: string): Promise<void> {
+  feed.clock.set(new Date(asOf));
+  await runThrough(feed.ctx, asOf);
 }
 
 function fetchOver(context: () => FeedServerContext) {
@@ -249,7 +249,7 @@ function rebuiltHistory(feedId: string, log: PublishedLog): PublishedLog {
   head.history.root = logRoot(
     log.entries.map((e) => ({
       feedId,
-      asOf: `${e.date}T23:59:59Z`,
+      asOf: e.asOf,
       revision: e.revision,
       merkleRoot: e.merkleRoot,
     })),
@@ -268,7 +268,10 @@ function schemaProblems(kind: "discovery" | "archive" | "log", doc: unknown): st
 
 describe("the log route", () => {
   it("serves the head and every entry, rebuilding to the head's root, with a strong ETag", async () => {
-    const feed = await historyFeed({ through: "2026-12-31", correct: "2026-12-29" });
+    const feed = await historyFeed({
+      through: "2027-01-01T00:00:00Z",
+      correct: "2026-12-30T00:00:00Z",
+    });
     const res = await get(feed.context, `/${feed.feedId}/log`);
     expect(res.status, res.body).toBe(200);
     expect(res.headers.get("etag")).toBe(strongEtag(res.body));
@@ -277,13 +280,13 @@ describe("the log route", () => {
     expect(schemaProblems("log", log)).toEqual([]);
 
     // Five days and a correction, each one entry in anchoring order.
-    expect(log.entries.map((e) => `${e.as_of.slice(0, 10)} r${e.revision}`)).toEqual([
-      "2026-12-27 r1",
-      "2026-12-28 r1",
-      "2026-12-29 r1",
-      "2026-12-30 r1",
-      "2026-12-31 r1",
-      "2026-12-29 r2",
+    expect(log.entries.map((e) => `${e.as_of} r${e.revision}`)).toEqual([
+      "2026-12-28T00:00:00Z r1",
+      "2026-12-29T00:00:00Z r1",
+      "2026-12-30T00:00:00Z r1",
+      "2026-12-31T00:00:00Z r1",
+      "2027-01-01T00:00:00Z r1",
+      "2026-12-30T00:00:00Z r2",
     ]);
     expect(log.head.history.size).toBe("6");
     expect(log.head.contract_id).toBe(log.entries.at(-1)?.contract_id);
@@ -308,14 +311,17 @@ describe("the log route", () => {
     expect((await get(feed.context, `/${feed.feedId}/log`, { "if-none-match": etag })).status).toBe(
       304,
     );
-    await publishNextDay(feed, "2027-01-01");
+    await publishNextDay(feed, "2027-01-02T00:00:00Z");
     const next = await get(feed.context, `/${feed.feedId}/log`, { "if-none-match": etag });
     expect(next.status).toBe(200);
     expect((parseStrictJson(next.body) as unknown as LogDocument).head.history.size).toBe("7");
   });
 
   it("pages the entries with next_start and refuses a page past the log", async () => {
-    const feed = await historyFeed({ through: "2026-12-31", correct: "2026-12-29" });
+    const feed = await historyFeed({
+      through: "2027-01-01T00:00:00Z",
+      correct: "2026-12-30T00:00:00Z",
+    });
     const whole = await getJson<LogDocument>(feed.context, `/${feed.feedId}/log`);
     expect(whole).not.toHaveProperty("next_start");
     const pages: LogDocument[] = [];
@@ -344,7 +350,7 @@ describe("the log route", () => {
   });
 
   it("serves a consistency proof from any earlier size to the head", async () => {
-    const feed = await historyFeed({ through: "2026-12-31" });
+    const feed = await historyFeed({ through: "2027-01-01T00:00:00Z" });
     const log = await getJson<LogDocument>(feed.context, `/${feed.feedId}/log`);
     const rootAt = (m: number) =>
       logRoot(
@@ -372,7 +378,10 @@ describe("the log route", () => {
   });
 
   it("is read page by page by the validator and the consumer", async () => {
-    const feed = await historyFeed({ through: "2026-12-31", correct: "2026-12-29" });
+    const feed = await historyFeed({
+      through: "2027-01-01T00:00:00Z",
+      correct: "2026-12-30T00:00:00Z",
+    });
     const handler = fetchOver(() => feed.context);
     const requested: string[] = [];
     const fetch = (input: string | URL | Request, init?: RequestInit) => {
@@ -403,7 +412,7 @@ describe("the log route", () => {
   });
 
   it("ends at the newest published snapshot while a newer one is anchored but not published", async () => {
-    const feed = await historyFeed({ through: "2026-12-29" });
+    const feed = await historyFeed({ through: "2026-12-30T00:00:00Z" });
     const archive = feed.ctx.adapters.archive;
     feed.ctx.adapters.archive = {
       put: async () => {
@@ -412,28 +421,28 @@ describe("the log route", () => {
     };
     feed.clock.advance(3600_000);
     await expect(
-      runCorrection(feed.ctx, "2026-12-28", ["example.com/companies_onboarded_count"]),
+      runCorrection(feed.ctx, "2026-12-29T00:00:00Z", ["example.com/issuers_count"]),
     ).rejects.toThrow(/archive down/);
     feed.ctx.adapters.archive = archive;
 
     const log = await getJson<LogDocument>(feed.context, `/${feed.feedId}/log`);
-    expect(log.entries.map((e) => `${e.as_of.slice(0, 10)} r${e.revision}`)).toEqual([
-      "2026-12-27 r1",
-      "2026-12-28 r1",
-      "2026-12-29 r1",
+    expect(log.entries.map((e) => `${e.as_of} r${e.revision}`)).toEqual([
+      "2026-12-28T00:00:00Z r1",
+      "2026-12-29T00:00:00Z r1",
+      "2026-12-30T00:00:00Z r1",
     ]);
     expect(log.entries.at(-1)?.active).toBe(true);
     expect(log.head.created_event_blob).not.toBeNull();
     const served = await getJson<ArchiveDocument>(
       feed.context,
-      `/${feed.feedId}/archive/2026-12-28`,
+      `/${feed.feedId}/archive/2026-12-29T00:00:00Z`,
     );
     expect(served.snapshots.map((x) => x.revision)).toEqual(["1"]);
     expect(served.snapshots[0]?.log_proof?.head_size).toBe("3");
   });
 
   it("answers 404 for a feed whose log has no head yet", async () => {
-    const feed = await historyFeed({ through: "2026-12-28" });
+    const feed = await historyFeed({ through: "2026-12-29T00:00:00Z" });
     const noHead: FeedServerContext = {
       ...feed.context,
       reader: withLog(feed.context.reader, () => null),
@@ -447,7 +456,7 @@ describe("the log route", () => {
   });
 
   it("answers 503 for a log that does not rebuild to its head's root", async () => {
-    const feed = await historyFeed({ through: "2026-12-29" });
+    const feed = await historyFeed({ through: "2026-12-30T00:00:00Z" });
     const broken: FeedServerContext = {
       ...feed.context,
       reader: withLog(feed.context.reader, (log) => {
@@ -456,51 +465,27 @@ describe("the log route", () => {
         return log;
       }),
     };
-    for (const path of [`/${feed.feedId}/log`, `/${feed.feedId}/archive/2026-12-28`]) {
+    for (const path of [`/${feed.feedId}/log`, `/${feed.feedId}/archive/2026-12-29T00:00:00Z`]) {
       const res = await get(broken, path);
       expect(res.status, path).toBe(503);
       expect(JSON.parse(res.body)).toMatchObject({ error: "log_unavailable" });
     }
   });
 
-  it("serves a full-mode head's blob only when every item of its snapshot is public", async () => {
-    const feed = await historyFeed({ mode: "full", through: "2026-12-28" });
+  it("serves a full-mode head's blob", async () => {
+    const feed = await historyFeed({ mode: "full", through: "2026-12-29T00:00:00Z" });
     const served = await getJson<LogDocument>(feed.context, `/${feed.feedId}/log`);
     expect(served.head.mode).toBe("full");
     expect(served.head.created_event_blob).not.toBeNull();
-
-    const reader = feed.context.reader;
-    const restricted: FeedServerContext = {
-      ...feed.context,
-      reader: {
-        ...withLog(reader, (log) => log),
-        async snapshotsOn(feedId, date) {
-          return (await reader.snapshotsOn(feedId, date)).map((s) => ({
-            ...s,
-            items: s.items.map((i, n) =>
-              n === 0 ? { ...i, privacy: { ...i.privacy, visibility: "restricted" } } : i,
-            ),
-          }));
-        },
-      },
-    };
-    const log = await getJson<LogDocument>(restricted, `/${feed.feedId}/log`);
-    expect(log.head.created_event_blob).toBeNull();
-    const archive = await getJson<ArchiveDocument>(
-      restricted,
-      `/${feed.feedId}/archive/2026-12-28`,
-    );
-    expect(archive.snapshots[0]?.declaration.created_event_blob).toBeNull();
   });
 });
 
 describe("discovery and the archive of a feed with a log", () => {
   it("lists the log and the newest declaration release", async () => {
-    const feed = await historyFeed({ through: "2026-12-28" });
+    const feed = await historyFeed({ through: "2026-12-29T00:00:00Z" });
     const d = await getJson<DiscoveryDocument>(feed.context, "/.well-known/canton-asset-feed.json");
     expect(schemaProblems("discovery", d)).toEqual([]);
     expect(d.feeds[0]).toMatchObject({
-      history: "log",
       log_url: `${BASE_URL}/${feed.feedId}/log`,
     });
     expect(d.declaration_template.package_id).toBe(DECLARATION_PACKAGE_ID);
@@ -512,14 +497,16 @@ describe("discovery and the archive of a feed with a log", () => {
     );
     expect(schemaProblems("discovery", noHead)).toEqual([]);
     expect(noHead.feeds[0]).toMatchObject({
-      history: "log",
       log_url: `${BASE_URL}/${feed.feedId}/log`,
     });
   });
 
   it("serves each snapshot's position, history and proofs, the inclusion one against the current head", async () => {
-    const feed = await historyFeed({ through: "2026-12-30", correct: "2026-12-28" });
-    const path = `/${feed.feedId}/archive/2026-12-28`;
+    const feed = await historyFeed({
+      through: "2026-12-31T00:00:00Z",
+      correct: "2026-12-29T00:00:00Z",
+    });
+    const path = `/${feed.feedId}/archive/2026-12-29T00:00:00Z`;
     const first = await get(feed.context, path);
     const archive = parseStrictJson(first.body) as unknown as ArchiveDocument;
     expect(schemaProblems("archive", archive)).toEqual([]);
@@ -572,7 +559,7 @@ describe("discovery and the archive of a feed with a log", () => {
     }
 
     // A new head changes the inclusion proof, so the archive's ETag, while its snapshots stay.
-    await publishNextDay(feed, "2026-12-31");
+    await publishNextDay(feed, "2027-01-01T00:00:00Z");
     const later = await get(feed.context, path, {
       "if-none-match": first.headers.get("etag") ?? "",
     });
@@ -587,7 +574,10 @@ describe("discovery and the archive of a feed with a log", () => {
 
 describe("a feed with a log, end to end", () => {
   it("passes the validator and the consumer, and fails a rebuilt history", async () => {
-    const feed = await historyFeed({ through: "2027-01-01", correct: "2026-12-31" });
+    const feed = await historyFeed({
+      through: "2027-01-02T00:00:00Z",
+      correct: "2027-01-01T00:00:00Z",
+    });
     let context = feed.context;
     const fetch = fetchOver(() => context);
     const ledger = memoryLedgerFetcher(feed.ledger);
@@ -595,7 +585,10 @@ describe("a feed with a log, end to end", () => {
     const log = await getJson<LogDocument>(context, `/${feed.feedId}/log`);
     // Six days and a correction, every one in the log.
     expect(log.head.history.size).toBe("7");
-    const earlier = await getJson<ArchiveDocument>(context, `/${feed.feedId}/archive/2026-12-28`);
+    const earlier = await getJson<ArchiveDocument>(
+      context,
+      `/${feed.feedId}/archive/2026-12-29T00:00:00Z`,
+    );
     expect(schemaProblems("archive", earlier)).toEqual([]);
     expect(earlier.snapshots[0]?.declaration.history?.size).toBe("2");
     expect(earlier.snapshots[0]?.consistency_proof).not.toBeNull();
@@ -640,7 +633,7 @@ describe("a feed with a log, end to end", () => {
     expect(second.heads).toEqual(first.heads);
 
     // The consumer reads the log again with the next day's items, and holds the heads it saw.
-    await publishNextDay(feed, "2027-01-02");
+    await publishNextDay(feed, "2027-01-03T00:00:00Z");
     const resynced = await consumer.sync();
     expect(resynced.log?.ok).toBe(false);
     expect(resynced.items.length).toBeGreaterThan(0);
@@ -649,8 +642,8 @@ describe("a feed with a log, end to end", () => {
 });
 
 describe("the consumer's head of a feed with a log", () => {
-  it("records no head and verifies no item when one date's snapshot fails", async () => {
-    const feed = await historyFeed({ through: "2026-12-28" });
+  it("keeps only the items of a snapshot that fails pending, and records the head", async () => {
+    const feed = await historyFeed({ through: "2026-12-29T00:00:00Z" });
     const handler = fetchOver(() => feed.context);
     const clean = await discover(BASE_URL, { fetch: handler });
     const recorded = await syncFeed({
@@ -663,10 +656,10 @@ describe("the consumer's head of a feed with a log", () => {
     expect(recorded.items.every((i) => i.ok)).toBe(true);
     expect(recorded.heads).toHaveLength(1);
 
-    await publishNextDay(feed, "2026-12-29");
+    await publishNextDay(feed, "2026-12-30T00:00:00Z");
     const fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const res = await handler(input, init);
-      if (!String(input).endsWith("/archive/2026-12-28")) return res;
+      if (!String(input).endsWith("/archive/2026-12-29T00:00:00Z")) return res;
       const doc = JSON.parse(await res.text()) as ArchiveDocument;
       for (const x of doc.snapshots)
         x.log_proof = { ...must(x.log_proof), head_root: "33".repeat(32) };
@@ -682,17 +675,16 @@ describe("the consumer's head of a feed with a log", () => {
       heads: recorded.heads,
     });
     expect(result.log?.ok).toBe(true);
-    const other = result.items.filter((i) => i.verification.item?.as_of.startsWith("2026-12-29"));
-    expect(other.length).toBeGreaterThan(0);
-    for (const i of other) {
-      expect(i.verification.ok).toBe(true);
+    const at = (day: string) =>
+      result.items.filter((i) => i.verification.item?.as_of === `${day}T00:00:00Z`);
+    expect(at("2026-12-29").length).toBeGreaterThan(0);
+    for (const i of at("2026-12-29")) {
       expect(i.status).toBe("pending");
-      expect(i.problems).toContainEqual(
-        expect.stringMatching(/^archive: log: head not recorded: snapshot 2026-12-28 r1 failed/),
-      );
+      expect(i.problems).toContainEqual(expect.stringMatching(/^archive: /));
     }
-    expect(result.items.some((i) => i.ok)).toBe(false);
-    expect(result.heads).toEqual(recorded.heads);
+    expect(at("2026-12-30").length).toBeGreaterThan(0);
+    expect(at("2026-12-30").every((i) => i.ok)).toBe(true);
+    expect(result.heads).toEqual([expect.objectContaining({ size: "3" })]);
   });
 });
 
@@ -715,14 +707,17 @@ describe("the validator's ledger check of a feed with a log", () => {
     report.findings.filter((f) => f.status === "fail").map((f) => `${f.check} ${f.message}`);
 
   it("checks every archived declaration's create while the participant holds it", async () => {
-    const feed = await historyFeed({ through: "2026-12-30", correct: "2026-12-28" });
+    const feed = await historyFeed({
+      through: "2026-12-31T00:00:00Z",
+      correct: "2026-12-29T00:00:00Z",
+    });
     const report = await validated(feed, memoryLedgerFetcher(feed.ledger, true));
     expect(fails(report)).toEqual([]);
     expect(report.heads).toHaveLength(1);
   });
 
   it("fails an advance onto a rebuilt log that the archived previous head contradicts", async () => {
-    const feed = await historyFeed({ through: "2026-12-30" });
+    const feed = await historyFeed({ through: "2026-12-31T00:00:00Z" });
     // The publisher advanced onto a log whose first entry it changed: the served log and the
     // new head agree, but the archived heads still hold the roots of the genuine log.
     const rebuilt = withLog(feed.context.reader, (l) => rebuiltHistory(feed.feedId, l));
@@ -742,7 +737,7 @@ describe("the validator's ledger check of a feed with a log", () => {
   });
 
   it("confirms the head that arrived while the run read the archives", async () => {
-    const feed = await historyFeed({ through: "2026-12-29" });
+    const feed = await historyFeed({ through: "2026-12-30T00:00:00Z" });
     const ledger = memoryLedgerFetcher(feed.ledger);
     let advanced = false;
     const racing: DeclarationFetcher = {
@@ -750,7 +745,7 @@ describe("the validator's ledger check of a feed with a log", () => {
       async fetchDeclaration(cid, context) {
         if (!advanced) {
           advanced = true;
-          await publishNextDay(feed, "2026-12-30");
+          await publishNextDay(feed, "2026-12-31T00:00:00Z");
         }
         return ledger.fetchDeclaration(cid, context);
       },
@@ -761,7 +756,7 @@ describe("the validator's ledger check of a feed with a log", () => {
   });
 
   it("records no head the ledger refused", async () => {
-    const feed = await historyFeed({ through: "2026-12-29" });
+    const feed = await historyFeed({ through: "2026-12-30T00:00:00Z" });
     const ledger = memoryLedgerFetcher(feed.ledger);
     const refusing: DeclarationFetcher = {
       ...ledger,
@@ -775,7 +770,7 @@ describe("the validator's ledger check of a feed with a log", () => {
   });
 
   it("fails a log head whose record time is not its create's", async () => {
-    const feed = await historyFeed({ through: "2026-12-29" });
+    const feed = await historyFeed({ through: "2026-12-30T00:00:00Z" });
     const backdated = withLog(feed.context.reader, (l) => {
       l.head.recordTime = "2026-12-01T00:00:00Z";
       return l;
@@ -792,11 +787,11 @@ describe("the validator's ledger check of a feed with a log", () => {
 
 describe("a null consistency_proof", () => {
   it("fails in the consumer past the log's first entry", async () => {
-    const feed = await historyFeed({ through: "2026-12-29" });
+    const feed = await historyFeed({ through: "2026-12-30T00:00:00Z" });
     const handler = fetchOver(() => feed.context);
     const fetch = async (input: string | URL | Request, init?: RequestInit) => {
       const res = await handler(input, init);
-      if (!String(input).endsWith("/archive/2026-12-29")) return res;
+      if (!String(input).endsWith("/archive/2026-12-30T00:00:00Z")) return res;
       const doc = JSON.parse(await res.text()) as ArchiveDocument;
       for (const x of doc.snapshots) x.consistency_proof = null;
       return Response.json(doc);
@@ -804,7 +799,7 @@ describe("a null consistency_proof", () => {
     const discovery = await discover(BASE_URL, { fetch });
     const f = selectFeed(discovery);
     const { log } = await verifyLog(f, { discovery, fetch });
-    const checked = await verifyArchive(f, "2026-12-29", { discovery, log, fetch });
+    const checked = await verifyArchive(f, "2026-12-30T00:00:00Z", { discovery, log, fetch });
     expect(checked.ok).toBe(false);
     expect(checked.problems).toContainEqual(
       expect.stringMatching(

@@ -1,5 +1,5 @@
 /**
- * Item ids across polls (SPEC.md 3.1): a replay is skipped, two verified
+ * Item ids across polls (SPEC.md 3.6): a replay is skipped, two verified
  * copies with different bytes under one id are a conflict and neither is
  * effective, and a copy that does not verify never displaces a verified one.
  * Synthetic vector data only.

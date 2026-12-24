@@ -27,7 +27,7 @@ interface RequestBase {
 
 export interface CorrectionOperatorRequest extends RequestBase {
   kind: "correct";
-  date: string;
+  asOf: string;
   series: string[];
 }
 
@@ -102,8 +102,8 @@ function parseRequest(id: string, value: Record<string, unknown>): OperatorReque
   for (const member of ["feedId", "reason", "author", "createdAt"])
     if (!isText(r[member])) throw new Error(`the request has no ${member}`);
   if (r.kind === "correct") {
-    if (!isText(r.date) || !Array.isArray(r.series) || !r.series.every(isText))
-      throw new Error("the correction has no date or no series");
+    if (!isText(r.asOf) || !Array.isArray(r.series) || !r.series.every(isText))
+      throw new Error("the correction has no as_of or no series");
   } else if (r.kind === "freeze" || r.kind === "unfreeze") {
     if ((r.targetKind !== "series" && r.targetKind !== "tag") || !isText(r.target))
       throw new Error("the freeze has no target");
@@ -175,8 +175,8 @@ async function applyRequest(targets: RequestTargets, request: OperatorRequest): 
   const { feedId, reason, author } = request;
   if (request.kind === "correct") {
     if (!corrections) throw new Error("this service's host keeps its own correction requests");
-    const { date, series } = request;
-    await corrections.request({ feedId, date, series, reason, requestedBy: author }, request.id);
+    const { asOf, series } = request;
+    await corrections.request({ feedId, asOf, series, reason, requestedBy: author }, request.id);
     return;
   }
   if (!freezes) throw new Error("this service's host keeps its own freezes");

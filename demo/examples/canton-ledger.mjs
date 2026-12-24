@@ -31,8 +31,8 @@ const ledger = jsonApiDeclarationFetcher({ url: LEDGER_API_URL, token, readAs: [
 
 // Verifies every item against what the publisher serves and confirms the feed's head on Canton. One sync reads at most 1,000 pages, so repeat until complete.
 const feed = followFeed(BASE_URL, { feedId: FEED_ID, ledger });
-// A later sync can check a date again: keep its latest result.
-const archiveByDate = new Map();
+// A later sync can check an archive again: keep its latest result.
+const archiveByAsOf = new Map();
 const problemsOf = new Map(); // the latest problems reported for each copy
 let unreadable = 0; // entries that are not an item at all, so the store never holds them
 let logCheck = null; // the latest check of the feed's log and its head
@@ -43,10 +43,10 @@ for (let done = false; !done; ) {
     if (added.outcome === "invalid") unreadable += 1;
     else problemsOf.set(JSON.stringify(raw), problems);
   }
-  for (const a of result.archives) archiveByDate.set(a.date, a);
+  for (const a of result.archives) archiveByAsOf.set(a.asOf, a);
   done = result.complete;
 }
-const archives = [...archiveByDate.values()];
+const archives = [...archiveByAsOf.values()];
 
 // An item or archive that failed the feed's own checks is a failure too: report it, don't skip it.
 let failed = unreadable;
@@ -70,18 +70,18 @@ if (logCheck?.ok && head && onLedger?.status === "confirmed") {
   const why = onLedger?.status === "uncheckable" ? [onLedger.reason] : (logCheck?.problems ?? []);
   console.error(`history log: ${why.join("; ") || "not read"}`);
 }
-for (const { archive, ok, date, problems } of archives) {
+for (const { archive, ok, asOf, problems } of archives) {
   if (!archive || !ok) {
     failed += 1;
     console.error(
-      `archive ${date}: ${problems.join("; ") || "a snapshot or item failed its checks"}`,
+      `archive ${asOf}: ${problems.join("; ") || "a snapshot or item failed its checks"}`,
     );
     continue;
   }
   for (const snapshot of archive.snapshots) {
     // The archive check proved this snapshot is entry log_index of the head's log.
     console.log(
-      `${archive.date} r${snapshot.revision}: entry ${snapshot.declaration.log_index} of the head's log`,
+      `${archive.as_of} r${snapshot.revision}: entry ${snapshot.declaration.log_index} of the head's log`,
     );
   }
 }

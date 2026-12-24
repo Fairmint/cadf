@@ -179,7 +179,7 @@ describe("the signing key", () => {
 
     s.config.signingSeed = new Uint8Array(32).fill(2);
     await expect(s.start()).rejects.toThrow(
-      /snapshot 2026-12-01 r1 is anchored but not signed under signing key .* Start with the old key/,
+      /snapshot 2026-12-02T00:00:00Z r1 is anchored but not signed under signing key .* Start with the old key/,
     );
     s.config.signingSeed = seed;
     expect((await (await s.start()).sweep())?.snapshots).toHaveLength(3);
@@ -340,7 +340,7 @@ describe("the signing key", () => {
     await s.stop();
     rmSync(join(s.config.stateDir, "keys"), { recursive: true });
 
-    expect(await refusal(s)).toMatch(/snapshot 2026-12-04 r1 is anchored but not signed/);
+    expect(await refusal(s)).toMatch(/snapshot 2026-12-05T00:00:00Z r1 is anchored but not signed/);
     expect(retiredIn(await refusal(s, { signer: inner }))).toEqual(configuredKeys);
   });
 
@@ -489,15 +489,17 @@ describe("a start that fails once its checks passed", () => {
 
 describe("the start log", () => {
   it("says when a feed that starts later is first published, and when pages list it", async () => {
-    const s = service({ feedStart: "2026-12-04", settleSeconds: 120 });
+    const s = service({
+      schedule: { every: "P1D", from: "2026-12-05T00:00:00Z" },
+      settleSeconds: 120,
+    });
     await s.start();
     expect(s.log.lines).toEqual([
       {
         level: "warn",
-        message: "cadf nothing to publish yet: a day is published once it is over",
+        message: "cadf nothing to publish yet: a snapshot is published once its as_of has passed",
         data: {
-          feed_start: "2026-12-04",
-          first_publication: "2026-12-05T00:00:00Z",
+          first_as_of: "2026-12-05T00:00:00Z",
           sweep_minutes: 60,
         },
       },

@@ -17,7 +17,7 @@ export interface FeedServerContext {
   activeKey(): Promise<ActiveKey | null>;
   /** The public root, no trailing slash. */
   baseUrl: string;
-  /** First snapshot date (`YYYY-MM-DD`), the `valid_from` of an active key that has signed nothing yet. */
+  /** The `as_of` of the first snapshot, the `valid_from` of an active key that has signed nothing yet. */
   feedStart: string | null;
   now(): Date;
   /**
@@ -41,7 +41,7 @@ export type FeedHttpStatus = 400 | 404 | 503;
 
 /**
  * A request the feed refuses: 400 (a cursor it did not issue), 404 (no such
- * feed, archive date, methodology, key or log) or 503 (the feed is not
+ * feed, snapshot, methodology, key or log) or 503 (the feed is not
  * configured yet, a host's feeds disagree on what they must share, or the
  * reader's log does not rebuild to its head).
  * The host maps it to its own error response; `message` is safe to show.

@@ -40,7 +40,7 @@ export interface TestService {
 }
 
 /**
- * Feed start 2026-12-01, with the clock on 2026-12-04, so three days are due.
+ * Feed start 2026-12-02T00:00:00Z, with the clock on 2026-12-05T00:00:00Z, so three days are due.
  * `CADF_BASE_URL` is a name that resolves nowhere: read the feed at `url` with
  * `fetchAt`.
  */
@@ -63,7 +63,7 @@ export function testService(overrides: Partial<ServiceConfig> = {}): TestService
     publisherParty: `example-publisher::1220${"ab".repeat(32)}`,
     displayName: "Example",
     feedTitle: null,
-    feedStart: "2026-12-01",
+    schedule: { every: "P1D", from: "2026-12-02T00:00:00Z" },
     observers: [],
     signingAlg: "ed25519",
     signingSeed: new Uint8Array(32).fill(1),

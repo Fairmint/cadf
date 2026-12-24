@@ -20,7 +20,6 @@ import {
   runCorrection,
   runThrough,
 } from "../../src/publisher/index.js";
-import { daysBetween } from "../../src/rules/dates.js";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
@@ -33,6 +32,7 @@ import {
 } from "../../src/server/index.js";
 import { exampleMethodology } from "../../src/testing/index.js";
 import type { HttpClient } from "../../src/validate/index.js";
+import { daysBetween } from "../helpers/time.js";
 
 export const BASE_PATH = "/cadf";
 export const ORIGIN = "https://feed.example";
@@ -40,8 +40,8 @@ export const BASE_URL = `${ORIGIN}${BASE_PATH}`;
 /** The example feed's id, and the path its feed-scoped routes are under. */
 export const FEED_ID = "example-equity";
 export const FEED_PATH = `${BASE_PATH}/${FEED_ID}`;
-export const FEED_START = "2026-12-27";
-export const THROUGH = "2027-01-02";
+export const FEED_START = "2026-12-28T00:00:00Z";
+export const THROUGH = "2027-01-03T00:00:00Z";
 /** A made-up party id for tests only. */
 export const PUBLISHER_PARTY = "example-publisher::1220aaaa";
 
@@ -73,9 +73,9 @@ export async function publishedFeed(feedId?: string, keyId?: string): Promise<Fe
   const ledger = new MemoryLedger(clock);
   const archive = new MemoryArchive();
   const urls = feedUrls(BASE_URL, methodology.feed_id);
-  const day = (date: string) => daysBetween(FEED_START, date);
+  const day = (asOf: string) => daysBetween(FEED_START, asOf);
   const count = (base: number, perDay: number) =>
-    fixtureSource((_key, date) => String(base + Math.floor(day(date) * perDay)));
+    fixtureSource((_key, asOf) => String(base + Math.floor(day(asOf) * perDay)));
   let salt = 0;
   const ctx: PublisherContext = {
     methodology,
@@ -85,7 +85,7 @@ export async function publishedFeed(feedId?: string, keyId?: string): Promise<Fe
       padToTreeSize: 16,
       methodologyUrl: urls.methodology,
       observers: [],
-      feedStart: FEED_START,
+      schedule: { every: "P1D", from: FEED_START },
     },
     adapters: {
       sources: {
@@ -94,10 +94,10 @@ export async function publishedFeed(feedId?: string, keyId?: string): Promise<Fe
         dated_list: datedListSource,
         "example.valuations": count(1_234_567_890, 13_579),
         "example.holders": count(4_321, 3),
-        "example.share_issuances": dailySumSource((_k, date) =>
-          String(1_000 + 10 * Number(date.slice(8, 10))),
+        "example.share_issuances": dailySumSource((_k, asOf) =>
+          String(1_000 + 10 * Number(asOf.slice(8, 10))),
         ),
-        "example.ledger_activity": dailySumSource(() => "3"),
+        "example.transactions": dailySumSource(() => "3"),
       },
       store,
       ledger,
@@ -109,7 +109,7 @@ export async function publishedFeed(feedId?: string, keyId?: string): Promise<Fe
   };
   await runThrough(ctx, THROUGH);
   clock.advance(3600_000);
-  await runCorrection(ctx, "2026-12-30", ["example.com/companies_onboarded_count"]);
+  await runCorrection(ctx, "2026-12-31T00:00:00Z", ["example.com/issuers_count"]);
 
   const config: ServingConfig = {
     network: "devnet",

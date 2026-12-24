@@ -1,14 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.3/archive.schema.json",
-  "title": "CADF archive document (/archive/<date>)",
+  "$id": "https://fairmint.github.io/cadf/schema/0.4/archive.schema.json",
+  "title": "CADF archive document (/<feed_id>/archive/<as_of>)",
   "type": "object",
-  "required": ["spec_version", "feed_id", "date", "snapshots"],
+  "required": [
+    "spec_version",
+    "feed_id",
+    "as_of",
+    "snapshots"
+  ],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "const": "0.3" },
-    "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
-    "date": { "$ref": "common.schema.json#/$defs/date" },
+    "spec_version": {
+      "const": "0.4"
+    },
+    "feed_id": {
+      "$ref": "common.schema.json#/$defs/feedId"
+    },
+    "as_of": {
+      "$ref": "common.schema.json#/$defs/instant"
+    },
     "snapshots": {
       "type": "array",
       "minItems": 1,
@@ -29,30 +40,68 @@
         "additionalProperties": false,
         "$comment": "Every snapshot is a log entry (SPEC.md section 9.4). Only the feed's first entry (log_index 0) has a null consistency_proof and a null history.previous; every later one has both.",
         "if": {
-          "properties": { "declaration": { "properties": { "log_index": { "const": "0" } } } }
+          "properties": {
+            "declaration": {
+              "properties": {
+                "log_index": {
+                  "const": "0"
+                }
+              }
+            }
+          }
         },
         "then": {
           "properties": {
-            "consistency_proof": { "type": "null" },
-            "declaration": { "properties": { "history": { "properties": { "previous": { "type": "null" } } } } }
+            "consistency_proof": {
+              "type": "null"
+            },
+            "declaration": {
+              "properties": {
+                "history": {
+                  "properties": {
+                    "previous": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "else": {
           "properties": {
-            "consistency_proof": { "$ref": "common.schema.json#/$defs/consistencyProof" },
+            "consistency_proof": {
+              "$ref": "common.schema.json#/$defs/consistencyProof"
+            },
             "declaration": {
               "properties": {
-                "history": { "properties": { "previous": { "$ref": "common.schema.json#/$defs/nonEmpty" } } }
+                "history": {
+                  "properties": {
+                    "previous": {
+                      "$ref": "common.schema.json#/$defs/nonEmpty"
+                    }
+                  }
+                }
               }
             }
           }
         },
         "properties": {
-          "revision": { "$ref": "common.schema.json#/$defs/positiveUint" },
-          "as_of": { "$ref": "common.schema.json#/$defs/timestamp" },
-          "methodology_url": { "$ref": "common.schema.json#/$defs/url" },
-          "methodology_sha256": { "$ref": "common.schema.json#/$defs/hash" },
-          "signing_key_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
+          "revision": {
+            "$ref": "common.schema.json#/$defs/positiveUint"
+          },
+          "as_of": {
+            "$ref": "common.schema.json#/$defs/instant"
+          },
+          "methodology_url": {
+            "$ref": "common.schema.json#/$defs/url"
+          },
+          "methodology_sha256": {
+            "$ref": "common.schema.json#/$defs/hash"
+          },
+          "signing_key_id": {
+            "$ref": "common.schema.json#/$defs/nonEmpty"
+          },
           "declaration": {
             "type": "object",
             "required": [
@@ -69,50 +118,102 @@
             ],
             "additionalProperties": false,
             "properties": {
-              "contract_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
-              "update_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
-              "record_time": { "$ref": "common.schema.json#/$defs/timestamp" },
-              "mode": { "$ref": "common.schema.json#/$defs/mode" },
-              "merkle_root": { "$ref": "common.schema.json#/$defs/hash" },
-              "tree_size": { "$ref": "common.schema.json#/$defs/uint" },
+              "contract_id": {
+                "$ref": "common.schema.json#/$defs/nonEmpty"
+              },
+              "update_id": {
+                "$ref": "common.schema.json#/$defs/nonEmpty"
+              },
+              "record_time": {
+                "$ref": "common.schema.json#/$defs/timestamp"
+              },
+              "mode": {
+                "$ref": "common.schema.json#/$defs/mode"
+              },
+              "merkle_root": {
+                "$ref": "common.schema.json#/$defs/hash"
+              },
+              "tree_size": {
+                "$ref": "common.schema.json#/$defs/uint"
+              },
               "created_event_blob": {
-                "anyOf": [{ "$ref": "common.schema.json#/$defs/base64" }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/base64"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              "template_id": { "$ref": "common.schema.json#/$defs/templateId" },
-              "synchronizer_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
+              "template_id": {
+                "$ref": "common.schema.json#/$defs/templateId"
+              },
+              "synchronizer_id": {
+                "$ref": "common.schema.json#/$defs/nonEmpty"
+              },
               "supersedes": {
-                "anyOf": [{ "$ref": "common.schema.json#/$defs/nonEmpty" }, { "type": "null" }]
+                "anyOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/nonEmpty"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              "log_index": { "$ref": "common.schema.json#/$defs/uint" },
-              "history": { "$ref": "common.schema.json#/$defs/history" }
+              "log_index": {
+                "$ref": "common.schema.json#/$defs/uint"
+              },
+              "history": {
+                "$ref": "common.schema.json#/$defs/history"
+              }
             }
           },
           "log_proof": {
             "type": "object",
-            "required": ["head_size", "head_root", "inclusion_path"],
+            "required": [
+              "head_size",
+              "head_root",
+              "inclusion_path"
+            ],
             "additionalProperties": false,
             "properties": {
-              "head_size": { "$ref": "common.schema.json#/$defs/positiveUint" },
-              "head_root": { "$ref": "common.schema.json#/$defs/hash" },
+              "head_size": {
+                "$ref": "common.schema.json#/$defs/positiveUint"
+              },
+              "head_root": {
+                "$ref": "common.schema.json#/$defs/hash"
+              },
               "inclusion_path": {
                 "type": "array",
-                "items": { "$ref": "common.schema.json#/$defs/pathStep" }
+                "items": {
+                  "$ref": "common.schema.json#/$defs/pathStep"
+                }
               }
             }
           },
           "consistency_proof": {
             "anyOf": [
-              { "$ref": "common.schema.json#/$defs/consistencyProof" },
-              { "type": "null" }
+              {
+                "$ref": "common.schema.json#/$defs/consistencyProof"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "padding_leaves": {
             "type": "array",
-            "items": { "$ref": "common.schema.json#/$defs/hash" }
+            "items": {
+              "$ref": "common.schema.json#/$defs/hash"
+            }
           },
           "items": {
             "type": "array",
-            "items": { "$ref": "item.schema.json#/$defs/served" }
+            "items": {
+              "$ref": "item.schema.json#/$defs/served"
+            }
           }
         }
       }

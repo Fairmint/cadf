@@ -11,7 +11,6 @@
 import { HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { DeclarationHistory } from "../core/types.js";
-import { addDays } from "../rules/dates.js";
 import { seriesKey } from "../rules/engine.js";
 import { ArchiveConflictError, type CadfErrorCode } from "./errors.js";
 import { isSnapshotComplete } from "./run.js";
@@ -24,7 +23,6 @@ import {
   type DeclarationRef,
   type LedgerClient,
   type LogRecord,
-  type MetricValue,
   type ObserverChange,
   type PreviousRelease,
   type SnapshotKey,
@@ -36,7 +34,7 @@ import {
 } from "./types.js";
 
 function snapshotId(key: SnapshotKey): string {
-  return `${key.feed_id}|${key.date}|${key.revision}`;
+  return `${key.feed_id}|${key.as_of}|${key.revision}`;
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -49,7 +47,7 @@ export class StepConflictError extends Error {
 
   constructor(key: SnapshotKey, step: StepName) {
     super(
-      `step ${step} of ${key.feed_id} ${key.date} r${key.revision} is already saved with different content`,
+      `step ${step} of ${key.feed_id} ${key.as_of} r${key.revision} is already saved with different content`,
     );
     this.name = "StepConflictError";
   }
@@ -206,16 +204,17 @@ export class MemoryStore implements Store {
     await this.write({ snapshot: open });
   }
 
-  async incompleteDates(feedId: string, from: string, through: string): Promise<string[]> {
-    const out: string[] = [];
-    for (let date = from; date <= through; date = addDays(date, 1)) {
-      const state = this.snapshots.get(snapshotId({ feed_id: feedId, date, revision: 1 }));
-      if (!isSnapshotComplete(state ?? null)) out.push(date);
-    }
-    return out;
+  async listSnapshots(
+    feedId: string,
+    from: string,
+    through: string,
+  ): Promise<{ as_of: string; complete: boolean }[]> {
+    return this.sorted(feedId)
+      .filter(({ key }) => key.revision === 1 && key.as_of >= from && key.as_of <= through)
+      .map((s) => ({ as_of: s.key.as_of, complete: isSnapshotComplete(s) }));
   }
 
-  /** Every snapshot of a feed, oldest date and revision first. */
+  /** Every snapshot of a feed, oldest first. */
   list(feedId: string): SnapshotState[] {
     return this.sorted(feedId).map((s) => this.withLogIndex(s));
   }
@@ -292,35 +291,35 @@ export class MemoryStore implements Store {
     return [...this.snapshots.values()]
       .filter((s) => s.key.feed_id === feedId)
       .sort((a, b) =>
-        a.key.date === b.key.date
+        a.key.as_of === b.key.as_of
           ? a.key.revision - b.key.revision
-          : a.key.date < b.key.date
+          : a.key.as_of < b.key.as_of
             ? -1
             : 1,
       );
   }
 
-  async latestDecidedDate(feedId: string): Promise<string | null> {
+  async latestDecided(feedId: string): Promise<string | null> {
     return (
       this.sorted(feedId)
         .filter((s) => s.decide !== undefined)
-        .at(-1)?.key.date ?? null
+        .at(-1)?.key.as_of ?? null
     );
   }
 
   async loadPreviousRelease(
     feedId: string,
     metricKey: string,
-    beforeDate: string,
+    before: string,
   ): Promise<PreviousRelease | null> {
-    const byDate = new Map<string, { decide: DecideOutput }[]>();
+    const bySnapshot = new Map<string, { decide: DecideOutput }[]>();
     for (const s of this.sorted(feedId)) {
-      if (s.key.date >= beforeDate || !s.decide) continue;
+      if (s.key.as_of >= before || !s.decide) continue;
       // A correction counts once anchored: a hold recorded after it repeats it, one before it does not.
       if (s.key.revision > 1 && !s.anchor) continue;
-      byDate.set(s.key.date, [...(byDate.get(s.key.date) ?? []), { decide: s.decide }]);
+      bySnapshot.set(s.key.as_of, [...(bySnapshot.get(s.key.as_of) ?? []), { decide: s.decide }]);
     }
-    const effective = (date: string, revisions: { decide: DecideOutput }[]) => {
+    const effective = (asOf: string, revisions: { decide: DecideOutput }[]) => {
       // Effective decision: the latest revision that decided this series.
       let found: PreviousRelease | null = null;
       for (const { decide } of revisions) {
@@ -333,10 +332,10 @@ export class MemoryStore implements Store {
         const item = decide.items.find(
           (i) => seriesKey({ key: i.metric, dimensions: i.dimensions }) === metricKey,
         );
-        if (!item) throw new Error(`release of ${metricKey} on ${date} has no item`);
+        if (!item) throw new Error(`release of ${metricKey} on ${asOf} has no item`);
         found = {
           metric_key: metricKey,
-          date,
+          as_of: asOf,
           published_value: decision.published_value,
           value_as_of: item.release.value_as_of,
           released_at: item.release.released_at,
@@ -347,28 +346,11 @@ export class MemoryStore implements Store {
       }
       return found;
     };
-    const releases = [...byDate.entries()]
+    const releases = [...bySnapshot.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([date, revisions]) => effective(date, revisions))
+      .map(([asOf, revisions]) => effective(asOf, revisions))
       .filter((r): r is PreviousRelease => r !== null);
-    const latest = releases.at(-1);
-    if (!latest) return null;
-    const first = releases[0]?.period_start;
-    return first === undefined ? latest : { ...latest, first_period_start: first };
-  }
-
-  async loadMetricValue(
-    feedId: string,
-    metricKey: string,
-    date: string,
-  ): Promise<MetricValue | null> {
-    const cutoff = `${addDays(date, 1)}T00:00:00Z`;
-    let found: MetricValue | null = null;
-    for (const s of this.sorted(feedId)) {
-      const v = s.compute?.values.find((x) => x.metric_key === metricKey && x.cutoff === cutoff);
-      if (v) found = v;
-    }
-    return found ? structuredClone(found) : null;
+    return releases.at(-1) ?? null;
   }
 }
 

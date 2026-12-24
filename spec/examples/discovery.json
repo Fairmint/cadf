@@ -1,5 +1,5 @@
 {
-  "spec_version": "0.3",
+  "spec_version": "0.4",
   "publisher": {
     "party_id": "example-publisher::1220<namespace>",
     "display_name": "Example Registry"
@@ -12,11 +12,11 @@
       "profiles": ["equity/0.1"],
       "feed_url": "https://feed.example.com/example-equity/feed.json",
       "atom_url": "https://feed.example.com/example-equity/feed.atom",
-      "archive_url_template": "https://feed.example.com/example-equity/archive/{date}",
+      "archive_url_template": "https://feed.example.com/example-equity/archive/{as_of}",
       "methodology_url": "https://feed.example.com/methodology/example-equity-0.1",
+      "update_policy": "Once a day, soon after 00:00 UTC.",
+      "max_interval": "P1D",
       "mode": "root",
-      "anchored": true,
-      "history": "log",
       "log_url": "https://feed.example.com/example-equity/log"
     }
   ],

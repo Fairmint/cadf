@@ -9,7 +9,7 @@
  */
 export {
   correctionErrors,
-  correctionPeriodErrors,
+  correctionKeepErrors,
   itemDeclarationErrors,
   itemIdErrors,
   itemPeriodErrors,
@@ -19,7 +19,7 @@ export {
   methodologyErrors,
   methodologyHashErrors,
   methodologyRuleErrors,
-  releaseProblems,
+  releaseErrors,
   snapshotChainErrors,
   snapshotCorrectionErrors,
   snapshotRootErrors,
@@ -110,12 +110,11 @@ export {
 } from "./report.js";
 export { type DocumentKind, type Parsed, parseDocument, validateDocument } from "./schemas.js";
 export {
-  flowSeriesProblems,
-  pointSeriesWarnings,
   type SeriesFinding,
   type SeriesInput,
   type SeriesProblems,
   type SeriesSnapshot,
   seriesName,
+  seriesProblems,
 } from "./series.js";
 export { type ValidateOptions, validateFeed } from "./validator.js";

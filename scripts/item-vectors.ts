@@ -37,13 +37,13 @@ import {
   methodologyDocumentErrors,
   methodologyErrors,
   parseDocument,
-  releaseProblems,
+  releaseErrors,
   validateDocument,
 } from "../src/validate/index.js";
 
 const label = (s: string) => sha256Hex(utf8(`cadf-vectors/items/${s}`));
 const FEED = "example-items";
-const DATE = "2026-12-31";
+const AS_OF = "2027-01-01T00:00:00Z";
 const METHODOLOGY_URL = "https://feed.example.com/methodology/item-vectors-0.1";
 
 const SEED = label("ed25519-test-key-0");
@@ -72,35 +72,26 @@ function entry(
     kind: "point",
     unit,
     profile: "equity/0.1",
-    source_key: "example.widgets",
-    source_params: {},
     description: `${key}, for the item vectors.`,
     dimensions,
     trust: "declared",
     aggregation: "publisher",
-    tags: ["publisher"],
-    rule: {
-      schedule: "daily",
-      lag_days: "0",
-      round_down: null,
-      never_decrease: false,
-      large_change_holdout: null,
-      max_share: null,
-      min_contributors: null,
-      freeze: false,
-    },
   };
 }
 
+const ASSET = {
+  id_scheme: "registry-scoped",
+  id: "example:all-registers",
+  asset_class: "equity",
+};
 const methodology: Methodology = {
-  cadf_methodology: "0.2",
+  cadf_methodology: "0.3",
   name: "item-vectors-0.1",
   feed_id: FEED,
-  spec_version: "0.3",
+  spec_version: "0.4",
   description:
-    "Methodology of the item vectors: daily points with no, one and two dimensions, the entries in no particular order.",
-  asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
-  freeze_tags: [],
+    "Methodology of the item vectors: points with no, one and two dimensions, the entries in no particular order.",
+  asset: ASSET,
   metrics: [
     entry(OUTSTANDING, "shares", { class_type: "preferred" }),
     entry(WIDGETS, "count", { region: "north", line: "basic" }),
@@ -116,24 +107,23 @@ const mSha = methodologyHash(methodology);
 
 /** The item of a methodology entry for the vectors' snapshot. */
 function itemOf(m: MethodologyMetric, value: string): HashedItem {
+  const dimensions = m.dimensions ?? {};
   return {
-    item_id: makeItemId({ feedId: FEED, metric: m.key, dimensions: m.dimensions, date: DATE }),
+    item_id: makeItemId({ feedId: FEED, metric: m.key, dimensions, asOf: AS_OF }),
     feed_id: FEED,
-    profile: m.profile,
-    asset: methodology.asset,
+    profile: "equity/0.1",
+    asset: ASSET,
     metric: m.key,
     value,
     unit: m.unit,
-    as_of: `${DATE}T23:59:59Z`,
-    dimensions: m.dimensions,
+    as_of: AS_OF,
+    dimensions,
     trust: m.trust,
     release: {
-      schedule: "daily",
-      value_as_of: DATE,
+      value_as_of: AS_OF,
       released_at: "2027-01-01T00:31:10Z",
-      next_release_not_before: "2027-01-02",
     },
-    privacy: { visibility: "public", aggregation: "publisher", suppression: "daily" },
+    privacy: { aggregation: "publisher", suppression: "none" },
     evidence: { methodology: METHODOLOGY_URL, methodology_sha256: mSha },
   };
 }
@@ -210,7 +200,7 @@ function failedSteps(item: unknown): string[] {
     "6": itemSignatureErrors(i, new Map([[KEY_ID, signingKey]])).length > 0,
     "7": methodologyErrors(i, methodology).length > 0,
     "8": itemPeriodErrors(i, methodology).length > 0,
-    "10": releaseProblems(i).errors.length > 0,
+    "10": releaseErrors(i).length > 0,
     "11": checkItemProfile(i, bundledProfiles()).errors.length > 0,
   };
   return Object.keys(failed)
@@ -236,9 +226,9 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       item: await committed(common, { value: "800\n" }),
     },
     {
-      name: "a unit with a trailing newline",
+      name: "an empty unit",
       steps: ["1"],
-      item: await committed(common, { unit: "shares\n" }),
+      item: await committed(common, { unit: "" }),
     },
     {
       name: "a revision 1 id with a suffix",
@@ -249,13 +239,13 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       name: "dimensions in the id that are not sorted by key",
       steps: ["2"],
       item: await committed(two, {
-        item_id: `${FEED}:${WIDGETS}:region=north,line=basic:${DATE}`,
+        item_id: `${FEED}:${WIDGETS}:region=north,line=basic:${AS_OF}`,
       }),
     },
     {
       name: "a dimension the id leaves out",
       steps: ["2"],
-      item: await committed(two, { item_id: `${FEED}:${WIDGETS}:region=north:${DATE}` }),
+      item: await committed(two, { item_id: `${FEED}:${WIDGETS}:region=north:${AS_OF}` }),
     },
     {
       name: "a revision 1 item that names an item it replaces",
@@ -268,11 +258,11 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       item: await committed(common, id(":r2")),
     },
     {
-      name: "a correction that names an item of another date",
+      name: "a correction that names an item of another snapshot",
       steps: ["2"],
       item: await committed(common, {
         ...id(":r2"),
-        replaces: common.item_id.replace(DATE, "2026-12-30"),
+        replaces: common.item_id.replace(AS_OF, "2026-12-31T00:00:00Z"),
       }),
     },
     {
@@ -315,7 +305,7 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       steps: ["7"],
       item: await committed(two, {
         dimensions: { line: "basic", region: "south" },
-        item_id: `${FEED}:${WIDGETS}:line=basic,region=south:${DATE}`,
+        item_id: `${FEED}:${WIDGETS}:line=basic,region=south:${AS_OF}`,
       }),
     },
     {
@@ -327,9 +317,11 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       }),
     },
     {
-      name: "a value_as_of after the snapshot date",
+      name: "a value_as_of after the snapshot's as_of",
       steps: ["10"],
-      item: await committed(common, { release: { ...release, value_as_of: "2027-01-01" } }),
+      item: await committed(common, {
+        release: { ...release, value_as_of: "2027-01-02T00:00:00Z" },
+      }),
     },
     {
       name: "a released_at on a day that does not exist",
@@ -350,7 +342,7 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       steps: ["7", "11"],
       item: await committed(common, {
         dimensions: { class_type: "warrant" },
-        item_id: `${FEED}:${OUTSTANDING}:class_type=warrant:${DATE}`,
+        item_id: `${FEED}:${OUTSTANDING}:class_type=warrant:${AS_OF}`,
       }),
     },
   ];
@@ -379,7 +371,7 @@ export async function itemVectors(): Promise<unknown> {
 
   return {
     description:
-      "Item ids and leaf order with dimensions, a full-mode declaration's entries, and items a verifier must refuse. `item_ids`: SPEC 3.1's id for a feed, metric, dimensions, date and revision, the dimensions given in no particular order. `snapshot`: one full-mode snapshot of eight items under `methodology`, and two padding leaves. Leaves are in order of item_id by UTF-8 bytes (SPEC 5.3), where `2` sorts before `:` and `:` before `_`, whatever a locale's collation says; `entries` are the declaration's `items` in that order (SPEC 5.6), padding last. `key.key_id` is SPEC 7's id for the feed and the public key. Every one of `served_items` passes VERIFY 'Check an item' steps 1 to 8, 10 and 11 with `key` and `methodology`. `rejects`: items that fail exactly the `steps` named (an item that fails step 1 is not read further; step 3 computes the leaf that step 4 folds; step 9 needs the archive and is not run). Unless the name says otherwise, the publisher committed and signed the item as it stands, so its leaf, path and signature are valid.",
+      "Item ids and leaf order with dimensions, a full-mode declaration's entries, and items a verifier must refuse. `item_ids`: SPEC 3.1's id for a feed, metric, dimensions, as_of and revision, the dimensions given in no particular order. `snapshot`: one full-mode snapshot of eight items under `methodology`, and two padding leaves. Leaves are in order of item_id by UTF-8 bytes (SPEC 5.3), where `2` sorts before `:` and `:` before `_`, whatever a locale's collation says; `entries` are the declaration's `items` in that order (SPEC 5.6), padding last. `key.key_id` is SPEC 7's id for the feed and the public key. Every one of `served_items` passes VERIFY 'Check an item' steps 1 to 8, 10 and 11 with `key` and `methodology`. `rejects`: items that fail exactly the `steps` named (an item that fails step 1 is not read further; step 3 computes the leaf that step 4 folds; step 9 needs the archive and is not run). Unless the name says otherwise, the publisher committed and signed the item as it stands, so its leaf, path and signature are valid.",
     feed_id: FEED,
     key: {
       key_id: KEY_ID,
@@ -395,7 +387,7 @@ export async function itemVectors(): Promise<unknown> {
     methodology_sha256: mSha,
     item_ids: idCases(),
     snapshot: {
-      date: DATE,
+      as_of: AS_OF,
       revision: "1",
       root: commitment.root,
       tree_size: String(commitment.tree_size),
@@ -421,14 +413,15 @@ function idCases() {
     ["example.com/widgets_count", { region: "north", line: "basic" }, 1],
     ["example.com/widgets_count", { b: "1", a_1: "x", a: "z", "a.b": "y" }, 1],
     ["example.com/widgets_count", { region: "north", line: "basic" }, 2],
+    ["example.com/widgets_count", { site: "São Paulo, 2/3" }, 1],
     ["example.com/widgets_count", {}, 12],
   ];
   return cases.map(([metric, dimensions, revision]) => ({
     feed_id: FEED,
     metric,
     dimensions,
-    date: DATE,
+    as_of: AS_OF,
     revision: String(revision),
-    item_id: makeItemId({ feedId: FEED, metric, dimensions, date: DATE, revision }),
+    item_id: makeItemId({ feedId: FEED, metric, dimensions, asOf: AS_OF, revision }),
   }));
 }

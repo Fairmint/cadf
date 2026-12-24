@@ -1,9 +1,9 @@
 {
-  "cadf_methodology": "0.2",
+  "cadf_methodology": "0.3",
   "name": "tea-0.1",
   "feed_id": "tea",
-  "spec_version": "0.3",
-  "description": "Tea in our warehouses at the end of each day.",
+  "spec_version": "0.4",
+  "description": "Tea in our warehouses at `as_of`.",
   "asset": {
     "id_scheme": "registry-scoped",
     "id": "example:tea",
@@ -20,23 +20,14 @@
       "source_params": {
         "commodity": "tea"
       },
-      "description": "Standard grade tea in our warehouses at the end of the day.",
+      "description": "Standard grade tea in our warehouses at `as_of`.",
       "dimensions": {
         "grade": "standard"
       },
       "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
-      "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
-      }
+      "rule": {}
     }
   ]
 }

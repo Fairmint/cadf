@@ -16,7 +16,7 @@ const run = () => cadf(["validate", host.baseUrl, "--state", join(dir, "state.js
 const state = () => JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
 
 beforeEach(async () => {
-  test = await createTestFeed({ days: 2 });
+  test = await createTestFeed({ snapshots: 2 });
   host = hostOf(test);
   vi.stubGlobal("fetch", host.fetch);
   dir = mkdtempSync(join(tmpdir(), "cadf-keys-"));
@@ -43,7 +43,7 @@ describe("cadf validate --state: recorded keys", () => {
     expect(recorded.keys).toMatchObject([
       { feed_id: test.feedId, key_id: signature?.key_id, alg: "ed25519" },
     ]);
-    await test.publishDay();
+    await test.publish();
     host.edit = listOwnKey;
     const { code, stdout } = await run();
     expect(code).toBe(1);

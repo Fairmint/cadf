@@ -22,11 +22,12 @@ import {
   unknownFreezeTargets,
 } from "../../src/runtime/index.js";
 import { exampleMethodology, feedEnv } from "../helpers/feed.js";
+import { addDays } from "../helpers/time.js";
 
 const FEED = "example-equity";
-const ONBOARDED = "example.com/companies_onboarded_count";
+const ONBOARDED = "example.com/issuers_count";
 const VALUATION = "equity/valuation_usd";
-const LEDGER = "example.com/ledger_transactions_submitted";
+const LEDGER = "example.com/transactions_count";
 
 function rec(
   kind: "series" | "tag",
@@ -60,22 +61,22 @@ function change(over: Partial<FreezeChange> = {}): FreezeChange {
 }
 
 /**
- * Values computed by the reference publisher's freeze code before it moved
- * into this package, recomputed for the example methodology of spec 0.3.
+ * Pinned names and hashes of the example methodology under a freeze.
+ *
  * Declarations name the frozen methodology, so these change only with it.
  */
 const REPLAY = {
   tag_customer: {
     name: "example-equity-0.1.freeze-d33c407faa49",
-    hash: "46ee40f7f359ec511936423ffae48317895edc5b7b72a0a5e74f6b5be0298fed",
+    hash: "38ef929763feb01e2d207e278be7755c35694b467e6000748c489bc03018f97b",
   },
   series_onboarded: {
-    name: "example-equity-0.1.freeze-9cf68c4e6454",
-    hash: "d2a82d8cdf052d18a74ae3e18ab953ada179a7df5b7386191ab0ba2fa4704958",
+    name: "example-equity-0.1.freeze-163560801df1",
+    hash: "6f28961e00cf3df7dabc2cf91ff5d8229d5d784d8cd69a304d75921353b61850",
   },
   both: {
-    name: "example-equity-0.1.freeze-909f2b2ac4e3",
-    hash: "fa440cec6f3897bcbcd3571d54c74dcc97c9963d89a756fdfbe49333a5a8591d",
+    name: "example-equity-0.1.freeze-b20e3a437128",
+    hash: "0912e8cbe8222eb95c93849dbefa8e3b6381c1faed60034ba3510927889c3685",
   },
 };
 
@@ -89,7 +90,7 @@ describe("effectiveMethodology", () => {
     expect(effectiveMethodology(base, [rec("tag", "customer", { feedId: "other" })])).toBe(base);
   });
 
-  it("names and hashes a frozen methodology exactly as before the move", () => {
+  it("names and hashes a frozen methodology the same way in every version", () => {
     const cases: Record<keyof typeof REPLAY, FreezeRecord[]> = {
       tag_customer: [rec("tag", "customer")],
       series_onboarded: [rec("series", ONBOARDED)],
@@ -115,7 +116,7 @@ describe("effectiveMethodology", () => {
 
   it("freezes one series; clearing never loosens the methodology's own freeze", () => {
     const m = effectiveMethodology(base, [rec("series", ONBOARDED)]);
-    expect(m.metrics.find((x) => x.key === ONBOARDED)?.rule.freeze).toBe(true);
+    expect(m.metrics.find((x) => x.key === ONBOARDED)?.rule?.freeze).toBe(true);
     const fileFrozen: Methodology = {
       ...base,
       metrics: base.metrics.map((x) =>
@@ -317,7 +318,7 @@ describe("a decided day after its freezes can no longer be found", () => {
       ...example,
       freeze_tags: ["frozen-by-file"],
       metrics: example.metrics.map((m) =>
-        m.key === VALUATION ? { ...m, tags: [...m.tags, ...tags, "frozen-by-file"] } : m,
+        m.key === VALUATION ? { ...m, tags: [...(m.tags ?? []), ...tags, "frozen-by-file"] } : m,
       ),
     };
     let at = new Date("2026-05-30T00:00:00Z");
@@ -346,7 +347,7 @@ describe("a decided day after its freezes can no longer be found", () => {
     at = new Date("2026-05-29T00:00:00Z");
     await freezes.record(change({ target: last }));
     const { snapshots } = await run(next(base));
-    expect(snapshots).toEqual([{ date: "2026-06-01", status: "published" }]);
+    expect(snapshots).toEqual([{ asOf: "2026-06-02T00:00:00Z", status: "published" }]);
     const [declaration] = env.ledger.declarations;
     const decided = effectiveMethodology(base, [
       ...tags.map((t) => rec("tag", t)),
@@ -357,7 +358,7 @@ describe("a decided day after its freezes can no longer be found", () => {
 });
 
 describe("job replay under a freeze", () => {
-  it("produces the same declarations as the reference publisher did before the move", async () => {
+  it("produces the same declarations in every version", async () => {
     const base = exampleMethodology();
     const freezes = new MemoryFreezeStore(() => new Date("2026-06-15T00:00:00Z"));
     await freezes.record(change());
@@ -366,7 +367,7 @@ describe("job replay under a freeze", () => {
     const pending: CorrectionTask[] = [
       {
         id: "req-1",
-        date: "2026-06-03",
+        asOf: "2026-06-04T00:00:00Z",
         series: [ONBOARDED],
         requestedAt: new Date("2026-06-20T10:00:00Z"),
       },
@@ -377,7 +378,12 @@ describe("job replay under a freeze", () => {
         effectiveMethodology: effectiveMethodologyAt(freezes, base),
         methodologyFor: methodologyWithHash(freezes, base),
         context: (methodology) => ({ ...env.ctx, methodology }),
-        alerts: { snapshot() {}, preview() {}, failed() {}, waiting() {} },
+        alerts: {
+          snapshot: () => env.clock.advance(1_000),
+          preview() {},
+          failed() {},
+          waiting() {},
+        },
         corrections: {
           running: async () => [],
           claim: async () => pending.shift() ?? null,
@@ -388,7 +394,6 @@ describe("job replay under a freeze", () => {
           },
         },
         isNotReady: () => false,
-        previewDays: 7,
       },
       new Date("2026-07-02T00:30:00Z"),
     );
@@ -397,17 +402,16 @@ describe("job replay under a freeze", () => {
     expect(decls.map((d) => d.command_id)).toEqual([
       ...Array.from(
         { length: 31 },
-        (_, i) =>
-          `cadf-example-equity-${new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10)}-r1`,
+        (_, i) => `cadf-example-equity-${addDays("2026-06-02T00:00:00Z", i)}-r1`,
       ),
-      "cadf-example-equity-2026-06-03-r2",
+      "cadf-example-equity-2026-06-04T00:00:00Z-r2",
     ]);
     // Frozen from the first cutoff after the freeze was recorded, and for the correction.
     const frozen = decls.filter((d) => d.args.methodology_sha256 === REPLAY.tag_customer.hash);
-    expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-15-r1");
-    expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-03-r2");
+    expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-16T00:00:00Z-r1");
+    expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-04T00:00:00Z-r2");
     expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
-      "71d706f49dcdb3baf05a9d5bb52debef13a98e587dbd3f1de582b2219a7eaa7c",
+      "4d956bdeb126710d9ab1966cffa5b774ed719d5bed098c14556ddc9fdec5cef6",
     );
   }, 60_000);
 });

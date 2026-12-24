@@ -26,7 +26,7 @@ export interface SampleOutcome extends SampleChange {
 export function sampleOutcome(change: SampleChange, { store }: ConsumerSession): SampleOutcome {
   const held = store
     .effective()
-    .find(({ item }) => item.metric === change.metric && item.as_of.startsWith(change.date));
+    .find(({ item }) => item.metric === change.metric && item.as_of === change.asOf);
   return { ...change, shown: held?.item.value ?? null, rejected: store.rejected().length };
 }
 

@@ -15,18 +15,18 @@ import type { TestFeed } from "@fairmint/cadf/testing";
 /** Under a reserved name (RFC 2606): it exists only in the page, never on the web. */
 export const SAMPLE_BASE_URL = "https://feed.example.test";
 
-/** Days the sample publishes: enough for a chart, few enough that a slow phone verifies them in seconds. */
-export const SAMPLE_DAYS = 21;
+/** Snapshots the sample publishes, one a day: enough for a chart, few enough that a slow phone verifies them in seconds. */
+export const SAMPLE_SNAPSHOTS = 21;
 
-/** The metric the page's two buttons act on: a daily count, easy to read. */
-export const SAMPLE_METRIC = "example.com/companies_onboarded_count";
+/** The metric the page's two buttons act on: a count, easy to read. */
+export const SAMPLE_METRIC = "example.com/issuers_count";
 
 /** What one of the page's two buttons did to the sample feed. */
 export interface SampleChange {
   readonly kind: "tampered" | "corrected";
   readonly metric: string;
-  /** The day the value is for. */
-  readonly date: string;
+  /** The snapshot the value is in. */
+  readonly asOf: string;
   /** The value the publisher had signed before the change. */
   readonly before: string;
   /** The value the feed serves now: altered without a signature, or signed again. */
@@ -86,7 +86,7 @@ export class SampleFeed {
 
   /**
    * Publishes a signed correction of the newest value. An altered item is
-   * served as it was signed again first: with it the whole day would fail its
+   * served as it was signed again first: with it the whole snapshot would fail its
    * checks, and the correction would wait with it.
    */
   async correct(): Promise<SampleChange> {
@@ -94,7 +94,7 @@ export class SampleFeed {
     this.altered = null;
     const before = this.newest().value;
     const after = String(BigInt(before) + 3n);
-    await this.feed.correct(this.date(), SAMPLE_METRIC, after);
+    await this.feed.correct(this.asOf(), SAMPLE_METRIC, after);
     return this.changed("corrected", before, after);
   }
 
@@ -107,13 +107,13 @@ export class SampleFeed {
     return item;
   }
 
-  private date(): string {
-    if (this.feed.lastDate === null) throw new Error("the sample feed has published nothing");
-    return this.feed.lastDate;
+  private asOf(): string {
+    if (this.feed.lastAsOf === null) throw new Error("the sample feed has published nothing");
+    return this.feed.lastAsOf;
   }
 
   private changed(kind: SampleChange["kind"], before: string, after: string): SampleChange {
-    return { kind, metric: SAMPLE_METRIC, date: this.date(), before, after };
+    return { kind, metric: SAMPLE_METRIC, asOf: this.asOf(), before, after };
   }
 }
 

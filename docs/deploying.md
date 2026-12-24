@@ -38,8 +38,8 @@ export CADF_STATE_DIR=/var/lib/cadf               # back it up
 cadf serve
 ```
 
-The service publishes every day from `CADF_FEED_START` through yesterday, at its start and then every
-`CADF_SWEEP_MINUTES`. Serve the port behind TLS at `CADF_BASE_URL`. Then check the feed, its head on Canton included
+The service publishes a snapshot every `CADF_EVERY` from `CADF_FEED_START` on, each once its `as_of` has passed. It looks
+for them at its start and then every `CADF_SWEEP_MINUTES`. Serve the port behind TLS at `CADF_BASE_URL`. Then check the feed, its head on Canton included
 ([the variables `--ledger` reads](cli.md#on-canton)):
 
 ```sh
@@ -73,7 +73,7 @@ import it.
 ```sh
 docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
   -e CADF_METHODOLOGY=feed/methodology.json -e CADF_PROFILES=feed/profile.json \
-  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.18.0
+  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.19.0
 docker exec cadf cadf requests
 ```
 
@@ -81,7 +81,7 @@ On SIGTERM the service asks the run in progress to end, waits up to 8 seconds fo
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
 During its start the service exits at once.
 
-`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.18.0 --format '{{ json .Provenance }}'` shows which
+`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.19.0 --format '{{ json .Provenance }}'` shows which
 commit an image was built from, and how.
 
 ## Monitoring
@@ -89,7 +89,7 @@ commit an image was built from, and how.
 | Watch | For |
 | --- | --- |
 | `GET /healthz` | Liveness: 200 while the process is up, whatever became of the last run |
-| `GET /status` | Whether the feed keeps up. Alert when `days_behind` stays above 0 for longer than your data normally takes, and when `finished_at` is older than a few sweeps |
+| `GET /status` | Whether the feed keeps up. Alert when `snapshots_behind` stays above 0 for longer than your data normally takes, and when `finished_at` is older than a few sweeps |
 | The log | JSON lines: `cadf snapshot` for each snapshot, and an error line with a [code](troubleshooting.md#error-codes) for a failure |
 
 ```json
@@ -102,13 +102,13 @@ commit an image was built from, and how.
     "finished_at": "2027-01-06T00:12:51Z",
     "result": "ok"
   },
-  "newest_published": "2027-01-05",
-  "days_behind": 0
+  "newest_published": "2027-01-06T00:00:00Z",
+  "snapshots_behind": 0
 }
 ```
 
-`result` is `ok`, `waiting` (a day's inputs are not ready), `failed` or `stopped`. `days_behind` counts the whole days
-through yesterday that are not done.
+`result` is `ok`, `waiting` (a snapshot's inputs are not ready), `failed` or `stopped`. `snapshots_behind` counts the snapshots
+that are due and not done.
 
 <details>
 <summary>What the endpoints and the log leave out, and long runs</summary>
@@ -169,7 +169,7 @@ Readers verify an old item with the key that signed it, so the feed must serve t
 as it serves the item. The service refuses to start when published items, or signed ones that the next run
 publishes, were signed with a key it would no longer list. To change the key, also from Ed25519 to ML-DSA-65:
 
-1. Wait until nothing is unfinished: `/status` shows `days_behind` 0 and the last run `ok`. A
+1. Wait until nothing is unfinished: `/status` shows `snapshots_behind` 0 and the last run `ok`. A
    snapshot that is anchored and not yet signed needs the old key, and the service refuses a new one
    until it is published.
 2. Stop the service, set the new `CADF_SIGNING_SEED` (and `CADF_SIGNING_ALG`), and start it. It
@@ -259,7 +259,10 @@ name. The validator's ANS API only creates and lists entries.
 | `CADF_SOURCES` | Path of the sources module (required). It exports `sources` (or a default export): an object of sources, or a function of the environment, async or not, that returns one. An optional `close` export is called when the service stops, after the run ended or was given up, and when the start fails, also in the function itself; if it fails, that is only logged. With [several feeds](several-feeds.md) it is also called after each call of the function that failed, and the function is not called again before that `close` has ended, so it must end, and the function must open anew what it ends: `pool = new Pool()`, not `pool ??= new Pool()`. It is not called when the function has not ended by the time the service gives up waiting |
 | `CADF_PROFILES` | Files of the profiles the package does not ship, comma-separated. The methodology is checked against them at start ([Your own asset class](publishing.md#publish-your-own-asset-class)) |
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
-| `CADF_FEED_START` | First snapshot date, a calendar date as `YYYY-MM-DD` (required) |
+| `CADF_FEED_START` | The first snapshot's `as_of` (required): an instant such as `2027-01-01T06:00:00Z`, or a date, which means its midnight UTC |
+| `CADF_EVERY` | The time between snapshots: `PT1H`, `P1D` (default), `P1W`, `P1M` and so on, counted from `CADF_FEED_START` |
+| `CADF_UPDATE_POLICY`, `CADF_MAX_INTERVAL` | What readers should expect, in discovery: when the feed publishes, in words, and the longest silence, such as `P1D` |
+| `CADF_ACCESS` | `public` or `restricted`: who can read the feed, stated in discovery. The service itself restricts nobody |
 | `CADF_NETWORK` | `devnet` (default), `testnet`, `mainnet` or `localnet` |
 | `CADF_MODE` | The publication mode, `root` or `full` ([SPEC 5.6](../spec/SPEC.md#56-modes)). Unset, this service publishes in `root` mode; the standard names no default |
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
@@ -272,15 +275,15 @@ name. The validator's ANS API only creates and lists entries.
 | `CADF_DISPLAY_NAME`, `CADF_FEED_TITLE` | Names shown in discovery and the Atom feed |
 | `CADF_STATE_DIR` | Where the service keeps everything it must not lose (default `./cadf-state`; [Backup and recovery](#backup-and-recovery)) |
 | `CADF_HOST`, `CADF_PORT` | Listen address (default `0.0.0.0:8080`) |
-| `CADF_SWEEP_MINUTES` | Minutes between job runs (default 60, at most 35791: about 24.8 days) |
-| `CADF_SOURCE_TIMEOUT_SECONDS` | How long one answer of a source may take before the day fails and is tried again at the next sweep (default 300; 0 for no limit) |
+| `CADF_SWEEP_MINUTES` | Minutes between job runs (default 60, or `CADF_EVERY` when that is shorter; at most 35791: about 24.8 days) |
+| `CADF_SOURCE_TIMEOUT_SECONDS` | How long one answer of a source may take before the snapshot fails and is tried again at the next sweep (default 300; 0 for no limit) |
 | `CADF_SETTLE_SECONDS` | How long after publishing a snapshot reaches feed pages (default 120; [`ServingConfig.settleSeconds`](library.md#routes)) |
 | `CADF_CORS` | `1` to let browsers on any origin read the feed |
 | `CADF_FEEDS` | A JSON file of several feeds, in place of `CADF_METHODOLOGY` and `CADF_SOURCES` ([Several feeds in one service](several-feeds.md)) |
 | `CADF_LOG_ERROR_DETAIL` | `1` to log error messages, their causes and waiting reasons. Restricted: a message can quote source data, so set it only where the log is as protected as that data |
 
 The service reads the whole configuration at start and lists every problem at once. It logs when
-the first day will be published if `CADF_FEED_START` is not over yet, and how long after publishing a
+the first snapshot will be published if `CADF_FEED_START` has not passed yet, and how long after publishing a
 snapshot reaches feed pages.
 
 **Next:** [operate the feed](operating.md), or [replace parts of the service](library.md#extend-the-service) with your own.

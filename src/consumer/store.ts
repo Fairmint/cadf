@@ -1,5 +1,5 @@
 /**
- * The items a consumer holds, deduplicated on `item_id` (SPEC.md 3.1:
+ * The items a consumer holds, deduplicated on `item_id` (SPEC.md 3.6:
  * consumers dedupe on it, and a publisher never serves two different items
  * under one id).
  *
@@ -25,8 +25,8 @@
  * - Corrections: an item that `replaces` another retires the replaced id
  *   from `effective()` once a verified copy of the correction, carrying that
  *   signed `replaces`, is held (SPEC.md 8). A verified later revision of the
- *   same metric and date retires every earlier one too, so one series never
- *   has two effective values for a date. A page's `supersessions` are outside
+ *   same metric and `as_of` retires every earlier one too, so one series never
+ *   has two effective values in a snapshot. A page's `supersessions` are outside
  *   every signature, so they retire nothing on their own: one that no
  *   verified, signed `replaces` confirms is listed by
  *   `unconfirmedSupersessions()`.
@@ -44,7 +44,7 @@
 import { HASH_HEX_RE, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, type JsonValue } from "../core/canonical-json.js";
 import type { CadfItem, SigningKey, Supersession } from "../core/types.js";
-import { addDays } from "../rules/dates.js";
+import { addSeconds, secondsBetween } from "../rules/schedule.js";
 import { parseRevision } from "../validate/checks.js";
 import {
   isRecordedKey,
@@ -112,7 +112,7 @@ export interface AddResult {
 
 /** The serialized state of an `ItemStore` (`toJSON`). */
 export interface ItemStoreState {
-  readonly version: 2;
+  readonly version: 3;
   readonly items: readonly {
     readonly item: JsonObject;
     readonly status: CopyStatus;
@@ -148,7 +148,7 @@ export interface CompactedItem {
 /** Options of `ItemStore.compact`. */
 export interface CompactOptions {
   /**
-   * Days kept in full, counted back from the newest effective item's date; a
+   * Days kept in full, counted back from the newest effective item's `as_of`; a
    * whole number, 1 or more. More days than the store spans keep everything.
    */
   readonly keepDays: number;
@@ -174,11 +174,10 @@ const MAX_UNVERIFIED_COPIES = 8;
  * dropped one would be lost.
  */
 const MAX_UNSIGNED_TOTAL = 1000;
+/** The first instant there is: nothing is older. */
+const EARLIEST = "0000-01-01T00:00:00Z";
 /** Supersessions no verified correction confirms, kept in the whole store: nothing signs them either. */
 const MAX_UNCONFIRMED_SUPERSESSIONS = 1000;
-
-/** More days than there are dates (years 0000 to 9999): so many kept drop nothing. */
-const ALL_DAYS = 4_000_000;
 
 /** The verified items held of these feeds that have no recorded key, by feed and key id. For `syncFeed`. */
 export const itemsWithoutKey: unique symbol = Symbol("itemsWithoutKey");
@@ -650,7 +649,7 @@ export class ItemStore {
    * The copies a reader can use: per id the one verified copy (copies that
    * are not verified are ignored), not conflicted, not replaced by a
    * correction held in the store, and not an earlier revision of a metric
-   * and date that a verified later revision exists for (SPEC.md 8: each item
+   * and `as_of` that a verified later revision exists for (SPEC.md 8: each item
    * replaced by its latest correction). An id replaced by a conflicted
    * correction is not effective either: its current value is unknown.
    */
@@ -726,11 +725,14 @@ export class ItemStore {
     if (!Number.isInteger(keepDays) || keepDays < 1)
       throw new TypeError(`keepDays must be a whole number, 1 or more, not ${keepDays}`);
     const effective = this.items();
-    const dateOf = (item: CadfItem) => item.as_of.slice(0, 10);
-    const newest = effective.reduce((max, i) => (dateOf(i) > max ? dateOf(i) : max), "");
-    if (newest === "") return 0;
-    const cutoff = addDays(newest, -Math.min(keepDays, ALL_DAYS));
-    const older = effective.filter((i) => dateOf(i) <= cutoff);
+    const newest = effective
+      .map((i) => i.as_of)
+      .sort()
+      .at(-1);
+    if (newest === undefined) return 0;
+    const seconds = Math.min(keepDays * 86_400, secondsBetween(EARLIEST, newest));
+    const cutoff = addSeconds(newest, -seconds);
+    const older = effective.filter((i) => i.as_of <= cutoff);
     const keep = new Set(latestBySeries(older).map((i) => i.item_id));
     // The items of a key not recorded yet are what tells it from one a host lists under its id.
     const nameOf = (feedId: string, keyId: string) => JSON.stringify([feedId, keyId]);
@@ -743,7 +745,7 @@ export class ItemStore {
       const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");
       const [only] = verified;
       if (!only || verified.length !== 1 || this.compacted.has(id)) continue;
-      if (only.canonical === null || dateOf(only.item) > cutoff || keep.has(id)) continue;
+      if (only.canonical === null || only.item.as_of > cutoff || keep.has(id)) continue;
       const { replaces } = only.item;
       const sha256 = hashOf(only.canonical);
       this.compacted.set(id, { item_id: id, sha256, ...(replaces ? { replaces } : {}) });
@@ -786,7 +788,7 @@ export class ItemStore {
 
   toJSON(): ItemStoreState {
     return {
-      version: 2,
+      version: 3,
       items: [...this.copies.values()]
         .flat()
         .map((c) =>
@@ -816,7 +818,7 @@ export class ItemStore {
     };
     if (!isJsonObject(state)) return fail("not an object");
     const { version } = state;
-    if (version !== 2) throw new Error(`unknown item store state version ${String(version)}`);
+    if (version !== 3) throw new Error(`unknown item store state version ${String(version)}`);
     if (!Array.isArray(state.items)) return fail("items is not a list");
     if (!Array.isArray(state.supersessions)) return fail("supersessions is not a list");
     const store = new ItemStore();

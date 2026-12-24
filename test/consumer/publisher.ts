@@ -154,7 +154,7 @@ export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublish
             ? model.methodology
             : canonicalize(model.methodology),
         );
-      case "/example-equity/archive/2026-12-31":
+      case "/example-equity/archive/2027-01-01T00:00:00Z":
         return serve(canonicalize(model.archive));
       case "/example-equity/log":
         return serve(canonicalize(model.log));
@@ -166,7 +166,7 @@ export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublish
         const page = model.items.slice(from, from + model.pageSize);
         const to = from + page.length;
         const body = canonicalize({
-          spec_version: "0.3",
+          spec_version: "0.4",
           feed_id: "example-equity",
           publisher: example("feed.json").publisher as JsonValue,
           network: "devnet",

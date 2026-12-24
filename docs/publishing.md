@@ -26,13 +26,13 @@ flowchart LR
 | For a real feed | A signing key, and a Canton participant with a party of yours ([Deploy a publisher](deploying.md)) | |
 
 > [!IMPORTANT]
-> Everything in the feed is public. The publisher here makes public items only, so publish aggregates, never the records
+> Whoever can reach the feed can read all of it, and its archives are permanent. Publish aggregates, never the records
 > behind them.
 
 ## Quickstart
 
 [`examples/publisher-service`](../examples/publisher-service) publishes an illustrative warehouse
-of coffee: the stock at the end of each day, in two grades, and what was shipped during it. Try it
+of coffee: the stock at midnight, in two grades, and what was shipped since the midnight before. Try it
 with no ledger first. Without `CADF_LEDGER_JSON_API_URL` the service is a demo: it signs with a
 fresh key, anchors in memory and keeps nothing, so it refuses to start on MainNet.
 
@@ -62,8 +62,9 @@ It ends with `RESULT: PASS` and exits 0. To see what a reader downloads, open
 <details>
 <summary>Notes: why three days ago, Windows, running from a checkout</summary>
 
-- **The start date.** A day is published once it is over, so a feed that starts today has its first items tomorrow, after
-  00:00 UTC. The log has one `cadf snapshot` line for each of the three days.
+- **The start date.** A snapshot is published once its `as_of` has passed. This feed starts at midnight UTC three days ago
+  and publishes every day, so the log has four `cadf snapshot` lines, the last for this midnight. `CADF_EVERY=PT1H` would
+  publish every hour.
 - **`CADF_SETTLE_SECONDS=0`** shows a snapshot as soon as it is published. A real feed keeps the default of two
   minutes, so that a reader's cursor never passes a snapshot that is still being saved.
 - **`--profile`** gives the validator the rules of a profile the package does not ship. Without it they are skipped with
@@ -115,7 +116,7 @@ dimensions may have.
    is registered under [`spec/profiles`](../spec/profiles/TEMPLATE.md), where you can propose yours.
 2. **Choose its kind.** `public_aggregate` is for numbers over everything the publisher operates; a
    validator then also refuses items that name one security, company, holder or account. A profile
-   about single assets uses `restricted`, for which a validator checks the vocabulary and no
+   about single assets uses `general`, for which a validator checks the vocabulary and no
    disclosure rule. The [profile template](../spec/profiles/TEMPLATE.md) says more.
 3. **Cite it** in each methodology entry (`"profile": "acme-warehouse/0.1"`) with metric keys under
    its name (`acme-warehouse/stock`) and `asset_class` as the profile has it. A key under a DNS name
@@ -146,66 +147,25 @@ and reads which from `request.dimensions`, as `stock` does in
 | Assets that stand alone | One feed each, from [one service](several-feeds.md) |
 | Feeds of different publishers or networks, or that must not share a process | One `cadf serve` each, with its own `CADF_STATE_DIR`, port and base URL (a path is allowed: `https://feeds.example.com/coffee`) |
 
-## Release cadences
+## How often to publish
 
-A methodology in CADF 0.3 releases a series `daily` or at `quarter_start`; there is no weekly,
-monthly or business-day schedule. The feed still has a snapshot every day: between releases an item
-repeats the last released value and says which day it is of
-([How the feed works](operating.md#how-the-feed-works)).
+Two things are yours to choose, and separate:
 
-- **Data that comes late.** A source that throws `SourceNotReadyError` says "try again later": the
-  day waits, and so does every day after it. It never means "there is no value today". A source that
-  throws it on weekends stops the feed on the first one.
-- **Do not repeat a value yourself.** A source that returns Friday's valuation on Sunday makes an
-  item whose `value_as_of` is Sunday, which is not true.
-- **Monthly.** A host that calls `runJob` itself can freeze a `daily` series on every day but a month's last
-  ([`examples/monthly.ts`](../examples/monthly.ts)).
+| | Set with | Examples |
+| --- | --- | --- |
+| How often the feed has a snapshot | `CADF_EVERY` | `P1D` (the default), `PT1H`, `P1M` |
+| How often one metric gets a new value | Its rule's `schedule`, with `every` and `from` | `{"every": "P1M", "from": "2027-01-01T00:00:00Z"}` |
 
-<details>
-<summary>The monthly recipe</summary>
+A metric with no `schedule` gets a new value in every snapshot. Between two releases, an item repeats the last value, with
+its `value_as_of` and, for a flow, its period.
 
-```ts
-import { type Methodology, methodologyHash } from "@fairmint/cadf/publisher";
-import { effectiveMethodology, type JobDeps } from "@fairmint/cadf/runtime";
-
-export function monthly(
-  methodology: Methodology,
-  series: readonly string[],
-): Pick<JobDeps, "methodology" | "effectiveMethodology" | "methodologyFor"> {
-  const held = effectiveMethodology(
-    methodology,
-    series.map((target) => ({
-      feedId: methodology.feed_id,
-      kind: "series",
-      target,
-      frozen: true,
-      version: 1,
-      reason: "released once a month",
-      changedBy: "schedule",
-      createdAt: "",
-    })),
-  );
-  return {
-    methodology,
-    effectiveMethodology: async (asOf) => {
-      // A day's cutoff is the midnight that ends it, so a month's last day ends on the 1st.
-      const releases = asOf.getUTCDate() === 1;
-      // A correction asks with the time it was requested, which is no midnight.
-      const isCutoff = asOf.getTime() % 86_400_000 === 0;
-      return releases || !isCutoff ? methodology : held;
-    },
-    methodologyFor: async (sha256) =>
-      [methodology, held].find((m) => methodologyHash(m) === sha256) ?? null,
-  };
-}
-```
-
-Spread its result into the job's dependencies (`runJob({ ...monthly(methodology, series), context, alerts }, now)`). The
-held days then repeat the month-end number with its own `value_as_of`, and a flow's next period covers the whole month.
-Two methodology versions are published, and `next_release_not_before` is null while a series is held, so tell readers the
-cadence in the entry's `description`. Correct month-end dates only. `cadf serve` cannot do this.
-
-</details>
+- **Only when something changes?** Call `runSnapshot` [from your own code](library.md#run-the-feed-job) when it does. A reader then can't tell a
+  quiet feed from a stopped one, so say how you publish in `CADF_UPDATE_POLICY`. If you can promise a longest silence,
+  put it in `CADF_MAX_INTERVAL`.
+- **No value for a metric?** The source returns `null`. The other metrics go out, and this one repeats its last release,
+  or is left out when it has none. A source that throws stops the snapshot, and the service tries again.
+- **Do not date an old value as new.** A source that has only Friday's valuation on Sunday returns `null`: the item then
+  repeats Friday's value with Friday's `value_as_of`.
 
 **Next:** [deploy it](deploying.md), then [operate it](operating.md). To build the parts into your own service, see
 [Publish from your own code](library.md).

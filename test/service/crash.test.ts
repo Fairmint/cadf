@@ -83,7 +83,7 @@ async function outcome(w: World) {
   return {
     snapshots,
     active: w.ledger.active().length,
-    log: log.entries.map((e) => [e.date, e.revision, e.active, e.observerChanges?.length]),
+    log: log.entries.map((e) => [e.asOf, e.revision, e.active, e.observerChanges?.length]),
     observers: log.head.observers,
     objects: w.files
       .list("/state/archive")

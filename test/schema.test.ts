@@ -33,13 +33,13 @@ describe("spec examples validate against the schemas", () => {
   }
   it("DNS-prefixed extension keys validate", () => {
     for (const metric of [
-      "example.com/cap_tables_count",
+      "example.com/registers_count",
       "example.org/companies_onboarded",
       "data.example-registry.co.uk/ledger_transactions_count",
     ]) {
       const x = read("spec/examples/item.json");
       x.metric = metric;
-      x.item_id = `example-equity:${metric}:all:2026-12-31`;
+      x.item_id = `example-equity:${metric}:all:2027-01-01T00:00:00Z`;
       expect(validateDocument("servedItem", x)).toEqual([]);
     }
   });
@@ -70,17 +70,17 @@ describe("schemas reject broken documents", () => {
     });
   }
   for (const metric of [
-    "Example.com/cap_tables_count",
-    "example..com/cap_tables_count",
-    "-example.com/cap_tables_count",
-    "example.123/cap_tables_count",
+    "Example.com/registers_count",
+    "example..com/registers_count",
+    "-example.com/registers_count",
+    "example.123/registers_count",
     "example.com/Cap_tables",
     "example.com/a/b",
   ]) {
     it(`a malformed metric key ${metric}`, () => {
       const x = item();
       x.metric = metric;
-      x.item_id = `example-equity:${metric}:all:2026-12-31`;
+      x.item_id = `example-equity:${metric}:all:2027-01-01T00:00:00Z`;
       const errors = validateDocument("servedItem", x).map((e) => e.path);
       expect(errors).toContain("$.item_id");
       expect(errors).toContain("$.metric");
@@ -89,9 +89,9 @@ describe("schemas reject broken documents", () => {
   const flowCases: [string, (x: Record<string, any>) => void][] = [
     ["a period_start without period_end", (x) => delete x.period_end],
     ["a period_end without period_start", (x) => delete x.period_start],
-    ["a period boundary that is not midnight", (x) => (x.period_end = "2026-12-19T00:00:01Z")],
+    ["a period boundary with an offset", (x) => (x.period_end = "2026-12-19T00:00:00+01:00")],
     ["a period boundary with a fraction", (x) => (x.period_end = "2026-12-19T00:00:00.000Z")],
-    ["a period boundary that is a date", (x) => (x.period_start = "2026-12-18")],
+    ["a period boundary that is a date", (x) => (x.period_start = "2026-12-19")],
   ];
   for (const [name, mutate] of flowCases) {
     it(name, () => {
@@ -119,7 +119,7 @@ describe("history log members", () => {
   };
   const archive = (s: Record<string, any>) => ({
     ...read("spec/examples/archive.json"),
-    spec_version: "0.3",
+    spec_version: "0.4",
     snapshots: [s],
   });
   const withLog = (s: Record<string, any>) => {
@@ -179,26 +179,14 @@ describe("history log members", () => {
     delete noHistory.head.history;
     expect(validateDocument("log", noHistory).length).toBeGreaterThan(0);
   });
-  it("requires every feed to keep a log: history log and a log_url", () => {
-    const feed = (history: string, logUrl?: string) => {
-      const d = read("spec/examples/discovery.json");
-      d.spec_version = "0.3";
-      d.feeds[0].history = history;
-      delete d.feeds[0].log_url;
-      if (logUrl) d.feeds[0].log_url = logUrl;
-      return validateDocument("discovery", d).length;
-    };
-    const url = "https://feed.example.com/example-equity/log";
-    expect(feed("log", url)).toBe(0);
-    // Keep-active feeds are gone: refused with or without a log_url.
-    expect(feed("keep-active")).toBeGreaterThan(0);
-    expect(feed("keep-active", url)).toBeGreaterThan(0);
-    // A feed without its log_url.
-    expect(feed("log")).toBeGreaterThan(0);
-    expect(feed("sometimes", url)).toBeGreaterThan(0);
+  it("requires the log_url of every feed", () => {
+    const d = read("spec/examples/discovery.json");
+    expect(validateDocument("discovery", d)).toEqual([]);
+    delete d.feeds[0].log_url;
+    expect(validateDocument("discovery", d).length).toBeGreaterThan(0);
   });
-  it("refuses any spec version but 0.3", () => {
-    for (const version of ["0.1", "0.2"]) {
+  it("refuses any spec version but 0.4", () => {
+    for (const version of ["0.2", "0.3"]) {
       const x = read("spec/examples/log.json");
       x.spec_version = version;
       expect(validateDocument("log", x).length).toBeGreaterThan(0);
@@ -214,12 +202,14 @@ describe("methodology", () => {
       "utf8",
     );
     expect(parseMethodology(text).feed_id).toBe("example-equity");
-    expect(() => parseMethodology(text.replace('"lag_days": "2"', '"lag_days": 2'))).toThrow();
+    expect(() =>
+      parseMethodology(text.replace('"round_down": "1000"', '"round_down": 1000')),
+    ).toThrow();
   });
   it("finds cross-field problems", () => {
     const x = m();
     x.metrics.push({ ...(x.metrics[0] as Methodology["metrics"][number]) });
-    const holdout = x.metrics[3]?.rule.large_change_holdout;
+    const holdout = x.metrics[3]?.rule?.large_change_holdout;
     if (!holdout) throw new Error("fixture");
     holdout.threshold_by = "equity/unknown";
     holdout.steps = [
@@ -237,23 +227,23 @@ describe("methodology", () => {
   const kindCases: [string, (x: Record<string, any>) => void][] = [
     ["an entry without kind", (x) => delete x.metrics[0].kind],
     ["an unknown kind", (x) => (x.metrics[0].kind = "level")],
-    ["a flow without series_start", (x) => delete flowEntry(x).series_start],
-    ["a flow with never_decrease", (x) => (flowEntry(x).rule.never_decrease = true)],
-    ["a flow with max_share", (x) => (flowEntry(x).rule.max_share = "0.3")],
+    ["a flow with never_decrease", (x) => (flowEntry(x).rule = { never_decrease: true })],
+    ["a flow with max_share", (x) => (flowEntry(x).rule = { max_share: "0.3" })],
     [
       "a flow with a large change holdout",
       (x) => {
-        flowEntry(x).rule.large_change_holdout = x.metrics[3].rule.large_change_holdout;
+        const { large_change_holdout } = x.metrics[3].rule;
+        flowEntry(x).rule = { large_change_holdout };
       },
     ],
-    ["methodology format 0.1", (x) => (x.cadf_methodology = "0.1")],
-    ["spec version 0.2", (x) => (x.spec_version = "0.2")],
+    ["methodology format 0.2", (x) => (x.cadf_methodology = "0.2")],
+    ["spec version 0.3", (x) => (x.spec_version = "0.3")],
   ];
   for (const [name, mutate] of kindCases) {
     it(`refuses ${name}`, () => {
       const x = m() as unknown as Record<string, any>;
       mutate(x);
-      expect(validateDocument("methodology", x).length).toBeGreaterThan(0);
+      expect(checkMethodology(x).length).toBeGreaterThan(0);
     });
   }
   it("accepts a point without series_start and with every level rule part", () => {
@@ -264,12 +254,12 @@ describe("methodology", () => {
   });
   it("rejects schema violations", () => {
     const x = m() as unknown as Record<string, any>;
-    x.metrics[0].rule.schedule = "hourly";
+    x.metrics[0].rule = { schedule: "hourly" };
     expect(checkMethodology(x).length).toBeGreaterThan(0);
   });
   it("derives command ids", () => {
-    expect(declarationCommandId({ feed_id: "f", date: "2026-12-31", revision: 2 })).toBe(
-      "cadf-f-2026-12-31-r2",
+    expect(declarationCommandId({ feed_id: "f", as_of: "2027-01-01T00:00:00Z", revision: 2 })).toBe(
+      "cadf-f-2027-01-01T00:00:00Z-r2",
     );
   });
 });

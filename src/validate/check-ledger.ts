@@ -9,7 +9,7 @@
  */
 import type { DiscoveryDocument } from "../core/types.js";
 import { errorText } from "../internal/util.js";
-import { recheckMovedDates } from "./check-archive.js";
+import { recheckMoved } from "./check-archive.js";
 import { checkItems } from "./check-item.js";
 import { refreshLog } from "./check-log.js";
 import {
@@ -57,13 +57,13 @@ export async function checkLedger(s: Session, fetcher: DeclarationFetcher): Prom
 
 /**
  * Reads the feed's log again when the ledger shows it moved on (the publisher
- * advanced during the run), and checks again every archive date that gained a
+ * advanced during the run), and checks again every archive that gained a
  * snapshot. True when there is a new head to confirm instead.
  */
 async function moved(s: Session, feedId: string): Promise<boolean> {
   const feed = s.discovery?.feeds.find((f) => f.feed_id === feedId);
   if (!feed || !(await refreshLog(s, feed))) return false;
-  await recheckMovedDates(s, feed);
+  await recheckMoved(s, feed);
   await checkItems(s, feed);
   return true;
 }
@@ -292,7 +292,7 @@ async function checkLoggedDeclaration(
 }
 
 function which(entry: DeclarationEntry): string {
-  return `declaration for ${entry.date} r${entry.snapshot.revision}`;
+  return `declaration for ${entry.asOf} r${entry.snapshot.revision}`;
 }
 
 /** A snapshot whose own declaration is not active: confirmed through the head. */

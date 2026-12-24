@@ -98,7 +98,7 @@ export function selectFeed(discovery: Discovery, feedId?: string): DiscoveryFeed
   return feed;
 }
 
-/** A feed's archive URL for one date, from its `archive_url_template`. */
-export function archiveUrl(feed: DiscoveryFeed, date: string): string {
-  return feed.archive_url_template.replace("{date}", date);
+/** A feed's archive URL for one snapshot, from its `archive_url_template`. */
+export function archiveUrl(feed: DiscoveryFeed, asOf: string): string {
+  return feed.archive_url_template.replace("{as_of}", asOf);
 }

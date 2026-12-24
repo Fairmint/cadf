@@ -92,7 +92,7 @@ export class FeedJob {
     const { config, options, clock, methodology, state } = feed;
     const deps = jobDepsOf(feed, signal);
     this.tracker = new StatusTracker(
-      { feedId: methodology.feed_id, feedStart: config.feedStart, reader },
+      { feedId: methodology.feed_id, schedule: config.schedule, reader },
       () => clock.now(),
     );
     const { requests } = state;

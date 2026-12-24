@@ -1,50 +1,85 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.3/methodology.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.4/methodology.schema.json",
   "title": "CADF methodology file",
-  "description": "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
+  "description": "What a feed publishes and by which rules. Its SHA-256 over RFC 8785 canonical JSON goes into every item and declaration.",
   "type": "object",
   "required": [
     "cadf_methodology",
     "name",
     "feed_id",
     "spec_version",
-    "description",
-    "asset",
-    "freeze_tags",
     "metrics"
   ],
   "additionalProperties": false,
   "properties": {
-    "cadf_methodology": { "const": "0.2" },
-    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$" },
-    "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
-    "spec_version": { "const": "0.3" },
-    "description": { "type": "string" },
-    "asset": { "$ref": "common.schema.json#/$defs/asset" },
-    "freeze_tags": { "$ref": "#/$defs/tags" },
+    "cadf_methodology": {
+      "const": "0.3"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "feed_id": {
+      "$ref": "common.schema.json#/$defs/feedId"
+    },
+    "spec_version": {
+      "const": "0.4"
+    },
+    "description": {
+      "type": "string"
+    },
+    "asset": {
+      "$ref": "common.schema.json#/$defs/asset"
+    },
+    "freeze_tags": {
+      "$ref": "#/$defs/tags"
+    },
     "metrics": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/metric" }
+      "items": {
+        "$ref": "#/$defs/metric"
+      }
     }
   },
   "$defs": {
     "tags": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      }
     },
     "params": {
       "type": "object",
-      "additionalProperties": { "$ref": "#/$defs/noNumbers" }
+      "additionalProperties": {
+        "$ref": "#/$defs/noNumbers"
+      }
     },
     "noNumbers": {
       "description": "Any JSON value without numbers.",
       "anyOf": [
-        { "type": ["string", "boolean", "null"] },
-        { "type": "array", "items": { "$ref": "#/$defs/noNumbers" } },
-        { "type": "object", "additionalProperties": { "$ref": "#/$defs/noNumbers" } }
+        {
+          "type": [
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/noNumbers"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/noNumbers"
+          }
+        }
       ]
     },
     "metric": {
@@ -53,47 +88,86 @@
         "key",
         "kind",
         "unit",
-        "profile",
-        "source_key",
-        "source_params",
         "description",
-        "dimensions",
-        "trust",
-        "aggregation",
-        "tags",
-        "rule"
+        "trust"
       ],
       "additionalProperties": false,
       "properties": {
-        "key": { "$ref": "common.schema.json#/$defs/metricKey" },
-        "kind": {
-          "enum": ["point", "flow"],
-          "description": "point: a level at the cutoff, never added. flow: an amount over the item's period, additive (SPEC.md section 3.3)."
+        "key": {
+          "$ref": "common.schema.json#/$defs/metricKey"
         },
-        "unit": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-        "profile": { "$ref": "common.schema.json#/$defs/profileRef" },
-        "source_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.:/-]*$" },
-        "source_params": { "$ref": "#/$defs/params" },
-        "description": { "type": "string" },
-        "dimensions": { "$ref": "common.schema.json#/$defs/dimensions" },
-        "asset": { "$ref": "common.schema.json#/$defs/asset" },
-        "trust": { "$ref": "common.schema.json#/$defs/trust" },
-        "aggregation": { "$ref": "common.schema.json#/$defs/aggregation" },
-        "tags": { "$ref": "#/$defs/tags" },
-        "series_start": { "$ref": "common.schema.json#/$defs/date" },
-        "rule": { "$ref": "#/$defs/rule" }
+        "kind": {
+          "enum": [
+            "point",
+            "flow"
+          ],
+          "description": "point: a level at an instant, never added. flow: an amount over the item's period, additive (SPEC.md section 3.3)."
+        },
+        "unit": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "profile": {
+          "$ref": "common.schema.json#/$defs/profileRef"
+        },
+        "source_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.:/-]*$"
+        },
+        "source_params": {
+          "$ref": "#/$defs/params"
+        },
+        "description": {
+          "type": "string"
+        },
+        "dimensions": {
+          "$ref": "common.schema.json#/$defs/dimensions"
+        },
+        "asset": {
+          "$ref": "common.schema.json#/$defs/asset"
+        },
+        "trust": {
+          "$ref": "common.schema.json#/$defs/trust"
+        },
+        "aggregation": {
+          "$ref": "common.schema.json#/$defs/aggregation"
+        },
+        "tags": {
+          "$ref": "#/$defs/tags"
+        },
+        "series_start": {
+          "$ref": "common.schema.json#/$defs/instant"
+        },
+        "rule": {
+          "$ref": "#/$defs/rule"
+        },
+        "source": {
+          "$ref": "common.schema.json#/$defs/source"
+        },
+        "meta": {
+          "$ref": "common.schema.json#/$defs/meta"
+        }
       },
-      "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "flow"
+          }
+        }
+      },
       "then": {
-        "$comment": "A flow needs series_start, no round_down (a rounded period would not add up with its neighbours) and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
-        "required": ["series_start"],
+        "$comment": "The rule parts for levels do not apply to a flow (RULES.md).",
         "properties": {
           "rule": {
             "properties": {
-              "round_down": { "const": null },
-              "never_decrease": { "const": false },
-              "large_change_holdout": { "const": null },
-              "max_share": { "const": null }
+              "round_down": false,
+              "large_change_holdout": false,
+              "max_share": false,
+              "never_decrease": {
+                "const": false
+              }
             }
           }
         }
@@ -105,65 +179,92 @@
     },
     "rule": {
       "type": "object",
-      "required": [
-        "schedule",
-        "lag_days",
-        "round_down",
-        "never_decrease",
-        "large_change_holdout",
-        "max_share",
-        "min_contributors",
-        "freeze"
-      ],
       "additionalProperties": false,
       "properties": {
-        "schedule": { "enum": ["daily", "quarter_start"] },
-        "lag_days": { "$ref": "common.schema.json#/$defs/uint" },
-        "round_down": { "anyOf": [{ "$ref": "#/$defs/positiveDecimal" }, { "type": "null" }] },
-        "never_decrease": { "type": "boolean" },
+        "schedule": {
+          "type": "object",
+          "required": [
+            "every",
+            "from"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "every": {
+              "$ref": "common.schema.json#/$defs/interval"
+            },
+            "from": {
+              "$ref": "common.schema.json#/$defs/instant"
+            }
+          }
+        },
+        "lag": {
+          "$ref": "common.schema.json#/$defs/duration"
+        },
+        "round_down": {
+          "$ref": "#/$defs/positiveDecimal"
+        },
+        "never_decrease": {
+          "type": "boolean"
+        },
         "large_change_holdout": {
-          "anyOf": [
-            { "type": "null" },
-            {
-              "type": "object",
-              "required": ["threshold_by", "steps", "exempt"],
-              "additionalProperties": false,
-              "properties": {
-                "threshold_by": {
-                  "anyOf": [{ "$ref": "common.schema.json#/$defs/metricKey" }, { "type": "null" }]
-                },
-                "steps": {
-                  "type": "array",
-                  "minItems": 1,
-                  "items": {
-                    "type": "object",
-                    "required": ["at_least", "threshold"],
-                    "additionalProperties": false,
-                    "properties": {
-                      "at_least": { "$ref": "common.schema.json#/$defs/decimal" },
-                      "threshold": { "$ref": "#/$defs/positiveDecimal" }
-                    }
+          "type": "object",
+          "required": [
+            "steps"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "threshold_by": {
+              "$ref": "common.schema.json#/$defs/metricKey"
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "at_least",
+                  "threshold"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "at_least": {
+                    "$ref": "common.schema.json#/$defs/decimal"
+                  },
+                  "threshold": {
+                    "$ref": "#/$defs/positiveDecimal"
                   }
-                },
-                "exempt": {
-                  "type": "array",
-                  "uniqueItems": true,
-                  "items": { "enum": ["public", "agreed"] }
                 }
               }
+            },
+            "exempt": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "public",
+                  "agreed"
+                ]
+              }
             }
-          ]
+          }
         },
         "max_share": {
-          "anyOf": [
-            { "type": "string", "pattern": "^(0\\.[0-9]*[1-9]|1)$" },
-            { "type": "null" }
-          ]
+          "type": "string",
+          "pattern": "^(0\\.[0-9]*[1-9]|1)$"
         },
         "min_contributors": {
-          "anyOf": [{ "type": "string", "pattern": "^[1-9][0-9]*$" }, { "type": "null" }]
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
         },
-        "freeze": { "type": "boolean" }
+        "freeze": {
+          "type": "boolean"
+        }
+      },
+      "description": "Every part is optional; an absent part is off (SPEC.md section 4 and RULES.md). A part of your own has a DNS-prefixed name.",
+      "patternProperties": {
+        "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9][a-z0-9_]*$": {
+          "$ref": "#/$defs/noNumbers"
+        }
       }
     }
   }

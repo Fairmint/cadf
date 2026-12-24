@@ -34,8 +34,8 @@ export function storeWith(store: Store, overrides: Partial<Store>): Store {
     saveStep: (k, s, o) => store.saveStep(k, s, o),
     loadPreviousRelease: (f, m, d) => store.loadPreviousRelease(f, m, d),
     discardCompute: (k) => store.discardCompute(k),
-    latestDecidedDate: (f) => store.latestDecidedDate(f),
-    loadMetricValue: (f, m, d) => store.loadMetricValue(f, m, d),
+    latestDecided: (f) => store.latestDecided(f),
+    listSnapshots: (f, from, through) => store.listSnapshots(f, from, through),
     ...logMethodsOf(store),
     ...overrides,
   };

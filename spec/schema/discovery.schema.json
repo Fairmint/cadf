@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.3/discovery.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.4/discovery.schema.json",
   "title": "CADF discovery document (/.well-known/canton-asset-feed.json)",
   "type": "object",
   "required": [
@@ -14,18 +14,31 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "spec_version": { "const": "0.3" },
+    "spec_version": {
+      "const": "0.4"
+    },
     "publisher": {
       "type": "object",
-      "required": ["party_id", "display_name"],
+      "required": [
+        "party_id",
+        "display_name"
+      ],
       "additionalProperties": false,
       "properties": {
-        "party_id": { "$ref": "common.schema.json#/$defs/nonEmpty" },
-        "display_name": { "$ref": "common.schema.json#/$defs/nonEmpty" },
-        "cns_name": { "$ref": "common.schema.json#/$defs/nonEmpty" }
+        "party_id": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "display_name": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "cns_name": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        }
       }
     },
-    "network": { "$ref": "common.schema.json#/$defs/network" },
+    "network": {
+      "$ref": "common.schema.json#/$defs/network"
+    },
     "feeds": {
       "type": "array",
       "minItems": 1,
@@ -34,58 +47,104 @@
         "required": [
           "feed_id",
           "title",
-          "profiles",
           "feed_url",
-          "atom_url",
           "archive_url_template",
           "methodology_url",
-          "mode",
-          "anchored",
-          "history",
-          "log_url"
+          "log_url",
+          "mode"
         ],
         "additionalProperties": false,
-        "$comment": "Every feed keeps a history log (SPEC.md section 6); history is always log.",
         "properties": {
-          "feed_id": { "$ref": "common.schema.json#/$defs/feedId" },
-          "title": { "$ref": "common.schema.json#/$defs/nonEmpty" },
+          "feed_id": {
+            "$ref": "common.schema.json#/$defs/feedId"
+          },
+          "title": {
+            "$ref": "common.schema.json#/$defs/nonEmpty"
+          },
+          "access": {
+            "enum": [
+              "public",
+              "restricted"
+            ],
+            "description": "Who can read the feed; public when absent (SPEC.md section 9.1)."
+          },
+          "update_policy": {
+            "$ref": "common.schema.json#/$defs/nonEmpty",
+            "description": "When the publisher publishes, in words."
+          },
+          "max_interval": {
+            "$ref": "common.schema.json#/$defs/duration",
+            "description": "The publisher expects no longer gap between snapshots. Absent when it promises none, as a feed that publishes only on a change does."
+          },
           "profiles": {
             "type": "array",
-            "minItems": 1,
-            "items": { "$ref": "common.schema.json#/$defs/profileRef" }
+            "items": {
+              "$ref": "common.schema.json#/$defs/profileRef"
+            }
           },
-          "feed_url": { "$ref": "common.schema.json#/$defs/url" },
-          "atom_url": { "$ref": "common.schema.json#/$defs/url" },
+          "feed_url": {
+            "$ref": "common.schema.json#/$defs/url"
+          },
+          "atom_url": {
+            "$ref": "common.schema.json#/$defs/url"
+          },
           "archive_url_template": {
             "type": "string",
-            "pattern": "^https?://[^\\s]*\\{date\\}[^\\s]*$"
+            "pattern": "^https?://[^\\s]*\\{as_of\\}[^\\s]*$"
           },
-          "methodology_url": { "$ref": "common.schema.json#/$defs/url" },
-          "mode": { "$ref": "common.schema.json#/$defs/mode" },
-          "anchored": { "type": "boolean" },
-          "history": { "const": "log" },
-          "log_url": { "$ref": "common.schema.json#/$defs/url" }
+          "log_url": {
+            "$ref": "common.schema.json#/$defs/url"
+          },
+          "methodology_url": {
+            "$ref": "common.schema.json#/$defs/url"
+          },
+          "mode": {
+            "$ref": "common.schema.json#/$defs/mode"
+          },
+          "meta": {
+            "$ref": "common.schema.json#/$defs/meta"
+          }
         }
       }
     },
     "signing_keys": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "common.schema.json#/$defs/signingKey" }
+      "items": {
+        "$ref": "common.schema.json#/$defs/signingKey"
+      }
     },
     "observer_parties": {
       "type": "array",
-      "items": { "$ref": "common.schema.json#/$defs/nonEmpty" }
+      "items": {
+        "$ref": "common.schema.json#/$defs/nonEmpty"
+      }
     },
     "declaration_template": {
       "type": "object",
-      "required": ["package_name", "template", "package_id"],
+      "required": [
+        "package_name",
+        "template",
+        "package_id"
+      ],
       "additionalProperties": false,
       "properties": {
-        "package_name": { "$ref": "common.schema.json#/$defs/nonEmpty" },
-        "template": { "$ref": "common.schema.json#/$defs/nonEmpty" },
+        "package_name": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
+        "template": {
+          "$ref": "common.schema.json#/$defs/nonEmpty"
+        },
         "package_id": {
-          "anyOf": [{ "type": "string", "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }]
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }

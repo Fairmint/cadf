@@ -75,7 +75,7 @@ describe("cadf validate against the server", () => {
     const failures = report.findings.filter((f) => f.status === "fail");
     expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
     expect(report.stats.items).toBeGreaterThan(0);
-    expect(report.stats.archive_dates).toBeGreaterThan(0);
+    expect(report.stats.archives).toBeGreaterThan(0);
   });
 });
 
@@ -90,7 +90,7 @@ describe("documents", () => {
     const page = await get(`${FEED_PATH}/feed.json`);
     expect(validateDocument("feed", parseStrictJson(page.body))).toEqual([]);
 
-    const archive = await get(`${FEED_PATH}/archive/2026-12-30`);
+    const archive = await get(`${FEED_PATH}/archive/2026-12-31T00:00:00Z`);
     const a = parseStrictJson(archive.body) as unknown as { snapshots: { revision: string }[] };
     expect(validateDocument("archive", a as never)).toEqual([]);
     expect(a.snapshots.map((s) => s.revision)).toEqual(["1", "2"]);
@@ -146,11 +146,11 @@ describe("documents", () => {
       },
       () => get(`${BASE_PATH}/keys/example-equity-ed25519-unused`),
     );
-    expect(JSON.parse(res.body)).toMatchObject({ valid_from: "2026-12-27T00:00:00Z" });
+    expect(JSON.parse(res.body)).toMatchObject({ valid_from: "2026-12-28T00:00:00Z" });
   });
 
-  it("404 a date with no snapshot and 400 a malformed date", async () => {
-    expect((await get(`${FEED_PATH}/archive/2026-01-01`)).status).toBe(404);
+  it("404 an as_of with no snapshot and 400 a malformed one", async () => {
+    expect((await get(`${FEED_PATH}/archive/2026-01-02T00:00:00Z`)).status).toBe(404);
     expect((await get(`${FEED_PATH}/archive/yesterday`)).status).toBe(400);
     expect((await get(`${FEED_PATH}/archive/2026-99-99`)).status).toBe(400);
     expect((await get(`${FEED_PATH}/archive/2026-02-30`)).status).toBe(400);
@@ -172,7 +172,7 @@ describe("ETag and 304", () => {
     "/example-equity/feed.json",
     `/example-equity/feed.json?since=${START_CURSOR}&limit=2`,
     "/example-equity/feed.atom",
-    "/example-equity/archive/2026-12-31",
+    "/example-equity/archive/2027-01-01T00:00:00Z",
     "/methodology/example-equity-0.1",
     "/keys/<active key>",
   ];
@@ -199,6 +199,9 @@ describe("ETag and 304", () => {
   });
 });
 
+/** The `as_of` in an item id. */
+const asOfOf = (id: string) => /:(\d{4}-[^:]+:\d\d:\d\dZ)/.exec(id)?.[1] ?? "";
+
 describe("paging", () => {
   it("walks every published item once, in publication order, from start", async () => {
     const pages = await walk(3);
@@ -207,9 +210,9 @@ describe("paging", () => {
     const whole = (await feedPage(`?since=${START_CURSOR}`)).items.map((i) => i.item_id);
     expect(ids).toEqual(whole);
     // Snapshot dates never go backwards except for the correction, published last.
-    const dates = ids.map((id) => id.split(":")[3]);
-    expect(dates.slice(0, -1)).toEqual([...dates.slice(0, -1)].sort());
-    expect(ids.at(-1)).toMatch(/:2026-12-30:r2$/);
+    const asOfs = ids.map(asOfOf);
+    expect(asOfs.slice(0, -1)).toEqual([...asOfs.slice(0, -1)].sort());
+    expect(ids.at(-1)).toMatch(/:2026-12-31T00:00:00Z:r2$/);
     // Every page but the last two says has_more; the last item page does not, the empty one repeats its cursor.
     const last = pages.at(-1);
     const beforeLast = pages.at(-2);
@@ -224,15 +227,15 @@ describe("paging", () => {
     const pages = await walk(500);
     const sup = pages.flatMap((p) => p.supersessions);
     expect(sup).toHaveLength(1);
-    expect(sup[0]?.item_id).toMatch(/example\.com\/companies_onboarded_count:all:2026-12-30$/);
+    expect(sup[0]?.item_id).toMatch(/example\.com\/issuers_count:all:2026-12-31T00:00:00Z$/);
     expect(sup[0]?.replaced_by).toBe(`${sup[0]?.item_id}:r2`);
   });
 
   it("serves the newest snapshot and the correction after it, and nothing after its cursor", async () => {
     const newest = await feedPage();
-    const dates = new Set(newest.items.map((i) => i.item_id.split(":")[3]));
-    expect(dates.has(THROUGH)).toBe(true);
-    expect(dates.has("2026-12-30")).toBe(true);
+    const asOfs = new Set(newest.items.map((i) => asOfOf(i.item_id)));
+    expect(asOfs.has(THROUGH)).toBe(true);
+    expect(asOfs.has("2026-12-31T00:00:00Z")).toBe(true);
     expect(newest.has_more).toBe(false);
     const after = await feedPage(`?since=${newest.next}`);
     expect(after.items).toEqual([]);
@@ -270,7 +273,9 @@ describe("paging", () => {
   it("refuses a cursor it did not issue", async () => {
     expect((await get(`${FEED_PATH}/feed.json?since=bogus`)).status).toBe(400);
     expect((await get(`${FEED_PATH}/feed.json?since=a%20b`)).status).toBe(400);
-    const forged = Buffer.from("v1|2027-01-01T00:00:00Z|2026-12-30|1|007").toString("base64url");
+    const forged = Buffer.from("v1|2027-01-01T00:00:00Z|2026-12-31T00:00:00Z|1|007").toString(
+      "base64url",
+    );
     const res = await get(`${FEED_PATH}/feed.json?since=${forged}`);
     expect(res.status).toBe(400);
     expect(JSON.parse(res.body)).toMatchObject({ error: "invalid_cursor" });
@@ -279,7 +284,7 @@ describe("paging", () => {
   it("round-trips cursors", () => {
     const pos = {
       publishedAt: "2027-01-03T00:31:00Z",
-      date: "2026-12-30",
+      asOf: "2026-12-31T00:00:00Z",
       revision: 2,
       leafIndex: 4,
     };
@@ -292,8 +297,12 @@ describe("paging", () => {
     const bad = (body: string) => Buffer.from(body, "utf8").toString("base64url");
     expect(() => decodeCursor(bad("v1|2026-12-01T00:00:00Z|2026-99-99|1|0"))).toThrow(CursorError);
     expect(() => decodeCursor(bad("v1|2026-12-01T00:00:00Z|2026-02-30|1|0"))).toThrow(CursorError);
-    expect(() => decodeCursor(bad("v1|2026-12-01T24:00:00Z|2026-12-01|1|0"))).toThrow(CursorError);
-    expect(() => decodeCursor(bad("v1|2026-13-01T00:00:00Z|2026-12-01|1|0"))).toThrow(CursorError);
+    expect(() => decodeCursor(bad("v1|2026-12-01T24:00:00Z|2026-12-02T00:00:00Z|1|0"))).toThrow(
+      CursorError,
+    );
+    expect(() => decodeCursor(bad("v1|2026-13-01T00:00:00Z|2026-12-02T00:00:00Z|1|0"))).toThrow(
+      CursorError,
+    );
   });
 
   it("holds back snapshots published within the settle window", async () => {

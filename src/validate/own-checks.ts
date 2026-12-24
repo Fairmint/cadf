@@ -2,8 +2,7 @@
  * An item's own checks (VERIFY "Check an item": id, correction, signature,
  * anchor, release, methodology, kind and period, profile): everything about an item but its
  * binding to a snapshot and the log. One definition for the validator and the
- * consumer: an item that fails only these never holds a feed's head back
- * (VERIFY "Check the log" step 4).
+ * consumer.
  */
 import { verifyItemAnchor } from "../core/item.js";
 import type { CadfItem, SigningKey } from "../core/types.js";
@@ -16,7 +15,7 @@ import {
   methodologyDocumentErrors,
   methodologyErrors,
   methodologyHashErrors,
-  releaseProblems,
+  releaseErrors,
 } from "./checks.js";
 import { checkItemProfile, type ProfileCheck, type ProfileDefinition } from "./profiles.js";
 
@@ -31,7 +30,7 @@ export interface OwnChecks {
   readonly correction: readonly string[] | null;
   readonly signature: readonly string[];
   readonly anchor: readonly string[];
-  readonly release: { readonly errors: readonly string[]; readonly warnings: readonly string[] };
+  readonly release: readonly string[];
   /**
    * Null when not read because the signature failed: the URL comes from the
    * item, and an unsigned one must not make the checker request it.
@@ -46,7 +45,7 @@ export interface OwnChecks {
   } | null;
   /**
    * The kind and period against the methodology entry (VERIFY step 8, I1 to
-   * I4). Null when not checked: the methodology was not read or does not
+   * I3). Null when not checked: the methodology was not read or does not
    * hash to the item's hash.
    */
   readonly period: readonly string[] | null;
@@ -69,7 +68,7 @@ export async function ownItemChecks(item: CadfItem, context: OwnCheckContext): P
     correction: correctionErrors(item),
     signature,
     anchor: inclusion.ok ? [] : [`wrong root: ${inclusion.reason}`],
-    release: releaseProblems(item),
+    release: releaseErrors(item),
     methodology: m?.checks ?? null,
     period: m?.period ?? null,
     profile: checkItemProfile(item, context.profiles),
@@ -134,7 +133,7 @@ export function ownChecksPassed(c: OwnChecks): boolean {
     (c.correction?.length ?? 0) === 0 &&
     c.signature.length === 0 &&
     c.anchor.length === 0 &&
-    c.release.errors.length === 0 &&
+    c.release.length === 0 &&
     c.methodology !== null &&
     methodologyProblems(c.methodology).length === 0 &&
     (c.period?.length ?? 0) === 0 &&

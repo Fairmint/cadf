@@ -91,8 +91,8 @@ The link leads to the definition that counts.
 | Point | A level at the end of the day, such as holders. Never add points up | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows) |
 | Flow | An amount over a period, such as shares issued. Periods add up | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows), [reading flows](../spec/SPEC.md#96-reading-flows) |
 | Cutoff | The end of the snapshot's day in UTC. Later data belongs to the next day | [SPEC 3.3](../spec/SPEC.md#33-points-and-flows) |
-| Held | Repeats the last released value, because nothing new was released | [SPEC 4.2](../spec/SPEC.md#42-held-values), [for flows](../spec/SPEC.md#44-flows) |
-| Release rule | When a value may be published and how it is limited, such as quarterly or rounded down | [SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression) |
+| Held | Repeats the last released value, because nothing new was released | [SPEC 4.2](../spec/SPEC.md#42-held-values) |
+| Release rule | When a value may be published and how it is limited, such as quarterly or rounded down | [SPEC 4.3](../spec/SPEC.md#43-release-rules) |
 | Methodology | The publisher's file of metrics, sources and release rules | [SPEC 10](../spec/SPEC.md#10-methodology) |
 | Profile | A shared vocabulary of metrics for one kind of asset, such as equity | [SPEC 11](../spec/SPEC.md#11-profiles) |
 | Extension key | A publisher's own metric name, under a domain name it controls | [SPEC 3.2](../spec/SPEC.md#32-metric-keys-and-extensions) |

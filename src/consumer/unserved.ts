@@ -41,8 +41,8 @@ export interface LogComparison {
   readonly failing: ReadonlyMap<number, FailingEntry>;
   /** The oldest entry this reader follows: nothing older is taken from an archive. */
   readonly floor: number;
-  /** The dates of the entries whose archive is to be read: left out so far, or unresolved. */
-  readonly missingDates: readonly string[];
+  /** The `as_of` of the entries whose archive is to be read: left out so far, or unresolved. */
+  readonly missing: readonly string[];
 }
 
 /** The snapshot an item says it is of. */
@@ -168,14 +168,14 @@ export function compareWithLog(
   ]);
   // The pages had moved past these when an earlier sync compared them.
   const upTo = complete ? Math.max(newest, (before ?? 0) - 1, ...unresolved) : -1;
-  const missing = new Set([...unresolved].filter((i) => i <= upTo));
+  const left = new Set([...unresolved].filter((i) => i <= upTo));
   if (unresolved.size < MAX_UNRESOLVED)
-    for (let i = from; i <= upTo; i++) if (!received.has(i) && !held.has(i)) missing.add(i);
-  const dates = new Set([...missing].map((i) => (log.entries[i]?.as_of ?? "").slice(0, 10)));
-  dates.delete("");
+    for (let i = from; i <= upTo; i++) if (!received.has(i) && !held.has(i)) left.add(i);
+  const asOfs = new Set([...left].map((i) => log.entries[i]?.as_of ?? ""));
+  asOfs.delete("");
   const floor = Math.min(from, oldest, ...unresolved);
   const failing = new Map(state?.failing?.map((f) => [Number(f.entry), f]));
-  return { log, from, upTo, newest, unresolved, failing, floor, missingDates: [...dates] };
+  return { log, from, upTo, newest, unresolved, failing, floor, missing: [...asOfs] };
 }
 
 /** Where a comparison starts: 0 for a reader at the feed's start, null for a cursor never compared. */
@@ -292,7 +292,7 @@ export function itemsNotReceived(
           !stuck &&
           item !== null &&
           canonical !== null &&
-          (!retryable || itemDeclarationErrors(item, canonical, s, a.date).length === 0);
+          (!retryable || itemDeclarationErrors(item, canonical, s, a.asOf).length === 0);
         const archived: ArchivedItem = {
           raw: s.items[k] as unknown as JsonValue,
           verification,
@@ -317,7 +317,7 @@ export function itemsNotReceived(
             ...problemsOf(verification),
             ...(isNewKey ? ["no item was accepted under its signing key before"] : []),
           ].join("; ");
-          refused.push(`archive ${a.date}: ${what}: ${itemId ?? `item ${k}`}: ${why}`);
+          refused.push(`archive ${a.asOf}: ${what}: ${itemId ?? `item ${k}`}: ${why}`);
         }
       }
       const whole = !missing && found.every((x) => x.verification.ok);

@@ -44,30 +44,30 @@ it("every command says in its help what it takes and what its exit codes mean", 
 
 describe("cadf correct", () => {
   it("files a request that the next sweep publishes, and refuses another meanwhile", async () => {
-    const { running, dir } = await published();
-    const argv = ["2026-12-02", "--series", PREMIUM, ...person, "--state-dir", dir];
+    const { s, running, dir } = await published();
+    s.clock.advance(1_000);
+    const argv = ["2026-12-03T00:00:00Z", "--series", PREMIUM, ...person, "--state-dir", dir];
     const filed = await cadf("correct", argv);
     expect(filed).toMatchObject({ code: 0, stderr: "" });
     expect(filed.stdout).toMatch(/^filed \S+; the service takes it up at its next sweep/);
     expect(await cadf("correct", argv)).toMatchObject({
       code: 1,
-      stderr: expect.stringMatching(/^refused: request \S+ for 2026-12-02 still waits/),
+      stderr: expect.stringMatching(/^refused: request \S+ for 2026-12-03T00:00:00Z still waits/),
     });
     expect((await running.sweep())?.correction).toMatchObject({ status: "done" });
     const shown = await cadf("requests", [], { CADF_STATE_DIR: dir });
     expect(shown.stdout).toMatch(
-      /Corrections\n {2}\S+ {2}2026-12-02 \S+ {2}done, revision 2 {2}\(ops@example.com: late scanner upload\)/,
+      /Corrections\n {2}\S+ {2}2026-12-03T00:00:00Z \S+ {2}done, revision 2 {2}\(ops@example.com: late scanner upload\)/,
     );
   });
 
   it.each([
-    ["2026-12-09", PREMIUM, "there is no published snapshot of 2026-12-09"],
-    ["2026-12-02", "example.com/none", "unknown series example.com/none"],
-    ["12-02", PREMIUM, "date must be YYYY-MM-DD"],
-  ])("refuses %s %s", async (date, series, why) => {
+    ["2026-12-10T00:00:00Z", PREMIUM, "there is no published snapshot of 2026-12-10T00:00:00Z"],
+    ["2026-12-03T00:00:00Z", "example.com/none", "unknown series example.com/none"],
+  ])("refuses %s %s", async (asOf, series, why) => {
     const { dir } = await published();
     const refused = await cadf("correct", [
-      date,
+      asOf,
       "--series",
       series,
       ...person,
@@ -79,12 +79,23 @@ describe("cadf correct", () => {
     expect(waitingRequests(dir)).toEqual([]);
   });
 
-  it("needs a date, a series, a reason, an author and a service's directory", async () => {
+  it("takes a date for its midnight, and refuses what is no time", async () => {
     const { dir } = await published();
-    const all = ["2026-12-02", "--series", PREMIUM, ...person, "--state-dir", dir];
-    for (const without of ["2026-12-02", "--series", "--reason", "--author"]) {
+    const rest = ["--series", PREMIUM, ...person, "--state-dir", dir];
+    expect(await cadf("correct", ["2026-12-03", ...rest])).toMatchObject({ code: 0 });
+    expect(waitingRequests(dir)).toHaveLength(1);
+    const refused = await cadf("correct", ["12-02", ...rest]);
+    expect(refused).toMatchObject({ code: 2, stderr: expect.stringContaining("nor a date") });
+  });
+
+  it("needs an as_of, a series, a reason, an author and a service's directory", async () => {
+    const { dir } = await published();
+    const all = ["2026-12-03T00:00:00Z", "--series", PREMIUM, ...person, "--state-dir", dir];
+    for (const without of ["2026-12-03T00:00:00Z", "--series", "--reason", "--author"]) {
       const at = all.indexOf(without);
-      const argv = all.filter((_, n) => n !== at && (without === "2026-12-02" || n !== at + 1));
+      const argv = all.filter(
+        (_, n) => n !== at && (without === "2026-12-03T00:00:00Z" || n !== at + 1),
+      );
       expect((await cadf("correct", argv)).code, without).toBe(2);
     }
     expect(
@@ -146,7 +157,11 @@ it("refuses what a service's host keeps itself", async () => {
     freezes: new MemoryFreezeStore(),
   });
   const env = { CADF_STATE_DIR: s.config.stateDir };
-  const correct = await cadf("correct", ["2026-12-02", "--series", PREMIUM, ...person], env);
+  const correct = await cadf(
+    "correct",
+    ["2026-12-03T00:00:00Z", "--series", PREMIUM, ...person],
+    env,
+  );
   expect(correct).toMatchObject({ code: 1, stderr: expect.stringContaining("host keeps") });
   const freeze = await cadf("freeze", [PREMIUM, ...person], env);
   expect(freeze).toMatchObject({ code: 1, stderr: expect.stringContaining("host keeps") });
@@ -155,14 +170,14 @@ it("refuses what a service's host keeps itself", async () => {
 it("cadf requests shows what was not taken up, and why", async () => {
   const { s, running, dir } = await published();
   writeFileSync(join(dir, "requests", "by-hand.json"), "{}");
-  const typo = { kind: "correct", date: "2026-12-02", series: PREMIUM };
+  const typo = { kind: "correct", date: "2026-12-03T00:00:00Z", series: PREMIUM };
   const why = { feed_id: "coffee", reason: "r", author: "ops", created_at: "now" };
   writeFileSync(join(dir, "requests", "typo.json"), JSON.stringify({ ...typo, ...why }));
   await running.sweep();
   const { code, stdout } = await cadf("requests", ["--state-dir", dir]);
   expect(code).toBe(0);
   expect(stdout).toContain("by-hand  not a request\n    refused: the request has no feedId");
-  expect(stdout).toContain("typo  correct\n    refused: the correction has no date or no series");
+  expect(stdout).toContain("typo  correct\n    refused: the correction has no as_of or no series");
   expect(stdout).toContain("Waiting for the next sweep: none");
   expect(s.log.lines.some((l) => l.message === "cadf operator request refused")).toBe(true);
 });
@@ -185,7 +200,7 @@ describe("a state directory that cannot be used", () => {
     const { dir } = await published();
     const env = { CADF_STATE_DIR: dir };
     writeFileSync(join(dir, "corrections.json"), '{"format": 9}');
-    const correct = ["2026-12-02", "--series", PREMIUM, ...person];
+    const correct = ["2026-12-03T00:00:00Z", "--series", PREMIUM, ...person];
     for (const [name, argv] of [
       ["requests", []],
       ["correct", correct],

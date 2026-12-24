@@ -6,12 +6,10 @@
   },
   "feeds": [
     {
-      "anchored": true,
-      "archive_url_template": "https://feed.example/cadf/example-equity/archive/{date}",
+      "archive_url_template": "https://feed.example/cadf/example-equity/archive/{as_of}",
       "atom_url": "https://feed.example/cadf/example-equity/feed.atom",
       "feed_id": "example-equity",
       "feed_url": "https://feed.example/cadf/example-equity/feed.json",
-      "history": "log",
       "log_url": "https://feed.example/cadf/example-equity/log",
       "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
       "mode": "root",
@@ -37,5 +35,5 @@
       "valid_until": null
     }
   ],
-  "spec_version": "0.3"
+  "spec_version": "0.4"
 }

@@ -14,7 +14,7 @@ const FORMAT = 1;
 /**
  * A `MemoryFreezeStore` kept in `file`: `{ "format": 1, "records": [...] }`,
  * every version of every switch, oldest first. A record is never dropped or
- * edited: a day decided under a freeze can only be finished while the history
+ * edited: a snapshot decided under a freeze can only be finished while the history
  * reproduces the methodology it was decided with (`methodologyWithHash`).
  * One process writes it.
  */
@@ -22,7 +22,7 @@ export class FileFreezeStore implements FreezeStore {
   private records: FreezeRecord[];
   private memory: MemoryFreezeStore;
   private readonly inTurn = oneAtATime();
-  /** A day decided under a freeze is finished only with its record, so the record is on the disk first. */
+  /** A snapshot decided under a freeze is finished only with its record, so the record is on the disk first. */
   private readonly settle: () => Promise<void>;
 
   constructor(

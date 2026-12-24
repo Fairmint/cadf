@@ -43,8 +43,8 @@ until_ok() {
   return 1
 }
 healthy() { [ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" = healthy ]; }
-# The service listens before its first run has published anything: three days are due.
-published() { [[ "$(curl -fsS "$url/status")" == *'"days_behind":0'* ]]; }
+# The service listens before its first run has published anything: a few snapshots are due.
+published() { [[ "$(curl -fsS "$url/status")" == *'"snapshots_behind":0'* ]]; }
 
 until_ok "its health check does not pass" healthy
 until_ok "the demo feed is not published" published

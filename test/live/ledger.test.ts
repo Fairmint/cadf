@@ -25,9 +25,9 @@ const hash = (digit: string) => digit.repeat(64);
 function declaration(overrides: Partial<DeclarationArgs> = {}): DeclarationArgs {
   return {
     feed_id: "stock",
-    as_of: "2026-12-01T23:59:59Z",
+    as_of: "2026-12-02T00:00:00Z",
     observers: [],
-    spec_version: "0.3",
+    spec_version: "0.4",
     profiles: ["example/0.1"],
     methodology_sha256: hash("a"),
     mode: "root",
@@ -43,7 +43,7 @@ function declaration(overrides: Partial<DeclarationArgs> = {}): DeclarationArgs 
 
 const nextOf = (previous: string, overrides: Partial<DeclarationArgs> = {}) =>
   declaration({
-    as_of: "2026-12-02T23:59:59Z",
+    as_of: "2026-12-03T00:00:00Z",
     merkle_root: hash("d"),
     history: { size: "2", root: hash("e"), previous },
     ...overrides,
@@ -75,7 +75,7 @@ describe.skipIf(!LEDGER_URL)("the declarations of a publisher", { timeout: 60_00
     expect(await ledger.activeDeclarations("stock")).toEqual([
       {
         contract_id: second.contract_id,
-        as_of: "2026-12-02T23:59:59Z",
+        as_of: "2026-12-03T00:00:00Z",
         merkle_root: hash("d"),
         observers: [],
         history: next.history,

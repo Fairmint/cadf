@@ -4,7 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { type Env, LEDGER_ENV_HELP } from "../cli-env.js";
-import { DATE_RE, SPEC_VERSION } from "../core/types.js";
+import { SPEC_VERSION } from "../core/types.js";
 import { errorText, isRecord } from "../internal/util.js";
 import { isRecordedKey, type RecordedKey } from "../validate/keys.js";
 import type { RecordedHead } from "../validate/log.js";
@@ -17,6 +17,7 @@ import {
   DOCS_URL,
   expectedOf,
   feedSourceOf,
+  instantOf,
   ledgerOf,
   parseOptions,
   profilesOf,
@@ -29,7 +30,7 @@ import { installedVersion } from "./version.js";
 export const VALIDATE_OPTIONS = {
   state: { type: "string" },
   since: { type: "string" },
-  date: { type: "string", multiple: true },
+  "as-of": { type: "string", multiple: true },
   feed: { type: "string" },
   "min-items": { type: "string" },
   party: { type: "string" },
@@ -54,7 +55,8 @@ signature, inclusion proof, methodology and profile rules.
 
 What to check:
   --since <cursor>       also walk the feed from this cursor to the end; "start" for all of it
-  --date <YYYY-MM-DD>    also check this archive date (repeatable)
+  --as-of <instant>      also check the archive of this snapshot, YYYY-MM-DDTHH:MM:SSZ (repeatable;
+                         a date alone is its midnight UTC)
   --feed <feed_id>       only this feed of the discovery document
   --min-items <n>        fail when fewer than n items of a feed were checked (an empty feed passes)
   --state <file>         the log heads and signing keys recorded on earlier runs: each feed's log must
@@ -100,8 +102,7 @@ Reference: ${DOCS_URL}/cli.md`;
 async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<number> {
   const { values, positionals } = parseOptions(argv, VALIDATE_OPTIONS);
   const source = feedSourceOf("validate", positionals, values);
-  for (const d of values.date ?? [])
-    if (!DATE_RE.test(d)) throw new UsageError(`--date ${d} is not YYYY-MM-DD`);
+  const asOfs = values["as-of"]?.map((text) => instantOf("--as-of", text));
   const maxPages = countOf("--max-pages", values["max-pages"]);
   const maxLogPages = countOf("--max-log-pages", values["max-log-pages"]);
   const minItems = countOf("--min-items", values["min-items"]);
@@ -118,7 +119,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
     ...(expect ? { expect } : {}),
     ...(recorded ? { recordedHeads: recorded.heads, recordedKeys: recorded.keys } : {}),
     ...(values.since !== undefined ? { since: values.since } : {}),
-    ...(values.date ? { dates: values.date } : {}),
+    ...(asOfs ? { asOfs } : {}),
     ...(values.feed !== undefined ? { feedId: values.feed } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
     ...(maxLogPages !== undefined ? { maxLogPages } : {}),

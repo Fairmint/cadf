@@ -16,8 +16,8 @@ export interface ProfileMetric {
   key: string;
   unit: string;
   kind: "point" | "flow";
-  /** Allowed dimension keys and, for each, its allowed values. */
-  dimensions: Record<string, string[]>;
+  /** The dimensions every item has and, for each, its allowed values; an empty list allows any. */
+  dimensions?: Record<string, string[]>;
   description: string;
   sunset?: string;
 }
@@ -26,8 +26,10 @@ export interface ProfileDefinition {
   profile: string;
   version: string;
   status: "placeholder" | "draft" | "stable" | "deprecated";
-  kind: "public_aggregate" | "restricted";
-  asset_class: string;
+  /** `public_aggregate` adds disclosure rules (SPEC.md 11); `general` adds none. */
+  kind: "public_aggregate" | "general";
+  /** The class every item's asset has; any when absent. */
+  asset_class?: string;
   metrics: ProfileMetric[];
 }
 
@@ -68,9 +70,9 @@ export function bundledProfiles(): Map<string, ProfileDefinition> {
 }
 
 /**
- * Dimension names that identify a single company, register, holder or
- * position. A public aggregate profile never declares them; the validator
- * names them explicitly so the failure reads as what it is.
+ * Dimension names that may identify a single company, register, holder or
+ * position. Only a hint: a public aggregate feed's extension metric that uses
+ * one gets a warning, since a name cannot tell what its values disclose.
  */
 const ENTITY_DIMENSIONS: ReadonlyArray<[RegExp, string]> = [
   [/(^|[_.-])(company|companies|issuer|issuers|corp|corporation)([_.-]|$)/, "a company"],
@@ -96,10 +98,9 @@ const ASSET_ID_SHAPES: ReadonlyMap<string, readonly [RegExp, string]> = new Map(
 
 /** A warning, not an error: SPEC 3.4 says SHOULD, and the schema accepts any string. */
 function assetIdWarnings(item: Pick<ProfileSubject, "asset">): string[] {
-  const shape = ASSET_ID_SHAPES.get(item.asset.id_scheme);
-  return !shape || shape[0].test(item.asset.id)
-    ? []
-    : [`asset id ${item.asset.id} is not ${shape[1]}`];
+  const { asset } = item;
+  const shape = asset && ASSET_ID_SHAPES.get(asset.id_scheme);
+  return !shape || shape[0].test(asset.id) ? [] : [`asset id ${asset.id} is not ${shape[1]}`];
 }
 
 export interface ProfileCheck {
@@ -115,16 +116,15 @@ export interface ProfileCheck {
  * their rules are skipped without them.
  */
 export interface ProfileSubject {
-  profile: string;
-  asset: Asset;
+  profile?: string;
+  asset?: Asset;
   metric: string;
   unit: string;
   dimensions: Record<string, string>;
-  aggregation: string;
+  aggregation?: string;
   /** What is wrong with the subject's kind for a key the profile declares as `declared`, or null. */
   kindError(declared: "point" | "flow"): string | null;
   as_of?: string;
-  visibility?: string;
   suppression?: string;
 }
 
@@ -136,12 +136,12 @@ export function checkItemProfile(
   const flow = item.period_start !== undefined || item.period_end !== undefined;
   return checkProfileSubject(
     {
-      profile: item.profile,
+      ...(item.profile === undefined ? {} : { profile: item.profile }),
       asset: item.asset,
       metric: item.metric,
       unit: item.unit,
       dimensions: item.dimensions,
-      aggregation: item.privacy.aggregation,
+      ...(item.privacy?.aggregation === undefined ? {} : { aggregation: item.privacy.aggregation }),
       kindError: (declared) => {
         if (declared === "flow" && !flow)
           return `${item.metric} is a flow and needs period_start and period_end`;
@@ -150,8 +150,7 @@ export function checkItemProfile(
         return null;
       },
       as_of: item.as_of,
-      visibility: item.privacy.visibility,
-      suppression: item.privacy.suppression,
+      suppression: item.privacy?.suppression ?? "",
     },
     profiles,
   );
@@ -162,9 +161,14 @@ export function checkProfileSubject(
   item: ProfileSubject,
   profiles: ReadonlyMap<string, ProfileDefinition>,
 ): ProfileCheck {
-  const profile = profiles.get(item.profile);
   const errors: string[] = [];
   const warnings = assetIdWarnings(item);
+  if (item.profile === undefined) {
+    if (!isExtensionKey(item.metric))
+      errors.push(`metric ${item.metric} is a profile key, and the item names no profile`);
+    return { known: true, errors, warnings };
+  }
+  const profile = profiles.get(item.profile);
   if (!profile) {
     return {
       known: false,
@@ -178,7 +182,11 @@ export function checkProfileSubject(
   const ref = profileRef(profile);
   const aggregate = profile.kind === "public_aggregate";
 
-  if (item.asset.asset_class !== profile.asset_class) {
+  if (
+    item.asset &&
+    profile.asset_class !== undefined &&
+    item.asset.asset_class !== profile.asset_class
+  ) {
     errors.push(
       `asset_class ${item.asset.asset_class} is not the profile's ${profile.asset_class}`,
     );
@@ -201,8 +209,8 @@ export function checkProfileSubject(
     }
   }
   if (declared) {
-    allowedDims = declared.dimensions;
-    for (const k of Object.keys(declared.dimensions)) {
+    allowedDims = declared.dimensions ?? {};
+    for (const k of Object.keys(allowedDims)) {
       if (item.dimensions[k] === undefined) {
         errors.push(`${item.metric} needs dimension ${k} (profile ${ref})`);
       }
@@ -220,38 +228,29 @@ export function checkProfileSubject(
   // Disclosure: applies to every item, profile key or extension key.
   for (const [k, v] of Object.entries(item.dimensions)) {
     const entity = ENTITY_DIMENSIONS.find(([re]) => re.test(k));
-    if (aggregate && entity) {
-      errors.push(
-        `company-level item: dimension '${k}' identifies ${entity[1]}; profile ${ref} publishes aggregates only and forbids it`,
+    if (aggregate && extension && entity)
+      warnings.push(
+        `dimension '${k}' may identify ${entity[1]}; profile ${ref} publishes aggregates only`,
       );
-      continue;
-    }
     // Own properties only: a feed-controlled name such as `constructor` must not
     // resolve through Object.prototype.
     const allowed = Object.hasOwn(allowedDims, k) ? allowedDims[k] : undefined;
     if (declared && !allowed) {
-      errors.push(
-        aggregate
-          ? `company-level item: dimension '${k}' is not declared by profile ${ref}, which publishes aggregates only`
-          : `dimension '${k}' is not declared by profile ${ref} for ${item.metric}`,
-      );
-    } else if (allowed && !allowed.includes(v)) {
+      errors.push(`dimension '${k}' is not declared by profile ${ref} for ${item.metric}`);
+    } else if (allowed && allowed.length > 0 && !allowed.includes(v)) {
       errors.push(`dimension ${k}=${v} is not an allowed value (${allowed.join(", ")})`);
     }
   }
 
   if (aggregate) {
-    if (item.visibility !== undefined && item.visibility !== "public") {
-      errors.push(`visibility ${item.visibility}: profile ${ref} is a public aggregate`);
-    }
     // SPEC 11: a public aggregate requires `publisher` aggregation. profile.json
     // has no field for the level, so the kind implies it.
     if (item.aggregation !== "publisher") {
       errors.push(
-        `company-level item: aggregation '${item.aggregation}' is below the publisher level that profile ${ref} requires`,
+        `company-level item: aggregation '${item.aggregation ?? "(none)"}' is not the publisher level that profile ${ref} requires`,
       );
     }
-    if (SINGLE_SECURITY_SCHEMES.has(item.asset.id_scheme)) {
+    if (item.asset && SINGLE_SECURITY_SCHEMES.has(item.asset.id_scheme)) {
       errors.push(
         `company-level item: asset ${item.asset.id_scheme}:${item.asset.id} names a single security; profile ${ref} publishes aggregates only`,
       );

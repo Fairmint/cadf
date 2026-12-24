@@ -17,11 +17,11 @@ import {
   SourceNotReadyError,
   SourceTimeoutError,
 } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/index.js";
 import { exampleMethodology, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { addDays } from "../helpers/time.js";
 
-const ISSUERS = "example.com/companies_onboarded_count";
-const KEY = { feed_id: "example-equity", date: FEED_START, revision: 1 };
+const ISSUERS = "example.com/issuers_count";
+const KEY = { feed_id: "example-equity", as_of: FEED_START, revision: 1 };
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("expected a value");
@@ -58,12 +58,12 @@ describe("a request", () => {
     const metrics = [flow, point].flatMap((x) =>
       ["eur", "usd"].map((currency) => ({
         ...x,
-        series_start: FEED_START,
+        series_start: addDays(FEED_START, -1),
         dimensions: { currency },
         source_key: x.kind === "flow" ? "flows" : "points",
       })),
     );
-    const asset = { ...m.asset, id: "eur-only" };
+    const asset = { ...must(m.asset), id: "eur-only" };
     return { ...m, metrics: metrics.map((x, i) => (i === 0 ? { ...x, asset } : x)) };
   }
 
@@ -97,9 +97,9 @@ describe("a request", () => {
     ]);
     expect(seen.map((r) => r.asset?.id)).toEqual([
       "eur-only",
-      methodology.asset.id,
-      methodology.asset.id,
-      methodology.asset.id,
+      methodology.asset?.id,
+      methodology.asset?.id,
+      methodology.asset?.id,
     ]);
     for (const r of seen) {
       expect(Object.isFrozen(r.dimensions) && Object.isFrozen(r.asset)).toBe(true);
@@ -126,7 +126,7 @@ describe("a request", () => {
       params: {},
     });
     expect(got).toEqual([{ dimensions: {} }]);
-    expect(value.input_hashes[0]?.input).toBe("fixture:a/b@2026-06-01");
+    expect(value?.input_hashes[0]?.input).toBe("fixture:a/b@2026-06-02T00:00:00Z");
   });
 });
 
@@ -140,7 +140,6 @@ describe("a malformed answer", () => {
 
   it.each<[string, (request: ComputeRequest) => unknown, RegExp]>([
     ["nothing", () => undefined, /returned undefined, not an object with metric_key/],
-    ["null", () => null, /returned null, not an object/],
     ["a list", () => [], /returned a list, not an object/],
     ["a number as value", (r) => ({ ...good(r), value: 1 }), /non-decimal value/],
     [
@@ -167,6 +166,42 @@ describe("a malformed answer", () => {
     expect(error.message).toMatch(message);
     expect(error.message).toContain(`source example.issuers for ${ISSUERS}`);
     expect(errorContext(error)).toEqual({ code: "source_answer_invalid", ...AT });
+  });
+});
+
+describe("a source with no value to give", () => {
+  it("holds its metric at its last release, and the others go on", async () => {
+    const env = feedEnv(new MemoryStore());
+    const { sources } = env.ctx.adapters;
+    await runSnapshot(env.ctx, FEED_START);
+    env.ctx.adapters.sources = {
+      ...sources,
+      "example.issuers": { kinds: ["point"], compute: async () => null },
+      "example.share_issuances": { kinds: ["flow"], compute: async () => null },
+    };
+    const next = addDays(FEED_START, 1);
+    const { state, status } = await runSnapshot(env.ctx, next);
+    expect(status).toBe("published");
+    const released = Object.fromEntries(
+      (state.sign?.items ?? []).map((i) => [i.metric, i.release.value_as_of]),
+    );
+    expect(released[ISSUERS]).toBe(FEED_START);
+    expect(released["example.com/registers_count"]).toBe(next);
+    const decision = state.decide?.decisions.find((d) => d.metric_key === ISSUERS);
+    expect(decision).toMatchObject({ action: "hold", outcomes: ["no_value"] });
+    // Once the source has it, the next snapshot releases it.
+    env.ctx.adapters.sources = sources;
+    const later = await runSnapshot(env.ctx, addDays(FEED_START, 2));
+    const issuers = later.state.sign?.items.find((i) => i.metric === ISSUERS);
+    expect(issuers?.release.value_as_of).toBe(addDays(FEED_START, 2));
+  });
+
+  it("leaves a metric never released out of the snapshot", async () => {
+    const env = withSource(async () => null);
+    const { state, status } = await runSnapshot(env.ctx, FEED_START);
+    expect(status).toBe("published");
+    expect(state.sign?.items.length).toBeGreaterThan(0);
+    expect(state.sign?.items.some((i) => i.metric === ISSUERS)).toBe(false);
   });
 });
 

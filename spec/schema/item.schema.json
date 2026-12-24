@@ -1,13 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.3/item.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.4/item.schema.json",
   "title": "CADF item",
-  "description": "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow item carries period_start and period_end, a point item neither. The schema checks only that both or neither are present and that each is a UTC midnight; a validator checks the rest against the methodology (SPEC.md sections 3.3 and 4.4; VERIFY.md 'Check an item' step 8): the period is present exactly when the methodology entry's kind is flow, each boundary is a real calendar date, period_start is before period_end, period_end is not after the snapshot cutoff, period_start is not before the entry's series_start, and release.value_as_of is the day before period_end.",
+  "description": "One immutable observation of one metric. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow carries period_start and period_end, a point neither. What a schema cannot say (SPEC.md sections 3 and 4) is checked as VERIFY.md 'Check an item' describes.",
   "type": "object",
   "required": [
     "item_id",
     "feed_id",
-    "profile",
     "asset",
     "metric",
     "value",
@@ -16,7 +15,6 @@
     "dimensions",
     "trust",
     "release",
-    "privacy",
     "evidence"
   ],
   "additionalProperties": false,
@@ -31,7 +29,7 @@
   "properties": {
     "item_id": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}:(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*:(all|[a-z0-9][a-z0-9_.-]*=[a-z0-9][a-z0-9_.-]*(,[a-z0-9][a-z0-9_.-]*=[a-z0-9][a-z0-9_.-]*)*):[0-9]{4}-[0-9]{2}-[0-9]{2}(:r([2-9]|[1-9][0-9]+))?$"
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}:(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*:(?:all|[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+(?:,[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+)*):[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z(?::r(?:[2-9]|[1-9][0-9]+))?$"
     },
     "feed_id": {
       "$ref": "common.schema.json#/$defs/feedId"
@@ -49,17 +47,16 @@
       "$ref": "common.schema.json#/$defs/decimal"
     },
     "unit": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9_]*$"
+      "$ref": "common.schema.json#/$defs/unit"
     },
     "as_of": {
-      "$ref": "common.schema.json#/$defs/timestamp"
+      "$ref": "common.schema.json#/$defs/instant"
     },
     "period_start": {
-      "$ref": "common.schema.json#/$defs/periodBoundary"
+      "$ref": "common.schema.json#/$defs/instant"
     },
     "period_end": {
-      "$ref": "common.schema.json#/$defs/periodBoundary"
+      "$ref": "common.schema.json#/$defs/instant"
     },
     "dimensions": {
       "$ref": "common.schema.json#/$defs/dimensions"
@@ -70,56 +67,32 @@
     "release": {
       "type": "object",
       "required": [
-        "schedule",
         "value_as_of",
-        "released_at",
-        "next_release_not_before"
+        "released_at"
       ],
       "additionalProperties": false,
       "properties": {
-        "schedule": {
-          "type": "string",
-          "pattern": "^[a-z][a-z_]*$"
-        },
         "value_as_of": {
-          "$ref": "common.schema.json#/$defs/date"
+          "$ref": "common.schema.json#/$defs/instant"
         },
         "released_at": {
           "$ref": "common.schema.json#/$defs/timestamp"
         },
         "next_release_not_before": {
-          "anyOf": [
-            {
-              "$ref": "common.schema.json#/$defs/date"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "common.schema.json#/$defs/instant"
         }
       }
     },
     "privacy": {
       "type": "object",
-      "required": [
-        "visibility",
-        "aggregation",
-        "suppression"
-      ],
+      "minProperties": 1,
       "additionalProperties": false,
       "properties": {
-        "visibility": {
-          "enum": [
-            "public",
-            "restricted"
-          ]
-        },
         "aggregation": {
           "$ref": "common.schema.json#/$defs/aggregation"
         },
         "suppression": {
-          "type": "string",
-          "pattern": "^[a-z][a-z_]*(-[0-9.]+)?(; [a-z][a-z_]*(-[0-9.]+)?)*$"
+          "$ref": "common.schema.json#/$defs/nonEmpty"
         }
       }
     },
@@ -158,20 +131,10 @@
       }
     },
     "source": {
-      "type": "object",
-      "required": [
-        "provider",
-        "license"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "provider": {
-          "$ref": "common.schema.json#/$defs/nonEmpty"
-        },
-        "license": {
-          "$ref": "common.schema.json#/$defs/nonEmpty"
-        }
-      }
+      "$ref": "common.schema.json#/$defs/source"
+    },
+    "meta": {
+      "$ref": "common.schema.json#/$defs/meta"
     },
     "replaces": {
       "type": "string",

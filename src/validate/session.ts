@@ -1,7 +1,7 @@
 /**
  * The state one `validateFeed` run shares between its checks: the report,
  * the HTTP client, and what it has read so far (keys, methodologies, items
- * by id, declarations by feed and contract id, archives by feed and date).
+ * by id, declarations by feed and contract id, archives by feed and `as_of`).
  * Also the two HTTP checks every document fetch goes through.
  */
 import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
@@ -37,7 +37,7 @@ export interface SeenItem {
 
 export interface DeclarationEntry {
   feedId: string;
-  date: string;
+  asOf: string;
   snapshot: ArchiveSnapshot;
   /** Whether the snapshot's entry, history and proofs passed against the log. */
   inLog: boolean;
@@ -68,9 +68,9 @@ export class Session {
   /** The on-ledger result of each snapshot, by feed id and contract id; the last one set stands. */
   private readonly anchors = new Map<
     string,
-    Omit<SnapshotAnchor, "feed_id" | "date" | "revision" | "contract_id">
+    Omit<SnapshotAnchor, "feed_id" | "as_of" | "revision" | "contract_id">
   >();
-  /** The snapshots each archive read served, by feed id, then date. */
+  /** The snapshots each archive read served, by feed id, then `as_of`. */
   readonly archives = new Map<string, Map<string, readonly ArchiveSnapshot[]>>();
   readonly methodologies = new Map<string, MethodologyEntry>();
   /** Each feed's log, by feed id, once its document verified. */
@@ -87,7 +87,7 @@ export class Session {
   readonly keys = new Map<string, { key: SigningKey; raw: Uint8Array | null }>();
   /** The discovery document's keys by id, as the item checks take them. */
   readonly publishedKeys = new Map<string, SigningKey>();
-  readonly stats = { pages: 0, items: 0, snapshots: 0, declarations: 0, archive_dates: 0 };
+  readonly stats = { pages: 0, items: 0, snapshots: 0, declarations: 0, archives: 0 };
   discovery: DiscoveryDocument | null = null;
   /** The publisher base URL that `/keys/<id>` is under. */
   keysBase = "";
@@ -97,7 +97,7 @@ export class Session {
   reachable = true;
   /** Times each feed's log was read again, by feed id (`refreshLog`). */
   readonly logRefreshes = new Map<string, number>();
-  /** The log's size when each archive was last asked for, by feed id, then date. */
+  /** The log's size when each archive was last asked for, by feed id, then `as_of`. */
   readonly archiveReads = new Map<string, Map<string, number>>();
   /** The copies `checkItem` already reported on. */
   readonly checkedItems = new Set<SeenItem>();
@@ -144,7 +144,7 @@ export class Session {
         const cid = e.snapshot.declaration.contract_id;
         return {
           feed_id: e.feedId,
-          date: e.date,
+          as_of: e.asOf,
           revision: e.snapshot.revision,
           contract_id: cid,
           ...(this.anchors.get(declarationKey(e.feedId, cid)) ?? {
@@ -156,7 +156,7 @@ export class Session {
       .sort(
         (a, b) =>
           a.feed_id.localeCompare(b.feed_id) ||
-          a.date.localeCompare(b.date) ||
+          a.as_of.localeCompare(b.as_of) ||
           Number(a.revision) - Number(b.revision),
       );
   }

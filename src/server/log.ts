@@ -7,15 +7,12 @@
 import { logLeafHash } from "../core/log.js";
 import type {
   ArchiveSnapshot,
-  CadfItem,
   DeclarationHistory,
   LogConsistencyDocument,
   LogDocument,
   Network,
-  PublicationMode,
 } from "../core/types.js";
 import { SPEC_VERSION } from "../core/types.js";
-import { snapshotAsOf } from "../rules/dates.js";
 import { MAX_LOG_PAGE_SIZE } from "./config.js";
 import { FeedHttpError } from "./context.js";
 import type { PublisherIdentity } from "./documents.js";
@@ -31,8 +28,8 @@ export interface ServedLog {
   leaves: string[];
 }
 
-function snapshotId(date: string, revision: number): string {
-  return `${date} r${revision}`;
+function snapshotId(asOf: string, revision: number): string {
+  return `${asOf} r${revision}`;
 }
 
 function unavailable(message: string): FeedHttpError {
@@ -60,7 +57,7 @@ function indexOf(served: ServedLog): LogIndex {
   if (kept) return kept;
   const index: LogIndex = {
     tree: new LogTree(served.leaves),
-    bySnapshot: new Map(served.log.entries.map((e) => [snapshotId(e.date, e.revision), e])),
+    bySnapshot: new Map(served.log.entries.map((e) => [snapshotId(e.asOf, e.revision), e])),
   };
   indexes.set(served, index);
   return index;
@@ -99,7 +96,7 @@ function checkLog(feedId: string, log: PublishedLog): ServedLog {
   const leaves = log.entries.map((e) =>
     logLeafHash({
       feedId,
-      asOf: snapshotAsOf(e.date),
+      asOf: e.asOf,
       revision: e.revision,
       merkleRoot: e.merkleRoot,
     }),
@@ -108,22 +105,6 @@ function checkLog(feedId: string, log: PublishedLog): ServedLog {
   if (indexOf(served).tree.root() !== last.history.root)
     throw unavailable(`the log of ${feedId} does not rebuild to its head's root`);
   return served;
-}
-
-/**
- * The created-event blob as served (SPEC.md 9.4): always in root mode; in
- * full mode only when every item is known and public, because the blob
- * carries the items.
- */
-export function servedBlob(
-  mode: PublicationMode,
-  blob: string | null,
-  items: readonly CadfItem[] | null,
-): string | null {
-  if (mode === "root") return blob;
-  const allPublic =
-    items !== null && items.length > 0 && items.every((i) => i.privacy.visibility === "public");
-  return allPublic ? blob : null;
 }
 
 /** A page of log entries: `limit` entries from `start`. */
@@ -135,13 +116,12 @@ export interface LogPage {
 /**
  * The log document (SPEC.md 9.5), one page of it: the head and the entries
  * of `page` (default: the first `MAX_LOG_PAGE_SIZE`), with `next_start` when
- * more follow. `blob` is the head's blob after `servedBlob`.
+ * more follow.
  */
 export function buildLog(args: {
   served: ServedLog;
   publisher: PublisherIdentity;
   network: Network;
-  blob: string | null;
   page?: LogPage;
 }): LogDocument {
   const { served, publisher } = args;
@@ -172,7 +152,7 @@ export function buildLog(args: {
       mode: h.mode,
       merkle_root: head.merkleRoot,
       history: head.history,
-      created_event_blob: args.blob,
+      created_event_blob: h.createdEventBlob,
       // The log is new, so no older reader refuses these; the archive's opt-in does not apply.
       ...(h.templateId ? { template_id: h.templateId } : {}),
       ...(h.synchronizerId ? { synchronizer_id: h.synchronizerId } : {}),
@@ -180,7 +160,7 @@ export function buildLog(args: {
     },
     entries: log.entries.slice(start, end).map((e) => ({
       log_index: String(e.logIndex),
-      as_of: snapshotAsOf(e.date),
+      as_of: e.asOf,
       revision: String(e.revision),
       merkle_root: e.merkleRoot,
       contract_id: e.contractId,
@@ -218,23 +198,23 @@ type LogMembers = Pick<ArchiveSnapshot, "log_proof" | "consistency_proof"> & {
 };
 
 /**
- * Finds archive snapshots in the log by date and revision. Every published
+ * Finds archive snapshots in the log by `as_of` and revision. Every published
  * snapshot is a log entry (SPEC.md 9.4); one the log does not hold is the
  * host's failure (503 `log_unavailable`).
  */
 export function logMembersFinder(
   served: ServedLog,
-): (snapshot: { date: string; revision: number; contractId: string }) => LogMembers {
+): (snapshot: { asOf: string; revision: number; contractId: string }) => LogMembers {
   const { bySnapshot } = indexOf(served);
   return (snapshot) => {
-    const entry = bySnapshot.get(snapshotId(snapshot.date, snapshot.revision));
+    const entry = bySnapshot.get(snapshotId(snapshot.asOf, snapshot.revision));
     if (!entry)
       throw unavailable(
-        `${snapshotId(snapshot.date, snapshot.revision)} is published but not in the log of ${served.feedId}`,
+        `${snapshotId(snapshot.asOf, snapshot.revision)} is published but not in the log of ${served.feedId}`,
       );
     if (entry.contractId !== snapshot.contractId)
       throw unavailable(
-        `log entry ${entry.logIndex} names ${entry.contractId}, not the declaration of ${snapshotId(snapshot.date, snapshot.revision)}`,
+        `log entry ${entry.logIndex} names ${entry.contractId}, not the declaration of ${snapshotId(snapshot.asOf, snapshot.revision)}`,
       );
     return logMembers(served, entry);
   };

@@ -21,7 +21,7 @@ const sha = (...parts: Buffer[]) => {
 const ROOT = (i: number) => sha(Buffer.from(`snapshot-${i}`));
 const entry = (i: number): LogEntry => ({
   feedId: "example-equity",
-  asOf: `2027-01-${String((i % 28) + 1).padStart(2, "0")}T23:59:59Z`,
+  asOf: `2027-01-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`,
   revision: 1 + (i % 3),
   merkleRoot: ROOT(i),
 });
@@ -50,7 +50,7 @@ describe("log entries", () => {
     ["revision with a leading zero", { revision: "01" }],
     ["fractional revision", { revision: 1.5 }],
     ["uppercase root", { merkleRoot: ROOT(0).toUpperCase() }],
-    ["date without a time", { asOf: "2027-01-01" }],
+    ["date without a time", { asOf: "2027-01-02" }],
     ["feed id with a colon", { feedId: "a:b" }],
   ])("refuses %s", (_, patch) => {
     expect(() => logEntryBytes({ ...entry(0), ...patch })).toThrow();
@@ -58,7 +58,7 @@ describe("log entries", () => {
 
   it("bind date and revision: moving a root to another day or revision changes the leaf", () => {
     const e = entry(0);
-    expect(logLeafHash({ ...e, asOf: "2027-02-01T23:59:59Z" })).not.toBe(logLeafHash(e));
+    expect(logLeafHash({ ...e, asOf: "2027-02-02T00:00:00Z" })).not.toBe(logLeafHash(e));
     expect(logLeafHash({ ...e, revision: 2 })).not.toBe(logLeafHash(e));
   });
 });

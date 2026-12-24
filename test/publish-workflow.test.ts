@@ -16,6 +16,11 @@ it("a change of any packaged file releases, except the build and the texts that 
   expect(kept.length).toBeGreaterThan(5);
   const missed = kept.filter((path) => !shipped.test(path) && !shipped.test(`${path}/file`));
   expect(missed).toEqual([]);
-  for (const path of ["docs/cli.md", "README.md", "test/core.test.ts", "examples/monthly.ts"])
+  for (const path of [
+    "docs/cli.md",
+    "README.md",
+    "test/core.test.ts",
+    "examples/publish-and-serve.ts",
+  ])
     expect(shipped.test(path), path).toBe(false);
 });

@@ -39,19 +39,17 @@ const COLUMNS: readonly Column[] = [
   { name: "value", of: (i) => i.value },
   { name: "unit", of: (i) => i.unit },
   { name: "as_of", of: (i) => i.as_of },
-  // 1 for an item as first published, 2 and up for a correction (SPEC.md 3.1).
+  // 1 for an item as first published, 2 and up for a correction (SPEC.md 3.6).
   { name: "revision", of: (i) => String(parseRevision(i.item_id)?.revision ?? 1) },
   { name: "period_start", of: (i) => i.period_start },
   { name: "period_end", of: (i) => i.period_end },
   { name: "dimensions", of: (i) => canonicalize(i.dimensions) },
   { name: "trust", of: (i) => i.trust },
-  { name: "release_schedule", of: (i) => i.release.schedule },
   { name: "value_as_of", of: (i) => i.release.value_as_of },
   { name: "released_at", of: (i) => i.release.released_at },
   { name: "next_release_not_before", of: (i) => i.release.next_release_not_before },
-  { name: "privacy_visibility", of: (i) => i.privacy.visibility },
-  { name: "privacy_aggregation", of: (i) => i.privacy.aggregation },
-  { name: "privacy_suppression", of: (i) => i.privacy.suppression },
+  { name: "privacy_aggregation", of: (i) => i.privacy?.aggregation },
+  { name: "privacy_suppression", of: (i) => i.privacy?.suppression },
   { name: "methodology", of: (i) => i.evidence.methodology },
   { name: "methodology_sha256", of: (i) => i.evidence.methodology_sha256 },
   { name: "anchor_record_time", of: (i) => i.evidence.anchor?.record_time },
@@ -61,6 +59,7 @@ const COLUMNS: readonly Column[] = [
   { name: "source_license", of: (i) => i.source?.license },
   { name: "replaces", of: (i) => i.replaces },
   { name: "signature_key_id", of: (i) => i.signature?.key_id },
+  { name: "meta", of: (i) => (i.meta ? canonicalize(i.meta) : null) },
 ];
 
 /** The CSV columns, in file order. Changing them is a breaking change for a file already written. */

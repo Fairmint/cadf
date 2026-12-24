@@ -3,20 +3,20 @@
 export const SCHEMAS: Readonly<Record<string, unknown>> = {
   "archive.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/archive.schema.json",
-    title: "CADF archive document (/archive/<date>)",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/archive.schema.json",
+    title: "CADF archive document (/<feed_id>/archive/<as_of>)",
     type: "object",
-    required: ["spec_version", "feed_id", "date", "snapshots"],
+    required: ["spec_version", "feed_id", "as_of", "snapshots"],
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.3",
+        const: "0.4",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
       },
-      date: {
-        $ref: "common.schema.json#/$defs/date",
+      as_of: {
+        $ref: "common.schema.json#/$defs/instant",
       },
       snapshots: {
         type: "array",
@@ -90,7 +90,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
               $ref: "common.schema.json#/$defs/positiveUint",
             },
             as_of: {
-              $ref: "common.schema.json#/$defs/timestamp",
+              $ref: "common.schema.json#/$defs/instant",
             },
             methodology_url: {
               $ref: "common.schema.json#/$defs/url",
@@ -217,7 +217,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "common.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/common.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/common.schema.json",
     title: "CADF 0.x shared definitions",
     $comment:
       "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
@@ -241,11 +241,24 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         pattern:
           "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$",
       },
-      periodBoundary: {
+      instant: {
         type: "string",
-        pattern: "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T00:00:00Z$",
+        pattern:
+          "^[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$",
         description:
-          "A flow period boundary: UTC midnight, whole seconds, no fraction (SPEC.md section 3.3).",
+          "A UTC instant in whole seconds, without a fraction, so that one instant has one text (SPEC.md section 3.1).",
+      },
+      duration: {
+        type: "string",
+        pattern: "^P(?:[1-9][0-9]*[DW]|T[1-9][0-9]*[HMS])$",
+        description:
+          "A fixed length of time in one ISO 8601 unit: weeks, days, hours, minutes or seconds. A day is 24 hours.",
+      },
+      interval: {
+        type: "string",
+        pattern: "^P(?:[1-9][0-9]*[YMWD]|T[1-9][0-9]*[HMS])$",
+        description:
+          "A duration, or a number of UTC calendar months or years (SPEC.md section 4.3).",
       },
       hash: {
         type: "string",
@@ -304,12 +317,13 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           pattern: "^[a-z0-9][a-z0-9_.-]*$",
         },
         additionalProperties: {
-          type: "string",
-          pattern: "^[a-z0-9][a-z0-9_.-]*$",
+          $ref: "#/$defs/nonEmpty",
         },
       },
       network: {
-        enum: ["mainnet", "devnet", "testnet", "localnet"],
+        type: "string",
+        pattern: "^[a-z0-9][a-z0-9-]*$",
+        description: "mainnet, testnet, devnet, localnet, or the name of another Canton network.",
       },
       mode: {
         enum: ["root", "full"],
@@ -322,13 +336,17 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       asset: {
         type: "object",
-        required: ["id_scheme", "id", "asset_class"],
+        required: ["id_scheme", "id"],
         additionalProperties: false,
         properties: {
           id_scheme: {
-            enum: ["cip0056-instrument", "registry-scoped", "isin", "cusip"],
+            type: "string",
+            pattern: "^[a-z0-9][a-z0-9._/-]*$",
           },
           id: {
+            $ref: "#/$defs/nonEmpty",
+          },
+          admin: {
             $ref: "#/$defs/nonEmpty",
           },
           asset_class: {
@@ -341,6 +359,16 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           symbol: {
             $ref: "#/$defs/nonEmpty",
           },
+        },
+        if: {
+          properties: {
+            id_scheme: {
+              const: "cip0056-instrument",
+            },
+          },
+        },
+        then: {
+          required: ["admin"],
         },
       },
       pathStep: {
@@ -492,11 +520,41 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           },
         },
       },
+      meta: {
+        type: "object",
+        description:
+          "Free text members for extensions, each key prefixed with a DNS name its author controls (SPEC.md section 3.7).",
+        propertyNames: {
+          pattern:
+            "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?/[A-Za-z0-9][A-Za-z0-9_.-]*$",
+        },
+        additionalProperties: {
+          type: "string",
+        },
+      },
+      source: {
+        type: "object",
+        required: ["provider", "license"],
+        additionalProperties: false,
+        properties: {
+          provider: {
+            $ref: "#/$defs/nonEmpty",
+          },
+          license: {
+            $ref: "#/$defs/nonEmpty",
+          },
+        },
+      },
+      unit: {
+        type: "string",
+        minLength: 1,
+        maxLength: 64,
+      },
     },
   },
   "discovery.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/discovery.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/discovery.schema.json",
     title: "CADF discovery document (/.well-known/canton-asset-feed.json)",
     type: "object",
     required: [
@@ -511,7 +569,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.3",
+        const: "0.4",
       },
       publisher: {
         type: "object",
@@ -540,18 +598,13 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           required: [
             "feed_id",
             "title",
-            "profiles",
             "feed_url",
-            "atom_url",
             "archive_url_template",
             "methodology_url",
-            "mode",
-            "anchored",
-            "history",
             "log_url",
+            "mode",
           ],
           additionalProperties: false,
-          $comment: "Every feed keeps a history log (SPEC.md section 6); history is always log.",
           properties: {
             feed_id: {
               $ref: "common.schema.json#/$defs/feedId",
@@ -559,9 +612,21 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             title: {
               $ref: "common.schema.json#/$defs/nonEmpty",
             },
+            access: {
+              enum: ["public", "restricted"],
+              description: "Who can read the feed; public when absent (SPEC.md section 9.1).",
+            },
+            update_policy: {
+              $ref: "common.schema.json#/$defs/nonEmpty",
+              description: "When the publisher publishes, in words.",
+            },
+            max_interval: {
+              $ref: "common.schema.json#/$defs/duration",
+              description:
+                "The publisher expects no longer gap between snapshots. Absent when it promises none, as a feed that publishes only on a change does.",
+            },
             profiles: {
               type: "array",
-              minItems: 1,
               items: {
                 $ref: "common.schema.json#/$defs/profileRef",
               },
@@ -574,7 +639,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             },
             archive_url_template: {
               type: "string",
-              pattern: "^https?://[^\\s]*\\{date\\}[^\\s]*$",
+              pattern: "^https?://[^\\s]*\\{as_of\\}[^\\s]*$",
+            },
+            log_url: {
+              $ref: "common.schema.json#/$defs/url",
             },
             methodology_url: {
               $ref: "common.schema.json#/$defs/url",
@@ -582,14 +650,8 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             mode: {
               $ref: "common.schema.json#/$defs/mode",
             },
-            anchored: {
-              type: "boolean",
-            },
-            history: {
-              const: "log",
-            },
-            log_url: {
-              $ref: "common.schema.json#/$defs/url",
+            meta: {
+              $ref: "common.schema.json#/$defs/meta",
             },
           },
         },
@@ -635,7 +697,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "feed.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/feed.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/feed.schema.json",
     title: "CADF feed document (/feed.json)",
     type: "object",
     required: [
@@ -652,7 +714,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.3",
+        const: "0.4",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -717,15 +779,14 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "item.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/item.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/item.schema.json",
     title: "CADF item",
     description:
-      "One immutable metric observation. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow item carries period_start and period_end, a point item neither. The schema checks only that both or neither are present and that each is a UTC midnight; a validator checks the rest against the methodology (SPEC.md sections 3.3 and 4.4; VERIFY.md 'Check an item' step 8): the period is present exactly when the methodology entry's kind is flow, each boundary is a real calendar date, period_start is before period_end, period_end is not after the snapshot cutoff, period_start is not before the entry's series_start, and release.value_as_of is the day before period_end.",
+      "One immutable observation of one metric. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow carries period_start and period_end, a point neither. What a schema cannot say (SPEC.md sections 3 and 4) is checked as VERIFY.md 'Check an item' describes.",
     type: "object",
     required: [
       "item_id",
       "feed_id",
-      "profile",
       "asset",
       "metric",
       "value",
@@ -734,7 +795,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       "dimensions",
       "trust",
       "release",
-      "privacy",
       "evidence",
     ],
     additionalProperties: false,
@@ -746,7 +806,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       item_id: {
         type: "string",
         pattern:
-          "^[a-z0-9][a-z0-9._-]{0,127}:(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*:(all|[a-z0-9][a-z0-9_.-]*=[a-z0-9][a-z0-9_.-]*(,[a-z0-9][a-z0-9_.-]*=[a-z0-9][a-z0-9_.-]*)*):[0-9]{4}-[0-9]{2}-[0-9]{2}(:r([2-9]|[1-9][0-9]+))?$",
+          "^[a-z0-9][a-z0-9._-]{0,127}:(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*:(?:all|[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+(?:,[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+)*):[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z(?::r(?:[2-9]|[1-9][0-9]+))?$",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -764,17 +824,16 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         $ref: "common.schema.json#/$defs/decimal",
       },
       unit: {
-        type: "string",
-        pattern: "^[a-z][a-z0-9_]*$",
+        $ref: "common.schema.json#/$defs/unit",
       },
       as_of: {
-        $ref: "common.schema.json#/$defs/timestamp",
+        $ref: "common.schema.json#/$defs/instant",
       },
       period_start: {
-        $ref: "common.schema.json#/$defs/periodBoundary",
+        $ref: "common.schema.json#/$defs/instant",
       },
       period_end: {
-        $ref: "common.schema.json#/$defs/periodBoundary",
+        $ref: "common.schema.json#/$defs/instant",
       },
       dimensions: {
         $ref: "common.schema.json#/$defs/dimensions",
@@ -784,45 +843,30 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       release: {
         type: "object",
-        required: ["schedule", "value_as_of", "released_at", "next_release_not_before"],
+        required: ["value_as_of", "released_at"],
         additionalProperties: false,
         properties: {
-          schedule: {
-            type: "string",
-            pattern: "^[a-z][a-z_]*$",
-          },
           value_as_of: {
-            $ref: "common.schema.json#/$defs/date",
+            $ref: "common.schema.json#/$defs/instant",
           },
           released_at: {
             $ref: "common.schema.json#/$defs/timestamp",
           },
           next_release_not_before: {
-            anyOf: [
-              {
-                $ref: "common.schema.json#/$defs/date",
-              },
-              {
-                type: "null",
-              },
-            ],
+            $ref: "common.schema.json#/$defs/instant",
           },
         },
       },
       privacy: {
         type: "object",
-        required: ["visibility", "aggregation", "suppression"],
+        minProperties: 1,
         additionalProperties: false,
         properties: {
-          visibility: {
-            enum: ["public", "restricted"],
-          },
           aggregation: {
             $ref: "common.schema.json#/$defs/aggregation",
           },
           suppression: {
-            type: "string",
-            pattern: "^[a-z][a-z_]*(-[0-9.]+)?(; [a-z][a-z_]*(-[0-9.]+)?)*$",
+            $ref: "common.schema.json#/$defs/nonEmpty",
           },
         },
       },
@@ -858,17 +902,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         },
       },
       source: {
-        type: "object",
-        required: ["provider", "license"],
-        additionalProperties: false,
-        properties: {
-          provider: {
-            $ref: "common.schema.json#/$defs/nonEmpty",
-          },
-          license: {
-            $ref: "common.schema.json#/$defs/nonEmpty",
-          },
-        },
+        $ref: "common.schema.json#/$defs/source",
+      },
+      meta: {
+        $ref: "common.schema.json#/$defs/meta",
       },
       replaces: {
         type: "string",
@@ -948,7 +985,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "log.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/log.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/log.schema.json",
     title: "CADF log document (/<feed_id>/log)",
     description:
       "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
@@ -965,7 +1002,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.3",
+        const: "0.4",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -1060,7 +1097,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
               $ref: "common.schema.json#/$defs/uint",
             },
             as_of: {
-              $ref: "common.schema.json#/$defs/timestamp",
+              $ref: "common.schema.json#/$defs/instant",
             },
             revision: {
               $ref: "common.schema.json#/$defs/positiveUint",
@@ -1119,25 +1156,16 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "methodology.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/methodology.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/methodology.schema.json",
     title: "CADF methodology file",
     description:
-      "Versioned configuration of a feed: which metrics it publishes and each metric's release rule. Its SHA-256 over RFC 8785 canonical JSON goes into every declaration.",
+      "What a feed publishes and by which rules. Its SHA-256 over RFC 8785 canonical JSON goes into every item and declaration.",
     type: "object",
-    required: [
-      "cadf_methodology",
-      "name",
-      "feed_id",
-      "spec_version",
-      "description",
-      "asset",
-      "freeze_tags",
-      "metrics",
-    ],
+    required: ["cadf_methodology", "name", "feed_id", "spec_version", "metrics"],
     additionalProperties: false,
     properties: {
       cadf_methodology: {
-        const: "0.2",
+        const: "0.3",
       },
       name: {
         type: "string",
@@ -1147,7 +1175,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         $ref: "common.schema.json#/$defs/feedId",
       },
       spec_version: {
-        const: "0.3",
+        const: "0.4",
       },
       description: {
         type: "string",
@@ -1203,20 +1231,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       metric: {
         type: "object",
-        required: [
-          "key",
-          "kind",
-          "unit",
-          "profile",
-          "source_key",
-          "source_params",
-          "description",
-          "dimensions",
-          "trust",
-          "aggregation",
-          "tags",
-          "rule",
-        ],
+        required: ["key", "kind", "unit", "description", "trust"],
         additionalProperties: false,
         properties: {
           key: {
@@ -1225,11 +1240,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           kind: {
             enum: ["point", "flow"],
             description:
-              "point: a level at the cutoff, never added. flow: an amount over the item's period, additive (SPEC.md section 3.3).",
+              "point: a level at an instant, never added. flow: an amount over the item's period, additive (SPEC.md section 3.3).",
           },
           unit: {
-            type: "string",
-            pattern: "^[a-z][a-z0-9_]*$",
+            $ref: "common.schema.json#/$defs/unit",
           },
           profile: {
             $ref: "common.schema.json#/$defs/profileRef",
@@ -1260,10 +1274,16 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             $ref: "#/$defs/tags",
           },
           series_start: {
-            $ref: "common.schema.json#/$defs/date",
+            $ref: "common.schema.json#/$defs/instant",
           },
           rule: {
             $ref: "#/$defs/rule",
+          },
+          source: {
+            $ref: "common.schema.json#/$defs/source",
+          },
+          meta: {
+            $ref: "common.schema.json#/$defs/meta",
           },
         },
         if: {
@@ -1275,23 +1295,15 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           },
         },
         then: {
-          $comment:
-            "A flow needs series_start, no round_down (a rounded period would not add up with its neighbours) and none of the level rule parts (SPEC.md section 4.4). That a holdout's threshold_by names a point is checked by validators, not here.",
-          required: ["series_start"],
+          $comment: "The rule parts for levels do not apply to a flow (RULES.md).",
           properties: {
             rule: {
               properties: {
-                round_down: {
-                  const: null,
-                },
+                round_down: false,
+                large_change_holdout: false,
+                max_share: false,
                 never_decrease: {
                   const: false,
-                },
-                large_change_holdout: {
-                  const: null,
-                },
-                max_share: {
-                  const: null,
                 },
               },
             },
@@ -1304,120 +1316,93 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       rule: {
         type: "object",
-        required: [
-          "schedule",
-          "lag_days",
-          "round_down",
-          "never_decrease",
-          "large_change_holdout",
-          "max_share",
-          "min_contributors",
-          "freeze",
-        ],
         additionalProperties: false,
         properties: {
           schedule: {
-            enum: ["daily", "quarter_start"],
+            type: "object",
+            required: ["every", "from"],
+            additionalProperties: false,
+            properties: {
+              every: {
+                $ref: "common.schema.json#/$defs/interval",
+              },
+              from: {
+                $ref: "common.schema.json#/$defs/instant",
+              },
+            },
           },
-          lag_days: {
-            $ref: "common.schema.json#/$defs/uint",
+          lag: {
+            $ref: "common.schema.json#/$defs/duration",
           },
           round_down: {
-            anyOf: [
-              {
-                $ref: "#/$defs/positiveDecimal",
-              },
-              {
-                type: "null",
-              },
-            ],
+            $ref: "#/$defs/positiveDecimal",
           },
           never_decrease: {
             type: "boolean",
           },
           large_change_holdout: {
-            anyOf: [
-              {
-                type: "null",
+            type: "object",
+            required: ["steps"],
+            additionalProperties: false,
+            properties: {
+              threshold_by: {
+                $ref: "common.schema.json#/$defs/metricKey",
               },
-              {
-                type: "object",
-                required: ["threshold_by", "steps", "exempt"],
-                additionalProperties: false,
-                properties: {
-                  threshold_by: {
-                    anyOf: [
-                      {
-                        $ref: "common.schema.json#/$defs/metricKey",
-                      },
-                      {
-                        type: "null",
-                      },
-                    ],
-                  },
-                  steps: {
-                    type: "array",
-                    minItems: 1,
-                    items: {
-                      type: "object",
-                      required: ["at_least", "threshold"],
-                      additionalProperties: false,
-                      properties: {
-                        at_least: {
-                          $ref: "common.schema.json#/$defs/decimal",
-                        },
-                        threshold: {
-                          $ref: "#/$defs/positiveDecimal",
-                        },
-                      },
+              steps: {
+                type: "array",
+                minItems: 1,
+                items: {
+                  type: "object",
+                  required: ["at_least", "threshold"],
+                  additionalProperties: false,
+                  properties: {
+                    at_least: {
+                      $ref: "common.schema.json#/$defs/decimal",
                     },
-                  },
-                  exempt: {
-                    type: "array",
-                    uniqueItems: true,
-                    items: {
-                      enum: ["public", "agreed"],
+                    threshold: {
+                      $ref: "#/$defs/positiveDecimal",
                     },
                   },
                 },
               },
-            ],
+              exempt: {
+                type: "array",
+                uniqueItems: true,
+                items: {
+                  enum: ["public", "agreed"],
+                },
+              },
+            },
           },
           max_share: {
-            anyOf: [
-              {
-                type: "string",
-                pattern: "^(0\\.[0-9]*[1-9]|1)$",
-              },
-              {
-                type: "null",
-              },
-            ],
+            type: "string",
+            pattern: "^(0\\.[0-9]*[1-9]|1)$",
           },
           min_contributors: {
-            anyOf: [
-              {
-                type: "string",
-                pattern: "^[1-9][0-9]*$",
-              },
-              {
-                type: "null",
-              },
-            ],
+            type: "string",
+            pattern: "^[1-9][0-9]*$",
           },
           freeze: {
             type: "boolean",
           },
+        },
+        description:
+          "Every part is optional; an absent part is off (SPEC.md section 4 and RULES.md). A part of your own has a DNS-prefixed name.",
+        patternProperties: {
+          "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?/[a-z0-9][a-z0-9_]*$":
+            {
+              $ref: "#/$defs/noNumbers",
+            },
         },
       },
     },
   },
   "profile.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.3/profile.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.4/profile.schema.json",
     title: "CADF profile (machine-readable part)",
     type: "object",
-    required: ["profile", "version", "status", "kind", "asset_class", "metrics"],
+    required: ["profile", "version", "status", "kind", "metrics"],
     additionalProperties: false,
     properties: {
       profile: {
@@ -1431,7 +1416,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         enum: ["placeholder", "draft", "stable", "deprecated"],
       },
       kind: {
-        enum: ["public_aggregate", "restricted"],
+        enum: ["public_aggregate", "general"],
       },
       asset_class: {
         type: "string",
@@ -1442,30 +1427,29 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         minItems: 1,
         items: {
           type: "object",
-          required: ["key", "unit", "kind", "dimensions", "description"],
+          required: ["key", "unit", "kind", "description"],
           additionalProperties: false,
           properties: {
             key: {
               $ref: "common.schema.json#/$defs/metricKey",
             },
             unit: {
-              type: "string",
-              pattern: "^[a-z][a-z0-9_]*$",
+              $ref: "common.schema.json#/$defs/unit",
             },
             kind: {
               enum: ["point", "flow"],
             },
             dimensions: {
               type: "object",
+              description:
+                "Each dimension with its allowed values; an empty list allows any value.",
               propertyNames: {
                 pattern: "^[a-z0-9][a-z0-9_.-]*$",
               },
               additionalProperties: {
                 type: "array",
-                minItems: 1,
                 items: {
-                  type: "string",
-                  pattern: "^[a-z0-9][a-z0-9_.-]*$",
+                  $ref: "common.schema.json#/$defs/nonEmpty",
                 },
               },
             },

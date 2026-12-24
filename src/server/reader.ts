@@ -5,7 +5,7 @@
  * reference implementation.
  *
  * Publication order (SPEC.md 9.2): snapshots in the order they were published
- * (`publishedAt` as an instant, see `compareUtcTimestamps`, then date and revision for snapshots stamped in the same
+ * (`publishedAt` as an instant, see `compareUtcTimestamps`, then `as_of` and revision for snapshots stamped in the same
  * second), and within a snapshot in leaf order. A reader returns published
  * snapshots only, and only their public members.
  */
@@ -14,7 +14,7 @@ import type { CadfItem, DeclarationHistory, PublicationMode } from "../core/type
 /** A point in publication order. `leafIndex` -1 is "before the snapshot's first item". */
 export interface FeedPosition {
   publishedAt: string;
-  date: string;
+  asOf: string;
   revision: number;
   leafIndex: number;
 }
@@ -26,7 +26,7 @@ export interface PublishedItem {
 }
 
 export interface PublishedSnapshot {
-  date: string;
+  asOf: string;
   revision: number;
   publishedAt: string;
   supersedes: string | null;
@@ -52,7 +52,7 @@ export interface PublishedSnapshot {
 export interface PublishedLogEntry {
   logIndex: number;
   /** The snapshot the entry is for. */
-  date: string;
+  asOf: string;
   revision: number;
   merkleRoot: string;
   /** The declaration that anchored the snapshot. */
@@ -108,8 +108,8 @@ export interface PublicFeedReader {
     feedId: string,
     settledBefore: string,
   ): Promise<{ publishedAt: string; signingKeyId: string; methodologyUrl: string | null } | null>;
-  /** Every published snapshot of `date`, in revision order, with its items in leaf order. */
-  snapshotsOn(feedId: string, date: string): Promise<PublishedSnapshot[]>;
+  /** Every published revision of the snapshot at `asOf`, in revision order, with its items in leaf order. */
+  snapshotsOn(feedId: string, asOf: string): Promise<PublishedSnapshot[]>;
   /** Earliest declaration record time per signing key id. */
   keyFirstUse(feedId: string): Promise<Map<string, string>>;
   /** Methodology hashes of published snapshots. */

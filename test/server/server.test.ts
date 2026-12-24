@@ -261,16 +261,16 @@ describe("MemoryFeedReader", () => {
       templateId: `${"ab".repeat(32)}:Cadf.Declaration:CadfDeclaration`,
       synchronizerId: "example-synchronizer::1220test",
     };
-    const date = first.date;
+    const asOf = first.asOf;
     const log = await fx.context.reader.feedLog(fx.methodology.feed_id);
     if (!log) throw new Error("no log");
     const logMembers = logMembersFinder(servedLog(fx.methodology.feed_id, log));
-    const off = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m", {
+    const off = buildArchive(fx.methodology.feed_id, asOf, [withIds], "https://x.invalid/m", {
       logMembers,
     });
     expect(off.snapshots[0]?.declaration).not.toHaveProperty("template_id");
     expect(off.snapshots[0]?.declaration).not.toHaveProperty("synchronizer_id");
-    const on = buildArchive(fx.methodology.feed_id, date, [withIds], "https://x.invalid/m", {
+    const on = buildArchive(fx.methodology.feed_id, asOf, [withIds], "https://x.invalid/m", {
       disclosureReference: true,
       logMembers,
     });
@@ -295,9 +295,9 @@ describe("MemoryFeedReader", () => {
     expect(await reader.latestPublication(feed, far)).toEqual(
       await ordered.latestPublication(feed, far),
     );
-    for (const date of new Set(published.map((s) => s.date))) {
-      const on = await reader.snapshotsOn(feed, date);
-      expect(on).toEqual(await ordered.snapshotsOn(feed, date));
+    for (const asOf of new Set(published.map((s) => s.asOf))) {
+      const on = await reader.snapshotsOn(feed, asOf);
+      expect(on).toEqual(await ordered.snapshotsOn(feed, asOf));
       for (const s of on) {
         const leaves = s.items.map((i) => Number(i.evidence.anchor?.leaf_index));
         expect(leaves).toEqual([...leaves].sort((a, b) => a - b));
@@ -326,8 +326,10 @@ describe("documents", () => {
     expect(u.key("k/1")).toBe("https://feed.example/keys/k%2F1");
     expect(u.feed).toBe("https://feed.example/example-equity/feed.json");
     expect(u.atom).toBe("https://feed.example/example-equity/feed.atom");
-    expect(u.archiveTemplate).toBe("https://feed.example/example-equity/archive/{date}");
-    expect(u.archive("2027-01-01")).toBe("https://feed.example/example-equity/archive/2027-01-01");
+    expect(u.archiveTemplate).toBe("https://feed.example/example-equity/archive/{as_of}");
+    expect(u.archive("2027-01-02T00:00:00Z")).toBe(
+      "https://feed.example/example-equity/archive/2027-01-02T00:00:00Z",
+    );
     const p = publisherUrls("https://feed.example");
     expect([p.discovery, p.methodology("a b"), p.key("k/1")]).toEqual([
       u.discovery,
@@ -374,21 +376,21 @@ describe("documents", () => {
     const day = entry({});
     expect(day.updated).toBe(flow.as_of);
     expect(day.summary).toBe(
-      `equity/shares_issued = ${flow.value} shares for 31 Dec 2026 (UTC). Rules: daily.`,
+      `equity/shares_issued = ${flow.value} shares from 2026-12-31 to 2027-01-01 UTC, end excluded. Rules: none.`,
     );
     const quarter = entry({
-      as_of: "2027-01-02T23:59:59Z",
+      as_of: "2027-01-03T00:00:00Z",
       period_start: "2026-10-01T00:00:00Z",
       period_end: "2027-01-01T00:00:00Z",
     });
-    expect(quarter.updated).toBe("2027-01-02T23:59:59Z");
-    expect(quarter.summary).toContain("for 1 Oct – 31 Dec 2026 (UTC).");
+    expect(quarter.updated).toBe("2027-01-03T00:00:00Z");
+    expect(quarter.summary).toContain("from 2026-10-01 to 2027-01-01 UTC, end excluded.");
     expect(quarter.summary).not.toMatch(/held|as of/i);
-    const acrossYears = entry({
-      period_start: "2026-12-30T00:00:00Z",
-      period_end: "2027-01-03T00:00:00Z",
+    const hour = entry({
+      period_start: "2026-12-31T22:00:00Z",
+      period_end: "2026-12-31T23:00:00Z",
     });
-    expect(acrossYears.summary).toContain("for 30 Dec 2026 – 2 Jan 2027 (UTC).");
+    expect(hour.summary).toContain("from 2026-12-31 22:00 to 2026-12-31 23:00 UTC, end excluded.");
   });
 
   it("serve the same bytes for the same published state", async () => {
@@ -399,8 +401,8 @@ describe("documents", () => {
       "/example-equity/feed.json?since=start&limit=4",
       "/example-equity/feed.atom",
       "/example-equity/feed.atom?since=start",
-      "/example-equity/archive/2026-12-30",
-      "/example-equity/archive/2027-01-01",
+      "/example-equity/archive/2026-12-31T00:00:00Z",
+      "/example-equity/archive/2027-01-02T00:00:00Z",
       "/example-equity/log",
       `/methodology/${fx.methodology.name}`,
       `/keys/${fx.keyId}`,

@@ -10,7 +10,7 @@ Choose the shortest way:
 - Read a feed from any other language: run `npx @fairmint/cadf export <base-url> --latest --format csv` and parse its stdout. Exit codes 0 and 1 both mean the rows are verified.
 - Check a feed: `npx @fairmint/cadf validate <base-url> --since start --json`. Exit code 0 means every check passed.
 - Publish a feed: write a methodology, a profile and a sources module, run `npx cadf check`, then `npx cadf serve`. Start from examples/publisher-service.
-- Test without a network: `createTestFeed({ days: 3 })` from `@fairmint/cadf/testing`, and pass its `fetch` to `followFeed`.
+- Test without a network: `createTestFeed({ snapshots: 3 })` from `@fairmint/cadf/testing`, and pass its `fetch` to `followFeed`.
 
 Rules that code written for CADF often breaks:
 
@@ -19,7 +19,8 @@ Rules that code written for CADF often breaks:
 - `result.ok` false means that items are held back, and `result.blocked` says why. Items that failed a check are never in `latest()`.
 - Deliver `newlyEffective` first, then save `feed.toJSON()`, and pass it back as `state` on the next run.
 - An item with `period_start` is a flow, an amount over a period. Sum flows with `sumFlow` or by distinct period, never by `as_of`. Never add points up.
-- An unchanged value with an old `release.value_as_of` means "not released since", not zero activity.
+- An unchanged value with an old `release.value_as_of` means "not released since", not zero activity. A metric missing from a snapshot, and time that no period of a flow covers, are unknown, not zero.
+- A feed publishes as often as its publisher likes, any interval or none. Read `update_policy` and `max_interval` in discovery, and never assume one snapshot a day.
 - Take every URL from the discovery document (`<base-url>/.well-known/canton-asset-feed.json`). Never build one.
 - `item_id` is opaque: deduplicate on it, do not parse it.
 - Published items cannot be changed. Run `cadf check` before you deploy a methodology, and give changed content a new `name`.
@@ -51,6 +52,7 @@ Rules that code written for CADF often breaks:
 - [The cadf command](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/cli.md): every command, option and exit code
 - [Specification](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/SPEC.md): the normative rules
 - [How to verify a feed](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/VERIFY.md): every check, with plain HTTP and no SDK
+- [Release rule parts](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/RULES.md): rounding, holdouts and other parts that change a value; optional
 - [Item schema](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/schema/item.schema.json)
 - [Methodology schema](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/schema/methodology.schema.json)
 - [Profile schema](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/schema/profile.schema.json)

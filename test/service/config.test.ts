@@ -5,7 +5,7 @@ const base = {
   CADF_METHODOLOGY: "m.json",
   CADF_SOURCES: "s.mjs",
   CADF_BASE_URL: "https://feed.example.com/",
-  CADF_FEED_START: "2027-01-01",
+  CADF_FEED_START: "2027-01-02T00:00:00Z",
 };
 
 describe("serviceConfigFromEnv", () => {
@@ -39,10 +39,45 @@ describe("serviceConfigFromEnv", () => {
   it("refuses a feed start that is no calendar date, with the other problems", () => {
     for (const day of ["2026-02-30", "2027-02-29", "2027-1-1"])
       expect(() => serviceConfigFromEnv({ ...base, CADF_FEED_START: day, CADF_PORT: "x" })).toThrow(
-        /CADF_FEED_START must be a calendar date, YYYY-MM-DD\n- CADF_PORT must be a port number/,
+        /CADF_FEED_START must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ\n- CADF_PORT must be a port number/,
       );
-    expect(serviceConfigFromEnv({ ...base, CADF_FEED_START: "2028-02-29" }).feedStart).toBe(
-      "2028-02-29",
+    for (const start of ["2028-02-29", "2028-02-29T00:00:00Z"])
+      expect(serviceConfigFromEnv({ ...base, CADF_FEED_START: start }).schedule).toEqual({
+        every: "P1D",
+        from: "2028-02-29T00:00:00Z",
+      });
+  });
+
+  it("takes any interval, and sweeps at least once in each", () => {
+    const read = (extra: Record<string, string>) => serviceConfigFromEnv({ ...base, ...extra });
+    expect(read({ CADF_EVERY: "PT15M" })).toMatchObject({
+      schedule: { every: "PT15M" },
+      sweepMinutes: 15,
+    });
+    expect(read({ CADF_EVERY: "P1M" })).toMatchObject({
+      schedule: { every: "P1M" },
+      sweepMinutes: 60,
+    });
+    expect(() => read({ CADF_EVERY: "daily" })).toThrow("CADF_EVERY must be");
+  });
+
+  it("reads what discovery says of the feed", () => {
+    expect(
+      serviceConfigFromEnv({
+        ...base,
+        CADF_UPDATE_POLICY: "On every change.",
+        CADF_MAX_INTERVAL: "P7D",
+        CADF_ACCESS: "restricted",
+      }),
+    ).toMatchObject({
+      updatePolicy: "On every change.",
+      maxInterval: "P7D",
+      access: "restricted",
+    });
+    expect(() =>
+      serviceConfigFromEnv({ ...base, CADF_MAX_INTERVAL: "weekly", CADF_ACCESS: "secret" }),
+    ).toThrow(
+      /CADF_ACCESS must be[\s\S]*CADF_MAX_INTERVAL must be|CADF_MAX_INTERVAL must be[\s\S]*CADF_ACCESS must be/,
     );
   });
 

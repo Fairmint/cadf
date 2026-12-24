@@ -30,19 +30,19 @@ describe("logAlertSink", () => {
   it("says what failed and where, never the message", () => {
     const { lines, log } = recorder();
     const sink = logAlertSink(log);
-    sink.failed("snapshot 2026-06-04", sourceError());
-    sink.waiting("2026-06-04", SECRET, sourceError());
+    sink.failed("snapshot 2026-06-05T00:00:00Z", sourceError());
+    sink.waiting("2026-06-05T00:00:00Z", SECRET, sourceError());
     expect(lines).toEqual([
       {
         level: "error",
-        message: "cadf snapshot 2026-06-04 failed",
-        data: { what: "snapshot 2026-06-04", error: "TypeError", ...AT },
+        message: "cadf snapshot 2026-06-05T00:00:00Z failed",
+        data: { what: "snapshot 2026-06-05T00:00:00Z", error: "TypeError", ...AT },
       },
       {
         level: "info",
         message: "cadf inputs not ready",
         data: {
-          date: "2026-06-04",
+          asOf: "2026-06-05T00:00:00Z",
           code: "source_failed",
           source: "example.issuers",
           series: "a/b",
@@ -55,30 +55,30 @@ describe("logAlertSink", () => {
   it("adds messages, causes and waiting reasons only when errorDetail asks", () => {
     const { lines, log } = recorder();
     const sink = logAlertSink(log, { errorDetail: true });
-    sink.failed("snapshot 2026-06-04", sourceError());
-    sink.waiting("2026-06-04", SECRET);
+    sink.failed("snapshot 2026-06-05T00:00:00Z", sourceError());
+    sink.waiting("2026-06-05T00:00:00Z", SECRET);
     expect(lines[0]?.data).toEqual({
-      what: "snapshot 2026-06-04",
+      what: "snapshot 2026-06-05T00:00:00Z",
       error: "TypeError",
       ...AT,
       errorMessage: SECRET,
       causes: ["Error: socket reset for co-8"],
     });
-    expect(lines[1]?.data).toEqual({ date: "2026-06-04", reason: SECRET });
+    expect(lines[1]?.data).toEqual({ asOf: "2026-06-05T00:00:00Z", reason: SECRET });
   });
 
   it("warns of a snapshot that needs attention", () => {
     const { lines, log } = recorder();
     logAlertSink(log).warning?.(
-      "snapshot 2026-06-04",
+      "snapshot 2026-06-05T00:00:00Z",
       new SnapshotWarning("released_after_record", "released at ..."),
     );
     expect(lines).toEqual([
       {
         level: "warn",
-        message: "cadf snapshot 2026-06-04 needs attention",
+        message: "cadf snapshot 2026-06-05T00:00:00Z needs attention",
         data: {
-          what: "snapshot 2026-06-04",
+          what: "snapshot 2026-06-05T00:00:00Z",
           error: "SnapshotWarning",
           code: "released_after_record",
         },

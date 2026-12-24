@@ -154,8 +154,8 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
       continue;
     }
     feedIds.add(f.feed_id);
-    const urls = [f.feed_url, f.atom_url, f.methodology_url, archiveUrl(f, "2000-01-01")];
-    if (f.log_url !== undefined) urls.push(f.log_url);
+    const urls = [f.feed_url, f.methodology_url, archiveUrl(f, "2000-01-01T00:00:00Z"), f.log_url];
+    if (f.atom_url !== undefined) urls.push(f.atom_url);
     for (const u of urls) {
       try {
         if (new URL(u).origin !== new URL(url).origin) {

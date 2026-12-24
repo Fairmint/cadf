@@ -125,7 +125,7 @@ jobs:
             }
             console.log(`@fairmint/cadf ${version}: ${Object.keys(root).length} root exports`);
             // The test feed, served on a local port, verifies end to end as installed.
-            const testFeed = await createTestFeed({ days: 2, listen: true });
+            const testFeed = await createTestFeed({ snapshots: 2, listen: true });
             const { items } = await root.followFeed(testFeed.baseUrl).sync();
             await testFeed.close();
             if (items.length === 0 || !items.every((i) => i.ok)) throw new Error("test feed does not verify");
@@ -202,7 +202,7 @@ jobs:
           service=$!
           trap 'cat serve.log; kill "$service"' EXIT
           for _ in {1..60}; do
-            if curl -fsS http://localhost:8080/status | grep '"days_behind":0'; then break; fi
+            if curl -fsS http://localhost:8080/status | grep '"snapshots_behind":0'; then break; fi
             sleep 1
           done
           npx --no-install cadf validate http://localhost:8080 --since start --min-items 3 --profile "$example/profile.json"

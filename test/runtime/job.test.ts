@@ -23,7 +23,7 @@ import { ledgerWith } from "../helpers/delegate.js";
 import { type FeedEnv, feedEnv } from "../helpers/feed.js";
 
 const FEED = "example-equity";
-const SERIES = "example.com/companies_onboarded_count";
+const SERIES = "example.com/issuers_count";
 const DAY2 = new Date("2026-06-03T00:30:00Z");
 const DAY4 = new Date("2026-06-05T00:30:00Z");
 
@@ -37,11 +37,15 @@ function harness(over: Partial<JobDeps> = {}) {
   const env: FeedEnv = feedEnv(store);
   const calls: [string, ...unknown[]][] = [];
   const alerts: AlertSink = {
-    snapshot: (report) => void calls.push(["snapshot", report.date, report.revision]),
+    snapshot: (report) => {
+      calls.push(["snapshot", report.asOf, report.revision]);
+      // Time passes, so what was published may be corrected.
+      env.clock.advance(1_000);
+    },
     preview: () => {},
     failed: (what, error) => void calls.push(["failed", what, error]),
     warning: (what, warning) => void calls.push(["warning", what, warning]),
-    waiting: (date, reason, error) => void calls.push(["waiting", date, reason, error]),
+    waiting: (asOf, reason, error) => void calls.push(["waiting", asOf, reason, error]),
   };
   const base = env.ctx.methodology;
   const deps: JobDeps = {
@@ -50,7 +54,6 @@ function harness(over: Partial<JobDeps> = {}) {
     methodologyFor: async (sha256) => (methodologyHash(base) === sha256 ? base : null),
     context: (methodology: Methodology) => ({ ...env.ctx, methodology }),
     alerts,
-    previewDays: 7,
     ...over,
   };
   return { store, env, base, deps, calls };
@@ -76,12 +79,16 @@ describe("feed job: JobDeps.signal", () => {
     };
     const first = await runJob(h.deps, DAY4);
     expect(first).toMatchObject({ stopped: true, waiting: null, correction: null, preview: null });
-    expect(first.snapshots.map((s) => s.date)).toEqual(["2026-06-01"]);
+    expect(first.snapshots.map((s) => s.asOf)).toEqual(["2026-06-02T00:00:00Z"]);
     expect(h.calls.map((c) => c[0])).toEqual(["snapshot"]);
 
     const { signal: _stopped, ...rest } = h.deps;
     const second = await runJob(rest, DAY4);
-    expect(second.snapshots.map((s) => s.date)).toEqual(["2026-06-02", "2026-06-03", "2026-06-04"]);
+    expect(second.snapshots.map((s) => s.asOf)).toEqual([
+      "2026-06-03T00:00:00Z",
+      "2026-06-04T00:00:00Z",
+      "2026-06-05T00:00:00Z",
+    ]);
     expect(second).not.toHaveProperty("stopped");
   });
 
@@ -92,7 +99,7 @@ describe("feed job: JobDeps.signal", () => {
     h.deps.corrections = queue;
     await queue.request({
       feedId: FEED,
-      date: "2026-06-01",
+      asOf: "2026-06-02T00:00:00Z",
       series: [SERIES],
       reason: "r",
       requestedBy: "a",
@@ -108,7 +115,7 @@ describe("feed job: JobDeps.signal", () => {
     expect(result).toMatchObject({ stopped: true, snapshots: [], correction: null });
     expect(h.calls).toEqual([]);
     const state = must(
-      await h.store.loadSnapshot({ feed_id: FEED, date: "2026-06-01", revision: 1 }),
+      await h.store.loadSnapshot({ feed_id: FEED, as_of: "2026-06-02T00:00:00Z", revision: 1 }),
     );
     expect(state.anchor).toBeDefined();
     expect(state.sign).toBeUndefined();
@@ -121,7 +128,7 @@ describe("feed job: JobDeps.signal", () => {
     const queue = new MemoryCorrectionQueue(h.base);
     await queue.request({
       feedId: FEED,
-      date: "2026-06-01",
+      asOf: "2026-06-02T00:00:00Z",
       series: [SERIES],
       reason: "r",
       requestedBy: "a",
@@ -156,7 +163,11 @@ describe("feed job: warnings", () => {
     late(h);
     await runJob(h.deps, new Date("2026-06-02T00:30:00Z"));
     expect(h.calls.map((c) => c[0])).toEqual(["snapshot", "warning"]);
-    expect(h.calls[1]).toEqual(["warning", "snapshot 2026-06-01", expect.any(SnapshotWarning)]);
+    expect(h.calls[1]).toEqual([
+      "warning",
+      "snapshot 2026-06-02T00:00:00Z",
+      expect.any(SnapshotWarning),
+    ]);
   });
 
   it("goes to failed for a sink without warning", async () => {
@@ -165,7 +176,11 @@ describe("feed job: warnings", () => {
     delete h.deps.alerts.warning;
     const result = await runJob(h.deps, new Date("2026-06-02T00:30:00Z"));
     expect(result.snapshots).toHaveLength(1);
-    expect(h.calls[1]).toEqual(["failed", "snapshot 2026-06-01", expect.any(SnapshotWarning)]);
+    expect(h.calls[1]).toEqual([
+      "failed",
+      "snapshot 2026-06-02T00:00:00Z",
+      expect.any(SnapshotWarning),
+    ]);
   });
 
   it("hands a waiting day's error to the sink, with its source", async () => {
@@ -174,8 +189,8 @@ describe("feed job: warnings", () => {
       throw new SourceNotReadyError("later");
     });
     await runJob(h.deps, DAY2);
-    const [kind, date, , error] = must(h.calls[0]);
-    expect([kind, date]).toEqual(["waiting", "2026-06-01"]);
+    const [kind, asOf, , error] = must(h.calls[0]);
+    expect([kind, asOf]).toEqual(["waiting", "2026-06-02T00:00:00Z"]);
     expect(errorContext(error)).toMatchObject({
       code: "source_not_ready",
       source: "example.issuers",
@@ -187,7 +202,7 @@ describe("feed job: a freeze made after a day's cutoff", () => {
   const LATER = new Date("2026-06-03T10:00:00Z");
   const OTHER = "equity/valuation_usd";
 
-  /** The companies count's source never answers for 2026-06-02 and is frozen the next morning. */
+  /** The companies count's source never answers for 2026-06-03T00:00:00Z and is frozen the next morning. */
   async function stuck(includeCurrent: boolean) {
     const h = harness();
     let at = new Date("2026-06-02T12:00:00Z");
@@ -224,7 +239,7 @@ describe("feed job: a freeze made after a day's cutoff", () => {
 
   /** Which of the two series are frozen (the example freezes another by its own rule). */
   const frozenIn = (m: Methodology) =>
-    m.metrics.filter((x) => x.rule.freeze && [OTHER, SERIES].includes(x.key)).map((x) => x.key);
+    m.metrics.filter((x) => x.rule?.freeze && [OTHER, SERIES].includes(x.key)).map((x) => x.key);
 
   it("does not cover the stuck day by default", async () => {
     const h = await stuck(false);
@@ -235,7 +250,9 @@ describe("feed job: a freeze made after a day's cutoff", () => {
     const h = await stuck(true);
     const cutoff = await h.deps.effectiveMethodology(new Date("2026-06-03T00:00:00Z"));
     expect(frozenIn(cutoff).sort()).toEqual([OTHER, SERIES].sort());
-    expect((await runJob(h.deps, LATER)).snapshots.map((s) => s.date)).toEqual(["2026-06-02"]);
+    expect((await runJob(h.deps, LATER)).snapshots.map((s) => s.asOf)).toEqual([
+      "2026-06-03T00:00:00Z",
+    ]);
     // The next days have the new freeze only.
     const next = await h.deps.effectiveMethodology(new Date("2026-06-04T00:00:00Z"));
     expect(frozenIn(next)).toEqual([SERIES]);
@@ -246,7 +263,7 @@ describe("feed job: a freeze made after a day's cutoff", () => {
     const h = await stuck(true);
     h.env.ledger.loseNextReply = true;
     await expect(runJob(h.deps, LATER)).rejects.toThrow("socket hang up");
-    const key = { feed_id: FEED, date: "2026-06-02", revision: 1 };
+    const key = { feed_id: FEED, as_of: "2026-06-03T00:00:00Z", revision: 1 };
     const decided = must((await h.store.loadSnapshot(key))?.compute).methodology_sha256;
     const found = await h.deps.methodologyFor(decided);
     expect(frozenIn(must(found)).sort()).toEqual([OTHER, SERIES].sort());
@@ -263,7 +280,7 @@ describe("feed job: a freeze made after a day's cutoff", () => {
       expectedVersion: 1,
     });
     const resumed = await runJob(h.deps, LATER);
-    expect(resumed.snapshots.map((s) => s.date)).toEqual(["2026-06-02"]);
+    expect(resumed.snapshots.map((s) => s.asOf)).toEqual(["2026-06-03T00:00:00Z"]);
     expect((await h.store.loadSnapshot(key))?.compute?.methodology_sha256).toBe(decided);
   });
 });
@@ -285,13 +302,13 @@ describe("feed job: a correction published before its request was completed", ()
     await runJob(h.deps, DAY2);
     await queue.request({
       feedId: FEED,
-      date: "2026-06-01",
+      asOf: "2026-06-02T00:00:00Z",
       series: [SERIES],
       reason: "source fixed",
       requestedBy: "ops@example.com",
     });
     expect((await runJob(h.deps, DAY2)).correction?.status).toBe("retrying");
-    const key = { feed_id: FEED, date: "2026-06-01", revision: 2 };
+    const key = { feed_id: FEED, as_of: "2026-06-02T00:00:00Z", revision: 2 };
     expect((await h.store.loadSnapshot(key))?.publish).toBeDefined();
     down = false;
     return { ...h, queue };
@@ -329,7 +346,12 @@ describe("feed job: a correction published before its request was completed", ()
       "gives it another schedule",
       (m) =>
         m.metrics.map((x) =>
-          x.key === SERIES ? { ...x, rule: { ...x.rule, schedule: "quarter_start" as const } } : x,
+          x.key === SERIES
+            ? {
+                ...x,
+                rule: { ...x.rule, schedule: { every: "P3M", from: "2026-01-01T00:00:00Z" } },
+              }
+            : x,
         ),
     ],
   ])("is done when a new methodology file %s", async (_how, metrics) => {
@@ -366,7 +388,10 @@ describe("feed job: a methodology file replaced while a day is unfinished", () =
     expect(errorContext(error).code).toBe("methodology_mismatch");
     h.deps.methodologyFor = methodologyWithHash(freezes, next, [h.base]);
     const result = await runJob(h.deps, DAY2);
-    expect(result.snapshots.map((s) => s.date)).toEqual(["2026-06-01", "2026-06-02"]);
+    expect(result.snapshots.map((s) => s.asOf)).toEqual([
+      "2026-06-02T00:00:00Z",
+      "2026-06-03T00:00:00Z",
+    ]);
     expect(await methodologyWithHash(freezes, next, [h.base])(methodologyHash(h.base))).toBe(
       h.base,
     );
@@ -376,7 +401,7 @@ describe("feed job: a methodology file replaced while a day is unfinished", () =
 describe("MemoryCorrectionQueue", () => {
   const REQUEST = {
     feedId: FEED,
-    date: "2026-06-01",
+    asOf: "2026-06-02T00:00:00Z",
     series: [SERIES],
     reason: " source fixed ",
     requestedBy: "a@example.com",
@@ -415,7 +440,7 @@ describe("MemoryCorrectionQueue", () => {
     const h = harness();
     const queue = new MemoryCorrectionQueue(h.base);
     h.deps.corrections = queue;
-    await queue.request({ ...REQUEST, date: "2030-01-01" });
+    await queue.request({ ...REQUEST, asOf: "2030-01-02T00:00:00Z" });
     const result = await runJob(h.deps, DAY2).catch(() => null);
     expect(result?.correction ?? { status: "failed" }).toMatchObject({ status: "failed" });
     const [request] = await queue.list();
@@ -435,7 +460,7 @@ describe("MemoryCorrectionQueue", () => {
     expect(await queue.claim()).toBeNull();
 
     const second = await queue.request(REQUEST);
-    expect(await queue.claim()).toMatchObject({ id: second.id, date: "2026-06-01" });
+    expect(await queue.claim()).toMatchObject({ id: second.id, asOf: "2026-06-02T00:00:00Z" });
     await expect(queue.cancel(second.id, "b")).rejects.toThrow(/is running, not pending/);
     await queue.assign(second.id, 2);
     await queue.assign(second.id, 2);
@@ -455,6 +480,8 @@ describe("MemoryCorrectionQueue", () => {
     const second = new MemoryCorrectionQueue(base, undefined, records);
     must(records[0]).series.push("changed");
     expect((await second.list())[0]?.series).toEqual([SERIES]);
-    expect((await second.request({ ...REQUEST, date: "2026-06-02" })).id).toBe("correction-2");
+    expect((await second.request({ ...REQUEST, asOf: "2026-06-03T00:00:00Z" })).id).toBe(
+      "correction-2",
+    );
   });
 });

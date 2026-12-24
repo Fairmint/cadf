@@ -1,12 +1,11 @@
 import type { JsonObject } from "@fairmint/cadf/consumer";
-import { createTestFeed } from "@fairmint/cadf/testing";
 import { describe, expect, it } from "vitest";
-import { BASE, example, fakePublisher, resign } from "../../test/consumer/publisher";
+import { BASE, example, fakePublisher } from "../../test/consumer/publisher";
 import { buildSeries, pointProblems } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
 import { storeStatus } from "../src/lib/status";
 
-const CORRECTION = "example-equity:example.com/companies_onboarded_count:all:2026-12-31:r2";
+const CORRECTION = "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z:r2";
 
 describe("ConsumerSession", () => {
   it("runs every step of a first poll from start and verifies every item", async () => {
@@ -50,7 +49,7 @@ describe("ConsumerSession", () => {
     const archive = run.steps.find((s) => s.id === "archive");
     expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
       "/example-equity/log",
-      "/example-equity/archive/2026-12-31",
+      "/example-equity/archive/2027-01-01T00:00:00Z",
     ]);
     expect(session.state).toEqual({ cursor: "i8", etag: null, compared: "2" });
     // The correction replaces the item it corrects.
@@ -94,43 +93,6 @@ describe("ConsumerSession", () => {
     const archive = run.steps.find((s) => s.id === "archive");
     expect(archive?.details[0]).toMatch(/^History log: ok, 2 entries rebuild to the root of head /);
     expect(session.heads.map((h) => h.size)).toEqual(["2"]);
-  });
-
-  it("says in the archive step when the log's head was not recorded", async () => {
-    const pub = fakePublisher();
-    const [first, ...rest] = pub.model.items;
-    if (!first) throw new Error("no items");
-    const evidence = first.evidence as JsonObject;
-    const anchor = evidence.anchor as JsonObject;
-    pub.model.items = [
-      await resign({
-        ...first,
-        evidence: { ...evidence, anchor: { ...anchor, contract_id: `00${"ab".repeat(32)}` } },
-      }),
-      ...rest,
-    ];
-    const session = new ConsumerSession(BASE, null, pub.fetch);
-    const run = await session.run("first");
-    const archive = run.steps.find((s) => s.id === "archive");
-    expect(archive?.details[0]).toMatch(
-      new RegExp(
-        `^History log: head NOT recorded, so every item checked stays pending: ${first.item_id} did not bind to its snapshot\\. The 2 entries rebuild`,
-      ),
-    );
-    expect(session.heads).toEqual([]);
-  });
-
-  it("says so too when only the dates at the end of a long read were not accepted", async () => {
-    // A long read is accepted 24 dates at a time: the first items stored are fine here.
-    const feed = await createTestFeed({ days: 25 });
-    const last = feed.items().at(-1);
-    if (!last) throw new Error("no items");
-    feed.tamper(last.item_id);
-    const session = new ConsumerSession(feed.baseUrl, null, feed.fetch);
-    const run = await session.run("first");
-    expect(run.steps.find((s) => s.id === "archive")?.summary).toBe(
-      "The log's head was not recorded; 1 of 25 dates failed",
-    );
   });
 
   it("fails the archive step and holds every item when the log cannot be read", async () => {
@@ -281,13 +243,8 @@ describe("ConsumerSession", () => {
     for (const s of series) {
       const [point] = s.points;
       expect(s.points).toHaveLength(1);
-      // A point's value date is the snapshot's day. A flow's is the last day of its period, so a
-      // held flow keeps that of its last release (SPEC 4.4).
-      const end = point?.item.period_end;
-      const valueAsOf =
-        end === undefined
-          ? "2026-12-31"
-          : new Date(Date.parse(end) - 86_400_000).toISOString().slice(0, 10);
+      // A point's value is for the snapshot's instant here, a flow's for its period's end.
+      const valueAsOf = point?.item.period_end ?? "2027-01-01T00:00:00Z";
       expect(point?.item.release.value_as_of).toBe(valueAsOf);
     }
     expect(storeStatus(session)).toEqual({ tone: "ok", count: 7 });
@@ -348,7 +305,7 @@ describe("ConsumerSession", () => {
       true,
     );
     pub.model.failPaths.clear();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const again = await session.run("replay");
     expect(again.counts).toMatchObject({ replays: 8, rechecked: 8, upgraded: 0 });
     expect(session.store.pending()).toHaveLength(8);
@@ -364,7 +321,7 @@ describe("ConsumerSession", () => {
 
   it("updates the record when a replay still fails the same way", async () => {
     const pub = fakePublisher();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     const before = session.records.map((r) => r.verification);
@@ -410,7 +367,7 @@ describe("ConsumerSession", () => {
     expect(archive?.status).toBe("ok");
     expect(archive?.requests.map((r) => new URL(r.url).pathname)).toEqual([
       "/example-equity/log",
-      "/example-equity/archive/2026-12-31",
+      "/example-equity/archive/2027-01-01T00:00:00Z",
     ]);
     const store = again.steps.find((s) => s.id === "store");
     expect(store?.summary).toContain("re-checked 8 held copies, 8 now verified");
@@ -422,7 +379,7 @@ describe("ConsumerSession", () => {
 
   it("re-checks held copies on 'poll again' after the archive fetch failed", async () => {
     const pub = fakePublisher();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const first = await session.run("first");
     expect(first.counts.failed).toBe(8);
@@ -436,14 +393,14 @@ describe("ConsumerSession", () => {
       expect(r.verification.ok).toBe(true);
       expect(r.archiveProblems).toEqual([]);
     }
-    expect(session.archives.get("2026-12-31")?.ok).toBe(true);
+    expect(session.archives.get("2027-01-01T00:00:00Z")?.ok).toBe(true);
     // The page's status reads the records: no archive failure is left on them.
     expect(storeStatus(session)).toEqual({ tone: "ok", count: 7 });
   });
 
   it("keeps a held copy unverified, with its latest check, while the fetch still fails", async () => {
     const pub = fakePublisher();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     const again = await session.run("again");
@@ -512,7 +469,7 @@ describe("ConsumerSession", () => {
 
   it("says the archive was not read, not that it lacks the declaration", async () => {
     const pub = fakePublisher();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     expect(session.records.length).toBeGreaterThan(0);

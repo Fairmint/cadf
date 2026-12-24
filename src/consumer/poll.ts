@@ -6,7 +6,7 @@
  * `If-None-Match` and costs one `304` when nothing was published.
  *
  * Items come back as received, in publication order. Deduplication is the
- * `ItemStore`'s job (SPEC.md 3.1), so nothing is dropped here.
+ * `ItemStore`'s job (SPEC.md 3.6), so nothing is dropped here.
  */
 
 import type { JsonValue } from "../core/canonical-json.js";

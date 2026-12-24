@@ -18,13 +18,13 @@ is wrong right now? Go to [Troubleshooting](troubleshooting.md).
 The feed publishes one **snapshot** per UTC day, with one **item** per released metric (and per dimension set). Each snapshot is
 committed on Canton as the Merkle root of its items, and each item is signed.
 
-Every day the job computes the true value of each metric. The metric's **release rule** then decides what is published:
+For each snapshot the job computes the true value of each metric. The metric's **release rule** then decides what is published:
 
 ```mermaid
 flowchart TD
-  value["The day's true value"] --> frozen{"Frozen?"}
+  value["The true value at as_of"] --> frozen{"Frozen?"}
   frozen -->|yes| held["Held: repeat the last release,<br/>with its old value_as_of"]
-  frozen -->|no| due{"Does the schedule<br/>release that day?"}
+  frozen -->|no| due{"Is a release due?"}
   due -->|no| held
   due -->|yes| parts["Apply the other rule parts:<br/>rounding, minimum contributors, ..."]
   parts --> released["Released: value_as_of<br/>and released_at advance"]
@@ -32,9 +32,9 @@ flowchart TD
 
 A reader sees the outcome in the item's `release` block ([SPEC 4.1](../spec/SPEC.md#41-the-release-block)):
 
-- `value_as_of` is the day whose data the number describes;
+- `value_as_of` is the instant the number describes; for a flow, the end of its period;
 - `released_at` is when that number was released;
-- `next_release_not_before` is the earliest day of the next scheduled release, or `null` while the metric is frozen.
+- `next_release_not_before`, on a metric with a schedule, is the earliest time of its next release. A frozen metric has none.
 
 A flat line with an old `value_as_of` means "not released since", not "no activity". Before its first release a metric is absent
 from the feed, not zero.
@@ -49,37 +49,29 @@ correction passes the same rule as any other change.
   `min_contributors` keeps it until enough contributors changed. That is still a release: `value_as_of` and `released_at`
   advance while the number stays the same, so `value_as_of` does not reveal that a rule fired.
 - `privacy.suppression` on each item names the rule parts that apply to it
-  ([SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression)), for example `daily`, or
-  `quarter_start; round_down-1000`. The parameters behind each part are in the methodology.
+  ([SPEC 4.3](../spec/SPEC.md#43-release-rules)), for example `round_down-1000; never_decrease`, or `none`. The parameters behind each part are in the methodology.
 - How the parts turn the true value into the published one is in
-  [SPEC 4.5](../spec/SPEC.md#45-applying-the-rule-parts-to-a-point).
+  [RULES](../spec/RULES.md).
 - Which of these a reader can check from the public feed alone is in
-  [VERIFY, "Check the release rules"](../spec/VERIFY.md#check-the-release-rules). `cadf validate` warns about a point that breaks
-  one (P1 to P6), without failing the feed.
-- The reference publisher skips a day before a metric's `series_start`, and a frozen metric unless another metric reads it as its
-  holdout's `threshold_by`. A skipped metric has no stored true value, inputs or contributors for that day
+  [VERIFY, "Check the series"](../spec/VERIFY.md#check-the-series). `cadf validate` fails a feed that breaks one.
+- The reference publisher skips a snapshot before a metric's `series_start`, and a frozen metric unless another metric reads it as its
+  holdout's `threshold_by`. A skipped metric has no stored true value, inputs or contributors for that snapshot
   ([VERIFY, "Recompute a value"](../spec/VERIFY.md#recompute-a-value)).
 
 </details>
 
 ### Flows
 
-A flow's periods follow one another with no gap and no overlap
-([SPEC 4.4](../spec/SPEC.md#44-flows)). Its first release starts at its `series_start`, which a flow
-must set. On a release day the job asks the source for the amount over `[P, D+1)` (lag 0), where P
-is where the last released period ended, so the new period covers every day since the last release:
+The reference publisher makes a flow's periods follow one another with no gap and no overlap (the standard only forbids an
+overlap, [SPEC 3.3](../spec/SPEC.md#33-points-and-flows)). The first starts at the flow's `series_start`, which this service requires.
+Each later one starts where the last released one ended, and ends at the latest instant its schedule and lag allow:
 
-- On a day the schedule does not release, while the flow is frozen, or when an unmet
-  `min_contributors` holds it, the item is **held**: it repeats the last period, its value,
-  `value_as_of` and `released_at` unchanged. The next release covers the held days too, as one
-  period. A held flow is never zero and never a new period.
-- `value_as_of` is the last day of the period, `period_end` minus one day.
-- `round_down` is invalid on a flow (rounded periods would not add up), and so are
-  `never_decrease`, `large_change_holdout` and `max_share`, which are defined on levels. A
-  holdout's `threshold_by` names a point. A released flow keeps its `series_start` in every later
-  methodology version.
-- The Atom entry of a flow states its period and says nothing about a hold: the server does not read
-  the methodology, so it cannot tell a hold from a lagged release.
+- When nothing is due, while the flow is frozen, or when an unmet `min_contributors` holds it, the item is **held**: it
+  repeats the last period, its value, `value_as_of` and `released_at` unchanged. The next release covers the time since, as
+  one period. A held flow is never zero and never a new period.
+- `value_as_of` is the end of the period.
+- `round_down`, `never_decrease`, `large_change_holdout` and `max_share` are for points, so they are invalid on a flow. A
+  released flow keeps its `series_start` in every later methodology version.
 
 A flow's source computes the amount for exactly the period it is given. A source that sees the
 period's edges only approximately (an hourly counter, for example) measures each edge the same way
@@ -91,21 +83,19 @@ edge rule, so adjacent periods still add up.
 `cadf serve` runs the job at its start and then every `CADF_SWEEP_MINUTES`; a host of its own calls
 [`runJob`](library.md#run-the-feed-job). Every run does the same:
 
-1. **Publish every missing snapshot**, from the feed's start through yesterday, oldest first. A late run still publishes a missed day
-   under that day's `as_of`.
-2. **Stop at a day whose inputs are not ready.** A source says so with `SourceNotReadyError`. Later days wait behind it, because their
-   release rules read its release. The next run tries again. A source that will never have the inputs throws
-   `SourceInputMissingError`: the run fails and alerts.
-3. **Preview a quarter's end.** Some days before (`previewDays`, default 7), send a restricted preview of what the quarter-start
-   release would publish to the publisher's `AlertSink`.
+1. **Publish every missing snapshot** that is due, oldest first. A late run still publishes a missed one under its own `as_of`.
+2. **Go on without a value that is missing.** A source that returns `null` has none: that metric repeats its last release, or is
+   left out when it has none, and the others go out. A source that wants the snapshot to wait throws `SourceNotReadyError`, and
+   the next run tries again; later snapshots wait behind it. Any other error fails the run and alerts.
+3. **Preview a scheduled release**, when a host gives a `PreviewLog`. Some time before (`previewLead`, default `P7D`), send a
+   restricted preview of what the release would publish to the publisher's `AlertSink`.
 4. **Run at most one queued correction.**
 
 <details>
 <summary>The exact order when something is unfinished, and what a preview may show</summary>
 
 - A correction left unfinished with its log entry reserved comes before all of these ([Anchoring](history-log.md#one-writer-one-order)).
-- A day that has its log entry and is not published is finished first, also when the clock was set back over midnight and the day is
-  no longer over by it.
+- A snapshot that has its log entry and is not published is finished first, also when the clock was set back past its `as_of`.
 - A correction that must wait for its time ([Clocks](troubleshooting.md#clocks)) does not count as the one of step 4: the next one
   runs. When a day was refused with `release_too_early`, the correction still runs, since it may be what puts the time right, and
   the run then fails with the day's error.
@@ -130,7 +120,7 @@ cadf unfreeze example-warehouse/shipped --reason "repaired" --author ops@example
 cadf requests
 ```
 
-- **`cadf correct`** asks for a correction of one date. Put the source right first: the service
+- **`cadf correct`** asks for a correction of one snapshot, by its `as_of`. Put the source right first: the service
   computes the named series again, under the same release rule, and publishes them as a new revision
   ([below](#corrections)). Nobody types a value. A request is refused
   when the date was never published, has no item of the series, or has another request open.
@@ -199,7 +189,7 @@ held flow item is never corrected: correct the release of its period instead.
 
 An operator can hold one series, or every metric with a tag (for example every metric tagged
 `customer`), at its last released value. The item then carries `freeze` in `privacy.suppression`,
-repeats its last release, and has `next_release_not_before` `null`. A metric frozen before its
+repeats its last release, and has no `next_release_not_before`. A metric frozen before its
 first release stays absent. A frozen flow repeats its last period; once the freeze is cleared, its
 next release covers every frozen day as one period.
 
@@ -223,7 +213,7 @@ operators cannot overwrite each other (`FreezeConflictError`). `checkFreezeTarge
 problems with a target (an unknown series or tag) as a list; it does not throw, and neither the
 store nor `effectiveMethodologyAt` checks the target, so a caller must refuse the change when the
 list is not empty, or the freeze is recorded and holds nothing. `effectiveMethodologyAt` applies the
-freezes in force at a snapshot's cutoff on top of the file (see
+freezes in force at a snapshot's `as_of` on top of the file (see
 [Unblocking a stuck day](troubleshooting.md#unblocking-a-stuck-day) for those made later), and `freezeStatus` lists
 what holds each series. `methodologyWithHash` (the job's required `methodologyFor`) finds by its hash
 the file plus the freezes a snapshot was decided under, which the snapshot saved with its values
