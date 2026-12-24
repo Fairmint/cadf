@@ -174,8 +174,12 @@ describe.skipIf(!LEDGER_URL)("cadf serve on Canton", { timeout: 120_000 }, () =>
       };
       const rows = (await exported([])).map((row) => JSON.parse(row) as CadfItem);
       expect(rows).toHaveLength(3 * DAYS);
-      const corrected = rows.find((i) => i.item_id === `coffee:${series}:${START}T00:00:00Z:r2`);
-      expect(corrected?.value).toBe("900");
+      const corrected = rows.find((i) => i.item_id.endsWith(":r2"));
+      expect(corrected).toMatchObject({
+        as_of: `${START}T00:00:00Z`,
+        dimensions: { grade: "standard" },
+        value: "900",
+      });
       expect(await exported(["--latest", "--disclosure"], checker)).toHaveLength(3);
     }, change);
   });
