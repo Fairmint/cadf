@@ -1,81 +1,87 @@
 # CADF in one page
 
-For a reader who has never seen CADF. The rules are in the [specification](../spec/SPEC.md); this
-page only explains them in plain words. To see a feed being checked, open the
-[demo](https://fairmint.github.io/cadf/).
+[Docs](README.md) › CADF in one page
 
-## The problem
+A publisher (a company, a fund, a registry) puts numbers about its assets online: how many holders, what
+value, how much was issued. Others use them in dashboards, reports and contracts. With an ordinary API
+they cannot tell whether a number was changed on the way, whether an old one was quietly replaced, or how it is
+defined.
 
-A company, a fund or a registry publishes numbers about its assets: how many holders, what value,
-how many shares were issued today. Others put those numbers in dashboards, reports and contracts.
-With an ordinary API, a reader cannot tell whether a number was changed on the way, whether
-yesterday's number was quietly replaced, or how the number is defined.
+A **Canton Asset Data Feed (CADF)** makes all three checkable. Every number is signed. Every set of numbers is
+fixed by a contract on Canton, a ledger many organizations share. The rules the numbers follow are
+published with them.
 
-A Canton Asset Data Feed (CADF) is a format for publishing such numbers so that a reader can check
-all three. Every number is signed. Every day's set of numbers is fixed by a declaration on Canton, a
-ledger that many organizations share. The rules a number follows are published with it.
+To see it work, open the [demo](https://fairmint.github.io/cadf/) and tamper with a number.
 
 ## The parts
 
 ```mermaid
 flowchart LR
-  sources["Sources<br/>(the publisher's own data)"] --> publisher["Publisher<br/>applies its published rules"]
-  publisher --> items["Signed items<br/>and their Merkle root"]
-  items -->|"items, archive, history log"| feed["Feed over HTTPS"]
-  items -->|"root of the day,<br/>root of the history log"| canton["Declaration on Canton"]
-  feed --> consumer["Consumer verifies"]
-  canton -.->|"optional check on the ledger"| consumer
+  sources["Your data"] --> publisher["Publisher<br/>applies its published rules"]
+  publisher --> items["Signed items"]
+  items -->|"items, archive,<br/>history log"| feed["Feed over HTTPS"]
+  items -->|"one hash for<br/>the whole set"| canton["Declaration on Canton"]
+  feed --> consumer["Reader verifies"]
+  canton -.->|"optional check<br/>on the ledger"| consumer
 ```
 
-A **Merkle root** is one short hash computed from all items of a day. Change any item and the root
-changes, so the root alone fixes the whole set, and a short proof shows that one item is in it.
+The hash is a **Merkle root**, computed from all items of a snapshot. Change any item and the root changes, so the
+root alone fixes the whole set. A short proof shows that one item is in it.
 
 ## How one number travels
 
 Say a registry publishes its number of holders.
 
-1. **Source.** After the day ends (UTC), the publisher's software asks a source, such as the
-   registry's database, for the number of holders at the end of that day: 12,345.
-2. **Rules.** The publisher's methodology says what may be published. Here it rounds down to the
-   nearest thousand, so 12,000 is released. On a day the rules release nothing new, the last
-   released value is repeated.
-3. **Item.** The value becomes an item: the number with its metric, its date, its rules and the
-   hash of the methodology.
-4. **Commitment.** The Merkle root of the day's items goes into a new declaration on Canton. The
-   declaration also holds the root of the history log, which lists every day before it.
-5. **Signature.** The publisher signs the item together with its place on Canton, then serves it in
-   the feed.
-6. **Verification.** A consumer downloads the item and checks the signature, the proof that the item
-   is under the day's root, the day's entry in the history log, and the methodology. Only then does
-   it use 12,000.
+```mermaid
+sequenceDiagram
+  participant S as Registry's database
+  participant P as Publisher
+  participant C as Canton
+  participant R as Reader
+  P->>S: How many holders at the end of the day?
+  S-->>P: 12,345
+  Note over P: The methodology says: round down<br/>to the nearest thousand, so 12,000
+  P->>C: Declaration with the root of the snapshot's items
+  C-->>P: Recorded
+  Note over P: Signs the item with its place on Canton
+  P->>R: Item, proof, history log and methodology
+  Note over R: Checks them all, then uses 12,000
+```
 
-If the publisher finds a mistake later, it signs a new item that names the one it replaces. The old
-item stays in the feed.
+- **Nothing new to release?** The last released value is repeated and marked as such.
+- **A mistake?** The publisher signs a new item that names the one it replaces. The old one stays in the feed.
+- **Only aggregates leave the publisher.** The records behind a number are never in the feed.
+
+## Two kinds of number
+
+| | Point | Flow |
+| --- | --- | --- |
+| Is | A level at one moment | An amount over a period |
+| For example | Holders at the end of the day | Shares issued during the day |
+| Adding them up | Means nothing | Works, once per period |
 
 ## What verification proves, and what it does not
-
-[SPEC 16](../spec/SPEC.md#16-enforcement-boundary) has the full list, with who can check what.
 
 | It proves | It does not prove |
 | --- | --- |
 | The item is as the holder of the publisher's signing key signed it | That the number is right. It comes from data the reader never sees |
-| The item belongs to the day's set, and that set to the feed's history log | That the publisher computed the number the way its methodology says |
+| The item belongs to its snapshot, and the snapshot to the feed's history log | That the publisher computed the number the way its methodology says |
 | Which methodology the item was published under | That limits based on private data, such as one contributor's share, were applied |
-| The release rules that can be seen from outside were followed, over the days that were read. `cadf validate` checks this | That nothing is missing: a metric that was never released is absent, and a feed that stops is not a failed check |
-| History was not rewritten since the last visit this consumer kept a record of | That history was not rewritten before its first visit |
+| The release rules that can be seen from outside were followed, over the snapshots that were read. `cadf validate` checks this | That nothing is missing: a metric that was never released is absent, and a feed that stops is not a failed check |
+| History was not rewritten since the last visit this reader kept a record of | That history was not rewritten before its first visit |
 
 Two more limits matter when you start:
 
-- **Who is behind the address.** The publisher's name and keys come from the same web address as the
-  feed. Decide yourself which address, party and key you trust, or start from the publisher's CNS
-  name.
-- **The ledger check is a separate step.** By default a consumer checks what the feed serves. That
-  the declaration really is on Canton, signed by the publisher and active, takes a party on Canton
-  ([consuming guide](consuming.md#what-verification-proves)).
+- **Who is behind the address.** The publisher's name and keys come from the same web address as the feed. Decide
+  yourself which address, party and key you trust ([how](trust.md#know-whose-feed-it-is)).
+- **The ledger check is a separate step.** By default a reader checks what the feed serves. Confirming the
+  declaration on Canton takes a party there ([how](trust.md#confirm-it-on-canton)).
+
+[SPEC 16](../spec/SPEC.md#16-enforcement-boundary) has the full list, with who can check what.
 
 ## Glossary
 
-One line each. The link leads to the definition that counts.
+The link leads to the definition that counts.
 
 | Term | In short | Defined in |
 | --- | --- | --- |
@@ -98,6 +104,6 @@ One line each. The link leads to the definition that counts.
 | DAR | The file a Daml package, the code of a Canton contract, is shipped in | [SPEC 15](../spec/SPEC.md#15-reference-contract) |
 | Vetting | A Canton node's approval of a package. Without it, the node takes no part in that package's contracts | [SPEC 15](../spec/SPEC.md#15-reference-contract) |
 | CNS | Canton Name Service: readable names for Canton parties | [SPEC 9.1](../spec/SPEC.md#91-discovery) |
-| PQS | Participant Query Store: a database copy of what a Canton node sees. Not part of the specification | [Consuming guide](consuming.md#what-verification-proves) |
+| PQS | Participant Query Store: a database copy of what a Canton node sees. Not part of the specification | [Confirm it on Canton](trust.md#confirm-it-on-canton) |
 
-Next: [read a feed](consuming.md), or [run a publisher](publishing.md).
+**Next:** [read a feed](consuming.md) or [run a publisher](publishing.md).

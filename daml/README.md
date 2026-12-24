@@ -151,7 +151,7 @@ the bytes, and so the SHA-256 and package id in the table, are the same.
 
 0.6.0 is not a smart contract upgrade of 0.5.0. A feed still on 0.5.0 archives its declarations,
 unvets 0.5.0 and starts again under 0.6.0 with the same feed id
-([Operating](../docs/operating.md#retiring-a-release-that-is-not-an-upgrade)).
+([The history log](../docs/history-log.md#retiring-a-release-that-is-not-an-upgrade)).
 
 The validator recognizes the release by this package id (`DECLARATION_RELEASES`,
 `src/internal/protocol.ts`), and `bun run daml-js` refuses a build that is not listed here. It is

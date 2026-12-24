@@ -3,7 +3,7 @@
 # login, and deployed to GitHub Pages on every push to main once its typecheck and tests pass: the
 # tests run the copy-paste code the site shows.
 #
-# The API reference (api-docs/) and the JSON Schemas are published with it, under /api and /schema.
+# The API reference (api-docs/) and the JSON Schemas are published with it, under /api and /schema, and llms.txt.
 #
 # One-time setup is a human step: an admin enables Pages in the repository settings with Source
 # "GitHub Actions". configure-pages gives the base path: /<repo>/ on github.io, / once a custom domain
@@ -74,6 +74,10 @@ jobs:
         run: |
           mkdir -p demo/dist/schema/0.3
           cp spec/schema/*.schema.json demo/dist/schema/0.3/
+
+      # The map for coding agents, where they look for it: at the root of the site.
+      - name: Publish llms.txt
+        run: cp llms.txt demo/dist/
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

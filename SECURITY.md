@@ -18,15 +18,8 @@ Please include:
 - how to reproduce it, ideally with a minimal feed, item or test;
 - what an attacker gains.
 
-The maintainers acknowledge a report as soon as they can, and agree a disclosure date with you once
-the issue is confirmed. Reporters are credited in the advisory unless they ask not to be.
+We read every report and will work with you on disclosure where we can.
 
-## Supported versions
+## Fixes
 
-| Component | Supported |
-| --- | --- |
-| `@fairmint/cadf` | The latest 0.x release |
-| `cadf-declaration` DAR | The latest release |
-| The specification | The current draft in `main` |
-
-Fixes are released as a new version; the changelog's "Security" section lists them.
+Fixes go into the latest release.

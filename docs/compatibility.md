@@ -1,7 +1,9 @@
 # Compatibility
 
-CADF has four version numbers. They move separately, and all are 0.x: a minor version may break
-compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
+[Docs](README.md) › Compatibility
+
+CADF has four version numbers. They move separately. All are 0.x and may change at any time: see
+[`CHANGELOG.md`](../CHANGELOG.md) for changes.
 
 | Version | Names | Where you see it |
 | --- | --- | --- |
@@ -27,9 +29,9 @@ compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 - **Signatures.** 0.13 and earlier refuse a discovery document that lists an ML-DSA-65 key.
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
-  [a feed starts a new log](operating.md#retiring-a-release-that-is-not-an-upgrade).
+  [a feed starts a new log](history-log.md#retiring-a-release-that-is-not-an-upgrade).
 - **Saved data.** 0.18 reads what 0.14 to 0.17 saved: a consumer's state, the file of `cadf validate --state`,
-  and the store of `cadf serve`. The way back is not always open; the changelog says where.
+  and the store of `cadf serve`. The way back is not always open.
 
 ## Upgrading
 
@@ -38,15 +40,17 @@ ledger, the publisher's participant and every observer's vet a new contract pack
 
 ## Platforms
 
-| | Supported | Tested on every change |
+| | Works on | Tested in CI |
 | --- | --- | --- |
 | Node.js | 22 and later | 22 and 24, on Linux |
-| Browsers and workers | Current ones, for the modules marked browser-safe in the [README](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
-| macOS, Windows | Yes, for the library and the CLI. Run the publisher service on Linux: Windows cannot sync a directory, so there a power cut can lose the last write | 24, on the current runner of each |
+| Browsers and workers | Current ones, for the [modules marked browser-safe](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
+| macOS, Windows | The library and the CLI. Run the publisher service on Linux: Windows cannot sync a directory, so there a power cut can lose the last write | 24, on the current runner of each |
 | Other languages | Write a reader from [SPEC](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md), and check it with the [test vectors](../vectors/README.md); or read the output of [`cadf export`](cli.md#cadf-export) | |
 
-## What counts as the public interface
+## The public interface
 
-What an entry point in `package.json` `exports` exports, the commands with their options, exit codes and
-`--json` members, the `CADF_*` variables, the files under `spec/` and `vectors/`, and the error `code`s. Not
-the text of messages, the text report of `cadf validate`, or anything under `src/internal/`.
+This describes what is meant for use from outside. It promises no compatibility while everything is 0.x.
+
+- **Public:** what an entry point in `package.json` `exports` exports, the commands with their options, exit codes and
+  `--json` members, the `CADF_*` variables, the files under `spec/` and `vectors/`, and the error `code`s.
+- **Not public:** the text of messages, the text report of `cadf validate`, and anything under `src/internal/`.

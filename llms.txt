@@ -1,0 +1,67 @@
+# CADF: Canton Asset Data Feed
+
+> An open standard for publishing signed, verifiable numbers about assets, anchored on the Canton ledger. This repository holds the specification, JSON Schemas, test vectors, the CadfDeclaration Daml contract, and @fairmint/cadf: a TypeScript SDK (ESM only, Node.js 22+, readers also in browsers) and the `cadf` command.
+
+Everything is 0.x: check the installed version with `npx cadf --version`, pin the version, and read the changelog before upgrading.
+
+Choose the shortest way:
+
+- Read a feed in JavaScript or TypeScript: `followFeed(baseUrl)` from `@fairmint/cadf`, then `await feed.sync()` and `feed.latest()`.
+- Read a feed from any other language: run `npx @fairmint/cadf export <base-url> --latest --format csv` and parse its stdout. Exit codes 0 and 1 both mean the rows are verified.
+- Check a feed: `npx @fairmint/cadf validate <base-url> --since start --json`. Exit code 0 means every check passed.
+- Publish a feed: write a methodology, a profile and a sources module, run `npx cadf check`, then `npx cadf serve`. Start from examples/publisher-service.
+- Test without a network: `createTestFeed({ days: 3 })` from `@fairmint/cadf/testing`, and pass its `fetch` to `followFeed`.
+
+Rules that code written for CADF often breaks:
+
+- `value` is a decimal string. Never use `parseFloat` or `Number` on it: use a decimal library or a NUMERIC column.
+- One `sync()` reads a bounded number of pages. Repeat until `result.complete` is true.
+- `result.ok` false means that items are held back, and `result.blocked` says why. Items that failed a check are never in `latest()`.
+- Deliver `newlyEffective` first, then save `feed.toJSON()`, and pass it back as `state` on the next run.
+- An item with `period_start` is a flow, an amount over a period. Sum flows with `sumFlow` or by distinct period, never by `as_of`. Never add points up.
+- An unchanged value with an old `release.value_as_of` means "not released since", not zero activity.
+- Take every URL from the discovery document (`<base-url>/.well-known/canton-asset-feed.json`). Never build one.
+- `item_id` is opaque: deduplicate on it, do not parse it.
+- Published items cannot be changed. Run `cadf check` before you deploy a methodology, and give changed content a new `name`.
+- A verified number is unaltered, not necessarily right. To know who published it, pass `expect` and a `ledger` fetcher.
+
+## Read a feed
+
+- [Read a feed](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/consuming.md): quickstart, results of a sync, item fields, points and flows, testing
+- [What verification proves](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/trust.md): publisher identity, the check on Canton, stale feeds
+- [Load a warehouse](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/data-platform-mapping.md): Python, DuckDB, SQL tables and views
+- [Reader reference](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/consuming-advanced.md): state size, limits and retries, the parts behind followFeed
+
+## Publish a feed
+
+- [Run a publisher](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/publishing.md): quickstart, your own data, your own asset class
+- [Deploy a publisher](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/deploying.md): ledger, keys, Docker, monitoring, backup, every CADF_* variable
+- [Several feeds in one service](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/several-feeds.md): the CADF_FEEDS file
+- [Publish from your own code](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/library.md): MetricSource, Store, runJob, createFeedHandler, routes
+- [Operate a feed](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/operating.md): the job, corrections, freezes, methodology changes
+- [Troubleshooting](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/troubleshooting.md): every error code and what to do
+- [The history log on Canton](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/history-log.md): anchoring, observers, contract releases
+- [Example methodology](https://raw.githubusercontent.com/Fairmint/cadf/main/examples/publisher-service/methodology.json)
+- [Example profile](https://raw.githubusercontent.com/Fairmint/cadf/main/examples/publisher-service/profile.json)
+- [Example sources module](https://raw.githubusercontent.com/Fairmint/cadf/main/examples/publisher-service/sources.mjs)
+
+## Reference
+
+- [CADF in one page](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/concepts.md): concepts and glossary
+- [The cadf command](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/cli.md): every command, option and exit code
+- [Specification](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/SPEC.md): the normative rules
+- [How to verify a feed](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/VERIFY.md): every check, with plain HTTP and no SDK
+- [Item schema](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/schema/item.schema.json)
+- [Methodology schema](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/schema/methodology.schema.json)
+- [Profile schema](https://raw.githubusercontent.com/Fairmint/cadf/main/spec/schema/profile.schema.json)
+- [Implement CADF in another language](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/implementing.md): where to start in the specification, and which vectors check each step
+- [Test vectors](https://raw.githubusercontent.com/Fairmint/cadf/main/vectors/README.md)
+- [Compatibility](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/compatibility.md): which versions work together
+- [API reference](https://fairmint.github.io/cadf/api/): every exported function and type
+
+## Optional
+
+- [Changelog](https://raw.githubusercontent.com/Fairmint/cadf/main/CHANGELOG.md): what changed
+- [The CadfDeclaration contract](https://raw.githubusercontent.com/Fairmint/cadf/main/daml/README.md)
+- [Extension registry](https://raw.githubusercontent.com/Fairmint/cadf/main/extensions/README.md): metric keys outside the profiles
+- [Contributing](https://raw.githubusercontent.com/Fairmint/cadf/main/CONTRIBUTING.md)

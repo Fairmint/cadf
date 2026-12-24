@@ -1,12 +1,16 @@
 # Contributing to CADF
 
-Thanks for helping. This repository holds both a standard (the spec, schemas, profiles and test
-vectors) and its reference SDK, so a change is one of three kinds:
+Thanks for helping. This repository holds both a standard and its reference SDK, so start with what you want to change:
 
-- **SDK change** (a bug fix, a feature, docs): open a pull request.
-- **Spec change** (anything under `spec/` that changes what is valid): open an issue first with the
-  "Spec or profile proposal" template, so the change can be discussed before it is written.
-- **Profile key or extension**: see [below](#profiles-and-extensions).
+| You want to change | Do this |
+| --- | --- |
+| The SDK, the command or the docs | Open a pull request |
+| What the standard says is valid (`spec/`) | Open a pull request ([Spec changes](#spec-changes)) |
+| A profile, or a metric key of a profile | Open a pull request ([Profiles and extensions](#profiles-and-extensions)) |
+| The registry, with a key under your own DNS name | Open a pull request ([Profiles and extensions](#profiles-and-extensions)) |
+
+For a larger change you may want to [open an issue](https://github.com/Fairmint/cadf/issues/new/choose) first, to hear what others
+think before you write it.
 
 Changes to the standard (the spec, profiles, vectors) are approved as [`GOVERNANCE.md`](GOVERNANCE.md)
 says.
@@ -64,6 +68,9 @@ Node 22 and 24, and on Windows and macOS), checks the generated files, and insta
   (`test/docs.test.ts`), and every TypeScript sample in `README.md` and `docs/` compiles
   (`test/doc-snippets.test.ts`); a sample that relies on values it does not define
   declares them in a hidden `<!-- prelude ... -->` comment just above the block.
+- **Docs.** A guide opens with what most readers need, and puts the rest in a `<details>` block or on the page it belongs to. A
+  new page of `docs/` goes in [`docs/README.md`](docs/README.md) and in [`llms.txt`](llms.txt); a test checks both. Examples are
+  neutral: `example.com`, never a real company. The spec decides: link to a rule rather than restating it.
 - **Public surface.** `test/__snapshots__/exports.test.ts.snap` pins what each entry point exports.
   A deliberate change updates it (`bunx vitest run test/exports.test.ts -u`) and the changelog.
   `src/internal/` is shared code and never a package export.
@@ -106,8 +113,7 @@ and disclosure rules for one asset class (SPEC 11).
   `spec/profiles/<name>/versions/<version>.json` (`profile.json` stays the newest), and make
   `scripts/embed-spec.ts` and `bundledProfiles()` load them all.
 - A published key never changes meaning. A new meaning is always a new key.
-- Open the "Spec or profile proposal" issue first. Say who would publish the metric, and how it is
-  computed and aggregated.
+- In the pull request, say who would publish the metric, and how it is computed and aggregated.
 
 An **extension key** (`<dns-name>/<name>`, SPEC 3.2) needs no approval: a publisher uses a DNS
 name it controls. Registering it here lets others find and reuse it. Open a pull request that adds
@@ -120,9 +126,7 @@ amount over the item's period), and the methodology entry that publishes the key
 kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
 unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
 counts things MAY end in `_count`; keys registered before this rule (such as
-`equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired in a minor version; from 1.0
-it is deprecated first, with a sunset date, and retired at the sunset. A retired key's row is
-removed, and the key is never used again.
+`equity/valuation_usd`) keep their names. [`GOVERNANCE.md`](GOVERNANCE.md) says how a key is retired.
 
 ## Spec changes
 
@@ -131,13 +135,16 @@ A change to the standard, clarifications included, adds a dated row to
 revision date in its header.
 
 The spec is a 0.x draft. A change that makes a valid document invalid, or the reverse, is
-breaking: say so in the proposal and in the changelog. Every normative change comes with schema,
+breaking: say so in the pull request and in the changelog. Every normative change comes with schema,
 vector and test updates in the same pull request, and `spec/VERIFY.md` stays in step with
 `spec/SPEC.md`.
 
 ## Releases
 
 Maintainers release; contributors do not need to do anything.
+
+<details>
+<summary>How a release is made: the npm package, the image and the DAR</summary>
 
 - **npm package.** Every merge to `main` that changes what ships is a release
   ([`publish.yml`](.github/workflows/publish.yml)). The version is:
@@ -168,3 +175,5 @@ Maintainers release; contributors do not need to do anything.
 - **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
   "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
   CI attaches the DAR to the GitHub release.
+
+</details>

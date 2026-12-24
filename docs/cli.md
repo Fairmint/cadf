@@ -1,5 +1,7 @@
 # The `cadf` command
 
+[Docs](README.md) › The `cadf` command
+
 `cadf` checks a feed, exports its verified items, and runs a publisher. It comes with the npm
 package and needs Node.js 22 or later:
 
@@ -285,7 +287,7 @@ is 14 MB after one year and 71 MB after five (46 and 229 MB when it is signed wi
 id and a hash of every other item: about 9 MB after five years (17 MB with ML-DSA-65).
 
 What the run prints and its exit code stay the same, `--retired` included:
-[what a smaller state still detects](consuming.md#making-the-state-smaller). But the old values are gone from
+[what a smaller state still detects](consuming-advanced.md#making-the-state-smaller). But the old values are gone from
 the state, so it is only for new rows on stdout and for `--latest`. A run with `--out` or `--format table`, which
 writes every item, refuses the option, and a state it was used on.
 
@@ -305,7 +307,7 @@ before you deploy a new version. It computes no value.
 | `--sources <module>` | Also load the sources module and check that it computes every series. This runs the module's code |
 | `--profile <file>` | A profile the package does not ship (repeatable). Without its file, a series of such a profile is only warned about |
 | `--previous <file>` | The methodology version this one replaces: new content needs a new name, a series keeps its kind and unit, and a flow its `series_start` |
-| `--feeds <file>` | Check every feed of a [feeds file](publishing.md#several-feeds-in-one-service), each with the sources and profiles it names there, and that they can be under one base URL. A sources module that several feeds name is opened and closed once. The check reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds, so a start can still refuse a key, a `state_dir`, or a methodology name that items of another feed cite |
+| `--feeds <file>` | Check every feed of a [feeds file](several-feeds.md), each with the sources and profiles it names there, and that they can be under one base URL. A sources module that several feeds name is opened and closed once. The check reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds, so a start can still refuse a key, a `state_dir`, or a methodology name that items of another feed cite |
 | `--feed <feed_id>` | With `--feeds`: only this feed. `--previous` needs it |
 | `--json` | Print one JSON document: `ok`, `methodology` (with its SHA-256), `errors`, `warnings`. With `--feeds`: `ok`, `feeds` (that document for each feed id) and `errors` |
 
@@ -323,7 +325,7 @@ cadf serve
 
 Runs the reference publisher service until SIGINT or SIGTERM. It takes no options: `CADF_*` environment
 variables configure it, and `cadf serve --help` lists them. It exits 0 when it was stopped, and 2 when its
-configuration is not valid or it could not start. The guide is [`publishing.md`](publishing.md).
+configuration is not valid or it could not start. The guide is [Run a publisher](publishing.md).
 
 ## Operating a running service
 
@@ -353,7 +355,7 @@ the machine that holds the volume, as the user the service runs as: it must be a
 | `--reason <text>` | Why. Kept in the state directory, never published |
 | `--author <who>` | Who asks. Kept with it |
 | `--state-dir <dir>` | The service's state directory (default `CADF_STATE_DIR`, else `./cadf-state`) |
-| `--feed <feed_id>` | The feed. Required when the service publishes [several](publishing.md#several-feeds-in-one-service) |
+| `--feed <feed_id>` | The feed. Required when the service publishes [several](several-feeds.md) |
 | `--json` | For `requests`: one JSON document, with every freeze change ever made |
 
 | Exit code | Meaning |
@@ -362,5 +364,4 @@ the machine that holds the volume, as the user the service runs as: it must be a
 | 1 | The request is refused, with the reason; nothing was filed |
 | 2 | A usage error, or the directory is not a service's, or cannot be read or written |
 
-[`publishing.md`](publishing.md) says when to use each, and [`operating.md`](operating.md) what they do to the
-feed.
+[Operate a feed](operating.md) says when to use each, and what it does to the feed.
