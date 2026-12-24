@@ -227,7 +227,7 @@ describe("the report", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(PACKAGE_VERSION).toBe(pkg.version);
     const report = await validate(hostOf(await createTestFeed({ snapshots: 0 })));
-    expect(report).toMatchObject({ version: pkg.version, spec_version: "0.4" });
+    expect(report).toMatchObject({ version: pkg.version, spec_version: "0.5" });
   });
 
   it("tells an outage from an invalid feed", async () => {

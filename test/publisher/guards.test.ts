@@ -33,7 +33,7 @@ import { addSeconds } from "../../src/rules/index.js";
 import { MemoryFeedReader } from "../../src/server/index.js";
 import { bundledProfiles } from "../../src/validate/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
-import { correctLater, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { correctLater, EXAMPLE_ASSET, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
 import { addDays, at } from "../helpers/time.js";
 
 const FEED = "example-equity";
@@ -159,7 +159,7 @@ function changed(m: Methodology, edit: Partial<Methodology["metrics"][number]>):
   return { ...m, name: "example-equity-0.2", metrics };
 }
 
-const VALUATION = "equity/valuation_usd";
+const VALUATION = "equity-aggregate/valuation_usd";
 /** What selects the holdout step of VALUATION. */
 const CAP_TABLES = "example.com/registers_count";
 
@@ -189,7 +189,7 @@ describe("a methodology that readers would refuse", () => {
     await runSnapshot(env.ctx, day(0));
     const edited = changed(before, { unit: "tonnes" });
     const ctx = withMethodology(env.ctx, edited);
-    const message = `${ONBOARDED}: unit changed from count to tonnes; a series keeps both for good, so publish it under a new key`;
+    const message = `${ONBOARDED}:${EXAMPLE_ASSET}: unit changed from count to tonnes; a series keeps both for good, so publish it under a new key`;
     expect(await refused(env, runSnapshot(ctx, day(1)), key(1))).toBe(message);
     env.clock.advance(1_000);
     expect(await refused(env, runCorrection(ctx, day(0), [ONBOARDED]), key(0, 2))).toBe(message);
@@ -206,7 +206,7 @@ describe("a methodology that readers would refuse", () => {
     await runSnapshot(env.ctx, day(0));
     const flow = changed(env.ctx.methodology, { kind: "flow", series_start: day(1) });
     await expect(assertSeriesKept(env.store, flow)).rejects.toThrow(
-      `${ONBOARDED}: kind changed from point to flow`,
+      `${ONBOARDED}:${EXAMPLE_ASSET}: kind changed from point to flow`,
     );
   });
 
@@ -235,7 +235,7 @@ describe("a methodology that readers would refuse", () => {
     await runCorrection(asBefore(), day(0), [ONBOARDED]);
 
     await assertSeriesKept(env.store, tonnes);
-    const message = `${ONBOARDED}: unit changed from tonnes to count`;
+    const message = `${ONBOARDED}:${EXAMPLE_ASSET}: unit changed from tonnes to count`;
     await expect(assertSeriesKept(env.store, before)).rejects.toThrow(message);
     expect(await refused(env, runSnapshot(env.ctx, day(1)), key(1))).toContain(message);
     const next = await runSnapshot(withMethodology(env.ctx, tonnes), day(1));
@@ -258,7 +258,7 @@ describe("a methodology that readers would refuse", () => {
     const twice = { ...m, metrics: [...m.metrics, must(m.metrics[0])] };
     expect(
       await refused(env, runSnapshot(withMethodology(env.ctx, twice), day(0)), key(0)),
-    ).toContain("is listed twice with the same dimensions");
+    ).toContain("is listed twice");
   });
 
   it.each([
@@ -306,7 +306,7 @@ describe("a methodology that readers would refuse", () => {
   it("is refused for a bundled profile's rules, whatever profiles the host passes", async () => {
     const env = setup();
     const bundled = bundledProfiles();
-    const equity = must(bundled.get("equity/0.1"));
+    const equity = must(bundled.get("equity-aggregate/0.1"));
     // The host's own copy of the bundled profile, in which the wrong unit is right.
     const own = {
       ...equity,
@@ -317,26 +317,26 @@ describe("a methodology that readers would refuse", () => {
       edited(env.ctx.methodology, VALUATION, (x) => ({ ...x, unit: "eur" })),
     );
     const asset = withMethodology(env.ctx, changed(env.ctx.methodology, { aggregation: "asset" }));
-    for (const profiles of [new Map(), new Map([["equity/0.1", own]])]) {
+    for (const profiles of [new Map(), new Map([["equity-aggregate/0.1", own]])]) {
       const passing = (ctx: PublisherContext) => ({ ...ctx, config: { ...ctx.config, profiles } });
       expect(await refused(env, runSnapshot(passing(eur), day(0)), key(0))).toContain(
-        `${VALUATION}: unit eur is not the profile's usd`,
+        `${VALUATION}:${EXAMPLE_ASSET}: unit eur is not the profile's usd`,
       );
       expect(await refused(env, runSnapshot(passing(asset), day(0)), key(0))).toContain(
         "is not the publisher level",
       );
     }
     // The host's copy applies as well: the file that follows the bundled one breaks it.
-    const profiles = new Map([["equity/0.1", own]]);
+    const profiles = new Map([["equity-aggregate/0.1", own]]);
     const both = { ...env.ctx, config: { ...env.ctx.config, profiles } };
     expect(await refused(env, runSnapshot(both, day(0)), key(0))).toContain(
-      `${VALUATION}: unit usd is not the profile's eur`,
+      `${VALUATION}:${EXAMPLE_ASSET}: unit usd is not the profile's eur`,
     );
   });
 
   it("is checked against a profile that only the host has", async () => {
     const env = setup();
-    const equity = must(bundledProfiles().get("equity/0.1"));
+    const equity = must(bundledProfiles().get("equity-aggregate/0.1"));
     const metric = { ...must(equity.metrics[0]), key: "parts/made", unit: "count", dimensions: {} };
     const parts = { ...equity, profile: "parts", metrics: [metric] };
     const methodology = (unit: string) =>
@@ -349,7 +349,7 @@ describe("a methodology that readers would refuse", () => {
     const config = { ...env.ctx.config, profiles: new Map([["parts/0.1", parts]]) };
     const ctx = (unit: string) => ({ ...env.ctx, config, methodology: methodology(unit) });
     expect(await refused(env, runSnapshot(ctx("tonnes"), day(0)), key(0))).toContain(
-      "parts/made: unit tonnes is not the profile's count",
+      `parts/made:${EXAMPLE_ASSET}: unit tonnes is not the profile's count`,
     );
     expect((await runSnapshot(ctx("count"), day(0))).status).toBe("published");
   });

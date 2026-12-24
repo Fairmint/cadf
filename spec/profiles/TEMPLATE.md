@@ -22,7 +22,7 @@ that publishes the key states the same kind (SPEC.md section 3.3). A flow's
 name SHOULD be a past-participle event (`shares_issued`); a measurement unit
 (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and
 a point that counts things MAY end in `_count`; keys registered before this
-rule (such as `equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired at any
+rule (such as `equity-aggregate/valuation_usd`) keep their names. Before 1.0 a key MAY be retired at any
 time; from 1.0 it is deprecated first, with a sunset date, and retired at
 the sunset. A retired key's row is removed, and the key is never used again.
 

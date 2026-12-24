@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.4/archive.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.5/archive.schema.json",
   "title": "CADF archive document (/<feed_id>/archive/<as_of>)",
   "type": "object",
   "required": [
@@ -9,10 +9,9 @@
     "as_of",
     "snapshots"
   ],
-  "additionalProperties": false,
   "properties": {
     "spec_version": {
-      "const": "0.4"
+      "$ref": "common.schema.json#/$defs/specVersion"
     },
     "feed_id": {
       "$ref": "common.schema.json#/$defs/feedId"
@@ -32,12 +31,9 @@
           "methodology_sha256",
           "signing_key_id",
           "declaration",
-          "log_proof",
           "consistency_proof",
-          "padding_leaves",
           "items"
         ],
-        "additionalProperties": false,
         "$comment": "Every snapshot is a log entry (SPEC.md section 9.4). Only the feed's first entry (log_index 0) has a null consistency_proof and a null history.previous; every later one has both.",
         "if": {
           "properties": {
@@ -116,7 +112,6 @@
               "log_index",
               "history"
             ],
-            "additionalProperties": false,
             "properties": {
               "contract_id": {
                 "$ref": "common.schema.json#/$defs/nonEmpty"
@@ -177,7 +172,6 @@
               "head_root",
               "inclusion_path"
             ],
-            "additionalProperties": false,
             "properties": {
               "head_size": {
                 "$ref": "common.schema.json#/$defs/positiveUint"

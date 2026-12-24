@@ -31,7 +31,9 @@ describe("cadf check", () => {
     const all = [METHODOLOGY, ...PROFILE, "--sources", join(EXAMPLE, "sources.mjs")];
     const { code, stdout } = await check(...all, "--previous", METHODOLOGY);
     expect(stdout).toMatch(/methodology coffee-0\.1 of feed coffee, sha256 [0-9a-f]{64}\n/);
-    expect(stdout).toContain("  example-warehouse/stock:grade=premium\n");
+    expect(stdout).toContain(
+      "  example-warehouse/stock:registry-scoped/example%3Acoffee:grade=premium\n",
+    );
     expect(stdout.endsWith("RESULT: PASS\n")).toBe(true);
     expect(code).toBe(0);
   });
@@ -317,8 +319,12 @@ describe("--previous", () => {
       delete m.metrics[2].series_start;
     });
     expect(errors).toEqual([
-      expect.stringMatching(/^example-warehouse\/stock:grade=standard: unit changed from tonnes/),
-      expect.stringMatching(/^example-warehouse\/shipped: kind changed from flow to point/),
+      expect.stringMatching(
+        /^example-warehouse\/stock:registry-scoped\/example%3Acoffee:grade=standard: unit changed from tonnes/,
+      ),
+      expect.stringMatching(
+        /^example-warehouse\/shipped:registry-scoped\/example%3Acoffee: kind changed from flow to point/,
+      ),
     ]);
   });
 
@@ -340,7 +346,9 @@ describe("--previous", () => {
       next(m);
       m.metrics.pop();
     });
-    expect(warnings).toEqual(["example-warehouse/shipped is no longer published"]);
+    expect(warnings).toEqual([
+      "example-warehouse/shipped:registry-scoped/example%3Acoffee is no longer published",
+    ]);
     expect(compare((m) => (m.feed_id = "tea")).errors).toHaveLength(1);
   });
 });

@@ -88,8 +88,8 @@ describe("the flows example", () => {
     expect(out.stderr).toBe("");
     expect(out.code).toBe(0);
     expect(out.stdout.trim().split("\n")).toEqual([
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z total 37",
     ]);
@@ -103,7 +103,7 @@ describe("the flows example", () => {
     if (!project) throw new Error("no project");
     const items = exampleItems();
     const ledger = items.find((i) => i.metric === "example.com/transactions_count");
-    const shares = items.find((i) => i.metric === "equity/shares_issued");
+    const shares = items.find((i) => i.metric === "equity-aggregate/shares_issued");
     if (!ledger || !shares) throw new Error("the example feed has no flows");
     const later = {
       ...ledger,
@@ -142,8 +142,8 @@ export const followFeed = () => ({ sync: async () => ({ complete: true, ok: true
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
       "example.com/transactions_count 2026-12-20T00:00:00Z/2026-12-21T00:00:00Z 5",
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-21T00:00:00Z total unavailable: 2026-12-19T00:00:00Z/2026-12-20T00:00:00Z has no released period",
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
     ]);
   });
 });

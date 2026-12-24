@@ -3,14 +3,13 @@
 export const SCHEMAS: Readonly<Record<string, unknown>> = {
   "archive.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/archive.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/archive.schema.json",
     title: "CADF archive document (/<feed_id>/archive/<as_of>)",
     type: "object",
     required: ["spec_version", "feed_id", "as_of", "snapshots"],
-    additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.4",
+        $ref: "common.schema.json#/$defs/specVersion",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -30,12 +29,9 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             "methodology_sha256",
             "signing_key_id",
             "declaration",
-            "log_proof",
             "consistency_proof",
-            "padding_leaves",
             "items",
           ],
-          additionalProperties: false,
           $comment:
             "Every snapshot is a log entry (SPEC.md section 9.4). Only the feed's first entry (log_index 0) has a null consistency_proof and a null history.previous; every later one has both.",
           if: {
@@ -115,7 +111,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                 "log_index",
                 "history",
               ],
-              additionalProperties: false,
               properties: {
                 contract_id: {
                   $ref: "common.schema.json#/$defs/nonEmpty",
@@ -172,7 +167,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             log_proof: {
               type: "object",
               required: ["head_size", "head_root", "inclusion_path"],
-              additionalProperties: false,
               properties: {
                 head_size: {
                   $ref: "common.schema.json#/$defs/positiveUint",
@@ -217,16 +211,22 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "common.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/common.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/common.schema.json",
     title: "CADF 0.x shared definitions",
     $comment:
       "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
     $defs: {
+      specVersion: {
+        type: "string",
+        pattern: "^0\\.(?:[5-9]|[1-9][0-9]+)$",
+        description:
+          "The version a document was written under. Later versions with the same number before the dot only add to this one (SPEC.md section 1).",
+      },
       decimal: {
         type: "string",
-        pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+        pattern: "^(?:0|-?(?:0\\.[0-9]*[1-9]|[1-9][0-9]*(?:\\.[0-9]*[1-9])?))$",
         description:
-          "Decimal string: no exponent, no plus sign, no leading zeros, no trailing fractional zeros.",
+          "Decimal string: no exponent, no plus sign, no leading zeros, no trailing fractional zeros, no negative zero.",
       },
       uint: {
         type: "string",
@@ -309,7 +309,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       profileRef: {
         type: "string",
         pattern: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?/(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-        description: "Profile name and version, for example equity/0.1.",
+        description: "Profile name and version, for example equity-aggregate/0.1.",
       },
       dimensions: {
         type: "object",
@@ -328,16 +328,12 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       mode: {
         enum: ["root", "full"],
       },
-      trust: {
-        enum: ["declared", "recomputed", "proven"],
-      },
       aggregation: {
         enum: ["publisher", "asset", "record"],
       },
       asset: {
         type: "object",
         required: ["id_scheme", "id"],
-        additionalProperties: false,
         properties: {
           id_scheme: {
             type: "string",
@@ -374,7 +370,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       pathStep: {
         type: "object",
         required: ["hash", "side"],
-        additionalProperties: false,
         properties: {
           hash: {
             $ref: "#/$defs/hash",
@@ -396,7 +391,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       history: {
         type: "object",
         required: ["size", "root", "previous"],
-        additionalProperties: false,
         description:
           "A declaration's history (SPEC.md section 5.7): the size and root of the feed's log as of the declaration, its own entry last, and the declaration it was created from.",
         properties: {
@@ -429,7 +423,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       signature: {
         type: "object",
         required: ["key_id", "alg", "sig"],
-        additionalProperties: false,
         properties: {
           key_id: {
             $ref: "#/$defs/nonEmpty",
@@ -468,7 +461,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       signingKey: {
         type: "object",
         required: ["key_id", "alg", "public_key", "status", "valid_from", "valid_until"],
-        additionalProperties: false,
         properties: {
           key_id: {
             $ref: "#/$defs/nonEmpty",
@@ -535,7 +527,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       source: {
         type: "object",
         required: ["provider", "license"],
-        additionalProperties: false,
         properties: {
           provider: {
             $ref: "#/$defs/nonEmpty",
@@ -550,11 +541,34 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         minLength: 1,
         maxLength: 64,
       },
+      feedRef: {
+        type: "object",
+        required: ["feed_id"],
+        properties: {
+          feed_id: {
+            $ref: "#/$defs/feedId",
+          },
+          discovery_url: {
+            $ref: "#/$defs/url",
+          },
+          log_size: {
+            $ref: "#/$defs/positiveUint",
+          },
+          log_root: {
+            $ref: "#/$defs/hash",
+          },
+        },
+        dependentRequired: {
+          log_size: ["log_root"],
+          log_root: ["log_size"],
+        },
+        description: "Another feed: under the same base URL, or at discovery_url.",
+      },
     },
   },
   "discovery.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/discovery.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/discovery.schema.json",
     title: "CADF discovery document (/.well-known/canton-asset-feed.json)",
     type: "object",
     required: [
@@ -566,15 +580,13 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       "observer_parties",
       "declaration_template",
     ],
-    additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.4",
+        $ref: "common.schema.json#/$defs/specVersion",
       },
       publisher: {
         type: "object",
         required: ["party_id", "display_name"],
-        additionalProperties: false,
         properties: {
           party_id: {
             $ref: "common.schema.json#/$defs/nonEmpty",
@@ -604,7 +616,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             "log_url",
             "mode",
           ],
-          additionalProperties: false,
           properties: {
             feed_id: {
               $ref: "common.schema.json#/$defs/feedId",
@@ -650,6 +661,16 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             mode: {
               $ref: "common.schema.json#/$defs/mode",
             },
+            replaces: {
+              $ref: "common.schema.json#/$defs/feedRef",
+              description:
+                "The feed this one continues, with the size and root of its log when it ended (SPEC.md section 9.1).",
+            },
+            replaced_by: {
+              $ref: "common.schema.json#/$defs/feedRef",
+              description:
+                "The feed that continues this one, which has ended (SPEC.md section 9.1).",
+            },
             meta: {
               $ref: "common.schema.json#/$defs/meta",
             },
@@ -672,7 +693,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       declaration_template: {
         type: "object",
         required: ["package_name", "template", "package_id"],
-        additionalProperties: false,
         properties: {
           package_name: {
             $ref: "common.schema.json#/$defs/nonEmpty",
@@ -697,7 +717,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "feed.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/feed.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/feed.schema.json",
     title: "CADF feed document (/feed.json)",
     type: "object",
     required: [
@@ -708,13 +728,11 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       "generated_at",
       "next",
       "has_more",
-      "supersessions",
       "items",
     ],
-    additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.4",
+        $ref: "common.schema.json#/$defs/specVersion",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -722,7 +740,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       publisher: {
         type: "object",
         required: ["party_id", "display_name", "signing_key_id"],
-        additionalProperties: false,
         properties: {
           party_id: {
             $ref: "common.schema.json#/$defs/nonEmpty",
@@ -751,24 +768,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       has_more: {
         type: "boolean",
       },
-      supersessions: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["item_id", "replaced_by"],
-          additionalProperties: false,
-          properties: {
-            item_id: {
-              type: "string",
-              minLength: 1,
-            },
-            replaced_by: {
-              type: "string",
-              minLength: 1,
-            },
-          },
-        },
-      },
       items: {
         type: "array",
         items: {
@@ -779,7 +778,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "item.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/item.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/item.schema.json",
     title: "CADF item",
     description:
       "One immutable observation of one metric. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow carries period_start and period_end, a point neither. What a schema cannot say (SPEC.md sections 3 and 4) is checked as VERIFY.md 'Check an item' describes.",
@@ -793,11 +792,9 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       "unit",
       "as_of",
       "dimensions",
-      "trust",
       "release",
       "evidence",
     ],
-    additionalProperties: false,
     dependentRequired: {
       period_start: ["period_end"],
       period_end: ["period_start"],
@@ -806,7 +803,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       item_id: {
         type: "string",
         pattern:
-          "^[a-z0-9][a-z0-9._-]{0,127}:(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*:(?:all|[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+(?:,[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+)*):[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z(?::r(?:[2-9]|[1-9][0-9]+))?$",
+          "^[a-z0-9][a-z0-9._-]{0,127}:(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/[a-z0-9][a-z0-9_]*:(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+/(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+(?:/(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+)?:(?:all|[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+(?:,[a-z0-9][a-z0-9_.-]*=(?:[A-Za-z0-9_.-]|%[0-9A-F]{2})+)*):[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z(?::r(?:[2-9]|[1-9][0-9]+))?$",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -838,13 +835,9 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       dimensions: {
         $ref: "common.schema.json#/$defs/dimensions",
       },
-      trust: {
-        $ref: "common.schema.json#/$defs/trust",
-      },
       release: {
         type: "object",
         required: ["value_as_of", "released_at"],
-        additionalProperties: false,
         properties: {
           value_as_of: {
             $ref: "common.schema.json#/$defs/instant",
@@ -860,7 +853,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       privacy: {
         type: "object",
         minProperties: 1,
-        additionalProperties: false,
         properties: {
           aggregation: {
             $ref: "common.schema.json#/$defs/aggregation",
@@ -873,28 +865,12 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       evidence: {
         type: "object",
         required: ["methodology", "methodology_sha256"],
-        additionalProperties: false,
         properties: {
           methodology: {
             $ref: "common.schema.json#/$defs/url",
           },
           methodology_sha256: {
             $ref: "common.schema.json#/$defs/hash",
-          },
-          record_time: {
-            $ref: "common.schema.json#/$defs/timestamp",
-          },
-          migration_id: {
-            $ref: "common.schema.json#/$defs/uint",
-          },
-          update_id: {
-            $ref: "common.schema.json#/$defs/nonEmpty",
-          },
-          package_ids: {
-            type: "array",
-            items: {
-              $ref: "common.schema.json#/$defs/nonEmpty",
-            },
           },
           anchor: {
             $ref: "#/$defs/anchor",
@@ -929,7 +905,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           "leaf_salt",
           "inclusion_path",
         ],
-        additionalProperties: false,
         properties: {
           contract_id: {
             $ref: "common.schema.json#/$defs/nonEmpty",
@@ -985,7 +960,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "log.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/log.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/log.schema.json",
     title: "CADF log document (/<feed_id>/log)",
     description:
       "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
@@ -999,10 +974,9 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       "head",
       "entries",
     ],
-    additionalProperties: false,
     properties: {
       spec_version: {
-        const: "0.4",
+        $ref: "common.schema.json#/$defs/specVersion",
       },
       feed_id: {
         $ref: "common.schema.json#/$defs/feedId",
@@ -1010,7 +984,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       publisher: {
         type: "object",
         required: ["party_id", "display_name"],
-        additionalProperties: false,
         properties: {
           party_id: {
             $ref: "common.schema.json#/$defs/nonEmpty",
@@ -1040,7 +1013,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           "history",
           "created_event_blob",
         ],
-        additionalProperties: false,
         properties: {
           contract_id: {
             $ref: "common.schema.json#/$defs/nonEmpty",
@@ -1091,7 +1063,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         items: {
           type: "object",
           required: ["log_index", "as_of", "revision", "merkle_root", "contract_id", "active"],
-          additionalProperties: false,
           properties: {
             log_index: {
               $ref: "common.schema.json#/$defs/uint",
@@ -1133,7 +1104,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           "The RFC 9162 consistency proof from the log of `from` entries to the head's log of `to` entries (SPEC.md 5.7 and 9.5).",
         type: "object",
         required: ["from", "to", "head_root", "proof"],
-        additionalProperties: false,
         properties: {
           from: {
             $ref: "common.schema.json#/$defs/positiveUint",
@@ -1156,17 +1126,13 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "methodology.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/methodology.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/methodology.schema.json",
     title: "CADF methodology file",
     description:
       "What a feed publishes and by which rules. Its SHA-256 over RFC 8785 canonical JSON goes into every item and declaration.",
     type: "object",
-    required: ["cadf_methodology", "name", "feed_id", "spec_version", "metrics"],
-    additionalProperties: false,
+    required: ["name", "feed_id", "spec_version", "metrics"],
     properties: {
-      cadf_methodology: {
-        const: "0.3",
-      },
       name: {
         type: "string",
         pattern: "^[a-z0-9][a-z0-9._-]{0,127}$",
@@ -1175,13 +1141,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         $ref: "common.schema.json#/$defs/feedId",
       },
       spec_version: {
-        const: "0.4",
+        $ref: "common.schema.json#/$defs/specVersion",
       },
       description: {
         type: "string",
-      },
-      asset: {
-        $ref: "common.schema.json#/$defs/asset",
       },
       freeze_tags: {
         $ref: "#/$defs/tags",
@@ -1231,8 +1194,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       metric: {
         type: "object",
-        required: ["key", "kind", "unit", "description", "trust"],
-        additionalProperties: false,
+        required: ["key", "kind", "unit", "asset", "description"],
         properties: {
           key: {
             $ref: "common.schema.json#/$defs/metricKey",
@@ -1244,6 +1206,9 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           },
           unit: {
             $ref: "common.schema.json#/$defs/unit",
+          },
+          asset: {
+            $ref: "common.schema.json#/$defs/asset",
           },
           profile: {
             $ref: "common.schema.json#/$defs/profileRef",
@@ -1260,12 +1225,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           },
           dimensions: {
             $ref: "common.schema.json#/$defs/dimensions",
-          },
-          asset: {
-            $ref: "common.schema.json#/$defs/asset",
-          },
-          trust: {
-            $ref: "common.schema.json#/$defs/trust",
           },
           aggregation: {
             $ref: "common.schema.json#/$defs/aggregation",
@@ -1316,12 +1275,10 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       rule: {
         type: "object",
-        additionalProperties: false,
         properties: {
           schedule: {
             type: "object",
             required: ["every", "from"],
-            additionalProperties: false,
             properties: {
               every: {
                 $ref: "common.schema.json#/$defs/interval",
@@ -1343,7 +1300,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
           large_change_holdout: {
             type: "object",
             required: ["steps"],
-            additionalProperties: false,
             properties: {
               threshold_by: {
                 $ref: "common.schema.json#/$defs/metricKey",
@@ -1354,7 +1310,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                 items: {
                   type: "object",
                   required: ["at_least", "threshold"],
-                  additionalProperties: false,
                   properties: {
                     at_least: {
                       $ref: "common.schema.json#/$defs/decimal",
@@ -1399,7 +1354,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "profile.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.4/profile.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.5/profile.schema.json",
     title: "CADF profile (machine-readable part)",
     type: "object",
     required: ["profile", "version", "status", "kind", "metrics"],
@@ -1468,15 +1423,15 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
 };
 
 export const PROFILES: Readonly<Record<string, unknown>> = {
-  equity: {
-    profile: "equity",
+  "equity-aggregate": {
+    profile: "equity-aggregate",
     version: "0.1",
     status: "draft",
     kind: "public_aggregate",
     asset_class: "equity",
     metrics: [
       {
-        key: "equity/shares_outstanding",
+        key: "equity-aggregate/shares_outstanding",
         unit: "shares",
         kind: "point",
         dimensions: {
@@ -1486,7 +1441,7 @@ export const PROFILES: Readonly<Record<string, unknown>> = {
           "Outstanding quantity across all registers at as_of, one item per class_type (an OCF stock class type, or all for the total). A scale measure, not a value.",
       },
       {
-        key: "equity/shares_issued",
+        key: "equity-aggregate/shares_issued",
         unit: "shares",
         kind: "flow",
         dimensions: {},
@@ -1494,14 +1449,14 @@ export const PROFILES: Readonly<Record<string, unknown>> = {
           "Quantity issued across all registers in [period_start, period_end): the start included, the end excluded.",
       },
       {
-        key: "equity/holders_count",
+        key: "equity-aggregate/holders_count",
         unit: "count",
         kind: "point",
         dimensions: {},
         description: "Holders of record at as_of, summed across registers.",
       },
       {
-        key: "equity/valuation_usd",
+        key: "equity-aggregate/valuation_usd",
         unit: "usd",
         kind: "point",
         dimensions: {},

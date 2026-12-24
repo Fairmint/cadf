@@ -4,7 +4,7 @@ import { archiveUrl, discoveryUrl } from "../consumer/discovery.js";
 import { ALGORITHM_SIZES, isSignatureAlgorithm } from "../core/algorithms.js";
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
-import { type DiscoveryDocument, SPEC_VERSION } from "../core/types.js";
+import { type DiscoveryDocument, readsSpecVersion, SPEC_VERSION } from "../core/types.js";
 import {
   type CnsEntry,
   cnsBindingProblems,
@@ -20,13 +20,7 @@ import { methodologyDocumentErrors } from "./checks.js";
 import { type ExpectedPublisher, expectedPublisherErrors } from "./expect.js";
 import { changedKeyErrors } from "./keys.js";
 import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
-import {
-  parseDocument,
-  SCHEMA_BASE,
-  SCHEMA_FILES,
-  schemaProblem,
-  schemaRegistry,
-} from "./schemas.js";
+import { SCHEMA_BASE, SCHEMA_FILES, schemaProblem, schemaRegistry } from "./schemas.js";
 import type { MethodologyEntry, Session } from "./session.js";
 import { withoutTrailingSlash } from "./text-scan.js";
 
@@ -108,9 +102,9 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   s.keysBase = keysBaseOf(url);
   const got = await s.getJson("discovery", url);
   if (!got) return null;
-  const d = s.parsed("discovery", url, parseDocument("discovery", got.value));
+  const d = s.parsed("discovery", url, "discovery", got.value);
   if (!d) return null;
-  if (d.spec_version !== SPEC_VERSION) {
+  if (!readsSpecVersion(d.spec_version)) {
     s.r.warn(
       "discovery",
       url,
@@ -246,7 +240,7 @@ export async function loadMethodology(
   s.methodologies.set(url, entry);
   const got = await s.getJson("methodology", url);
   if (!got) return entry;
-  const m = s.parsed("methodology", url, parseDocument("methodology", got.value));
+  const m = s.parsed("methodology", url, "methodology", got.value);
   if (!m) return entry;
   const canonical = canonicalize(m);
   entry.methodology = m;

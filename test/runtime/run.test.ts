@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Schedule } from "../../src/publisher/index.js";
+import type { Schedule, SnapshotStatus } from "../../src/publisher/index.js";
 import {
   errorContext,
   MemoryStore,
   type Methodology,
   methodologyHash,
   PublisherError,
-  ReleaseTooEarlyError,
   runCorrection,
   runSnapshot,
 } from "../../src/publisher/index.js";
@@ -41,7 +40,7 @@ type Alert =
   | {
       kind: "snapshot";
       report: DecisionReport;
-      status: "published" | "empty";
+      status: SnapshotStatus;
       schedules: ReadonlyMap<string, Schedule>;
     }
   | { kind: "preview"; asOf: string; previews: readonly ReleasePreview[] }
@@ -963,7 +962,7 @@ describe("feed job: a correction anchored but not published", () => {
 });
 
 describe("feed job: a flow's correction asked for too early", () => {
-  const FLOW = "equity/shares_issued";
+  const FLOW = "equity-aggregate/shares_issued";
   const POINT = "example.com/issuers_count";
 
   it("waits in the queue, and does not hold back the next request", async () => {
@@ -1079,24 +1078,27 @@ describe("feed job: a clock that was wrong", () => {
     await request(
       corrections,
       "2027-01-01T00:00:00Z",
-      "equity/valuation_usd",
-      "equity/holders_count",
+      "equity-aggregate/valuation_usd",
+      "equity-aggregate/holders_count",
     );
-    await expect(runJob(h.deps, next)).rejects.toBeInstanceOf(ReleaseTooEarlyError);
+    const job = await runJob(h.deps, next);
+    expect(job.snapshots).toEqual([{ asOf: "2027-01-02T00:00:00Z", status: "published" }]);
+    const state = await h.env.ctx.adapters.store.loadSnapshot({
+      feed_id: "example-equity",
+      as_of: "2027-01-02T00:00:00Z",
+      revision: 1,
+    });
+    const daily = points.metrics.filter((x) => (x.rule?.schedule?.every ?? "P1D") === "P1D");
+    expect(state?.sign?.items.map((x) => x.metric).sort()).toEqual(daily.map((x) => x.key).sort());
+    // The sink has no `warning`, so it hears of the metrics left out as of a failure.
     const failed = h.alerts.flatMap((a) =>
       a.kind === "failed" ? [`${a.what}: ${errorContext(a.error).code}`] : [],
     );
     expect(failed).toEqual([
-      "snapshot 2027-01-02T00:00:00Z: release_too_early",
+      "snapshot 2027-01-02T00:00:00Z: release_time_ahead",
+      "snapshot 2027-01-02T00:00:00Z: published_at_moved",
       "correction correction-1 of 2027-01-01T00:00:00Z: correction_too_early",
     ]);
-    // Nothing may be released before that time, so the entry is taken out of the methodology.
-    expect((await corrections.list())[0]?.status).toBe("running");
-    const kept = points.metrics.filter((x) => (x.rule?.schedule?.every ?? "P1D") === "P1D");
-    const without = { ...points, name: "example-equity-0.2", metrics: kept };
-    h.deps.effectiveMethodology = async () => without;
-    const after = await runJob(h.deps, next);
-    expect(after.snapshots).toEqual([{ asOf: "2027-01-02T00:00:00Z", status: "published" }]);
   }, 60_000);
 
   it("does not hold back other corrections while a decided one waits for its time", async () => {

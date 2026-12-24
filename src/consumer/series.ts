@@ -13,13 +13,14 @@ import { isInstant } from "../rules/schedule.js";
 import { parseRevision } from "../validate/checks.js";
 
 /**
- * The series an item belongs to: asset (id scheme and id), metric, dimensions
- * and unit, as one string. An id is only unique within its scheme.
+ * The series an item belongs to: metric, asset (id scheme, id and admin),
+ * dimensions and unit, as one string. An id is only unique within its scheme.
  */
 export function itemSeriesKey(item: CadfItem): string {
   return canonicalize([
     item.asset.id_scheme,
     item.asset.id,
+    item.asset.admin ?? null,
     item.metric,
     item.dimensions,
     item.unit,

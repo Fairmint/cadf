@@ -20,7 +20,7 @@ import {
   runJob,
 } from "../../src/runtime/index.js";
 import { ledgerWith } from "../helpers/delegate.js";
-import { type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { EXAMPLE_ASSET, type FeedEnv, feedEnv } from "../helpers/feed.js";
 
 const FEED = "example-equity";
 const SERIES = "example.com/issuers_count";
@@ -200,7 +200,7 @@ describe("feed job: warnings", () => {
 
 describe("feed job: a freeze made after a day's cutoff", () => {
   const LATER = new Date("2026-06-03T10:00:00Z");
-  const OTHER = "equity/valuation_usd";
+  const OTHER = "equity-aggregate/valuation_usd";
 
   /** The companies count's source never answers for 2026-06-03T00:00:00Z and is frozen the next morning. */
   async function stuck(includeCurrent: boolean) {
@@ -479,7 +479,7 @@ describe("MemoryCorrectionQueue", () => {
     const records = await first.list();
     const second = new MemoryCorrectionQueue(base, undefined, records);
     must(records[0]).series.push("changed");
-    expect((await second.list())[0]?.series).toEqual([SERIES]);
+    expect((await second.list())[0]?.series).toEqual([`${SERIES}:${EXAMPLE_ASSET}`]);
     expect((await second.request({ ...REQUEST, asOf: "2026-06-03T00:00:00Z" })).id).toBe(
       "correction-2",
     );

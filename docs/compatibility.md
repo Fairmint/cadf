@@ -10,7 +10,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 | Specification (`spec_version`) | The format of every document, and the rules for checking it | In each document a feed serves |
 | Package (`@fairmint/cadf`) | The SDK and the `cadf` command | `cadf --version`, git tag `ts-v<version>` |
 | Contract (`cadf-declaration`) | The Daml package of the declaration on Canton | Its package id ([`daml/README.md`](../daml/README.md)), git tag `daml-v<version>` |
-| Profile (such as `equity/0.1`) | A vocabulary of metrics | In each item |
+| Profile (such as `equity-aggregate/0.1`) | A vocabulary of metrics | In each item |
 
 ## Which work together
 

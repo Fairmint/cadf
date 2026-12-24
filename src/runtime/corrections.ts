@@ -13,7 +13,7 @@
  */
 import type { CadfErrorCode } from "../publisher/errors.js";
 import type { Methodology } from "../publisher/types.js";
-import { seriesKey } from "../rules/engine.js";
+import { findSeries } from "../rules/engine.js";
 import { isInstant } from "../rules/schedule.js";
 import type { CorrectionQueue, CorrectionTask } from "./run.js";
 
@@ -65,7 +65,7 @@ export class CorrectionRequestError extends Error {
  * Checks a correction request against the methodology: an author, a reason,
  * a snapshot's `as_of`, the methodology's feed, and at least one series, each
  * known. Throws `CorrectionRequestError` naming every problem; otherwise
- * returns the request with its series deduplicated and sorted.
+ * returns the request with the keys of its series, deduplicated and sorted.
  *
  * Whether the snapshot has a published revision to correct, and whether another
  * request for it is open, are the store's checks.
@@ -81,10 +81,11 @@ export function checkCorrectionRequest(
   if (request.feedId !== methodology.feed_id) {
     problems.push(`feed ${request.feedId} is not the methodology's feed ${methodology.feed_id}`);
   }
-  const series = [...new Set(request.series)].sort();
-  if (series.length === 0) problems.push("a correction names at least one series");
-  const known = new Set(methodology.metrics.map(seriesKey));
-  for (const s of series) if (!known.has(s)) problems.push(`unknown series ${s}`);
+  const found = request.series.map((name) => findSeries(methodology.metrics, name));
+  const series = [...new Set(found.filter((s) => s !== null))].sort();
+  if (request.series.length === 0) problems.push("a correction names at least one series");
+  for (const [i, s] of found.entries())
+    if (s === null) problems.push(`unknown series ${request.series[i]}`);
   if (problems.length > 0) throw new CorrectionRequestError(problems.join("; "));
   return { ...request, series };
 }

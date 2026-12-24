@@ -138,13 +138,12 @@ describe("the item store", () => {
     expect(store.add("x", { status: "verified" }).outcome).toBe("invalid");
   });
 
-  it("retires a corrected item once its correction is held, and a supersession alone retires nothing", () => {
+  it("retires a corrected item once its correction is held", () => {
     const items = exampleItems();
     const correction = items.find((i) => typeof i.replaces === "string");
     if (!correction) throw new Error("no correction");
     const replaced = correction.replaces as string;
     const store = new ItemStore();
-    store.addSupersessions([{ item_id: replaced, replaced_by: correction.item_id as string }]);
     for (const i of items.filter((x) => x !== correction)) store.add(i, { status: "verified" });
     expect(store.effective().map((i) => i.itemId)).toContain(replaced);
     store.add(correction, { status: "verified" });

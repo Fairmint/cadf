@@ -581,12 +581,12 @@ describe("rule vectors", () => {
           key: "example.com/widgets_in_stock",
           kind: "point",
           unit: "count",
-          profile: "equity/0.1",
+          profile: "equity-aggregate/0.1",
           source_key: "example.widgets",
           source_params: {},
           description: "The rule vectors' point.",
           dimensions: {},
-          trust: "declared",
+          asset: { id_scheme: "registry-scoped", id: "example:warehouse" },
           aggregation: "publisher",
           tags: [],
           rule: c.rule,
@@ -646,11 +646,14 @@ describe("item vectors", () => {
       const dims = Object.keys(c.dimensions)
         .sort()
         .map((k) => `${k}=${encodeURIComponent(c.dimensions[k])}`);
-      const id = [c.feed_id, c.metric, dims.join(",") || "all", c.as_of].join(":");
+      const asset = [c.asset.id_scheme, c.asset.id, ...(c.asset.admin ? [c.asset.admin] : [])]
+        .map(encodeURIComponent)
+        .join("/");
+      const id = [c.feed_id, c.metric, asset, dims.join(",") || "all", c.as_of].join(":");
       expect(c.revision === "1" ? id : `${id}:r${c.revision}`).toBe(c.item_id);
-      const { feed_id: feedId, metric, dimensions, as_of: asOf } = c;
+      const { feed_id: feedId, metric, asset: of, dimensions, as_of: asOf } = c;
       const revision = Number(c.revision);
-      expect(makeItemId({ feedId, metric, dimensions, asOf, revision })).toBe(c.item_id);
+      expect(makeItemId({ feedId, metric, asset: of, dimensions, asOf, revision })).toBe(c.item_id);
     }
   });
 
@@ -712,6 +715,11 @@ describe("item vectors", () => {
     ];
     return steps.flatMap(([step, failed]) => (failed ? [step] : []));
   }
+
+  for (const c of v.accepts as { name: string; item: CadfItem }[])
+    it(`accepts: ${c.name}`, () => {
+      expect(failedSteps(c.item)).toEqual([]);
+    });
 
   for (const c of v.rejects as { name: string; steps: string[]; item: CadfItem }[])
     it(`rejects: ${c.name}`, () => {

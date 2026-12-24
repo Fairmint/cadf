@@ -11,7 +11,7 @@
 import { HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { DeclarationHistory } from "../core/types.js";
-import { seriesKey } from "../rules/engine.js";
+import { seriesKeyOf } from "../rules/engine.js";
 import { ArchiveConflictError, type CadfErrorCode } from "./errors.js";
 import { isSnapshotComplete } from "./run.js";
 import {
@@ -329,9 +329,7 @@ export class MemoryStore implements Store {
           found = null;
           continue;
         }
-        const item = decide.items.find(
-          (i) => seriesKey({ key: i.metric, dimensions: i.dimensions }) === metricKey,
-        );
+        const item = decide.items.find((i) => seriesKeyOf(i) === metricKey);
         if (!item) throw new Error(`release of ${metricKey} on ${asOf} has no item`);
         found = {
           metric_key: metricKey,

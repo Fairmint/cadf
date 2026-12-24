@@ -76,7 +76,7 @@ it("the first example of the README runs as written", async () => {
   writeFileSync(join(dir, "try.mjs"), code);
   const { stdout } = await promisify(execFile)(process.execPath, ["try.mjs"], { cwd: dir });
   expect(stdout).toMatch(/^[1-9]\d* items verified, nothing held back: true\n/);
-  expect(stdout).toContain("equity/holders_count");
+  expect(stdout).toContain("equity-aggregate/holders_count");
 }, 40_000);
 
 // These commands are for a POSIX shell, as the page says.

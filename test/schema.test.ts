@@ -39,12 +39,14 @@ describe("spec examples validate against the schemas", () => {
     ]) {
       const x = read("spec/examples/item.json");
       x.metric = metric;
-      x.item_id = `example-equity:${metric}:all:2027-01-01T00:00:00Z`;
+      x.item_id = `example-equity:${metric}:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z`;
       expect(validateDocument("servedItem", x)).toEqual([]);
     }
   });
   it("profiles validate", () => {
-    expect(validateDocument("profile", read("spec/profiles/equity/profile.json"))).toEqual([]);
+    expect(
+      validateDocument("profile", read("spec/profiles/equity-aggregate/profile.json")),
+    ).toEqual([]);
   });
 });
 
@@ -53,7 +55,6 @@ describe("schemas reject broken documents", () => {
   const cases: [string, (x: Record<string, any>) => void][] = [
     ["a numeric value", (x) => (x.value = 150)],
     ["a decimal with an exponent", (x) => (x.value = "1e9")],
-    ["a company-level member", (x) => (x.company = "acme")],
     ["a missing release block", (x) => delete x.release],
     ["a bad salt", (x) => (x.evidence.anchor.leaf_salt = "00")],
     ["a numeric leaf index", (x) => (x.evidence.anchor.leaf_index = 0)],
@@ -80,7 +81,7 @@ describe("schemas reject broken documents", () => {
     it(`a malformed metric key ${metric}`, () => {
       const x = item();
       x.metric = metric;
-      x.item_id = `example-equity:${metric}:all:2027-01-01T00:00:00Z`;
+      x.item_id = `example-equity:${metric}:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z`;
       const errors = validateDocument("servedItem", x).map((e) => e.path);
       expect(errors).toContain("$.item_id");
       expect(errors).toContain("$.metric");
@@ -119,7 +120,7 @@ describe("history log members", () => {
   };
   const archive = (s: Record<string, any>) => ({
     ...read("spec/examples/archive.json"),
-    spec_version: "0.4",
+    spec_version: "0.5",
     snapshots: [s],
   });
   const withLog = (s: Record<string, any>) => {
@@ -139,6 +140,10 @@ describe("history log members", () => {
   it("a snapshot with its log members validates, first or later", () => {
     expect(validateDocument("archive", archive(withLog(snapshot())))).toEqual([]);
     expect(validateDocument("archive", archive(second(snapshot())))).toEqual([]);
+    // The log gives the same proof, so an archive may leave it out.
+    const noProof = withLog(snapshot());
+    delete noProof.log_proof;
+    expect(validateDocument("archive", archive(noProof))).toEqual([]);
   });
   const archiveCases: [string, (s: Record<string, any>) => void][] = [
     ["no log members at all", () => {}],
@@ -152,7 +157,6 @@ describe("history log members", () => {
     ],
     ["a consistency_proof at entry 0", (s) => (withLog(s).consistency_proof = [H])],
     ["a history.previous at entry 0", (s) => (withLog(s).declaration.history.previous = "00x")],
-    ["log_index without log_proof", (s) => delete withLog(s).log_proof],
     ["log_proof without log_index", (s) => delete withLog(s).declaration.log_index],
     ["log_index without history", (s) => delete withLog(s).declaration.history],
     ["a log of size 0", (s) => (withLog(s).declaration.history.size = "0")],
@@ -236,8 +240,12 @@ describe("methodology", () => {
         flowEntry(x).rule = { large_change_holdout };
       },
     ],
-    ["methodology format 0.2", (x) => (x.cadf_methodology = "0.2")],
-    ["spec version 0.3", (x) => (x.spec_version = "0.3")],
+    ["spec version 0.4", (x) => (x.spec_version = "0.4")],
+    ["spec version 1.0", (x) => (x.spec_version = "1.0")],
+    ["an entry without an asset", (x) => delete x.metrics[0].asset],
+    // Members a reader ignores: in a publisher's own file they are mistakes.
+    ["an unknown member", (x) => (x.default_asset = {})],
+    ["a rule part with a typing error", (x) => (x.metrics[0].rule = { round_dwn: "10" })],
   ];
   for (const [name, mutate] of kindCases) {
     it(`refuses ${name}`, () => {

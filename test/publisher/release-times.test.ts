@@ -219,7 +219,7 @@ describe("a correction of a flow whose release time is far ahead", () => {
     expect(error).toBeInstanceOf(PublisherError);
     expect(errorContext(error).code).toBe("correction_refused");
     expect(error.message).toContain(
-      `${POINT}:all:2026-12-02T00:00:00Z says it was released at 2036-12-02T00:31:00Z`,
+      `${POINT}:registry-scoped/example%3Asmall:all:2026-12-02T00:00:00Z says it was released at 2036-12-02T00:31:00Z`,
     );
     const r2 = { feed_id: "small", as_of: "2026-12-02T00:00:00Z", revision: 2 };
     expect(await env.store.loadSnapshot(r2)).toBeNull();
@@ -237,19 +237,17 @@ describe("a correction of a flow whose release time is far ahead", () => {
 });
 
 describe("a held item whose release time has not come", () => {
-  it("is refused for a flow, and the feed goes on without it until its next release", async () => {
+  it("is left out when that time is far ahead, and the feed goes on until its next release", async () => {
     const both = { [POINT]: ALWAYS, [FLOW]: QUARTERLY };
     const env = await setup(scheduled("small-0.1", both));
     env.at("2027-01-01T00:31:00Z", "2036-01-01T00:31:00Z");
     await runSnapshot(env.ctx, "2027-01-01T00:00:00Z");
     env.at("2027-01-02T00:31:00Z");
-    expect(await refused(env, "2027-01-02T00:00:00Z")).toContain(
-      'docs/troubleshooting.md, "Clocks"',
-    );
-    env.use(scheduled("small-0.2", { [POINT]: ALWAYS }));
-    await runSnapshot(env.ctx, "2027-01-02T00:00:00Z");
-    // Listed again for a day its schedule releases on: one period covers the days between.
-    env.use(scheduled("small-0.3", both));
+    const next = await runSnapshot(env.ctx, "2027-01-02T00:00:00Z");
+    expect(next.state.sign?.items.map((i) => i.metric)).toEqual([POINT]);
+    const left = next.warnings?.find((w) => w.code === "release_time_ahead");
+    expect(left?.message).toContain(`leaves out ${FLOW}:`);
+    // Its next release says when it was released, and covers the days between.
     env.at("2027-04-01T00:31:00Z");
     const { state } = await runSnapshot(env.ctx, "2027-04-01T00:00:00Z");
     expect(state.sign?.items.find((i) => i.metric === FLOW)).toMatchObject({

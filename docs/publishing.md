@@ -21,7 +21,7 @@ flowchart LR
 | You bring | What it is | Example |
 | --- | --- | --- |
 | Methodology | A JSON file: the metrics, each a [point or a flow](concepts.md#two-kinds-of-number), and when and how each may be released ([SPEC 10](../spec/SPEC.md#10-methodology)) | [`methodology.json`](../examples/publisher-service/methodology.json) |
-| Profile | A JSON file: the vocabulary of your kind of asset ([SPEC 11](../spec/SPEC.md#11-profiles)). The package ships [`equity`](../spec/profiles/equity/README.md); for anything else [write your own](#publish-your-own-asset-class) | [`profile.json`](../examples/publisher-service/profile.json) |
+| Profile | A JSON file: the vocabulary of your kind of asset ([SPEC 11](../spec/SPEC.md#11-profiles)). The package ships [`equity`](../spec/profiles/equity-aggregate/README.md); for anything else [write your own](#publish-your-own-asset-class) | [`profile.json`](../examples/publisher-service/profile.json) |
 | Sources module | JavaScript that computes each value from your database, an API or Canton ([how to write one](library.md#write-a-metric-source)) | [`sources.mjs`](../examples/publisher-service/sources.mjs) |
 | For a real feed | A signing key, and a Canton participant with a party of yours ([Deploy a publisher](deploying.md)) | |
 

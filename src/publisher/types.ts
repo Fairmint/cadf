@@ -24,7 +24,6 @@ import type {
   Network,
   PublicationMode,
   Source,
-  Trust,
 } from "../core/types.js";
 import type { Schedule } from "../rules/schedule.js";
 import type { ProfileDefinition } from "../validate/profiles.js";
@@ -35,9 +34,6 @@ export type { Schedule } from "../rules/schedule.js";
 /* ------------------------------------------------------------------ */
 /* Methodology file                                                    */
 /* ------------------------------------------------------------------ */
-
-/** Methodology file format version. */
-export const METHODOLOGY_FORMAT = "0.3";
 
 /** One threshold step of `large_change_holdout`. */
 export interface HoldoutStep {
@@ -102,7 +98,7 @@ export interface MethodologyMetric {
   kind: MetricKind;
   /** Unit of the value, for example `usd` or `count`. For a profile key, the profile's unit. */
   unit: string;
-  /** Profile and version, for example `equity/0.1`. */
+  /** Profile and version, for example `equity-aggregate/0.1`. */
   profile?: string;
   /** Registry key of the `MetricSource` that computes it. This publisher needs one; the format does not. */
   source_key?: string;
@@ -112,10 +108,8 @@ export interface MethodologyMetric {
   description: string;
   /** Dimension names and values, part of the series and of each item's id. Absent: none. */
   dimensions?: Record<string, string>;
-  /** Overrides the methodology's default asset. */
-  asset?: Asset;
-  /** How far a reader can check the value (SPEC.md 3), copied to each item. */
-  trust: Trust;
+  /** What the value is about, part of the series and of each item's id. */
+  asset: Asset;
   /** What the value adds up, copied to each item. A public aggregate profile requires `publisher`. */
   aggregation?: Aggregation;
   /** Where the data comes from and its license, copied to each item. */
@@ -136,14 +130,11 @@ export interface MethodologyMetric {
  * decided under it.
  */
 export interface Methodology {
-  cadf_methodology: typeof METHODOLOGY_FORMAT;
   /** Name it is served under: `/methodology/<name>`. Never reused for different content. */
   name: string;
   feed_id: string;
   spec_version: string;
   description?: string;
-  /** Default asset of every item. Needed unless every metric names its own. */
-  asset?: Asset;
   /** Freeze every metric with any of these tags (for example `customer`). */
   freeze_tags?: string[];
   metrics: MethodologyMetric[];
@@ -190,7 +181,7 @@ export interface Period {
 /**
  * What a request says about the series besides its key. The publisher sets
  * `dimensions` and `asset` on every request (frozen copies of the methodology
- * entry's); they are optional so a request built by hand stays valid.
+ * entry's); `dimensions` is optional so a request built by hand stays short.
  */
 export interface ComputeRequestSeries {
   /**
@@ -199,8 +190,8 @@ export interface ComputeRequestSeries {
    * such a metric must read this, or it computes the same total for each.
    */
   readonly dimensions?: Readonly<Record<string, string>>;
-  /** The entry's asset, or the methodology's default. */
-  readonly asset?: Readonly<Asset>;
+  /** The entry's asset. Two entries may name one metric of two assets. */
+  readonly asset: Readonly<Asset>;
   /**
    * Aborted when the publisher no longer waits for the answer: the source
    * passed `PublisherConfig.sourceTimeoutMs`, or the run was asked to stop.
@@ -330,6 +321,8 @@ export type DecisionOutcome =
   | "no_value"
   /** The rule needs per-contributor values and the source returned none: held, fail closed. */
   | "rule_input_missing"
+  /** Its last release states a time far ahead, which no item may repeat yet: no item in this snapshot. */
+  | "release_time_ahead"
   /** Never released: no item in this snapshot. */
   | "absent";
 

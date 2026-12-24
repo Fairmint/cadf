@@ -14,7 +14,7 @@
       "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
       "mode": "root",
       "profiles": [
-        "equity/0.1"
+        "equity-aggregate/0.1"
       ],
       "title": "Example Registry equity aggregates"
     }
@@ -35,5 +35,5 @@
       "valid_until": null
     }
   ],
-  "spec_version": "0.4"
+  "spec_version": "0.5"
 }

@@ -5,8 +5,8 @@
  * named here.
  */
 
-import { dimensionsText } from "../core/item.js";
-import type { Release } from "../core/types.js";
+import { assetText, dimensionsText } from "../core/item.js";
+import type { HashedItem, Release } from "../core/types.js";
 import type {
   Contribution,
   DecisionOutcome,
@@ -23,10 +23,32 @@ import type {
 import { decCmp, decMul, decRoundDown, decSub, decSum, normalizeDecimal } from "./decimal.js";
 import { nextReleaseAt, valueInstant } from "./schedule.js";
 
-/** Series key: the metric key, plus `:<dims>` as in its item ids when it has dimensions. */
-export function seriesKey(metric: Pick<MethodologyMetric, "key" | "dimensions">): string {
-  const dims = dimensionsText(metric.dimensions);
-  return dims === "all" ? metric.key : `${metric.key}:${dims}`;
+/** A series: a metric key, an asset and dimensions (SPEC.md 3.3). */
+export type SeriesRef = Pick<MethodologyMetric, "key" | "asset" | "dimensions">;
+
+/** Series key: `<metric key>:<asset>`, plus `:<dims>` when it has dimensions, as in its item ids. */
+export function seriesKey(series: SeriesRef): string {
+  const dims = dimensionsText(series.dimensions);
+  const key = `${series.key}:${assetText(series.asset)}`;
+  return dims === "all" ? key : `${key}:${dims}`;
+}
+
+/** The `seriesKey` of an item. */
+export function seriesKeyOf(item: Pick<HashedItem, "metric" | "asset" | "dimensions">): string {
+  return seriesKey({ key: item.metric, asset: item.asset, dimensions: item.dimensions });
+}
+
+/**
+ * The series a person means by `name`: its `seriesKey`, or the same without
+ * the asset (`<metric key>[:<dims>]`) when one series alone fits. Null for none.
+ */
+export function findSeries(metrics: readonly SeriesRef[], name: string): string | null {
+  if (metrics.some((m) => seriesKey(m) === name)) return name;
+  const short = metrics.filter((m) => {
+    const dims = dimensionsText(m.dimensions);
+    return name === (dims === "all" ? m.key : `${m.key}:${dims}`);
+  });
+  return short.length === 1 && short[0] ? seriesKey(short[0]) : null;
 }
 
 /** The metric's release rule; one without a rule releases its value with every snapshot. */
@@ -65,7 +87,7 @@ export function suppressionString(rule: ReleaseRule, frozen: boolean): string {
  * its rule allows. Null when there is nothing new.
  */
 export function flowPeriod(
-  metric: Pick<MethodologyMetric, "key" | "dimensions" | "rule" | "series_start">,
+  metric: SeriesRef & Pick<MethodologyMetric, "rule" | "series_start">,
   asOf: string,
   previous: Pick<PreviousRelease, "period_end"> | null,
 ): Period | null {
@@ -114,7 +136,8 @@ export interface RuleInput {
   /**
    * The true value, or null when there is none: nothing new to release, or
    * the source has no value yet. A point's is the level at
-   * `valueInstant(rule, asOf)`, a flow's the amount over `flowPeriod`.
+   * `valueInstant(rule, asOf)` or before it, a flow's the amount over
+   * `flowPeriod` or a part of it; `cutoff` and `period_start` say which.
    */
   value: MetricValue | null;
   /** True value of the holdout's `threshold_by` metric in this snapshot, or null. */
@@ -307,7 +330,8 @@ export function decideMetric(input: RuleInput): RuleResult {
   if (frozen) return hold({ reason: "freeze: held at the last release", outcomes: ["frozen"] });
   if (due === null || (previous && due <= previous.value_as_of))
     return hold({ reason: "no newer value is due", outcomes: ["not_due"] }, true);
-  if (!value || trueValue === null)
+  // A source may answer with an earlier level than asked, one released already included.
+  if (!value || trueValue === null || (previous && value.cutoff <= previous.value_as_of))
     return hold({ reason: `no value for ${due}`, outcomes: ["no_value"] });
   if (flow && value.period_start === undefined)
     throw new Error(`the true value of flow ${series} has no period_start`);
@@ -321,7 +345,7 @@ export function decideMetric(input: RuleInput): RuleResult {
     decision: {
       ...base,
       action: "release",
-      reason: [`value of ${due}`, ...result.reasons].join("; "),
+      reason: [`value of ${value.cutoff}`, ...result.reasons].join("; "),
       published_value: result.value,
       ...(result.counted ? { counted: result.counted } : {}),
       ...(result.heldOut?.length ? { held_out: result.heldOut } : {}),
@@ -329,7 +353,7 @@ export function decideMetric(input: RuleInput): RuleResult {
       ...(flow ? periodOf(value.period_start, value.cutoff) : {}),
     },
     release: {
-      value_as_of: due,
+      value_as_of: value.cutoff,
       released_at: input.releasedAt,
       ...(next === null ? {} : { next_release_not_before: next }),
     },
@@ -452,7 +476,10 @@ export function previewNextRelease(input: RuleInput): ReleasePreview | null {
     throw new Error(`${seriesKey(input.metric)} is a flow; previews are for points`);
   const releaseAt = nextReleaseAt(ruleOf(input.metric), input.asOf);
   if (releaseAt === null) return null;
-  const { decision } = decideMetric({ ...input, asOf: releaseAt });
+  // The level read now stands for the one that will be due then.
+  const cutoff = valueInstant(ruleOf(input.metric), releaseAt) ?? releaseAt;
+  const value = input.value && { ...input.value, cutoff };
+  const { decision } = decideMetric({ ...input, value, asOf: releaseAt });
   return { metricKey: decision.metric_key, releaseAt, decision };
 }
 

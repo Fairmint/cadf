@@ -11,7 +11,7 @@ a draft standard: 0.x versions may change incompatibly. New to it? Read [CADF in
 | [`spec/VERIFY.md`](../spec/VERIFY.md) | How to check a feed step by step, with plain HTTP and no SDK |
 | [`spec/schema/`](../spec/schema/) | A JSON Schema for each document. Each `$id` resolves on the [demo site](https://fairmint.github.io/cadf/) |
 | [`spec/examples/`](../spec/examples/) | One example of each document, as served |
-| [`spec/profiles/`](../spec/profiles/) | Shared vocabularies of metrics, one per asset class: [`equity`](../spec/profiles/equity/README.md), and a [template](../spec/profiles/TEMPLATE.md) for yours |
+| [`spec/profiles/`](../spec/profiles/) | Shared vocabularies of metrics, one per asset class: [`equity`](../spec/profiles/equity-aggregate/README.md), and a [template](../spec/profiles/TEMPLATE.md) for yours |
 | [`vectors/`](../vectors/README.md) | Test vectors: inputs, and the results a correct implementation gives |
 
 ## The documents a feed serves

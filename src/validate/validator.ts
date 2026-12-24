@@ -3,7 +3,7 @@
  *
  * 1. Discovery: schema, template, signing keys (each also at `/keys/<id>`).
  * 2. Feed pages: schema, `ETag` and `304`, paging with `since`, publication
- *    order, supersessions; the Atom feed lists the same items.
+ *    order; the Atom feed lists the same items.
  * 3. Every item: schema, id grammar, signature against a published key,
  *    inclusion proof against its anchor's root, methodology hash and rule,
  *    release block, profile rules.

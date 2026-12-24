@@ -8,7 +8,7 @@
 import type { Env } from "../cli-env.js";
 import { errorText } from "../internal/util.js";
 import type { Methodology, SnapshotState, Store } from "../publisher/types.js";
-import { seriesKey } from "../rules/engine.js";
+import { findSeries, seriesKey } from "../rules/engine.js";
 import { type CorrectionRequest, checkCorrectionRequest } from "../runtime/corrections.js";
 import {
   checkFreezeTarget,
@@ -140,17 +140,10 @@ async function revisionsOf(store: Store, feedId: string, asOf: string): Promise<
   }
 }
 
-function hasItem(state: SnapshotState, series: string): boolean {
-  return (state.decide?.items ?? []).some(
-    (i) => seriesKey({ key: i.metric, dimensions: i.dimensions }) === series,
-  );
-}
-
 /** Why the service could not correct the snapshot at `asOf` now; empty when it can. */
 async function correctionProblems(
   { stateDir, methodology, fileStore }: Service,
   asOf: string,
-  series: readonly string[],
 ): Promise<string[]> {
   const open = readCorrections(stateFiles(stateDir).corrections).find(
     (r) => r.asOf === asOf && (r.status === "pending" || r.status === "running"),
@@ -162,9 +155,7 @@ async function correctionProblems(
   if (!fileStore) return [];
   const revisions = await revisionsOf(new FileStore(stateDir), methodology.feed_id, asOf);
   if (!revisions[0]?.publish) return [`there is no published snapshot of ${asOf}`];
-  return series
-    .filter((s) => !revisions.some((state) => hasItem(state, s)))
-    .map((s) => `the snapshot of ${asOf} has no item of ${s}`);
+  return [];
 }
 
 const correct: Command = {
@@ -175,10 +166,11 @@ const correct: Command = {
 Asks for a correction of the snapshot with this as_of (YYYY-MM-DDTHH:MM:SSZ; a date alone
 is its midnight UTC): the service computes the named series again
 from the sources, passes them through the same release rules, and publishes them as a new
-revision that replaces the old items. Put the source right first. The value is never given here.
+revision that replaces the old items. It also releases what came too late for the snapshot: a
+metric it held or left out. Put the source right first. The value is never given here.
 
-  --series <key>     a series to correct, as the methodology lists it (required; repeatable);
-                     with dimensions: key:name=value
+  --series <key>     a series to correct (required; repeatable): a metric key, or key:name=value
+                     with its dimensions; when two assets share those, the full series key
 ${PERSON_HELP}
 
 ${FILED_HELP}
@@ -214,7 +206,7 @@ Example:
       const known = service.methodology.metrics.map(seriesKey).join(", ");
       return refuse(out, [`${errorText(e)}; the methodology's series: ${known}`]);
     }
-    const problems = await inState(service, () => correctionProblems(service, asOf, series));
+    const problems = await inState(service, () => correctionProblems(service, asOf));
     if (problems.length > 0) return refuse(out, problems);
     return file(service, { kind: "correct", feedId, asOf, series, reason, author }, out);
   },
@@ -281,9 +273,11 @@ Example:
         ...PERSON_OPTIONS,
         tag: { type: "string" },
       });
-      const { kind: targetKind, target } = targetOf(kind, positionals, values.tag);
+      const { kind: targetKind, target: named } = targetOf(kind, positionals, values.tag);
       const { reason, author } = personOf(values);
       const service = serviceOf(values, env);
+      const { metrics } = service.methodology;
+      const target = (targetKind === "series" && findSeries(metrics, named)) || named;
       if (!service.takesFreezes)
         return refuse(out, ["this service's host keeps its own freezes; change them there"]);
       const problems = await inState(service, () =>

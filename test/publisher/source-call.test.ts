@@ -17,7 +17,13 @@ import {
   SourceNotReadyError,
   SourceTimeoutError,
 } from "../../src/publisher/index.js";
-import { exampleMethodology, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import {
+  EXAMPLE_ASSET,
+  exampleMethodology,
+  FEED_START,
+  type FeedEnv,
+  feedEnv,
+} from "../helpers/feed.js";
 import { addDays } from "../helpers/time.js";
 
 const ISSUERS = "example.com/issuers_count";
@@ -47,7 +53,10 @@ async function failure(run: Promise<unknown>): Promise<Error> {
   throw new Error("expected the run to fail");
 }
 
-const AT = { source: "example.issuers", series: ISSUERS, step: "compute" };
+const SERIES = `${ISSUERS}:${EXAMPLE_ASSET}`;
+const AT = { source: "example.issuers", series: SERIES, step: "compute" };
+
+const ASSET = { id_scheme: "registry-scoped", id: "example:one" };
 
 describe("a request", () => {
   /** The example's flow and one of its points, each split by currency. */
@@ -63,7 +72,7 @@ describe("a request", () => {
         source_key: x.kind === "flow" ? "flows" : "points",
       })),
     );
-    const asset = { ...must(m.asset), id: "eur-only" };
+    const asset = { ...flow.asset, id: "eur-only" };
     return { ...m, metrics: metrics.map((x, i) => (i === 0 ? { ...x, asset } : x)) };
   }
 
@@ -95,11 +104,11 @@ describe("a request", () => {
       [ISSUERS, "eur", "1"],
       [ISSUERS, "usd", "2"],
     ]);
-    expect(seen.map((r) => r.asset?.id)).toEqual([
+    expect(seen.map((r) => r.asset.id)).toEqual([
       "eur-only",
-      methodology.asset?.id,
-      methodology.asset?.id,
-      methodology.asset?.id,
+      methodology.metrics[1]?.asset.id,
+      methodology.metrics[2]?.asset.id,
+      methodology.metrics[3]?.asset.id,
     ]);
     for (const r of seen) {
       expect(Object.isFrozen(r.dimensions) && Object.isFrozen(r.asset)).toBe(true);
@@ -113,7 +122,7 @@ describe("a request", () => {
     expect(inputs?.[0]).toContain(":currency=eur@");
   });
 
-  it("built by hand without them still works, and its labels stay as they were", async () => {
+  it("built by hand without dimensions still works", async () => {
     const got: LookupSeries[] = [];
     const source = fixtureSource((_k, _d, _p, series) => {
       got.push(series);
@@ -122,11 +131,14 @@ describe("a request", () => {
     const value = await source.compute({
       kind: "point",
       metric_key: "a/b",
+      asset: ASSET,
       cutoff: new Date("2026-06-02T00:00:00Z"),
       params: {},
     });
-    expect(got).toEqual([{ dimensions: {} }]);
-    expect(value?.input_hashes[0]?.input).toBe("fixture:a/b@2026-06-02T00:00:00Z");
+    expect(got).toEqual([{ dimensions: {}, asset: ASSET }]);
+    expect(value?.input_hashes[0]?.input).toBe(
+      "fixture:a/b:registry-scoped/example%3Aone@2026-06-02T00:00:00Z",
+    );
   });
 });
 
@@ -187,7 +199,7 @@ describe("a source with no value to give", () => {
     );
     expect(released[ISSUERS]).toBe(FEED_START);
     expect(released["example.com/registers_count"]).toBe(next);
-    const decision = state.decide?.decisions.find((d) => d.metric_key === ISSUERS);
+    const decision = state.decide?.decisions.find((d) => d.metric_key === SERIES);
     expect(decision).toMatchObject({ action: "hold", outcomes: ["no_value"] });
     // Once the source has it, the next snapshot releases it.
     env.ctx.adapters.sources = sources;
@@ -256,7 +268,7 @@ describe("a source that does not answer", () => {
     const error = await failure(runSnapshot(env.ctx, FEED_START));
     expect(error).toBeInstanceOf(SourceTimeoutError);
     expect(error).not.toBeInstanceOf(PublisherError);
-    expect(error.message).toBe(`source example.issuers for ${ISSUERS} did not answer in 5 ms`);
+    expect(error.message).toBe(`source example.issuers for ${SERIES} did not answer in 5 ms`);
     expect(errorContext(error)).toEqual({ code: "source_timeout", ...AT });
     expect(signal?.aborted).toBe(true);
     expect(signal?.reason).toBe(error);

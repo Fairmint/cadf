@@ -69,9 +69,6 @@ export function buildFeedPage(args: {
     generated_at: args.generatedAt,
     next: args.next,
     has_more: args.hasMore,
-    supersessions: args.items
-      .filter((i) => i.replaces !== null)
-      .map((i) => ({ item_id: i.replaces ?? "", replaced_by: i.item.item_id })),
     items: args.items.map((i) => i.item),
   };
 }

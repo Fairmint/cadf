@@ -25,7 +25,9 @@ async function published() {
 const cadf = (name: string, argv: string[], env: Record<string, string> = {}) =>
   run([name, ...argv], undefined, env);
 
+/** What a person types, and the series key it stands for. */
 const PREMIUM = "example-warehouse/stock:grade=premium";
+const PREMIUM_KEY = "example-warehouse/stock:registry-scoped/example%3Acoffee:grade=premium";
 const person = ["--reason", "late scanner upload", "--author", "ops@example.com"];
 
 it("every command says in its help what it takes and what its exit codes mean", () => {
@@ -120,14 +122,16 @@ describe("cadf freeze and cadf unfreeze", () => {
     const env = { CADF_STATE_DIR: dir };
     expect(await cadf("unfreeze", [PREMIUM, ...person], env)).toMatchObject({
       code: 1,
-      stderr: expect.stringContaining(`no operator freeze holds series ${PREMIUM}`),
+      stderr: expect.stringContaining(`no operator freeze holds series ${PREMIUM_KEY}`),
     });
     expect((await cadf("freeze", [PREMIUM, ...person], env)).code).toBe(0);
-    expect((await cadf("requests", [], env)).stdout).toContain(`freeze ${PREMIUM}`);
+    expect((await cadf("requests", [], env)).stdout).toContain(`freeze ${PREMIUM_KEY}`);
     await running.sweep();
     const held = (await cadf("requests", [], env)).stdout;
     expect(held).toMatch(/Operator freezes in force\n {2}series example-warehouse\/stock/);
-    expect(held).toMatch(/Series held\n {2}example-warehouse\/stock:grade=premium/);
+    expect(held).toMatch(
+      /Series held\n {2}example-warehouse\/stock:registry-scoped\/example%3Acoffee:grade=premium/,
+    );
     expect((await cadf("unfreeze", [PREMIUM, ...person], env)).code).toBe(0);
     await running.sweep();
     const listing = JSON.parse((await cadf("requests", ["--json"], env)).stdout);

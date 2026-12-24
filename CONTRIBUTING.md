@@ -126,7 +126,7 @@ amount over the item's period), and the methodology entry that publishes the key
 kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
 unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
 counts things MAY end in `_count`; keys registered before this rule (such as
-`equity/valuation_usd`) keep their names. [`GOVERNANCE.md`](GOVERNANCE.md) says how a key is retired.
+`equity-aggregate/valuation_usd`) keep their names. [`GOVERNANCE.md`](GOVERNANCE.md) says how a key is retired.
 
 ## Spec changes
 

@@ -17,6 +17,7 @@ import {
   verifyLog,
 } from "../../src/consumer/index.js";
 import { createTestFeed } from "../../src/testing/index.js";
+import { EXAMPLE_ASSET } from "../helpers/feed.js";
 import { hideItems, hostOf, ledgerOf, logOf } from "../helpers/host.js";
 
 const METRIC = "example.com/issuers_count";
@@ -253,7 +254,7 @@ describe("a snapshot published during a sync", () => {
     expect(result.heads.map((h) => h.size)).toEqual(["3"]);
     // The correction was in the archive it read, so it already applies.
     expect(result.recovered.map((i) => i.verification.itemId)).toContain(
-      `${test.feedId}:${METRIC}:all:${START}:r2`,
+      `${test.feedId}:${METRIC}:${EXAMPLE_ASSET}:all:${START}:r2`,
     );
     expect(result.unserved).toEqual([]);
     expect((await feed.sync()).ok).toBe(true);
@@ -472,7 +473,7 @@ describe("items the pages leave out", () => {
     host.edit = hideItems((id) => id.endsWith(":r2"));
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
     const result = await feed.sync();
-    const id = `${test.feedId}:${METRIC}:all:${START}`;
+    const id = `${test.feedId}:${METRIC}:${EXAMPLE_ASSET}:all:${START}`;
     expect(result.unserved).toContain(`${id}:r2`);
     expect(result.recovered.every((i) => i.ok)).toBe(true);
     expect(result.newlyEffective.map((i) => i.item_id)).toContain(`${id}:r2`);
@@ -491,7 +492,7 @@ describe("items the pages leave out", () => {
     await test.publish();
     const result = await feed.sync();
     expect(result.archives.map((a) => a.asOf)).toEqual([START, "2027-01-03T00:00:00Z"]);
-    expect(result.unserved).toContain(`${test.feedId}:${METRIC}:all:${START}:r2`);
+    expect(result.unserved).toContain(`${test.feedId}:${METRIC}:${EXAMPLE_ASSET}:all:${START}:r2`);
     expect(result.ok).toBe(true);
     // Compared once: another day reads its own archive only.
     await test.publish();
@@ -672,7 +673,6 @@ describe("a host that never ends", () => {
     host.edit = (path, doc) => {
       if (!path.includes("/feed.json")) return;
       doc.items = (doc.items as unknown[]).slice(0, 1);
-      doc.supersessions = [];
       doc.next = `c${++page % 3}`;
       doc.has_more = true;
     };

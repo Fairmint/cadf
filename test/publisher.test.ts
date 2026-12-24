@@ -38,6 +38,7 @@ import {
 import { decideMetric, isScheduled } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 import { ledgerWith, logMethodsOf } from "./helpers/delegate.js";
+import { EXAMPLE_ASSET } from "./helpers/feed.js";
 import { addDays, at, daysBetween } from "./helpers/time.js";
 
 function must<T>(value: T | null | undefined): T {
@@ -199,28 +200,32 @@ describe("end-to-end snapshot (in memory)", () => {
 
     const items = must(r.state.sign).items;
     expect(items.map((i) => i.metric).sort()).toEqual([
-      "equity/holders_count",
-      "equity/shares_issued",
-      "equity/valuation_usd",
+      "equity-aggregate/holders_count",
+      "equity-aggregate/shares_issued",
+      "equity-aggregate/valuation_usd",
       "example.com/issuers_count",
       "example.com/products_count",
       "example.com/registers_count",
     ]);
     // The flow's first release covers its series start, the snapshot's day.
-    const issued = must(byMetric(items, "equity/shares_issued"));
+    const issued = must(byMetric(items, "equity-aggregate/shares_issued"));
     expect(issued.period_start).toBe("2026-12-31T00:00:00Z");
     expect(issued.period_end).toBe("2027-01-01T00:00:00Z");
     expect(issued.release.value_as_of).toBe("2027-01-01T00:00:00Z");
-    expect(byMetric(items, "equity/holders_count")?.period_start).toBeUndefined();
+    expect(byMetric(items, "equity-aggregate/holders_count")?.period_start).toBeUndefined();
     // The frozen extension metric is never published, and its source is not called.
     expect(
-      must(r.state.compute).values.some((v) => v.metric_key === "example.com/transactions_count"),
+      must(r.state.compute).values.some(
+        (v) => v.metric_key === `example.com/transactions_count:${EXAMPLE_ASSET}`,
+      ),
     ).toBe(false);
     expect(must(r.state.commit).tree_size).toBe(8);
     await checkServed(env, items, must(r.state.commit).root);
 
-    const valuation = must(byMetric(items, "equity/valuation_usd"));
-    expect(valuation.item_id).toBe("example-equity:equity/valuation_usd:all:2027-01-01T00:00:00Z");
+    const valuation = must(byMetric(items, "equity-aggregate/valuation_usd"));
+    expect(valuation.item_id).toBe(
+      "example-equity:equity-aggregate/valuation_usd:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z",
+    );
     expect(valuation.as_of).toBe("2027-01-01T00:00:00Z");
     expect(valuation.release).toEqual({
       value_as_of: "2027-01-01T00:00:00Z",
@@ -247,7 +252,7 @@ describe("end-to-end snapshot (in memory)", () => {
     expect(sha256Hex(utf8(mText))).toBe(methodologyHash(env.ctx.methodology));
     const snap = JSON.parse(must(env.archive.text(archiveSnapshotKey(r.key)))) as ArchiveSnapshot;
     const doc: ArchiveDocument = {
-      spec_version: "0.4",
+      spec_version: "0.5",
       feed_id: "example-equity",
       as_of: "2027-01-01T00:00:00Z",
       snapshots: [snap],
@@ -277,13 +282,15 @@ describe("end-to-end snapshot (in memory)", () => {
     const first = await runSnapshot(env.ctx, "2027-01-01T00:00:00Z");
     env.clock.set("2027-01-02T00:31:00Z");
     const next = await runSnapshot(env.ctx, "2027-01-02T00:00:00Z");
-    const v0 = must(byMetric(must(first.state.sign).items, "equity/valuation_usd"));
-    const v1 = must(byMetric(must(next.state.sign).items, "equity/valuation_usd"));
+    const v0 = must(byMetric(must(first.state.sign).items, "equity-aggregate/valuation_usd"));
+    const v1 = must(byMetric(must(next.state.sign).items, "equity-aggregate/valuation_usd"));
     expect(v1.value).toBe(v0.value);
     expect(v1.release.value_as_of).toBe(v0.release.value_as_of);
     expect(v1.release.released_at).toBe(v0.release.released_at);
     expect(v1.release.next_release_not_before).toBe("2027-04-01T00:00:00Z");
-    expect(v1.item_id).toBe("example-equity:equity/valuation_usd:all:2027-01-02T00:00:00Z");
+    expect(v1.item_id).toBe(
+      "example-equity:equity-aggregate/valuation_usd:registry-scoped/example%3Aall-registers:all:2027-01-02T00:00:00Z",
+    );
     const i1 = must(byMetric(must(next.state.sign).items, "example.com/issuers_count"));
     expect(i1.release.value_as_of).toBe("2027-01-02T00:00:00Z");
     expect(i1.release.released_at).toBe("2027-01-02T00:31:00Z");
@@ -339,7 +346,8 @@ describe("crash recovery", () => {
       await expect(runSnapshot(env.ctx, "2027-01-01T00:00:00Z")).rejects.toThrow(/injected crash/);
       env.clock.advance(3_600_000);
       const r = await runSnapshot(env.ctx, "2027-01-01T00:00:00Z");
-      expect(r.status).toBe("published");
+      // Nothing was left to do after its last step.
+      expect(r.status).toBe(step === "publish" ? "exists" : "published");
       expect(env.ledger.declarations).toHaveLength(1);
       await checkServed(env, must(r.state.sign).items, must(r.state.commit).root);
       // A third run changes nothing.
@@ -502,7 +510,7 @@ describe("400-day replay", () => {
     for (const r of results) {
       const asOf = r.key.as_of;
       const items = must(r.state.sign).items;
-      const v = byMetric(items, "equity/valuation_usd");
+      const v = byMetric(items, "equity-aggregate/valuation_usd");
       if (!prevValuation) {
         // The first snapshot releases the quarter that is already due.
         expect(v?.release.value_as_of).toBe("2026-04-01T00:00:00Z");
@@ -567,10 +575,10 @@ describe("corrections", () => {
     const items = must(r2.state.sign).items;
     expect(items).toHaveLength(1);
     expect(must(items[0]).item_id).toBe(
-      "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z:r2",
+      "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z:r2",
     );
     expect(must(items[0]).replaces).toBe(
-      "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z",
+      "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z",
     );
     expect(must(items[0]).value).toBe("999");
     await checkServed(env, items, must(r2.state.commit).root);
@@ -590,7 +598,7 @@ describe("corrections", () => {
         ) as ArchiveSnapshot,
     );
     const doc: ArchiveDocument = {
-      spec_version: "0.4",
+      spec_version: "0.5",
       feed_id: "example-equity",
       as_of: "2027-01-01T00:00:00Z",
       snapshots: snaps,
@@ -600,7 +608,7 @@ describe("corrections", () => {
     // The next day's rules read the corrected release.
     const prev = await env.store.loadPreviousRelease(
       "example-equity",
-      "example.com/issuers_count",
+      `example.com/issuers_count:${EXAMPLE_ASSET}`,
       "2027-01-02T00:00:00Z",
     );
     expect(prev?.published_value).toBe("999");
@@ -678,7 +686,7 @@ describe("corrections", () => {
     const stuck = must(await env.store.loadSnapshot(key));
     expect(stuck.decide).toBeUndefined();
     const stale = must(stuck.compute).values.find(
-      (v) => v.metric_key === "example.com/issuers_count",
+      (v) => v.metric_key === `example.com/issuers_count:${EXAMPLE_ASSET}`,
     );
     expect(stale?.value).toBe("999");
 
@@ -708,7 +716,9 @@ describe("pre-quarter preview", () => {
     env.clock.set("2027-03-25T00:31:00Z");
     await runThrough(env.ctx, "2027-03-25T00:00:00Z");
     const previews = await previewNextReleases(env.ctx, "2027-03-25T00:00:00Z");
-    const v = must(previews.find((p) => p.metricKey === "equity/valuation_usd"));
+    const v = must(
+      previews.find((p) => p.metricKey === `equity-aggregate/valuation_usd:${EXAMPLE_ASSET}`),
+    );
     expect(v.releaseAt).toBe("2027-04-01T00:00:00Z");
     expect(v.decision.action).toBe("release");
     expect(v.decision.held_out).toEqual([
@@ -720,7 +730,7 @@ describe("pre-quarter preview", () => {
     await runThrough(env2.ctx, "2027-03-25T00:00:00Z");
     const v2 = must(
       (await previewNextReleases(env2.ctx, "2027-03-25T00:00:00Z")).find(
-        (p) => p.metricKey === "equity/valuation_usd",
+        (p) => p.metricKey === `equity-aggregate/valuation_usd:${EXAMPLE_ASSET}`,
       ),
     );
     expect(v2.decision.held_out).toBeUndefined();
@@ -741,7 +751,7 @@ describe("pre-quarter preview", () => {
 describe("frozen metrics", () => {
   const LEDGER = "example.com/transactions_count";
   const CAP_TABLES = "example.com/registers_count";
-  const VALUATION = "equity/valuation_usd";
+  const VALUATION = "equity-aggregate/valuation_usd";
 
   function withRule(m: Methodology, key: string, freeze: boolean, name: string): Methodology {
     return {
@@ -775,7 +785,11 @@ describe("frozen metrics", () => {
       asOf: asOf,
       value: null,
       thresholdByValue: null,
-      previous: await env.store.loadPreviousRelease("example-equity", series, asOf),
+      previous: await env.store.loadPreviousRelease(
+        "example-equity",
+        `${series}:${EXAMPLE_ASSET}`,
+        asOf,
+      ),
       releasedAt: "2027-01-01T00:31:00Z",
     });
   }
@@ -787,7 +801,9 @@ describe("frozen metrics", () => {
     expect(r.status).toBe("published");
     expect(calls).toEqual([]);
     expect(byMetric(must(r.state.sign).items, LEDGER)).toBeUndefined();
-    const decision = must(must(r.state.decide).decisions.find((d) => d.metric_key === LEDGER));
+    const decision = must(
+      must(r.state.decide).decisions.find((d) => d.metric_key === `${LEDGER}:${EXAMPLE_ASSET}`),
+    );
     const expected = await engineFrozen(env, "2027-01-01T00:00:00Z", LEDGER);
     expect(decision).toEqual(expected.decision);
     expect(decision.outcomes).toEqual(["frozen", "absent"]);
@@ -805,7 +821,9 @@ describe("frozen metrics", () => {
     const r = await runSnapshot(env.ctx, "2027-01-01T00:00:00Z");
     expect(r.status).toBe("published");
     expect(calls).toEqual([]);
-    const decision = must(must(r.state.decide).decisions.find((d) => d.metric_key === LEDGER));
+    const decision = must(
+      must(r.state.decide).decisions.find((d) => d.metric_key === `${LEDGER}:${EXAMPLE_ASSET}`),
+    );
     expect(decision).toEqual(expected.decision);
     expect(decision.outcomes).toEqual(["frozen"]);
     const item = must(byMetric(must(r.state.sign).items, LEDGER));
@@ -824,10 +842,10 @@ describe("frozen metrics", () => {
     const a = await runSnapshot(open.ctx, "2027-01-01T00:00:00Z");
     const b = await runSnapshot(frozen.ctx, "2027-01-01T00:00:00Z");
     const value = (s: typeof a) =>
-      must(s.state.compute).values.find((v) => v.metric_key === CAP_TABLES);
+      must(s.state.compute).values.find((v) => v.metric_key === `${CAP_TABLES}:${EXAMPLE_ASSET}`);
     expect(value(b)).toEqual(value(a));
     const valuation = (s: typeof a) =>
-      must(s.state.decide).decisions.find((d) => d.metric_key === VALUATION);
+      must(s.state.decide).decisions.find((d) => d.metric_key === `${VALUATION}:${EXAMPLE_ASSET}`);
     expect(valuation(b)).toEqual(valuation(a));
     // A failing source for it still blocks: the unfrozen metric's decision needs it.
     const blocked = makeEnv({ methodology: withRule(base, CAP_TABLES, true, "cap-frozen") });
@@ -851,7 +869,7 @@ describe("corrections at an assigned revision", () => {
     const first = await runCorrection(env.ctx, "2027-01-01T00:00:00Z", SERIES, { revision });
     const again = await runCorrection(env.ctx, "2027-01-01T00:00:00Z", SERIES, { revision });
     expect(again.key.revision).toBe(2);
-    expect(again.status).toBe("published");
+    expect(again.status).toBe("exists");
     expect(again.state.publish).toEqual(first.state.publish);
     expect(env.ledger.declarations).toHaveLength(2);
     expect(
@@ -884,8 +902,8 @@ describe("corrections at an assigned revision", () => {
 
 describe("corrections the rule holds", () => {
   const ONBOARDED = "example.com/issuers_count";
-  const HOLDERS = "equity/holders_count";
-  const VALUATION = "equity/valuation_usd";
+  const HOLDERS = "equity-aggregate/holders_count";
+  const VALUATION = "equity-aggregate/valuation_usd";
   const revision2 = { feed_id: "example-equity", as_of: "2027-01-02T00:00:00Z", revision: 2 };
 
   it("refuses to correct a frozen series and opens no revision", async () => {
@@ -912,7 +930,7 @@ describe("corrections the rule holds", () => {
     await runSnapshot(env.ctx, "2027-01-02T00:00:00Z");
     env.clock.advance(1_000);
     await expect(runCorrection(env.ctx, "2027-01-02T00:00:00Z", [HOLDERS])).rejects.toThrow(
-      /repeats an earlier release; correct the snapshot that released it/,
+      /repeats an earlier release, and no newer value was due then; correct the snapshot that released it/,
     );
     expect(await env.store.loadSnapshot(revision2)).toBeNull();
   });

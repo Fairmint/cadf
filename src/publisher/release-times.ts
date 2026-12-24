@@ -7,8 +7,12 @@
  */
 import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps } from "../internal/time.js";
-import { seriesKey } from "../rules/engine.js";
-import { CorrectionTooEarlyError, PublisherError, ReleaseTooEarlyError } from "./errors.js";
+import {
+  CorrectionTooEarlyError,
+  PublisherError,
+  ReleaseTooEarlyError,
+  SnapshotWarning,
+} from "./errors.js";
 import type { PublisherContext } from "./run.js";
 import type { PreviousRelease, SnapshotKey, SnapshotState, Store } from "./types.js";
 
@@ -26,11 +30,6 @@ export const CLOCK_TOLERANCE_MS = 2_000;
 const LONGEST_WAIT_MS = 86_400_000;
 
 const FAR_OFF = 'see docs/troubleshooting.md, "Clocks"';
-
-/** The `seriesKey` of an item. */
-export function itemSeries(item: Pick<HashedItem, "metric" | "dimensions">): string {
-  return seriesKey({ key: item.metric, dimensions: item.dimensions });
-}
 
 /** The ledger's time, or null when it cannot tell it. */
 async function ledgerTime(ctx: PublisherContext): Promise<number | null> {
@@ -117,25 +116,38 @@ export interface HeldItem {
 
 /**
  * Refuses to decide `held` while the clock is behind the releases it repeats:
- * an item must not be recorded before the time it states.
+ * an item must not be recorded before the time it states. Returns the series
+ * whose time is wrong and more than a day off: the snapshot goes on without
+ * them (`releaseAheadWarning`) and does not wait for that time.
  */
 export async function assertHoldsReleased(
   ctx: PublisherContext,
   held: readonly HeldItem[],
-): Promise<void> {
-  if (held.length === 0) return;
+): Promise<Set<string>> {
+  if (held.length === 0) return new Set();
   // Asked once, however many items are held.
   const there = await ledgerTime(ctx);
-  const problems = held.flatMap(({ series, previous: { as_of, released_at } }) =>
-    aheadOfRecord(ctx, there, released_at) === 0
-      ? []
-      : [
-          `${series} is held at its release of ${as_of}, which says it was released at ${released_at}; an item recorded before that time is refused by readers for good (if that time is wrong, ${FAR_OFF})`,
-        ],
-  );
-  if (problems.length === 0) return;
+  const ahead = held.map((h) => ({ ...h, by: aheadOfRecord(ctx, there, h.previous.released_at) }));
+  const problems = ahead
+    .filter(({ by }) => by > 0 && by <= LONGEST_WAIT_MS)
+    .map(
+      ({ series, previous: { as_of, released_at } }) =>
+        `${series} is held at its release of ${as_of}, which says it was released at ${released_at}; an item recorded before that time is refused by readers for good`,
+    );
+  if (problems.length === 0)
+    return new Set(ahead.filter(({ by }) => by > 0).map(({ series }) => series));
   throw new ReleaseTooEarlyError(
     `${problems.join("; ")}. Check the clock (NTP). Nothing was decided; a run after that time goes on`,
+  );
+}
+
+/** The series a snapshot left out because their last release states a time far ahead, or null. */
+export function releaseAheadWarning({ key, decide }: SnapshotState): SnapshotWarning | null {
+  const out = (decide?.decisions ?? []).filter((d) => d.outcomes?.includes("release_time_ahead"));
+  if (out.length === 0) return null;
+  return new SnapshotWarning(
+    "release_time_ahead",
+    `snapshot ${key.as_of} r${key.revision} leaves out ${out.map((d) => d.metric_key).join(", ")}: the last release states a released_at more than a day ahead, which no item may repeat before that time; ${FAR_OFF}`,
   );
 }
 

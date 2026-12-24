@@ -4,7 +4,7 @@
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { type CadfJson, canonicalize } from "../core/canonical-json.js";
-import { DATE_RE } from "../core/types.js";
+import { type Asset, DATE_RE } from "../core/types.js";
 import { decAdd, isDecimal, normalizeDecimal } from "../rules/decimal.js";
 import { seriesKey } from "../rules/engine.js";
 import { isInstant, scheduledBetween } from "../rules/schedule.js";
@@ -71,11 +71,12 @@ export const datedListSource: MetricSource = {
  */
 export interface LookupSeries extends ComputeRequestSeries {
   readonly dimensions: Readonly<Record<string, string>>;
+  readonly asset: Readonly<Asset>;
 }
 
 function lookupSeries(request: ComputeRequest): LookupSeries {
   const { dimensions = {}, asset, signal } = request;
-  return { dimensions, ...(asset ? { asset } : {}), ...(signal ? { signal } : {}) };
+  return { dimensions, asset, ...(signal ? { signal } : {}) };
 }
 
 /** A fixture value: a decimal string, or a value with per-contributor parts. */
@@ -103,7 +104,7 @@ export function fixtureSource(
       const cutoff = cutoffIso(request.cutoff);
       const series = lookupSeries(request);
       const found = lookup(metricKey, cutoff, request.params, series);
-      const name = seriesKey({ key: metricKey, dimensions: series.dimensions });
+      const name = seriesKey({ ...series, key: metricKey });
       if (found === undefined) throw new Error(`no fixture for ${name} at ${cutoff}`);
       if (found === null) return null;
       const v = typeof found === "string" ? { value: found } : found;
@@ -149,7 +150,7 @@ export function dailySumSource(
       const { metric_key: metricKey, period } = request;
       const label = periodLabel(period);
       const series = lookupSeries(request);
-      const name = seriesKey({ key: metricKey, dimensions: series.dimensions });
+      const name = seriesKey({ ...series, key: metricKey });
       const [start, end] = [cutoffIso(period.start), cutoffIso(period.end)];
       const days = scheduledBetween({ every: "P1D", from: start }, start, end);
       if (!start.endsWith("T00:00:00Z") || days.pop() !== end)

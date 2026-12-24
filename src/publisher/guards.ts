@@ -10,7 +10,7 @@ import { utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import type { HashedItem } from "../core/types.js";
 import { compareUtcTimestamps, isoSeconds } from "../internal/time.js";
-import { seriesKey } from "../rules/engine.js";
+import { seriesKey, seriesKeyOf } from "../rules/engine.js";
 import { addSeconds, scheduledBetween } from "../rules/schedule.js";
 import {
   correctionErrors,
@@ -32,7 +32,12 @@ import {
   StoreBehindLedgerError,
 } from "./errors.js";
 import { holdsEntry, newestDeclaration } from "./log.js";
-import { archiveMethodologyKey, checkMethodologyProfiles, holdoutErrors } from "./methodology.js";
+import {
+  archiveMethodologyKey,
+  checkMethodologyProfiles,
+  holdoutErrors,
+  unknownMemberErrors,
+} from "./methodology.js";
 import { CLOCK_TOLERANCE_MS, latestRelease, releaseTime } from "./release-times.js";
 import type { PublisherContext } from "./run.js";
 import type {
@@ -145,7 +150,7 @@ function seriesChanges(
   if (was !== metric.kind) changes.push(`kind changed from ${was} to ${metric.kind}`);
   const unit = revisions
     .flatMap((state) => state.decide?.items ?? [])
-    .filter((i) => seriesKey({ key: i.metric, dimensions: i.dimensions }) === series)
+    .filter((i) => seriesKeyOf(i) === series)
     .at(-1)?.unit;
   if (unit !== undefined && unit !== metric.unit)
     changes.push(`unit changed from ${unit} to ${metric.unit}`);
@@ -201,6 +206,7 @@ export function assertMethodologyReadable(ctx: PublisherContext): void {
     schema.length > 0
       ? schema
       : [
+          ...unknownMemberErrors(methodology),
           ...methodologyDocumentErrors(methodology),
           ...holdoutErrors(methodology),
           ...(profiles ? [bundledProfiles(), profiles] : []).flatMap(

@@ -89,7 +89,7 @@ it("the views read an export with corrections as the consumer reads the feed", a
   argv.push("--retired", file("retired.csv"));
   await cadf(argv);
   await feed.correct("2027-01-02T00:00:00Z", "example.com/issuers_count", "45");
-  await feed.correct("2027-01-02T00:00:00Z", "equity/shares_issued", "9000");
+  await feed.correct("2027-01-02T00:00:00Z", "equity-aggregate/shares_issued", "9000");
   expect((await cadf(argv)).code).toBe(0);
 
   const read = (name: string) => rowsOf(readFileSync(file(name), "utf8"));
@@ -124,7 +124,7 @@ it("a held flow counts once, a held point once per release, and a withdrawn id n
     idsOf(latestBySeries(effective)),
   );
 
-  const flows = effective.filter((i) => i.metric === "equity/shares_issued");
+  const flows = effective.filter((i) => i.metric === "equity-aggregate/shares_issued");
   const periods = db.all("select period_start, value from cadf_flow_period order by period_start");
   expect(periods.map((p) => [p.period_start, p.value])).toEqual(
     flowPeriods(flows).map((p) => [p.period_start, p.value]),

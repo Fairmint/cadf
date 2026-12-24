@@ -1,4 +1,4 @@
-# Profile `equity` 0.1 (draft)
+# Profile `equity-aggregate` 0.1 (draft)
 
 A public aggregate profile for private-company equity registers. Every
 item is one aggregate across all the registers a publisher operates.
@@ -12,13 +12,13 @@ The machine-readable list is [`profile.json`](profile.json).
 
 | Metric | Unit | Kind | Dimensions | Meaning |
 | --- | --- | --- | --- | --- |
-| `equity/shares_outstanding` | `shares` | point | `class_type`: `common`, `preferred`, `all` | Outstanding quantity across all registers at `as_of`, one item per `class_type`; a scale measure, not a value |
-| `equity/shares_issued` | `shares` | flow | none | Quantity issued across all registers in `[period_start, period_end)`: the start included, the end excluded |
-| `equity/holders_count` | `count` | point | none | Holders of record at `as_of`, summed across registers |
-| `equity/valuation_usd` | `usd` | point | none | Sum over the companies in scope of the valuation recorded at each company's most recent priced round |
+| `equity-aggregate/shares_outstanding` | `shares` | point | `class_type`: `common`, `preferred`, `all` | Outstanding quantity across all registers at `as_of`, one item per `class_type`; a scale measure, not a value |
+| `equity-aggregate/shares_issued` | `shares` | flow | none | Quantity issued across all registers in `[period_start, period_end)`: the start included, the end excluded |
+| `equity-aggregate/holders_count` | `count` | point | none | Holders of record at `as_of`, summed across registers |
+| `equity-aggregate/valuation_usd` | `usd` | point | none | Sum over the companies in scope of the valuation recorded at each company's most recent priced round |
 
 `class_type` is an OCF stock class type (`common`, `preferred`) or `all` for
-the total. Only `equity/shares_outstanding` is split by class and every one
+the total. Only `equity-aggregate/shares_outstanding` is split by class and every one
 of its items carries `class_type`. The other metrics carry no dimensions,
 which their item ids write as `all`.
 
@@ -42,10 +42,10 @@ totals would expose one register's change does not publish them.
 
 ## Methodology notes
 
-- `equity/valuation_usd` states its valuation rule (a company's most recent
+- `equity-aggregate/valuation_usd` states its valuation rule (a company's most recent
   priced round) and the rule that decides which companies are in scope,
   without naming any company.
-- `equity/holders_count` states how a holder is counted (once per register,
+- `equity-aggregate/holders_count` states how a holder is counted (once per register,
   so a holder in two registers counts twice).
 - Each total states its large-change threshold, if any, and what a company
   held out counts at (its last included value, zero for a new company).

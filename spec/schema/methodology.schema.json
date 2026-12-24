@@ -1,21 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.4/methodology.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.5/methodology.schema.json",
   "title": "CADF methodology file",
   "description": "What a feed publishes and by which rules. Its SHA-256 over RFC 8785 canonical JSON goes into every item and declaration.",
   "type": "object",
   "required": [
-    "cadf_methodology",
     "name",
     "feed_id",
     "spec_version",
     "metrics"
   ],
-  "additionalProperties": false,
   "properties": {
-    "cadf_methodology": {
-      "const": "0.3"
-    },
     "name": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
@@ -24,13 +19,10 @@
       "$ref": "common.schema.json#/$defs/feedId"
     },
     "spec_version": {
-      "const": "0.4"
+      "$ref": "common.schema.json#/$defs/specVersion"
     },
     "description": {
       "type": "string"
-    },
-    "asset": {
-      "$ref": "common.schema.json#/$defs/asset"
     },
     "freeze_tags": {
       "$ref": "#/$defs/tags"
@@ -88,10 +80,9 @@
         "key",
         "kind",
         "unit",
-        "description",
-        "trust"
+        "asset",
+        "description"
       ],
-      "additionalProperties": false,
       "properties": {
         "key": {
           "$ref": "common.schema.json#/$defs/metricKey"
@@ -105,6 +96,9 @@
         },
         "unit": {
           "$ref": "common.schema.json#/$defs/unit"
+        },
+        "asset": {
+          "$ref": "common.schema.json#/$defs/asset"
         },
         "profile": {
           "$ref": "common.schema.json#/$defs/profileRef"
@@ -121,12 +115,6 @@
         },
         "dimensions": {
           "$ref": "common.schema.json#/$defs/dimensions"
-        },
-        "asset": {
-          "$ref": "common.schema.json#/$defs/asset"
-        },
-        "trust": {
-          "$ref": "common.schema.json#/$defs/trust"
         },
         "aggregation": {
           "$ref": "common.schema.json#/$defs/aggregation"
@@ -179,7 +167,6 @@
     },
     "rule": {
       "type": "object",
-      "additionalProperties": false,
       "properties": {
         "schedule": {
           "type": "object",
@@ -187,7 +174,6 @@
             "every",
             "from"
           ],
-          "additionalProperties": false,
           "properties": {
             "every": {
               "$ref": "common.schema.json#/$defs/interval"
@@ -211,7 +197,6 @@
           "required": [
             "steps"
           ],
-          "additionalProperties": false,
           "properties": {
             "threshold_by": {
               "$ref": "common.schema.json#/$defs/metricKey"
@@ -225,7 +210,6 @@
                   "at_least",
                   "threshold"
                 ],
-                "additionalProperties": false,
                 "properties": {
                   "at_least": {
                     "$ref": "common.schema.json#/$defs/decimal"

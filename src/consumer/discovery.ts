@@ -7,6 +7,7 @@
 import {
   type DiscoveryDocument,
   type DiscoveryFeed,
+  readsSpecVersion,
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
@@ -47,9 +48,9 @@ export async function discover(baseUrl: string, options?: FetchOptions): Promise
   const got = await getJson(url, options);
   if (!got) throw new ConsumerError(`${url} answered 304 to an unconditional request`, url, 304);
   const served = isJsonObject(got.value) ? got.value.spec_version : undefined;
-  if (typeof served === "string" && served !== SPEC_VERSION)
+  if (typeof served === "string" && !readsSpecVersion(served))
     throw new ConsumerError(
-      `${url} serves spec_version ${served}; this consumer reads ${SPEC_VERSION}`,
+      `${url} serves spec_version ${served}; this consumer reads ${SPEC_VERSION} and the later versions of the same major`,
       url,
       200,
     );

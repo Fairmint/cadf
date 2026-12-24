@@ -64,6 +64,7 @@ export {
   runSnapshot,
   runThrough,
   type SnapshotResult,
+  type SnapshotStatus,
   snapshotReport,
 } from "./run.js";
 export {
@@ -111,7 +112,6 @@ export {
   type LogAction,
   type LogOutput,
   type LogRecord,
-  METHODOLOGY_FORMAT,
   type Methodology,
   type MethodologyMetric,
   type MetricDecision,

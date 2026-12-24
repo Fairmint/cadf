@@ -296,6 +296,7 @@ class Notes {
   private readonly rejected: string[] = [];
   private readonly withdrawn: string[] = [];
   private readonly unserved: string[] = [];
+  private readonly series: string[] = [];
   private last: SyncResult | null = null;
 
   constructor(private readonly feed: FollowedFeed) {
@@ -315,6 +316,7 @@ class Notes {
     this.last = result;
     // Not spread into the call: after a long gap there can be more than a call takes.
     for (const id of result.unserved) this.unserved.push(id);
+    this.series.push(...result.seriesProblems);
     const refused = result.items.filter(
       (i) => i.status === "rejected" && i.added.outcome !== "replay",
     );
@@ -334,13 +336,14 @@ class Notes {
     for (const id of new Set(lost)) if (!stated.has(statementOf(id))) this.withdrawn.push(id);
   }
 
-  /** True when every item read is verified and written, and none written before lost its value. */
+  /** True when every item read is verified and written, and none loses or contradicts a value. */
   get ok(): boolean {
     return (
       this.last?.ok === true &&
       this.last.stale === null &&
       this.rejected.length === 0 &&
-      this.withdrawn.length === 0
+      this.withdrawn.length === 0 &&
+      this.series.length === 0
     );
   }
 
@@ -366,6 +369,10 @@ class Notes {
     list(
       "warning: the feed's pages left out items its log lists; they were read from the archive",
       this.unserved,
+    );
+    list(
+      "changed: the publisher signed items that contradict each other, with no correction; both are written, so ask the publisher which is right",
+      this.series,
     );
     lines.push(
       `${this.rows} row(s) written; ${this.feed.store.effectiveIds().size} verified item(s) read from ${

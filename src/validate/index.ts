@@ -108,13 +108,18 @@ export {
   type SnapshotAnchor,
   type ValidationReport,
 } from "./report.js";
-export { type DocumentKind, type Parsed, parseDocument, validateDocument } from "./schemas.js";
+export {
+  type DocumentKind,
+  type Parsed,
+  parseDocument,
+  unknownMembers,
+  validateDocument,
+} from "./schemas.js";
 export {
   type SeriesFinding,
   type SeriesInput,
   type SeriesProblems,
   type SeriesSnapshot,
-  seriesName,
   seriesProblems,
 } from "./series.js";
 export { type ValidateOptions, validateFeed } from "./validator.js";

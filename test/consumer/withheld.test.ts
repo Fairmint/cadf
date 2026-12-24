@@ -15,6 +15,7 @@ import {
 import { ed25519SeedSigner, itemLeafHash, signItem } from "../../src/core/index.js";
 import type { CadfItem } from "../../src/core/types.js";
 import { createTestFeed, type TestFeed } from "../../src/testing/index.js";
+import { EXAMPLE_ASSET } from "../helpers/feed.js";
 import { hideItems, hostOf, ledgerOf, newMethodology } from "../helpers/host.js";
 import { addDays, at } from "../helpers/time.js";
 
@@ -28,7 +29,8 @@ type Signed = { key_id: string; sig: string };
 /** Another signature than `sig`. */
 const broken = (sig: string) => `${sig.startsWith("A") ? "B" : "A"}${sig.slice(1)}`;
 const isCorrection = (id: string) => id.endsWith(":r2");
-const correctionOf = (test: TestFeed) => `${test.feedId}:${METRIC}:all:${START}:r2`;
+const correctionOf = (test: TestFeed) =>
+  `${test.feedId}:${METRIC}:${EXAMPLE_ASSET}:all:${START}:r2`;
 /** The value in use of the metric the tests correct. */
 const countOf = (feed: { items(): CadfItem[] }) =>
   feed.items().find((i) => i.metric === METRIC && i.as_of.startsWith(START))?.value;
@@ -117,7 +119,6 @@ describe("a log read again during a sync", () => {
           ...page,
           ...("next" in end ? { next: end.next } : {}),
           has_more: false,
-          supersessions: [],
           items: [...of(first, false), ...of(second, true)],
         }),
       );

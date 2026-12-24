@@ -54,7 +54,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | Declaration | The `CadfDeclaration` contract that commits a snapshot's Merkle root on Canton, and the feed's log as of that snapshot |
 | Log | The feed's history log: an RFC 6962 tree over one entry per declaration, in creation order (section 5.7) |
 | Head | A feed's newest declaration, its only active one: its log commits to every earlier one (section 6) |
-| Profile | A versioned vocabulary of metric keys, usually for one asset class (`equity/0.1`) |
+| Profile | A versioned vocabulary of metric keys, usually for one asset class (`equity-aggregate/0.1`) |
 | Methodology | The publisher's versioned configuration: which metrics it publishes and how. Its hash is in every declaration and item |
 
 The format never hardcodes a metric: a publisher picks metrics from
@@ -71,7 +71,7 @@ An item as served:
 | `feed_id` | yes | The feed |
 | `asset` | yes | What the value is about: `id_scheme` and `id` (section 3.4), optional `admin`, `asset_class`, `name` and `symbol` |
 | `metric` | yes | Metric key (section 3.2) |
-| `profile` | for a profile key | Profile and version, for example `equity/0.1` |
+| `profile` | for a profile key | Profile and version, for example `equity-aggregate/0.1` |
 | `value` | yes | Decimal string |
 | `unit` | yes | The value's unit: any text of 1 to 64 characters, such as `count`, `usd` or `kg` |
 | `as_of` | yes | The instant the snapshot describes (section 3.1) |
@@ -115,7 +115,7 @@ silence to expect (`max_interval`), section 9.1.
 A metric key is `<namespace>/<name>`. `<name>` matches `^[a-z0-9][a-z0-9_]*$`.
 The namespace says what kind of key it is:
 
-- A **profile key** has a profile name as its namespace (`equity/holders_count`).
+- A **profile key** has a profile name as its namespace (`equity-aggregate/holders_count`).
   A profile name is one label, `^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`, with
   no dot. The profile declares its meaning, unit, kind and dimensions
   (section 11), and only keys the profile declares are valid.
@@ -195,8 +195,8 @@ changes no check of this specification.
 - `:r<revision>` is present only for revision 2 or higher, that is on a
   correction. `:r1` is invalid.
 
-Example: `example-equity:equity/valuation_usd:all:2027-01-01T00:00:00Z`,
-corrected as `example-equity:equity/valuation_usd:all:2027-01-01T00:00:00Z:r2`.
+Example: `example-equity:equity-aggregate/valuation_usd:all:2027-01-01T00:00:00Z`,
+corrected as `example-equity:equity-aggregate/valuation_usd:all:2027-01-01T00:00:00Z:r2`.
 
 Consumers SHOULD treat `item_id` as opaque; the grammar only guarantees
 uniqueness. A publisher MUST NOT serve two different items with the same id.
@@ -436,7 +436,7 @@ publisher as signatory:
 | `observers` | Optional observer parties |
 | `feedId` | `feed_id` |
 | `asOf` | The snapshot's `as_of` |
-| `specVersion`, `profiles` | For example `0.4` and `["equity/0.1"]` |
+| `specVersion`, `profiles` | For example `0.4` and `["equity-aggregate/0.1"]` |
 | `methodologyHash` | `methodology_sha256` |
 | `mode` | `Root` or `Full` |
 | `merkleRoot` | The root |

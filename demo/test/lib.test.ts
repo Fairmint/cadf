@@ -174,7 +174,7 @@ describe("format", () => {
       description: "Synchronizer traffic, in bytes.",
     });
     // Without a methodology entry, the key in words, a trailing "count" dropped.
-    expect(describeMetric("equity/holders_count", null)).toEqual({
+    expect(describeMetric("equity-aggregate/holders_count", null)).toEqual({
       name: "Holders",
       description: null,
     });
@@ -461,7 +461,7 @@ function flowRecord(
   releasedAt = `${end}T00:31:00Z`,
 ): ItemRecord {
   const base = structuredClone(example("item-flow.json")) as unknown as CadfItem;
-  const id = `example-equity:equity/shares_issued:all:${date}`;
+  const id = `example-equity:equity-aggregate/shares_issued:all:${date}`;
   const it: CadfItem = {
     ...base,
     item_id: revision === 1 ? id : `${id}:r${revision}`,

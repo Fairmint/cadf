@@ -63,7 +63,7 @@ items = items.assign(
     revision=items["revision"].astype(int),
     as_of=pd.to_datetime(items["as_of"], utc=True),
 )
-holders = items[items["metric"] == "equity/holders_count"].set_index("as_of")["value"]
+holders = items[items["metric"] == "equity-aggregate/holders_count"].set_index("as_of")["value"]
 ```
 
 For the current values only, without files:
@@ -138,16 +138,15 @@ as `NULL`.
 | Column | Type | From |
 | --- | --- | --- |
 | `item_id` | text, primary key | `item_id`. Opaque: do not parse it, use the columns below |
-| `feed_id`, `profile` | text | `feed_id`, `profile` (for example `equity/0.1`; `NULL` when the metric is in no profile) |
-| `asset_id_scheme`, `asset_id`, `asset_class`, `asset_name`, `asset_symbol` | text | `asset` |
-| `metric` | text | `metric` (for example `equity/holders_count`) |
+| `feed_id`, `profile` | text | `feed_id`, `profile` (for example `equity-aggregate/0.1`; `NULL` when the metric is in no profile) |
+| `asset_id_scheme`, `asset_id`, `asset_admin`, `asset_class`, `asset_name`, `asset_symbol` | text | `asset` |
+| `metric` | text | `metric` (for example `equity-aggregate/holders_count`) |
 | `value` | numeric, no float | `value`, a decimal string ([Numbers](#numbers)) |
 | `unit` | text | `unit` |
 | `as_of` | timestamptz | `as_of`, the snapshot instant |
 | `revision` | integer | 1 as first published, 2 and up for a correction |
 | `period_start`, `period_end` | timestamptz | Flows only, `NULL` on a point: the period `[period_start, period_end)`, start included, end excluded ([Points and flows](#points-and-flows)) |
 | `dimensions` | jsonb, or the canonical JSON text | `dimensions`, canonical JSON (`{}` for none); part of the series key, so use a type that compares |
-| `trust` | text | `declared`, `recomputed` or `proven` |
 | `value_as_of`, `released_at`, `next_release_not_before` | timestamptz | `release` |
 | `privacy_aggregation`, `privacy_suppression` | text | `privacy`, when the publisher states it; the rules applied are in `privacy_suppression` |
 | `methodology`, `methodology_sha256` | text | `evidence`: the methodology the item follows, by URL and hash |
@@ -167,6 +166,7 @@ create table cadf_item (
   profile text,
   asset_id_scheme text not null,
   asset_id text not null,
+  asset_admin text,
   asset_class text,
   asset_name text,
   asset_symbol text,
@@ -178,7 +178,6 @@ create table cadf_item (
   period_start timestamptz,
   period_end timestamptz,
   dimensions jsonb not null,
-  trust text not null,
   value_as_of timestamptz not null,
   released_at timestamptz not null,
   next_release_not_before timestamptz,
@@ -220,7 +219,7 @@ A corrected row stays in the table, so read values through these views, which le
 create view cadf_effective as
 select * from (
   select i.*, row_number() over (
-    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, as_of
+    partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit, as_of
     order by revision desc
   ) as revision_rank
   from cadf_item i
@@ -243,8 +242,8 @@ select * from cadf_effective where period_start is null;
 | `cadf_flow_period` | series key, `period_start` | A view over `cadf_effective` | Flows: one amount per distinct period, that of its item with the latest `released_at` ([Points and flows](#points-and-flows)) |
 | `cadf_snapshot` (optional) | `feed_id`, `as_of`, `revision` | The archive document (`archive_url_template`) | Only to show a snapshot's declaration (`contract_id`, `update_id`, `record_time`, `merkle_root`, `tree_size`, `supersedes`) beyond what the items' anchor columns carry. The consumer has already checked it |
 
-A **series key** is the asset (`asset_id_scheme` and `asset_id`, an id is only unique within its
-scheme), `metric`, `dimensions` and `unit`: what `itemSeriesKey` returns. It does not include
+A **series key** is the asset (`asset_id_scheme`, `asset_id` and `asset_admin`: an id is only unique
+within its scheme and admin), `metric`, `dimensions` and `unit`: what `itemSeriesKey` returns. It does not include
 `feed_id`, so the same asset and metric from two feeds is one series: add `feed_id` when the platform
 treats feeds as separate sources.
 
@@ -275,7 +274,7 @@ each `value_as_of`:
 ```sql
 select * from (
   select v.*, row_number() over (
-    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, value_as_of
+    partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit, value_as_of
     order by as_of
   ) as snapshot_of_release
   from cadf_metric_value v
@@ -309,7 +308,7 @@ row holds the latest revision, even when the platform holds only a hold of it. H
 create view cadf_flow_period as
 select * from (
   select e.*, row_number() over (
-    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, period_start, period_end
+    partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit, period_start, period_end
     order by released_at desc, revision desc, as_of
   ) as period_rank
   from cadf_effective e
@@ -337,7 +336,7 @@ values look whole: a metric may carry decimals.
 A published value is often **rounded down on purpose**. `privacy_suppression` lists the rules the
 publisher applied, and `round_down-S` means the value is a multiple of `S`
 ([SPEC 4.3](../spec/SPEC.md#43-release-rules)). For example, an
-`equity/holders_count` of `12000`, with `round_down-1000`, is a count rounded down to
+`equity-aggregate/holders_count` of `12000`, with `round_down-1000`, is a count rounded down to
 a multiple of 1,000. Do not present it as an exact count,
 do not round it again, and do not interpolate between releases: the snapshots between are held repeats.
 `never_decrease` and `large_change_holdout` mean the series is smoothed by rule, so a flat or rising
@@ -347,8 +346,8 @@ tooltips should show it, and show the rule text with the methodology link.
 ## Dimensions
 
 `dimensions` is a string-to-string object, `{}` for none. Store it as JSON in `cadf_item`, and
-pivot it only for the metrics that have a known dimension: in the equity profile, only
-`equity/shares_outstanding` has one, `class_type` (`common`, `preferred`, `all`). `all` is the
+pivot it only for the metrics that have a known dimension: in the `equity-aggregate` profile, only
+`equity-aggregate/shares_outstanding` has one, `class_type` (`common`, `preferred`, `all`). `all` is the
 total: never add `all` to `common` and `preferred`. The dimension is part of the series key, so
 rows with different dimensions are different series.
 
@@ -379,7 +378,7 @@ The newest value of each series, as `cadf export --latest` prints it:
 create view cadf_latest as
 select * from (
   select e.*, row_number() over (
-    partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit
+    partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit
     -- A flow's newest period at its latest release; a point's newest snapshot.
     order by period_start desc, case when period_start is not null then released_at end desc, as_of desc
   ) as age_rank

@@ -25,7 +25,6 @@ import {
   fixtureSource,
   isSnapshotComplete,
   ManualClock,
-  METHODOLOGY_FORMAT,
   MemoryArchive,
   MemoryLedger,
   MemoryStore,
@@ -94,10 +93,13 @@ const FEED = "contract-feed";
 const START = "2026-12-31T00:00:00Z";
 const FLOW_START = "2026-12-30T00:00:00Z";
 const nextDay = (instant: string): string => addDuration(instant, "P1D");
+const ASSET = "registry-scoped/example%3Acontract";
 const DAILY = "example.com/active_users";
 const QUARTERLY = "example.com/assets_usd";
-const SPLIT = "example.com/supply:currency=eur";
+const SPLIT = `example.com/supply:${ASSET}:currency=eur`;
 const FLOW = "example.com/transfers";
+/** The series key of a metric with no dimensions. */
+const seriesOf = (metric: string): string => `${metric}:${ASSET}`;
 
 function metric(key: string, over: Partial<MethodologyMetric>): MethodologyMetric {
   return {
@@ -106,19 +108,17 @@ function metric(key: string, over: Partial<MethodologyMetric>): MethodologyMetri
     unit: "count",
     source_key: "points",
     description: key,
-    trust: "declared",
+    asset: { id_scheme: "registry-scoped", id: "example:contract", asset_class: "example" },
     ...over,
   };
 }
 
 function contractMethodology(feedId: string): Methodology {
   return {
-    cadf_methodology: METHODOLOGY_FORMAT,
     name: "contract-0.1",
     feed_id: feedId,
     spec_version: SPEC_VERSION,
     description: "Contract cases",
-    asset: { id_scheme: "registry-scoped", id: "example:contract", asset_class: "example" },
     metrics: [
       metric(DAILY, {}),
       metric(QUARTERLY, {
@@ -390,15 +390,23 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
     withFeed("finds the latest release before a snapshot", async (store, feed) => {
       const before = (series: string, asOf: string) =>
         store.loadPreviousRelease(FEED, series, asOf);
-      equal(await before(DAILY, LAST), null, "with nothing released");
+      equal(await before(seriesOf(DAILY), LAST), null, "with nothing released");
       await replay(store, await finished(feed, dayKey(DAYS[0])), "publish");
       // Decided is enough: a saved decision never changes.
       await replay(store, await finished(feed, dayKey(DAYS[1])), "decide");
-      equal(await before(DAILY, DAYS[0]), null, "before the first release");
-      equal((await before(DAILY, DAYS[1]))?.as_of, DAYS[0], "the date asked for is excluded");
-      equal((await before(DAILY, LAST))?.as_of, DAYS[1], "a day decided and not published");
-      equal(await before("example.com/unknown", LAST), null, "an unknown series");
-      for (const series of [DAILY, QUARTERLY, SPLIT, FLOW]) {
+      equal(await before(seriesOf(DAILY), DAYS[0]), null, "before the first release");
+      equal(
+        (await before(seriesOf(DAILY), DAYS[1]))?.as_of,
+        DAYS[0],
+        "the date asked for is excluded",
+      );
+      equal(
+        (await before(seriesOf(DAILY), LAST))?.as_of,
+        DAYS[1],
+        "a day decided and not published",
+      );
+      equal(await before(seriesOf("example.com/unknown"), LAST), null, "an unknown series");
+      for (const series of [seriesOf(DAILY), seriesOf(QUARTERLY), SPLIT, seriesOf(FLOW)]) {
         for (const asOf of [DAYS[1], LAST]) {
           equal(
             await before(series, asOf),
@@ -407,22 +415,25 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
           );
         }
       }
-      const flow = await before(FLOW, LAST);
+      const flow = await before(seriesOf(FLOW), LAST);
       equal([flow?.period_start, flow?.period_end], [DAYS[0], DAYS[1]], "a flow's released period");
-      truthy((await before(QUARTERLY, LAST))?.counted?.length, "a release's counted contributions");
+      truthy(
+        (await before(seriesOf(QUARTERLY), LAST))?.counted?.length,
+        "a release's counted contributions",
+      );
     }),
 
     withFeed("passes over a snapshot that only repeats a release", async (store, feed) => {
       for (const asOf of DAYS) await replay(store, await finished(feed, dayKey(asOf)), "publish");
-      const held = await store.loadPreviousRelease(FEED, QUARTERLY, nextDay(LAST));
+      const held = await store.loadPreviousRelease(FEED, seriesOf(QUARTERLY), nextDay(LAST));
       equal(held?.as_of, DAYS[1], "the release, not the snapshot after that held it");
     }),
 
     withFeed("counts a correction only once it is anchored", async (store, feed) => {
       const value = async () =>
-        (await store.loadPreviousRelease(FEED, DAILY, DAYS[1]))?.published_value;
+        (await store.loadPreviousRelease(FEED, seriesOf(DAILY), DAYS[1]))?.published_value;
       const published = async (key: SnapshotKey) =>
-        (await finished(feed, key)).decide?.decisions.find((d) => d.metric_key === DAILY)
+        (await finished(feed, key)).decide?.decisions.find((d) => d.metric_key === seriesOf(DAILY))
           ?.published_value;
       const correction = await finished(feed, CORRECTION);
       for (const asOf of DAYS) await replay(store, await finished(feed, dayKey(asOf)), "publish");

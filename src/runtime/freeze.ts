@@ -19,14 +19,14 @@ import { canonicalize } from "../core/canonical-json.js";
 import type { CadfErrorCode } from "../publisher/errors.js";
 import { methodologyHash } from "../publisher/methodology.js";
 import type { ComputeOutput, Methodology } from "../publisher/types.js";
-import { seriesKey } from "../rules/engine.js";
+import { findSeries, seriesKey } from "../rules/engine.js";
 
 export type FreezeTargetKind = "series" | "tag";
 
 /** What a freeze holds: one series, or every metric with a tag. */
 export interface FreezeTarget {
   kind: FreezeTargetKind;
-  /** A series key (`seriesKey`) or a metric tag. */
+  /** A series, as `findSeries` reads it, or a metric tag. */
   target: string;
 }
 
@@ -67,10 +67,11 @@ export class FreezeConflictError extends Error {
 /** Problems with a freeze target for this methodology (unknown series or tag). */
 export function checkFreezeTarget(methodology: Methodology, target: FreezeTarget): string[] {
   if (target.kind === "series") {
-    const known = methodology.metrics.map(seriesKey);
-    return known.includes(target.target)
+    return findSeries(methodology.metrics, target.target) !== null
       ? []
-      : [`unknown series ${target.target}; known: ${known.join(", ")}`];
+      : [
+          `unknown series ${target.target}; known: ${methodology.metrics.map(seriesKey).join(", ")}`,
+        ];
   }
   const tags = [...new Set(methodology.metrics.flatMap((m) => m.tags))].sort();
   return tags.includes(target.target)
@@ -365,7 +366,9 @@ export function effectiveMethodology(
   freezes: readonly ActiveFreeze[],
 ): Methodology {
   const active = freezes.filter((f) => f.frozen && f.feedId === base.feed_id);
-  const series = new Set(active.filter((f) => f.kind === "series").map((f) => f.target));
+  const series = new Set(
+    active.filter((f) => f.kind === "series").map((f) => findSeries(base.metrics, f.target)),
+  );
   const tags = new Set(active.filter((f) => f.kind === "tag").map((f) => f.target));
   const metrics = base.metrics.map((m) =>
     series.has(seriesKey(m)) && !m.rule?.freeze ? { ...m, rule: { ...m.rule, freeze: true } } : m,
@@ -417,7 +420,8 @@ export function freezeStatus(
     for (const t of m.tags ?? [])
       if (base.freeze_tags?.includes(t)) by.push(`methodology tag ${t}`);
     for (const f of active) {
-      if (f.kind === "series" && f.target === key) by.push(`operator (${f.changedBy})`);
+      if (f.kind === "series" && findSeries(base.metrics, f.target) === key)
+        by.push(`operator (${f.changedBy})`);
       if (f.kind === "tag" && m.tags?.includes(f.target)) {
         by.push(`operator tag ${f.target} (${f.changedBy})`);
       }

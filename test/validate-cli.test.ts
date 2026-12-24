@@ -54,7 +54,7 @@ beforeEach(async () => {
 describe("cadf validate", () => {
   it("exits 0 and prints PASS for a conforming feed", async () => {
     expect(await run(["validate", server.base, "--since", "start"])).toBe(0);
-    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.4\n/);
+    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.5\n/);
     expect(stdout).toMatch(/RESULT: PASS/);
     expect(stderr).toBe("");
   });

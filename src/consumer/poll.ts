@@ -10,7 +10,7 @@
  */
 
 import type { JsonValue } from "../core/canonical-json.js";
-import type { DiscoveryFeed, Supersession } from "../core/types.js";
+import type { DiscoveryFeed } from "../core/types.js";
 import { START_CURSOR } from "../internal/protocol.js";
 import { checkPageEnvelope, pageEnvelopeProblems } from "../validate/page-envelope.js";
 import type { Discovery } from "./discovery.js";
@@ -77,8 +77,6 @@ export interface FeedPoll {
    * own schema check, as `cadf validate` reports it, and the page still syncs.
    */
   readonly items: readonly JsonValue[];
-  /** Every supersession the pages listed. */
-  readonly supersessions: readonly Supersession[];
   /** The state to store for the next poll. */
   readonly state: PollState;
   readonly pages: number;
@@ -103,7 +101,6 @@ interface Page {
   next: string;
   hasMore: boolean;
   items: JsonValue[];
-  supersessions: Supersession[];
 }
 
 /**
@@ -123,18 +120,13 @@ function readPage(value: JsonObject, url: string, feed: DiscoveryFeed, discovery
     next: e.page.next,
     hasMore: e.page.has_more,
     items: value.items,
-    supersessions: e.page.supersessions.map((x) => ({
-      item_id: x.item_id,
-      replaced_by: x.replaced_by,
-    })),
   };
 }
 
 /**
  * Polls `feed` (its `feed_url` from discovery) from `state` (null: the first
  * poll, from `start`). Throws `ConsumerError` on any page it cannot read or
- * whose envelope fails (another feed, network, publisher, key or spec
- * version than `options.discovery`'s); the stored state then stays as it was, and a retry is safe because the
+ * whose envelope fails (another feed, network, publisher or key than `options.discovery`'s); the stored state then stays as it was, and a retry is safe because the
  * store skips replays.
  */
 export async function pollFeed(
@@ -147,7 +139,6 @@ export async function pollFeed(
     throw new ConsumerError("stored cursor is not a cursor", feed.feed_url);
   const maxPages = options.maxPages ?? 1000;
   const items: JsonValue[] = [];
-  const supersessions: Supersession[] = [];
   let cursor = from.cursor;
   // A cursor only moves forward: one seen again would walk the same pages for ever.
   const visited = new Set([cursor]);
@@ -159,7 +150,7 @@ export async function pollFeed(
     pages++;
     if (!got) {
       if (pages === 1 && from.etag !== null)
-        return { items, supersessions, state: from, pages, notModified: true, complete: true };
+        return { items, state: from, pages, notModified: true, complete: true };
       throw new ConsumerError(`${url} answered 304 to an unconditional request`, url, 304);
     }
     if (!isJsonObject(got.value))
@@ -167,14 +158,12 @@ export async function pollFeed(
     const page = readPage(got.value, url, feed, options.discovery);
     // Not spread into one call: a page can have more entries than a call takes arguments.
     for (const item of page.items) items.push(item);
-    for (const s of page.supersessions) supersessions.push(s);
     if (page.items.length === 0) {
       if (page.hasMore) throw new ConsumerError(`${url}: an empty page says has_more`, url, 200);
       // The cursor did not move: this page's ETag answers the next poll with the same cursor.
       const etag = got.response.headers.get("etag");
       return {
         items,
-        supersessions,
         state: { cursor, etag: page.next === cursor ? etag : null },
         pages,
         notModified: false,
@@ -190,7 +179,6 @@ export async function pollFeed(
     if (!page.hasMore)
       return {
         items,
-        supersessions,
         state: { cursor, etag: null },
         pages,
         notModified: false,
@@ -199,7 +187,6 @@ export async function pollFeed(
     if (pages >= maxPages)
       return {
         items,
-        supersessions,
         state: { cursor, etag: null },
         pages,
         notModified: false,

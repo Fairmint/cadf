@@ -19,7 +19,7 @@ To register, open a pull request that adds `extensions/<dns-name>/README.md` wit
   `shares_issued`), and a point's SHOULD name what is counted or measured. A measurement unit
   (`bytes`, `cc`, `usd`, ...) goes only in **Unit**, never in a new key's name (`traffic_charged`
   in `bytes`, not `traffic_bytes`); a point that counts things MAY end in `_count`
-  (`widgets_count`). Keys registered before this rule, such as `equity/valuation_usd`, keep their
+  (`widgets_count`). Keys registered before this rule, such as `equity-aggregate/valuation_usd`, keep their
   names: a registered key never changes.
 - **Definition** says what is counted and, for a flow, which event places it in a period. A flow
   whose source sees the period edges only approximately states its edge rule, measured so adjacent

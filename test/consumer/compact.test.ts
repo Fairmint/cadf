@@ -61,7 +61,6 @@ function decisions(store: ItemStore) {
     size: store.size,
     pending: store.pending().map(copyText).sort(),
     rejected: store.rejected().map(copyText).sort(),
-    unconfirmed: store.unconfirmedSupersessions(),
     keys: store.keys(),
   };
 }
@@ -90,7 +89,7 @@ async function publisherOf(random: Random) {
     ...structuredClone(base),
     metric,
     as_of: asOf,
-    item_id: `${base.feed_id}:${metric}:all:${asOf}`,
+    item_id: `${base.feed_id}:${metric}:registry-scoped/example%3Aall-registers:all:${asOf}`,
     value: String(random.below(1e6)),
     release: { ...base.release, value_as_of: asOf, released_at: instant() },
     ...over,
@@ -172,8 +171,6 @@ describe("a compacted store decides as a full one", () => {
           if (random.chance(0.4)) {
             const item = publisher.correct();
             add(item, "verified");
-            const listed = [{ item_id: item.replaces ?? "", replaced_by: item.item_id }];
-            for (const s of [full, small]) s.addSupersessions(listed);
           }
           if (waiting.length > 0 && random.chance(0.3))
             add(waiting.shift() as CadfItem, "verified");
@@ -431,7 +428,9 @@ describe("compact", () => {
       store: { compacted: { item_id: string; sha256: string }[] };
     }>(feed);
     const other = state.store.compacted.find((c) =>
-      c.item_id.endsWith("holders_count:all:2027-01-03T00:00:00Z"),
+      c.item_id.endsWith(
+        "holders_count:registry-scoped/example%3Aall-registers:all:2027-01-03T00:00:00Z",
+      ),
     );
     if (!other) throw new Error("the item was dropped");
     // The copy received before had other bytes.
@@ -473,7 +472,7 @@ describe("compact", () => {
   });
 
   it("refuses a state whose compacted items or keys are malformed", () => {
-    const state = { version: 3, items: [], supersessions: [] } as const;
+    const state = { version: 4, items: [] } as const;
     for (const compacted of [{}, [1], [{ item_id: "a", sha256: "b" }]])
       expect(() => ItemStore.fromJSON({ ...state, compacted } as never)).toThrow(/compacted/);
     for (const compacted_anchors of [{}, [1], [{ contract_id: "00" }]])

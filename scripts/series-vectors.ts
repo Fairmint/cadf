@@ -36,13 +36,15 @@ const SCRAPPED = "example.com/widgets_scrapped";
 /** 00:00 UTC of a day of January 2027. */
 const jan = (day: number): string => `2027-01-${String(day).padStart(2, "0")}T00:00:00Z`;
 
+const ASSET = { id_scheme: "registry-scoped", id: "example:warehouse" };
+
 function point(key: string, unit: string, rule?: ReleaseRule): MethodologyMetric {
   return {
     key,
     kind: "point",
     unit,
+    asset: ASSET,
     description: `${key}, for the series vectors.`,
-    trust: "declared",
     ...(rule ? { rule } : {}),
   };
 }
@@ -52,12 +54,10 @@ function flow(key: string, rule?: ReleaseRule): MethodologyMetric {
 }
 
 const base: Methodology = {
-  cadf_methodology: "0.3",
   name: "series-vectors-0.1",
   feed_id: FEED,
-  spec_version: "0.4",
+  spec_version: "0.5",
   description: "Methodology of the series vectors.",
-  asset: { id_scheme: "registry-scoped", id: "example:warehouse" },
   metrics: [
     point(STOCK, "count"),
     point(WEIGHT, "kg", { round_down: "1000" }),
@@ -106,10 +106,12 @@ interface ItemSpec {
   /** Default: half an hour after `as_of`. */
   released_at?: string;
   methodology?: Methodology;
+  /** A later revision that replaces nothing: it adds what the earlier ones left out. */
+  adds?: boolean;
 }
 
 const idOf = (metric: string, asOf: string, revision = 1): string =>
-  makeItemId({ feedId: FEED, metric, asOf, revision });
+  makeItemId({ feedId: FEED, metric, asset: ASSET, asOf, revision });
 
 function item(spec: ItemSpec): HashedItem {
   const m = spec.methodology ?? base;
@@ -120,7 +122,7 @@ function item(spec: ItemSpec): HashedItem {
   return {
     item_id: idOf(spec.metric, spec.as_of, revision),
     feed_id: FEED,
-    asset: base.asset as HashedItem["asset"],
+    asset: entry.asset,
     metric: spec.metric,
     value: spec.value,
     unit: entry.unit,
@@ -128,12 +130,13 @@ function item(spec: ItemSpec): HashedItem {
     ...(start === null ? {} : { period_start: start }),
     ...(end === null ? {} : { period_end: end }),
     dimensions: {},
-    trust: entry.trust,
     release: {
       value_as_of: spec.value_as_of ?? end ?? spec.as_of,
       released_at: spec.released_at ?? addSeconds(spec.as_of, HOUR / 2),
     },
-    ...(revision > 1 ? { replaces: idOf(spec.metric, spec.as_of, revision - 1) } : {}),
+    ...(revision > 1 && !spec.adds
+      ? { replaces: idOf(spec.metric, spec.as_of, revision - 1) }
+      : {}),
     evidence: { methodology: urlOf(m), methodology_sha256: methodologyHash(m) },
   };
 }
@@ -157,7 +160,7 @@ const hold = (last: HashedItem, asOf: string, changes: Partial<ItemSpec> = {}): 
 const equity = (key: string, kind: "point" | "flow", unit: string) => ({
   ...point(key, unit),
   kind,
-  profile: "equity/0.1",
+  profile: "equity-aggregate/0.1",
   aggregation: "publisher",
   ...(kind === "flow" ? { series_start: jan(1) } : {}),
 });
@@ -188,12 +191,12 @@ const methodologyCases: { name: string; methodology: unknown; checks: string[] }
   },
   {
     name: "M1: a profile key whose kind is not the profile's",
-    methodology: withMetrics(equity("equity/holders_count", "flow", "count")),
+    methodology: withMetrics(equity("equity-aggregate/holders_count", "flow", "count")),
     checks: ["M1"],
   },
   {
     name: "M1: a profile key whose unit is not the profile's",
-    methodology: withMetrics(equity("equity/shares_issued", "flow", "count")),
+    methodology: withMetrics(equity("equity-aggregate/shares_issued", "flow", "count")),
     checks: ["M1"],
   },
   {
@@ -227,8 +230,19 @@ const methodologyCases: { name: string; methodology: unknown; checks: string[] }
     checks: ["M3"],
   },
   {
-    name: "M4: no asset, neither the entry's nor a default",
-    methodology: { ...base, name: "series-vectors-m", asset: undefined, metrics: [flow(SHIPPED)] },
+    name: "one metric of two assets: two series",
+    methodology: withMetrics(flow(SHIPPED), {
+      ...flow(SHIPPED),
+      asset: { ...ASSET, id: "example:depot" },
+    }),
+    checks: [],
+  },
+  {
+    name: "M4: a series listed twice, its asset under another name",
+    methodology: withMetrics(flow(SHIPPED), {
+      ...flow(SHIPPED),
+      asset: { ...ASSET, name: "Main warehouse" },
+    }),
     checks: ["M4"],
   },
 ];
@@ -356,6 +370,13 @@ const temperature = (asOf: string, value: string): HashedItem =>
 const value = (asOf: string, amount: string, valueAsOf: string): HashedItem =>
   item({ metric: VALUE, as_of: asOf, value: amount, value_as_of: valueAsOf });
 
+/** The same item of another asset. */
+function otherAsset(i: HashedItem): HashedItem {
+  const asset = { ...ASSET, id: "example:depot" };
+  const item_id = makeItemId({ feedId: FEED, metric: i.metric, asset, asOf: i.as_of });
+  return { ...i, item_id, asset };
+}
+
 const stock2 = stock(2, "340");
 const stock2r2 = stock(2, "355", { revision: 2, released_at: "2027-01-03T12:00:00Z" });
 const ship2 = ship(2, "4");
@@ -400,6 +421,66 @@ const seriesCases: {
       archive(jan(3), [ship(3, "7")]),
       one(hold(stock2, jan(4))),
       one(stock(5, "350")),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: one metric of two assets, each a series of its own",
+    archives: [2, 3].map((d) =>
+      archive(jan(d), [stock(d, "340"), otherAsset(stock(d, "12", { released_at: jan(d + 1) }))]),
+    ),
+    checks: [],
+  },
+  {
+    name: "valid: a correction adds a metric that its snapshot left out, after a later release",
+    archives: [
+      one(stock2),
+      archive(
+        jan(3),
+        [ship(3, "7")],
+        stock(3, "345", { revision: 2, adds: true, released_at: "2027-01-04T12:00:00Z" }),
+      ),
+      one(stock(4, "350")),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: a correction replaces a hold with the value that came late, and the next snapshot held too",
+    archives: [
+      one(stock2),
+      one(
+        hold(stock2, jan(3)),
+        stock(3, "345", { revision: 2, released_at: "2027-01-04T12:00:00Z" }),
+      ),
+      one(hold(stock2, jan(4))),
+      one(hold(stock(3, "345", { released_at: "2027-01-04T12:00:00Z" }), jan(5))),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: a correction releases the period a flow missed, after the next one",
+    archives: [
+      one(ship2),
+      one(hold(ship2, jan(3)), ship(3, "5", { revision: 2, released_at: "2027-01-04T12:00:00Z" })),
+      one(ship(4, "6")),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: under never_decrease, a release is not below what was released before it",
+    archives: [
+      one(made(2, "100")),
+      one(
+        hold(made(2, "100"), jan(3)),
+        item({
+          metric: MADE,
+          as_of: jan(3),
+          value: "130",
+          revision: 2,
+          released_at: "2027-01-04T12:00:00Z",
+        }),
+      ),
+      one(made(4, "120")),
     ],
     checks: [],
   },
@@ -488,6 +569,25 @@ const seriesCases: {
     checks: ["S3"],
   },
   {
+    name: "S3: a correction adds a period that a later release covers",
+    archives: [
+      one(ship2),
+      one(hold(ship2, jan(3)), ship(3, "5", { revision: 2, released_at: "2027-01-04T12:00:00Z" })),
+      one(ship(4, "11", { period: [jan(2), jan(4)] })),
+    ],
+    checks: ["S3"],
+  },
+  {
+    name: "S4: a correction replaces a release with one of another instant",
+    archives: [
+      one(
+        stock(3, "340", { value_as_of: "2027-01-02T12:00:00Z" }),
+        stock(3, "345", { revision: 2, released_at: "2027-01-04T12:00:00Z" }),
+      ),
+    ],
+    checks: ["S4"],
+  },
+  {
     name: "S4: a value restated without a correction",
     archives: [
       one(stock2),
@@ -528,6 +628,21 @@ const seriesCases: {
   {
     name: "S6: a frozen flow released",
     archives: [one(ship(2, "4", { methodology: FROZEN }))],
+    checks: ["S6"],
+  },
+  {
+    name: "S6: a correction releases a frozen metric",
+    archives: [
+      one(stock2),
+      one(
+        hold(stock2, jan(3), { methodology: FROZEN }),
+        stock(3, "345", {
+          revision: 2,
+          released_at: "2027-01-04T12:00:00Z",
+          methodology: FROZEN,
+        }),
+      ),
+    ],
     checks: ["S6"],
   },
   {
@@ -598,7 +713,7 @@ const CHECKS: readonly (readonly [RegExp, string])[] = [
   [/kind must be point or flow$|is not the profile's/, "M1"],
   [/must be left out on a flow$/, "M2"],
   [/threshold_by names/, "M3"],
-  [/names no asset/, "M4"],
+  [/^series .* is listed twice$/, "M4"],
   [/must not carry a period$|needs period_start and period_end$/, "I1"],
   [/is not two UTC instants|is empty or reversed$/, "I2"],
   [/is not the end of period/, "I3"],
@@ -607,7 +722,7 @@ const CHECKS: readonly (readonly [RegExp, string])[] = [
   [/^repeats the release of/, "S1"],
   [/ goes back from /, "S2"],
   [/^period .* overlaps /, "S3"],
-  [/^restates /, "S4"],
+  [/^restates |^replaces the release of /, "S4"],
   [/^has unit |, and the series is a /, "S5"],
   [/freezes it$|is not on the schedule|is less than .* before as_of|before series_start/, "S6"],
   [/is not a multiple of|under never_decrease$/, "S7"],

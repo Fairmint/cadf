@@ -1,5 +1,5 @@
 {
-  "spec_version": "0.4",
+  "spec_version": "0.5",
   "publisher": {
     "party_id": "example-publisher::1220<namespace>",
     "display_name": "Example Registry"
@@ -9,7 +9,7 @@
     {
       "feed_id": "example-equity",
       "title": "Example Registry equity aggregates",
-      "profiles": ["equity/0.1"],
+      "profiles": ["equity-aggregate/0.1"],
       "feed_url": "https://feed.example.com/example-equity/feed.json",
       "atom_url": "https://feed.example.com/example-equity/feed.atom",
       "archive_url_template": "https://feed.example.com/example-equity/archive/{as_of}",

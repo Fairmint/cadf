@@ -8,7 +8,7 @@ import {
   checkProfileSubject,
   type ProfileDefinition,
 } from "../validate/profiles.js";
-import { parseDocument } from "../validate/schemas.js";
+import { parseDocument, unknownMembers } from "../validate/schemas.js";
 import type { CadfErrorCode } from "./errors.js";
 import type { Methodology, SnapshotKey } from "./types.js";
 
@@ -41,7 +41,18 @@ function methodologyOf(value: unknown): { methodology: Methodology | null; probl
       problems: [...methodologyRuleErrors(value), ...parsed.problems.map((p) => `schema: ${p}`)],
     };
   const m = parsed.value;
-  return { methodology: m, problems: [...methodologyDocumentErrors(m), ...holdoutErrors(m)] };
+  return {
+    methodology: m,
+    problems: [...unknownMemberErrors(m), ...methodologyDocumentErrors(m), ...holdoutErrors(m)],
+  };
+}
+
+/**
+ * Members the schema does not name. A reader ignores them, so a publisher's own
+ * file must not have one: a rule with a typing error in it would not apply.
+ */
+export function unknownMemberErrors(m: unknown): string[] {
+  return unknownMembers("methodology", m).map((path) => `${path} is not a member of a methodology`);
 }
 
 /** The holdout rules that only the publisher needs: a step is selected by one value, from ordered steps. */
@@ -104,11 +115,10 @@ export function checkMethodologyProfiles(
   const errors: string[] = [];
   const warnings = new Set<string>();
   for (const metric of methodology.metrics) {
-    const asset = metric.asset ?? methodology.asset;
     const check = checkProfileSubject(
       {
         ...(metric.profile === undefined ? {} : { profile: metric.profile }),
-        ...(asset ? { asset } : {}),
+        asset: metric.asset,
         metric: metric.key,
         unit: metric.unit,
         dimensions: metric.dimensions ?? {},

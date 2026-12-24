@@ -15,8 +15,10 @@ import {
   type MetricSource,
   type PublisherContext,
   parseMethodology,
+  runCorrection,
   runSnapshot,
 } from "../src/publisher/index.js";
+import { seriesKey } from "../src/rules/index.js";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
@@ -57,15 +59,17 @@ describe("a feed on any schedule", () => {
 const BASE = "https://warehouse.example.test";
 
 function methodology(): Methodology {
-  const metric = { trust: "declared", aggregation: "publisher", unit: "bags" };
+  const metric = {
+    unit: "bags",
+    asset: { id_scheme: "example.com/warehouse", id: "north" },
+    aggregation: "publisher",
+  };
   return parseMethodology(
     JSON.stringify({
-      cadf_methodology: "0.3",
       name: "on-change-1",
       feed_id: "warehouse",
-      spec_version: "0.4",
+      spec_version: "0.5",
       description: "Coffee in a warehouse, published when it changes.",
-      asset: { id_scheme: "example.com/warehouse", id: "north" },
       metrics: [
         {
           ...metric,
@@ -161,6 +165,15 @@ async function onChangeFeed(sources: Record<string, MetricSource>) {
       clock.set(new Date(Date.parse(asOf) + 2_000));
       expect((await runSnapshot(ctx, asOf)).status).toBe("published");
     },
+    /** What came late for the snapshot of `asOf`, published an hour after the newest one. */
+    async correct(asOf: string, metric: string) {
+      const series = m.metrics.filter((x) => x.key === metric).map(seriesKey);
+      clock.advance(3_600_000);
+      const { status, state } = await runCorrection(ctx, asOf, series);
+      expect(status).toBe("published");
+      return state.sign?.items ?? [];
+    },
+    run: (asOf: string) => runSnapshot(ctx, asOf),
   };
 }
 
@@ -238,5 +251,134 @@ describe("a feed that publishes when something changes", () => {
       update_policy: "On every change.",
     });
     expect(discovery.feeds[0]).not.toHaveProperty("max_interval");
+  });
+});
+
+describe("data that comes late", () => {
+  const at = ["10", "11", "12", "13"].map((h) => `2027-01-01T${h}:00:00Z`) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const START = "2027-01-01T00:00:00Z";
+  const utc = (date: Date) => date.toISOString().replace(".000Z", "Z");
+
+  /** Sources that answer with what `known` holds: levels by instant, amounts by the hour they end. */
+  interface Known {
+    stock: Record<string, string>;
+    shipped: Record<string, string>;
+    /** Where the amounts it answers with start. Default: the instant before. */
+    since?: string;
+  }
+  function late(known: Known) {
+    return onChangeFeed({
+      stock: fixtureSource((_key, asOf) => known.stock[asOf] ?? null),
+      moisture: fixtureSource(() => null),
+      shipped: {
+        kinds: ["flow"],
+        async compute(request) {
+          if (request.kind !== "flow") throw new Error("a flow only");
+          const end = utc(request.period.end);
+          const value = known.shipped[end];
+          if (value === undefined) return null;
+          // It has the amounts since the last instant it knows, not since the last release.
+          const since = known.since ?? at[at.indexOf(end) - 1] ?? START;
+          const [start] = [since, utc(request.period.start)].sort().reverse();
+          return {
+            metric_key: request.metric_key,
+            period_start: start as string,
+            cutoff: end,
+            value,
+            input_hashes: [],
+          };
+        },
+      },
+    });
+  }
+
+  it("is released by a correction of the snapshot that held or left the metric out", async () => {
+    const known: Known = {
+      stock: { [at[1]]: "80", [at[3]]: "60" },
+      shipped: { [at[0]]: "5", [at[2]]: "10", [at[3]]: "15" },
+    };
+    const feed = await late(known);
+    for (const asOf of at) await feed.publish(asOf);
+    const before = await readAll(BASE, feed.fetch);
+    const periods = (reader: typeof before) =>
+      flowPeriods(reader.items().filter((i) => i.metric === "example.com/shipped")).map((p) => [
+        p.period_start,
+        p.period_end,
+        p.item.value,
+      ]);
+    // The hour with no amount is a gap, not a zero.
+    expect(periods(before)).toEqual([
+      [START, at[0], "5"],
+      [at[1], at[2], "10"],
+      [at[2], at[3], "15"],
+    ]);
+
+    // Left out by the first snapshot, held by the third; and the amount of the second hour.
+    known.stock[at[0]] = "100";
+    known.stock[at[2]] = "70";
+    known.shipped[at[1]] = "7";
+    expect(await feed.correct(at[0], "example.com/stock")).toMatchObject([
+      { value: "100", release: { value_as_of: at[0] } },
+    ]);
+    await feed.correct(at[2], "example.com/stock");
+    await feed.correct(at[1], "example.com/shipped");
+
+    const after = await readAll(BASE, feed.fetch);
+    const stock = after
+      .items()
+      .filter((i) => i.metric === "example.com/stock")
+      .sort((a, b) => a.as_of.localeCompare(b.as_of));
+    expect(stock.map((i) => [i.as_of, i.release.value_as_of, i.value])).toEqual([
+      [at[0], at[0], "100"],
+      [at[1], at[1], "80"],
+      [at[2], at[2], "70"],
+      [at[3], at[3], "60"],
+    ]);
+    expect(after.latest().find((i) => i.metric === "example.com/stock")?.value).toBe("60");
+    expect(periods(after)).toEqual([
+      [START, at[0], "5"],
+      [at[0], at[1], "7"],
+      [at[1], at[2], "10"],
+      [at[2], at[3], "15"],
+    ]);
+    // A reader that followed from before agrees with one that starts now.
+    const follower = followFeed(BASE, { fetch: feed.fetch, state: before.toJSON() });
+    expect((await follower.sync()).seriesProblems).toEqual([]);
+    expect(follower.items().map((i) => i.item_id)).toEqual(after.items().map((i) => i.item_id));
+  });
+
+  it("is not released twice", async () => {
+    const known: Known = {
+      stock: { [at[0]]: "100" },
+      shipped: { [at[0]]: "5" },
+    };
+    const feed = await late(known);
+    for (const asOf of at.slice(0, 2)) await feed.publish(asOf);
+    // The third snapshot covers both hours.
+    const [first, second, third] = at;
+    known.shipped[third] = "17";
+    known.since = first;
+    await feed.publish(third);
+    delete known.since;
+    known.shipped[second] = "7";
+    await expect(feed.correct(second, "example.com/shipped")).rejects.toThrow(
+      `the snapshot of ${third} already released ${first}/${third}, which covers a part of it; correct that one`,
+    );
+    // Nothing newer than its last release was known, and nothing is.
+    await expect(feed.correct(second, "example.com/stock")).rejects.toThrow(/nothing to correct/);
+    await readAll(BASE, feed.fetch);
+  });
+
+  it("does not run a snapshot that is out again, and says so", async () => {
+    const feed = await late({ stock: { [at[0]]: "100" }, shipped: {} });
+    await feed.publish(at[0]);
+    const again = await feed.run(at[0]);
+    expect(again.status).toBe("exists");
+    expect(again.state.sign?.items).toHaveLength(1);
   });
 });

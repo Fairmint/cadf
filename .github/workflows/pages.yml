@@ -72,8 +72,8 @@ jobs:
       # Each schema's $id names its URL on this site, so the published ids resolve.
       - name: Publish the JSON Schemas
         run: |
-          mkdir -p demo/dist/schema/0.4
-          cp spec/schema/*.schema.json demo/dist/schema/0.4/
+          mkdir -p demo/dist/schema/0.5
+          cp spec/schema/*.schema.json demo/dist/schema/0.5/
 
       # The map for coding agents, where they look for it: at the root of the site.
       - name: Publish llms.txt

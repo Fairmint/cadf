@@ -1,20 +1,19 @@
 {
-  "cadf_methodology": "0.3",
   "name": "coffee-0.1",
   "feed_id": "coffee",
-  "spec_version": "0.4",
+  "spec_version": "0.5",
   "description": "Coffee in our warehouses at `as_of`, by grade, and coffee shipped since the snapshot before.",
-  "asset": {
-    "id_scheme": "registry-scoped",
-    "id": "example:coffee",
-    "asset_class": "commodity"
-  },
   "freeze_tags": [],
   "metrics": [
     {
       "key": "example-warehouse/stock",
       "kind": "point",
       "unit": "tonnes",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:coffee",
+        "asset_class": "commodity"
+      },
       "profile": "example-warehouse/0.1",
       "source_key": "stock",
       "source_params": {
@@ -24,7 +23,6 @@
       "dimensions": {
         "grade": "standard"
       },
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
       "rule": {}
@@ -33,6 +31,11 @@
       "key": "example-warehouse/stock",
       "kind": "point",
       "unit": "tonnes",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:coffee",
+        "asset_class": "commodity"
+      },
       "profile": "example-warehouse/0.1",
       "source_key": "stock",
       "source_params": {
@@ -42,7 +45,6 @@
       "dimensions": {
         "grade": "premium"
       },
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
       "rule": {}
@@ -51,6 +53,11 @@
       "key": "example-warehouse/shipped",
       "kind": "flow",
       "unit": "tonnes",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:coffee",
+        "asset_class": "commodity"
+      },
       "profile": "example-warehouse/0.1",
       "source_key": "shipments",
       "source_params": {
@@ -58,7 +65,6 @@
       },
       "description": "Coffee of every grade shipped from our warehouses, by departure time, in the item's period.",
       "dimensions": {},
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
       "series_start": "2026-12-01T00:00:00Z",

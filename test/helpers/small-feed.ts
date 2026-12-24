@@ -28,9 +28,9 @@ const metric = (key: string, kind: "point" | "flow", source: string) => ({
   key,
   kind,
   unit: "count",
-  profile: "equity/0.1",
+  profile: "equity-aggregate/0.1",
   source_key: source,
-  trust: "declared",
+  asset: { id_scheme: "registry-scoped", id: "example:small", asset_class: "equity" },
   aggregation: "publisher",
   ...(kind === "flow" ? { series_start: "2026-12-01T00:00:00Z" } : {}),
   description: "A count for tests.",
@@ -39,12 +39,10 @@ const metric = (key: string, kind: "point" | "flow", source: string) => ({
 export function smallMethodology(): Methodology {
   return parseMethodology(
     JSON.stringify({
-      cadf_methodology: "0.3",
       name: "small-0.1",
       feed_id: "small",
-      spec_version: "0.4",
+      spec_version: "0.5",
       description: "A feed for tests.",
-      asset: { id_scheme: "registry-scoped", id: "example:small", asset_class: "equity" },
       metrics: [
         metric("example.com/parts", "point", "parts"),
         metric("example.com/moves", "flow", "moves"),

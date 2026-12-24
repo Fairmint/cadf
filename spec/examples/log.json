@@ -1,5 +1,5 @@
 {
-  "spec_version": "0.4",
+  "spec_version": "0.5",
   "feed_id": "example-equity",
   "publisher": {
     "party_id": "example-publisher::1220<namespace>",
@@ -12,10 +12,10 @@
     "update_id": "12207314e13b55efe3d5b4860971c1276d3c891cdc528b5e4a19c52186d9ad4a9266",
     "record_time": "2027-01-05T10:00:30Z",
     "mode": "root",
-    "merkle_root": "95898d3cf73d21b3f7edbc87ef9e013d4438e7ed30cfd6322c95839d703d6474",
+    "merkle_root": "bd022b1ef142ed39a50965b17a0152e68d76c6ff83306f047d74a04d84c294de",
     "history": {
       "size": "2",
-      "root": "2f3313ef26d1b0cf566348abde752f5c854fe824ca76e91c8dc6244e8a7705ed",
+      "root": "b8c0bcec7994742d86da912178943be495dd1521841d13526208e76e5f8dd40b",
       "previous": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42"
     },
     "created_event_blob": "aWxsdXN0cmF0aXZlIGNyZWF0ZWQtZXZlbnQgYmxvYiByMg==",
@@ -28,7 +28,7 @@
       "log_index": "0",
       "as_of": "2027-01-01T00:00:00Z",
       "revision": "1",
-      "merkle_root": "161f4f57605015e64af742118022dc7a0bc43ab2c281b58ebebfcebb7e088eb8",
+      "merkle_root": "4d61e9bad287c385c5de208df749c2a77d57a066ca6bdc2b873debcc5adbaf2a",
       "contract_id": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
       "active": false
     },
@@ -36,7 +36,7 @@
       "log_index": "1",
       "as_of": "2027-01-01T00:00:00Z",
       "revision": "2",
-      "merkle_root": "95898d3cf73d21b3f7edbc87ef9e013d4438e7ed30cfd6322c95839d703d6474",
+      "merkle_root": "bd022b1ef142ed39a50965b17a0152e68d76c6ff83306f047d74a04d84c294de",
       "contract_id": "009c75ddfc274a225656f7ff5e7447e62dde53a0f5519116177056b501d69899ad",
       "active": true
     }
