@@ -1,16 +1,27 @@
 # Loading a CADF feed into an analytics warehouse
 
-This page is informative. It maps what a CADF feed publishes onto the tables, keys and types of a
-typical analytics warehouse, for a data platform that republishes or charts the feed's metrics (an
-analytics provider, for example). It describes the mapping generically: where the platform's own naming,
-entity ids or SLAs decide, [the last section](#choices-that-belong-to-your-platform) says so. The
-rules are in [`spec/SPEC.md`](../spec/SPEC.md); where this page and the specification differ, the
-specification wins.
+[Docs](README.md) › [Read a feed](consuming.md) › Load a warehouse
+
+For a data platform, an analyst or a pipeline that wants a feed's numbers as rows: one command writes verified items to a
+file, and this page maps them to tables, keys and types.
+
+| You use | Go to |
+| --- | --- |
+| Python, DuckDB or TypeScript | [Pipeline](#pipeline) |
+| PostgreSQL or another warehouse | [Tables](#tables), then [Loading](#loading) |
+| Charts and aggregates | [Time](#time), [Points and flows](#points-and-flows), [Numbers](#numbers) |
 
 ## Pipeline
 
-```text
-publisher ──> cadf export (verify) ──> CSV / JSONL file ──> staging ──> warehouse
+```mermaid
+flowchart LR
+  feed["Feed"] --> export["cadf export<br/>verifies every item"]
+  export --> items["cadf-items.csv"]
+  export --> retired["cadf-retired.csv"]
+  items --> staging["Staging table"] --> item[("cadf_item<br/>append-only")]
+  retired --> gone[("cadf_retired")]
+  item --> views["Views: effective rows,<br/>points, flow periods, latest"]
+  gone --> views
 ```
 
 Load only what a consumer verified: raw JSON from the feed's pages was checked by nobody. One command
@@ -84,7 +95,7 @@ on these tables.
 
 ### In TypeScript
 
-A service on Node.js can do the same in process. `followFeed` ([consuming](consuming.md)) returns in
+A service on Node.js can do the same in process. [`followFeed`](consuming.md) returns in
 `newlyEffective` the items that became usable in a sync. Hand them to a sink from
 `@fairmint/cadf/sinks`, then save the follower's state:
 
@@ -326,7 +337,7 @@ values look whole: a metric may carry decimals.
 
 A published value is often **rounded down on purpose**. `privacy_suppression` lists the rules the
 publisher applied, and `round_down-S` means the value is a multiple of `S`
-([SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression)). The equity feed's
+([SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression)). For example, an
 `equity/holders_count` of `12000`, with `quarter_start; round_down-1000`, is a count rounded down to
 a multiple of 1,000 and released once a quarter. Do not present it as an exact count,
 do not round it again, and do not interpolate between quarters: the days between are held repeats.

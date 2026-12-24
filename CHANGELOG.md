@@ -11,6 +11,11 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- **Docs.** The guides are split into shorter pages, with an index at [`docs/README.md`](docs/README.md): new are
+  [What verification proves](docs/trust.md), [Deploy a publisher](docs/deploying.md),
+  [Troubleshooting](docs/troubleshooting.md) with the error codes, and
+  [Implement CADF in another language](docs/implementing.md). [`llms.txt`](llms.txt) is the map for coding agents.
+
 - `storeContract` has a case for `ComputeOutput.frozen` (new in 0.16.0): a store of your own that keeps
   steps in columns must keep it too. The migration notes of 0.16.0 now say so.
 - `@noble/curves` and `@noble/hashes` are updated to 2.5.1.
@@ -18,7 +23,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 ## 0.18.0
 
 - **The publisher service is an image**, `ghcr.io/fairmint/cadf`, for amd64 and arm64: each npm release from this one on has
-  its version as a tag, and `latest` is the newest ([Docker](docs/publishing.md#docker)). It no longer holds
+  its version as a tag, and `latest` is the newest ([Docker](docs/deploying.md#docker)). It no longer holds
   the build's own tools, which makes it about 230 MB smaller.
 - **An [API reference](https://fairmint.github.io/cadf/api/)**, one page per entry point, built from the comments in the source.
 - **Windows and macOS are tested on every change.** On Windows, a file that another program has open for a
@@ -57,7 +62,7 @@ One `cadf serve` can publish several feeds.
   file with each feed's methodology, sources, start date and what else is its own. Each feed has its own
   state directory and job, so one that fails or is stuck stops no other. A service without it runs as
   before, and one that gets a second feed keeps the first one's state where it is
-  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+  ([guide](docs/several-feeds.md)).
 - `cadf check --feeds <file>` checks such a file, and `cadf correct`, `freeze`, `unfreeze` and `requests`
   take `--feed`. The check reads no key list (`retired_keys`) and no state directory, and does not
   compare the keys of the feeds, so a start can still refuse what it passed. New exports `startFeeds` and
@@ -95,7 +100,7 @@ One `cadf serve` can publish several feeds.
 - A start is refused when `service-feeds.json`, in `CADF_STATE_DIR` or in the directory of a feed of the
   start, names a feed and nothing of its state is there, such as when its volume is not mounted: it would
   start with an empty store. Mount or restore it, or remove the feed's entry from that file
-  ([guide](docs/publishing.md#several-feeds-in-one-service)).
+  ([guide](docs/several-feeds.md)).
 
 ### Server
 
@@ -103,7 +108,7 @@ One `cadf serve` can publish several feeds.
   holds up discovery and `/keys/<key_id>`. It stays listed with what its reader said last, and with the keys
   it has now; keep the same contexts from one request to the next. The new optional
   `FeedServerContext.onRepeated` is told of it; `cadf serve` logs a warning. Requests that come while a read
-  of a feed runs share that read, once the feed has answered ([Routes](docs/operating.md#routes)).
+  of a feed runs share that read, once the feed has answered ([Routes](docs/library.md#routes)).
 
 ### Migrating
 
@@ -173,7 +178,7 @@ The publisher refuses what readers would refuse for good, and a reader keeps the
 - `ItemStore.compact({ keepDays })` and `cadf export --keep-days` make a reader's state smaller: old items
   keep their id and hash only. A feed of 20 items a day takes 9.1 MB after five years with 90 days kept, not 71 MB, and the
   reader still applies corrections and finds conflicts of dropped items
-  ([what it keeps](docs/consuming.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
+  ([what it keeps](docs/consuming-advanced.md#making-the-state-smaller)). Off by default. New: `ItemStore.effectiveIds`,
   `compactedIds`, `verifiedAnchors` and `hasVerified`.
 
 ### Publisher library and service
@@ -628,7 +633,7 @@ Migrating: a feed on 0.5.0 cannot advance under 0.6.0. Archive its 0.5.0 declara
 date after every date 0.5.0 anchored or archived, including one it did not finish publishing
 (command ids and archive keys are per date); the feed id can stay. Readers drop the heads, items
 and read cursor they kept from the old log, and reset or segregate sums taken from it
-([Operating](docs/operating.md#retiring-a-release-that-is-not-an-upgrade)).
+([Operating](docs/history-log.md#retiring-a-release-that-is-not-an-upgrade)).
 
 ## 0.12.0
 

@@ -1,12 +1,13 @@
 # Contributing to CADF
 
-Thanks for helping. This repository holds both a standard (the spec, schemas, profiles and test
-vectors) and its reference SDK, so a change is one of three kinds:
+Thanks for helping. This repository holds both a standard and its reference SDK, so start with what you want to change:
 
-- **SDK change** (a bug fix, a feature, docs): open a pull request.
-- **Spec change** (anything under `spec/` that changes what is valid): open an issue first with the
-  "Spec or profile proposal" template, so the change can be discussed before it is written.
-- **Profile key or extension**: see [below](#profiles-and-extensions).
+| You want to change | Do this |
+| --- | --- |
+| The SDK, the command or the docs | Open a pull request |
+| What the standard says is valid (`spec/`) | Open an issue first with the ["Spec or profile proposal"](https://github.com/Fairmint/cadf/issues/new/choose) template, so it is discussed before it is written ([Spec changes](#spec-changes)) |
+| A profile, or a metric key of a profile | The same issue ([Profiles and extensions](#profiles-and-extensions)) |
+| The registry, with a key under your own DNS name | Open a pull request; it needs no approval ([Profiles and extensions](#profiles-and-extensions)) |
 
 Changes to the standard (the spec, profiles, vectors) are approved as [`GOVERNANCE.md`](GOVERNANCE.md)
 says.
@@ -64,6 +65,9 @@ Node 22 and 24, and on Windows and macOS), checks the generated files, and insta
   (`test/docs.test.ts`), and every TypeScript sample in `README.md` and `docs/` compiles
   (`test/doc-snippets.test.ts`); a sample that relies on values it does not define
   declares them in a hidden `<!-- prelude ... -->` comment just above the block.
+- **Docs.** A guide opens with what most readers need, and puts the rest in a `<details>` block or on the page it belongs to. A
+  new page of `docs/` goes in [`docs/README.md`](docs/README.md) and in [`llms.txt`](llms.txt); a test checks both. Examples are
+  neutral: `example.com`, never a real company. The spec decides: link to a rule rather than restating it.
 - **Public surface.** `test/__snapshots__/exports.test.ts.snap` pins what each entry point exports.
   A deliberate change updates it (`bunx vitest run test/exports.test.ts -u`) and the changelog.
   `src/internal/` is shared code and never a package export.
@@ -139,6 +143,9 @@ vector and test updates in the same pull request, and `spec/VERIFY.md` stays in 
 
 Maintainers release; contributors do not need to do anything.
 
+<details>
+<summary>How a release is made: the npm package, the image and the DAR</summary>
+
 - **npm package.** Every merge to `main` that changes what ships is a release
   ([`publish.yml`](.github/workflows/publish.yml)). The version is:
   - `package.json`'s, when it is newer than every `ts-v` tag. For a minor or major release, bump it in the pull
@@ -168,3 +175,5 @@ Maintainers release; contributors do not need to do anything.
 - **DAR.** Bump `version` in `daml/daml.yaml`, record the new DAR's SHA-256 and package id under
   "Released DAR" in [`daml/README.md`](daml/README.md), merge, and push the tag `daml-v<version>`:
   CI attaches the DAR to the GitHub release.
+
+</details>

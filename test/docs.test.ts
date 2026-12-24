@@ -48,6 +48,19 @@ it("every relative link leads to a file and a heading that exist", () => {
   expect(broken).toEqual([]);
 });
 
+it("the docs index and llms.txt list every guide, and llms.txt links to files that exist", () => {
+  const guides = pages.filter((p) => /^docs\/[^/]+\.md$/.test(p) && p !== "docs/README.md");
+  const index = read("docs/README.md");
+  const linkedFiles = [
+    ...read("llms.txt").matchAll(
+      /\]\(https:\/\/raw\.githubusercontent\.com\/Fairmint\/cadf\/main\/([^)]+)\)/g,
+    ),
+  ].map((m) => m[1] ?? "");
+  expect(guides.filter((p) => !index.includes(`](${p.slice("docs/".length)})`))).toEqual([]);
+  expect(guides.filter((p) => !linkedFiles.includes(p))).toEqual([]);
+  expect(linkedFiles.filter((path) => !existsSync(join(ROOT, path)))).toEqual([]);
+});
+
 it("the docs name the version package.json has", () => {
   const { version } = JSON.parse(read("package.json")) as { version: string };
   const minor = version.split(".").slice(0, 2).join(".");

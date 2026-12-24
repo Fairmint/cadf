@@ -14,8 +14,8 @@ import { CorrectionRequestError, MemoryFreezeStore } from "../../src/runtime/ind
 
 describe("error codes", () => {
   it("are all documented, and the documentation names no other", () => {
-    const docs = readFileSync(new URL("../../docs/operating.md", import.meta.url), "utf8");
-    const section = docs.slice(docs.indexOf("### Error codes"), docs.indexOf("## Freezes"));
+    const docs = readFileSync(new URL("../../docs/troubleshooting.md", import.meta.url), "utf8");
+    const section = docs.split("## Error codes\n")[1]?.split("\n## ")[0] ?? "";
     const rows = section.split("\n").filter((l) => l.startsWith("| `"));
     const named = rows.flatMap((l) => (l.split("|")[1] ?? "").match(/[a-z_]+/g) ?? []);
     expect([...named].sort()).toEqual([...CADF_ERROR_CODES].sort());

@@ -1,6 +1,6 @@
 /**
- * Runs the first example of the README, and the commands of docs/publishing.md
- * that publish and check a feed, and several feeds, as written, in a directory where this
+ * Runs the first example of the README, and the commands of docs/publishing.md and
+ * docs/several-feeds.md that publish and check a feed, as written, in a directory where this
  * repository's build is the installed package. Only the port differs, so
  * that it does not meet a service of yours.
  */
@@ -63,8 +63,8 @@ async function freePort(): Promise<number> {
   return typeof address === "object" && address ? address.port : 0;
 }
 
-function blocks(heading: string): string[] {
-  const page = readFileSync(join(ROOT, "docs", "publishing.md"), "utf8");
+function blocks(file: string, heading: string): string[] {
+  const page = readFileSync(join(ROOT, "docs", file), "utf8");
   const section = page.split(`## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
   return [...section.matchAll(/```sh\n([\s\S]*?)```/g)].map((m) => m[1] ?? "");
 }
@@ -83,11 +83,11 @@ it("the first example of the README runs as written", async () => {
 const onPosix = it.skipIf(process.platform === "win32");
 
 /**
- * Runs the two commands under `heading` until every feed of the service is
+ * Runs the two commands under `heading` of `file` until every feed of the service is
  * `ok`, and returns what the service logged and what the validator printed.
  */
-async function publishAndValidate(heading: string, feeds: number) {
-  const [first = "", second = "", ...more] = blocks(heading);
+async function publishAndValidate(file: string, heading: string, feeds: number) {
+  const [first = "", second = "", ...more] = blocks(file, heading);
   expect(more).toEqual([]);
   const dir = projectWithCommands();
   const port = await freePort();
@@ -133,7 +133,7 @@ async function publishAndValidate(heading: string, feeds: number) {
 onPosix(
   "the publisher quickstart works as written",
   async () => {
-    const { output } = await publishAndValidate("Quickstart", 1);
+    const { output } = await publishAndValidate("publishing.md", "Quickstart", 1);
     expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
   },
   40_000,
@@ -142,7 +142,7 @@ onPosix(
 onPosix(
   "the example of several feeds in one service works as written",
   async () => {
-    const { output, stdout } = await publishAndValidate("Several feeds in one service", 2);
+    const { output, stdout } = await publishAndValidate("several-feeds.md", "Try it", 2);
     // From `cadf check`, before the service starts.
     expect(output).toMatch(/feed coffee, sha256[\s\S]*feed tea, sha256[\s\S]*RESULT: PASS/);
     expect(output.match(/"cadf snapshot","feedId":"coffee"/g)).toHaveLength(3);

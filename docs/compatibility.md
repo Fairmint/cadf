@@ -1,5 +1,7 @@
 # Compatibility
 
+[Docs](README.md) › Compatibility
+
 CADF has four version numbers. They move separately, and all are 0.x: a minor version may break
 compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 
@@ -27,7 +29,7 @@ compatibility, and [`CHANGELOG.md`](../CHANGELOG.md) says how to migrate.
 - **Signatures.** 0.13 and earlier refuse a discovery document that lists an ML-DSA-65 key.
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
-  [a feed starts a new log](operating.md#retiring-a-release-that-is-not-an-upgrade).
+  [a feed starts a new log](history-log.md#retiring-a-release-that-is-not-an-upgrade).
 - **Saved data.** 0.18 reads what 0.14 to 0.17 saved: a consumer's state, the file of `cadf validate --state`,
   and the store of `cadf serve`. The way back is not always open; the changelog says where.
 
@@ -41,7 +43,7 @@ ledger, the publisher's participant and every observer's vet a new contract pack
 | | Supported | Tested on every change |
 | --- | --- | --- |
 | Node.js | 22 and later | 22 and 24, on Linux |
-| Browsers and workers | Current ones, for the modules marked browser-safe in the [README](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
+| Browsers and workers | Current ones, for the [modules marked browser-safe](../README.md#modules) | The [demo site](https://fairmint.github.io/cadf/) is built and its code is tested in Node.js, not in each browser |
 | macOS, Windows | Yes, for the library and the CLI. Run the publisher service on Linux: Windows cannot sync a directory, so there a power cut can lose the last write | 24, on the current runner of each |
 | Other languages | Write a reader from [SPEC](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md), and check it with the [test vectors](../vectors/README.md); or read the output of [`cadf export`](cli.md#cadf-export) | |
 
