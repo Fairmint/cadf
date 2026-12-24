@@ -148,6 +148,7 @@ export class FakeLedger implements DeclarationLedgerApi {
         contractId: c.contractId,
         templateId: this.templateId,
         createArgument: c.args,
+        signatories: [c.args.publisher],
         ...(blob ? { createdEventBlob: `blob-${c.contractId}` } : {}),
         offset: c.offset,
       },

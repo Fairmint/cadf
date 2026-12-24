@@ -11,7 +11,13 @@ import {
   platformFetch,
   requestSignal,
 } from "./ledger.js";
-import { isContractRefusal, isUnvetted, ledgerErrorCode, UNVETTED_CODE } from "./ledger-errors.js";
+import {
+  isContractRefusal,
+  isUnvetted,
+  ledgerErrorCode,
+  UNVETTED_CODE,
+  unvettedParty,
+} from "./ledger-errors.js";
 import {
   CADF_CHECK_CHOICE,
   CADF_CHECK_PACKAGE_ID,
@@ -47,7 +53,7 @@ export interface DisclosureDeclarationFetcherOptions {
 type Outcome =
   | { kind: "ok"; result: unknown }
   | { kind: "refused"; code: string }
-  | { kind: "unvetted"; code: string };
+  | { kind: "unvetted"; code: string; party: string | null };
 
 interface CheckCommand {
   contractId: string;
@@ -122,7 +128,8 @@ async function submitCheck(
   if (res.status === 200) return { kind: "ok", result: JSON.parse(text) };
   // The body may describe the request; it never holds the token. Only its code classifies it.
   const code = ledgerErrorCode(text);
-  if (isUnvetted(code, text)) return { kind: "unvetted", code: code ?? UNVETTED_CODE };
+  if (isUnvetted(code, text))
+    return { kind: "unvetted", code: code ?? UNVETTED_CODE, party: unvettedParty(text) };
   // Routing refuses a synchronizer the participant is not connected to before it looks at the
   // contract, which may have been reassigned to one it is on: the caller checks again without it.
   const misrouted = c.synchronizerId !== null && code === "INVALID_PRESCRIBED_SYNCHRONIZER_ID";
@@ -244,7 +251,7 @@ export function disclosureDeclarationFetcher(
       if (outcome.kind === "unvetted") {
         return {
           status: "uncheckable",
-          reason: `not checkable by disclosure: a participant of the check (normally the publisher's) has not vetted cadf-declaration ${checkVersion} (${checkPackageId}), the package the check runs, which only the publisher can change (${outcome.code})`,
+          reason: `not checkable by disclosure: ${outcome.party === null ? "a participant of the check (the publisher's or your own)" : `the participant of ${outcome.party}`} has not vetted cadf-declaration ${checkVersion} (${checkPackageId}), the package the check runs; only its operator can change that (${outcome.code})`,
         };
       }
       if (outcome.kind === "refused") {
@@ -258,6 +265,9 @@ export function disclosureDeclarationFetcher(
         // The creation package, not the check's: sent as the disclosed contract's template id,
         // the ledger checked it against the blob.
         template_id: command.templateId,
+        // The check ran the released package's template, whose signatory is the publisher: the
+        // participants refuse a contract that another party signed.
+        signatories: null,
         declaration: checkResult(outcome.result, contractId, checkTemplateId),
         ...(warnings.length > 0 ? { warnings } : {}),
       };

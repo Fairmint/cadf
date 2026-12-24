@@ -1,5 +1,6 @@
+import { LIST_LIMIT_CODE, streamActiveContracts } from "../internal/active-contracts.js";
 import { DECLARATION_TEMPLATE_BY_NAME } from "../internal/protocol.js";
-import { isRecord } from "../internal/util.js";
+import { errorText, isRecord } from "../internal/util.js";
 import {
   type CreatedIn,
   type DeclarationFetcher,
@@ -21,6 +22,11 @@ export interface JsonApiDeclarationFetcherOptions {
   readAs?: readonly string[] | "any";
   /** Default: `globalThis.fetch`. */
   fetchImpl?: typeof fetch;
+  /**
+   * Opens the stream that lists the active declarations when they are more than
+   * the participant answers over HTTP. Default: `globalThis.WebSocket`.
+   */
+  webSocketImpl?: typeof WebSocket;
   /** Deadline of each request. Default 30 seconds. */
   timeoutMs?: number;
   /** Cancels every request, as `DeclarationContext.signal` does for one call. */
@@ -53,8 +59,20 @@ const DECLARATIONS: Filter = {
   ],
 };
 
-/** The active declarations of an `/v2/state/active-contracts` answer, for `feedId`. */
-function listedDeclarations(body: unknown, feedId: string): ListedDeclaration[] {
+/** Who signed a contract, from its created event. */
+function signatoriesOf(created: Record<string, unknown>): string[] {
+  const { signatories } = created;
+  if (!Array.isArray(signatories) || !signatories.every((p) => typeof p === "string"))
+    throw new LedgerError("the created event does not name its signatories");
+  return signatories;
+}
+
+/**
+ * The active declarations of an `/v2/state/active-contracts` answer that
+ * `publisher` signed for `feedId`. Anyone can create contracts that a reader
+ * sees, so another signatory's are left out before anything of them is read.
+ */
+function listedDeclarations(body: unknown, publisher: string, feedId: string): ListedDeclaration[] {
   if (!Array.isArray(body)) throw new LedgerError("active-contracts did not return a list");
   const listed: ListedDeclaration[] = [];
   for (const entry of body) {
@@ -64,6 +82,7 @@ function listedDeclarations(body: unknown, feedId: string): ListedDeclaration[] 
         : null;
     const created = isRecord(js) && isRecord(js.createdEvent) ? js.createdEvent : null;
     if (!created || typeof created.contractId !== "string") continue;
+    if (!signatoriesOf(created).includes(publisher)) continue;
     const declaration = parseDeclarationArgument(created.createArgument);
     if (declaration.feedId !== feedId) continue;
     listed.push({
@@ -90,7 +109,8 @@ function createdInOf(body: unknown): CreatedIn | null {
  * (`/v2/events/events-by-contract-id`, and `/v2/updates/update-by-offset`
  * for its create's update id and record time), and lists a feed's active
  * declarations for the fork check (`/v2/state/active-contracts` at the
- * ledger end). It reads an archived declaration's create until the
+ * ledger end, over a WebSocket when they are more than the participant's
+ * limit for an HTTP answer). It reads an archived declaration's create until the
  * participant prunes it.
  */
 export function jsonApiDeclarationFetcher(
@@ -123,6 +143,21 @@ export function jsonApiDeclarationFetcher(
       );
     }
     return JSON.parse(text);
+  };
+  const stream = async (body: unknown, signal: AbortSignal | undefined): Promise<unknown[]> => {
+    const limit = requestSignal(opts.timeoutMs ?? 30_000, opts.signal, signal);
+    try {
+      return await streamActiveContracts({
+        base,
+        token: opts.token ? await opts.token() : null,
+        request: body,
+        signal: limit,
+        webSocket: opts.webSocketImpl,
+      });
+    } catch (e) {
+      limit.throwIfAborted();
+      throw new LedgerError(errorText(e));
+    }
   };
   /** The create's update, or a note saying why it could not be read (a pruned offset). */
   const createdIn = async (
@@ -163,11 +198,13 @@ export function jsonApiDeclarationFetcher(
       if (typeof offset !== "number" && typeof offset !== "string")
         throw new LedgerError("the ledger end has no offset");
       const readAs = opts.readAs ?? [context.publisher_party];
-      const res = await request("/v2/state/active-contracts", context.signal, {
-        eventFormat: eventFormatFor(readAs, DECLARATIONS),
-        activeAtOffset: offset,
-      });
-      return listedDeclarations(await json(res, "the active declarations"), context.feed_id);
+      const body = { eventFormat: eventFormatFor(readAs, DECLARATIONS), activeAtOffset: offset };
+      const res = await request("/v2/state/active-contracts", context.signal, body);
+      const listed =
+        res.status === 413 && ledgerErrorCode(await res.clone().text()) === LIST_LIMIT_CODE
+          ? await stream(body, context.signal)
+          : await json(res, "the active declarations");
+      return listedDeclarations(listed, context.publisher_party, context.feed_id);
     },
 
     async fetchDeclaration(contractId, context) {
@@ -208,6 +245,7 @@ export function jsonApiDeclarationFetcher(
       return {
         status: archived ? "archived" : "active",
         template_id: templateId,
+        signatories: signatoriesOf(created),
         declaration,
         ...update,
       };

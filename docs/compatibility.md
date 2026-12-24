@@ -17,6 +17,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 | `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
 | --- | --- | --- | --- |
 | 0.21 | 0.5 | 0.7.0 | Ed25519, ML-DSA-65 |
+| 0.20 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.19 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.18 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.17 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
@@ -34,7 +35,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
   [a feed starts a new log](history-log.md#retiring-a-release-that-is-not-an-upgrade).
 - **Saved data.** 0.21 starts anew: a feed of specification 0.5 is a new feed, with a new feed id, a new store and a new
-  consumer state, for the last time. So did 0.19. 0.18 reads what 0.14 to 0.17 saved.
+  consumer state, for the last time. So did 0.19. 0.20 reads what 0.19 saved, and 0.18 what 0.14 to 0.17 saved.
 
 ## Upgrading
 

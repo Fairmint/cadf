@@ -543,8 +543,18 @@ export function logOver(
       snaps.map((s, i): [string, DeclarationLookup] => [
         s.snapshot.declaration.contract_id,
         i === last
-          ? { status: "active", template_id: TEMPLATE_ID, declaration: s.ledger }
-          : { status: "archived", template_id: TEMPLATE_ID, declaration: s.ledger },
+          ? {
+              status: "active",
+              template_id: TEMPLATE_ID,
+              signatories: [s.ledger.publisher],
+              declaration: s.ledger,
+            }
+          : {
+              status: "archived",
+              template_id: TEMPLATE_ID,
+              signatories: [s.ledger.publisher],
+              declaration: s.ledger,
+            },
       ]),
     ),
     log: {

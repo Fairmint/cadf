@@ -411,9 +411,20 @@ describe("the ledger's history", () => {
       template_id: discovery.declaration_template.package_id
         ? `${discovery.declaration_template.package_id}:Cadf.Declaration:CadfDeclaration`
         : null,
-      declaration: { ...ledgerDeclaration(), history: doc.head.history },
+      signatories: ["p::1"],
+      declaration: {
+        ...ledgerDeclaration(),
+        specVersion: d.spec_version,
+        history: doc.head.history,
+      },
     };
     expect(headMatchErrors(found, doc.head, FEED, d)).toEqual([]);
+    const older = { ...found, declaration: { ...found.declaration, specVersion: "0.1" } };
+    expect(headMatchErrors(older, doc.head, FEED, d)).toEqual([
+      expect.stringMatching(/^specVersion 0\.1; this validator reads 0\.5/),
+    ]);
+    const later = { ...found, declaration: { ...found.declaration, specVersion: "0.6" } };
+    expect(headMatchErrors(later, doc.head, FEED, d)).toEqual([]);
     const stale = { ...found, declaration: { ...found.declaration, history: null } };
     expect(headMatchErrors(stale, doc.head, FEED, d)).toEqual([
       "the declaration has no history; every declaration carries one",
@@ -451,6 +462,7 @@ describe("the head against its log entry", () => {
     const lookup: DeclarationLookup = {
       status: "active",
       template_id: `${discovery.declaration_template.package_id}:Cadf.Declaration:CadfDeclaration`,
+      signatories: ["p::1"],
       declaration: { ...x, ...changes },
     };
     return confirmHead({ fetchDeclaration: async () => lookup }, log, d);

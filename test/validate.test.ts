@@ -60,7 +60,6 @@ import {
   logOver,
   modelLedger,
   must,
-  PACKAGE_ID,
   PARTY,
   type SnapshotSpec,
   startFixtureServer,
@@ -623,6 +622,7 @@ async function publisherRunModel(
         {
           status: d.active ? ("active" as const) : ("archived" as const),
           template_id: TEMPLATE_ID,
+          signatories: [PARTY],
           declaration: {
             publisher: PARTY,
             observers: d.args.observers,
@@ -785,14 +785,14 @@ describe("the ledger check through explicit disclosure", () => {
     );
   });
 
-  it("fails a declaration created under a package discovery does not pin, though the pinned check passes", async () => {
+  it("fails a declaration created under a package that is not a release, though the pinned check passes", async () => {
     const unknown = `${"9".repeat(64)}:Cadf.Declaration:CadfDeclaration`;
     const { model, ledger } = await publisherRunModel("root", { templateId: unknown });
     const fake = disclosureLedgerFor(model, ledger);
     expectFailure(
       await validateByDisclosure(model, fake),
       "ledger",
-      new RegExp(`package id ${"9".repeat(64)} is not ${PACKAGE_ID} or another released`),
+      new RegExp(`package id ${"9".repeat(64)} is not a released cadf-declaration`),
     );
     // Each check still ran the released check package, not the creation package.
     for (const s of fake.seen) {
@@ -913,7 +913,12 @@ describe("ledger JSON API fetcher", () => {
         200,
         {
           created: {
-            createdEvent: { templateId: TEMPLATE_ID, createArgument: arg, offset: 5 },
+            createdEvent: {
+              templateId: TEMPLATE_ID,
+              signatories: [PARTY],
+              createArgument: arg,
+              offset: 5,
+            },
             synchronizerId: "s",
           },
         },

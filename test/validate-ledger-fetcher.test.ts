@@ -63,12 +63,18 @@ describe("jsonApiDeclarationFetcher.listActiveDeclarations", () => {
     supersedes: null,
     history,
   });
-  const active = (contractId: string, feedId: string, history: unknown) => ({
+  const active = (
+    contractId: string,
+    feedId: string,
+    history: unknown,
+    signatories: unknown = [PARTY],
+  ) => ({
     contractEntry: {
       JsActiveContract: {
         createdEvent: {
           contractId,
           templateId: "t:Cadf.Declaration:CadfDeclaration",
+          signatories,
           createArgument: argument(feedId, history),
         },
       },
@@ -119,6 +125,24 @@ describe("jsonApiDeclarationFetcher.listActiveDeclarations", () => {
     });
   });
 
+  it("leaves out what the publisher did not sign, and needs to know who signed", async () => {
+    const listing = (...entries: unknown[]) =>
+      jsonApiDeclarationFetcher({
+        url: "http://ledger.invalid",
+        fetchImpl: (async (url: string) =>
+          Response.json(
+            url.endsWith("/v2/state/ledger-end") ? { offset: 42 } : entries,
+          )) as unknown as typeof fetch,
+      }).listActiveDeclarations?.({ publisher_party: PARTY, feed_id: "example-equity" });
+    const history = { size: "1", root: "c".repeat(64), previous: null };
+    const own = active("00a", "example-equity", history);
+    const others = active("00b", "example-equity", "not a history", ["another::1220"]);
+    expect((await listing(own, others))?.map((l) => l.contract_id)).toEqual(["00a"]);
+    await expect(listing(active("00a", "example-equity", history, null))).rejects.toThrow(
+      "does not name its signatories",
+    );
+  });
+
   it("throws when the ledger refuses the listing", async () => {
     const f = fetcherAnswering(403, JSON.stringify({ code: "PERMISSION_DENIED" }));
     await expect(
@@ -148,6 +172,7 @@ describe("jsonApiDeclarationFetcher create reads", () => {
     created: {
       createdEvent: {
         templateId: "t:Cadf.Declaration:CadfDeclaration",
+        signatories: ["another::1220"],
         createArgument: argument,
         offset: 7,
       },
@@ -178,6 +203,8 @@ describe("jsonApiDeclarationFetcher create reads", () => {
     const lookup = await fetcher.fetchDeclaration("00abc", ctx);
     expect(lookup).toMatchObject({
       status: "archived",
+      // As the ledger names them, whatever the contract's own `publisher` says.
+      signatories: ["another::1220"],
       declaration: { history: { size: "3", previous: "00prev" } },
       created: { update_id: "1220u", record_time: "2027-01-02T00:31:00Z" },
     });

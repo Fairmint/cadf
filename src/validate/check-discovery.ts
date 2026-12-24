@@ -133,7 +133,7 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
     s.r.warn(
       "discovery",
       url,
-      `declaration package id ${t.package_id} is not a release this validator knows`,
+      `declaration package id ${t.package_id} is not a release this validator knows; the ledger check refuses it`,
     );
   } else {
     s.r.pass("discovery", url, "declaration template is a released build");

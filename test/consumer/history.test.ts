@@ -43,6 +43,7 @@ function activeHead(
   return {
     status: "active",
     template_id: head.template_id ?? null,
+    signatories: [log.publisher.party_id],
     declaration: {
       publisher: log.publisher.party_id,
       observers: [],
@@ -479,6 +480,7 @@ describe("a feed with a log", () => {
         return {
           status: "active",
           template_id: head.template_id ?? "",
+          signatories: [log.publisher.party_id],
           declaration: {
             ...head.declaration,
             merkleRoot: first.merkle_root,
@@ -514,7 +516,11 @@ describe("a feed with a log", () => {
     const first = log.entries[0];
     const previous = log.head.history.previous;
     if (!first || previous === null) throw new Error("the example head has no previous");
-    const routeA = (history: { size: string; root: string; previous: null }, found = true) => {
+    const routeA = (
+      history: { size: string; root: string; previous: null },
+      found = true,
+      templateId = head.template_id ?? "",
+    ) => {
       const asked: string[] = [];
       const fetcher: DeclarationFetcher & { asked: string[] } = {
         asked,
@@ -526,7 +532,8 @@ describe("a feed with a log", () => {
           if (!found) return { status: "not_found" };
           return {
             status: "archived",
-            template_id: head.template_id ?? "",
+            template_id: templateId,
+            signatories: [log.publisher.party_id],
             declaration: {
               ...head.declaration,
               merkleRoot: first.merkle_root,
@@ -570,6 +577,12 @@ describe("a feed with a log", () => {
     const prefix = await sync(routeA({ size: "1", root, previous: null }));
     expect(prefix.log?.ok).toBe(true);
     expect(prefix.heads).toHaveLength(1);
+
+    const other = `${"ab".repeat(32)}:Cadf.Declaration:CadfDeclaration`;
+    const unreleased = await sync(routeA({ size: "1", root, previous: null }, true, other));
+    expect(unreleased.log?.problems).toContainEqual(
+      expect.stringMatching(/previous declaration .* is not a released cadf-declaration/),
+    );
 
     const pruned = await sync(routeA({ size: "1", root: "88".repeat(32), previous: null }, false));
     expect(pruned.log?.ok).toBe(true);

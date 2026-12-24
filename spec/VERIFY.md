@@ -11,7 +11,7 @@ check names the section of the specification it relies on.
 | --- | --- | --- |
 | Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; each item's unit, asset, kind and period against its methodology; that each series agrees with itself and with the public parts of its release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the series](#check-the-series)) |
 | Anyone who recorded earlier heads | Log roots and sizes seen before | That the current log extends every one of them, so no snapshot was dropped, changed or moved since ([Check the log](#check-the-log), step 4) |
-| An observer, or the publisher | Ledger API read access as a party that sees the declarations | That the head is active and commits the served log root and size, and that no other active declaration forks the log ([Check a declaration on Canton](#check-a-declaration-on-canton), route A) |
+| An observer, or the publisher | Ledger API read access as a party that sees the declarations | That the head is active and commits the served log root and size, and that no other active declaration that party sees forks the log: an observer sees only the declarations that name it, the publisher sees all of its own ([Check a declaration on Canton](#check-a-declaration-on-canton), route A) |
 | Any party on Canton | A party that can submit on a participant connected to the declarations' synchronizer | The same for the head, by exercising the declaration's check choice through explicit disclosure, but not the fork check ([Check a declaration on Canton](#check-a-declaration-on-canton), route B) |
 | A reviewer | Read access to the publisher's restricted record and source data | That each published value follows from the true values under the rule, and that the true values follow from the source data ([Recompute a value](#recompute-a-value)) |
 
@@ -477,7 +477,8 @@ them:
    specification lists, and its signatory is the publisher party from
    discovery. When the log document serves `head.template_id`, it equals the
    contract's template id.
-3. It is active, and its `feedId` is the feed's, and its `merkleRoot` and
+3. It is active, its `feedId` is the feed's, its `specVersion` is
+   one the validator reads (SPEC section 13), and its `merkleRoot` and
    `history` (`size`, `root`, `previous`) equal the log document's
    `head`. Its create's update id and record time (read with
    `/v2/updates/update-by-offset` at the create's offset) equal
@@ -488,14 +489,18 @@ them:
    still names the archived head, the host is behind Canton, and the check of
    the head fails.
    While the participant still holds the archived declaration
-   `head.history.previous`, read it too: its `history` must be a prefix of
-   the head's log as in step 5 below. `CadfDeclaration_Advance` does not
+   `head.history.previous`, read it too: its template and signatory as in
+   step 2, and its `history` must be a prefix of the head's log as in step 5
+   below. `CadfDeclaration_Advance` does not
    check the log's root, so before pruning this is Canton's own evidence
    that the head's log extends the one it replaced. An observer change
    (SPEC section 6) copies a declaration with its `history`: a `previous`
    that is such a copy is found among the entry's `observer_changes`.
 4. **Fork check.** List the active declarations the reader sees (the active
    contract set, filtered to the template, the publisher and the `feedId`).
+   Leave out a contract that the publisher did not sign: anyone can create
+   one that names it. An observer sees only the declarations that name it, so
+   only the publisher's own read access covers them all.
    The head must be the only one (SPEC section 6): any other is a failure,
    an earlier declaration of the head's log the publisher has not archived
    or, when the log does not list it, a fork. Each declaration checked, the
@@ -512,7 +517,8 @@ them:
    its template and signatory as in step 2, against the archive's
    `template_id`; its `feedId`, `asOf`, `methodologyHash`, `mode`,
    `merkleRoot`, `signingKeyId`, `revision`, `supersedes` and `history`
-   equal the archive's values; its create's update id and record time equal
+   equal the archive's values; its `specVersion` is one the
+   validator reads; its create's update id and record time equal
    the anchor's `update_id` and `record_time`; and its `history` is a
    prefix of the head's log: its `history.root` is the root of the log's
    first `history.size` entries, and its contract id is that entry's
@@ -530,8 +536,8 @@ them:
 ### Route B: without being an observer, through explicit disclosure
 
 Any party that can submit commands on a participant connected to the
-declaration's synchronizer can check it, with no help from the publisher
-beyond what the feed serves. It checks the head, with the log document's
+declaration's synchronizer can check it. The publisher's participant confirms each check, so
+it must be online and answers for the result. It checks the head, with the log document's
 `head` members. It uses the nonconsuming choice `CadfDeclaration_Check`
 (section 15):
 
@@ -627,12 +633,13 @@ Then:
    the lookup as failed. The ledger has shown that the contract exists, that
    the blob is its own (the submitting participant authenticates the blob
    against the contract id, and against `templateId` when sent) and that it
-   was active when the publisher's participant confirmed the check. Compare
+   was active when the publisher's participant confirmed the check. That participant
+   vouches for the head as it is now: the check does not show when the head was
+   created, or that it is the feed's only one. Compare
    the result as in route A, step 3: its `feedId`, `merkleRoot` and
    `history` equal the log document's, and its `asOf`, `revision` and
    `supersedes` match its entry as in route A, step 4. Its `publisher` is the publisher party from discovery.
-   When the disclosed contract's `templateId` was sent, its package id is
-   the released one (SPEC section 15) or the one discovery pins. Without it the ledger has not said
+   When the disclosed contract's `templateId` was sent, its package id is the released one (SPEC section 15). Without it the ledger has not said
    which package created the contract: report the package as not confirmed,
    a failure.
 2. **Refusal because of the declaration**: `LOCAL_VERDICT_INACTIVE_CONTRACTS`
@@ -671,8 +678,9 @@ Then:
    only that reason counts, and recognizing it is a match on Canton's
    message text, at the start of the `cause`. `PACKAGE_NOT_VETTED_BY_RECIPIENTS`
    comes only when vetting changes while the check is in flight, and
-   counts too. The declaration is not checkable by disclosure, and only the
-   publisher can change that (by vetting 0.6.0); nothing in the feed says
+   counts too. So does `PACKAGE_SELECTION_FAILED` (over the JSON API,
+   `JSON_API_PACKAGE_SELECTION_FAILED`) with a `cause` that starts with
+   `No synchronizer satisfies the vetting requirements`. The declaration is not checkable by disclosure, and only the operator of that participant can change that (by vetting 0.6.0); nothing in the feed says
    in advance whether it has. The refusal does not say whose participant
    lacks the package: a checker whose own participant does not vet it gets
    the same refusal, so vet it before checking. Report the declaration as
@@ -688,15 +696,15 @@ error body, or, when the body has none, a Canton error id
 (`CODE(<category>,<correlation id>)`) at the very start of its `cause`.
 Never search the rest of the body for a code: its message and context can
 echo request data, such as a synchronizer id that happens to contain one.
-The one text match, the unknown-package reason of outcome 3, is read only
-from the start of the `cause` of those two routing codes; it has spaces, so
+The text matches of outcome 3 are read only
+from the start of the `cause` of the codes it names; they have spaces, so
 no identifier the request sends can echo it.
 
 Route B does not check the create's update id or record time: the check is
 a new transaction, and the create stays invisible to the checker. Nor can it
 list the active declarations, so it does not run the fork check of route A:
 a non-observer relies on recorded heads ([Check the log](#check-the-log),
-step 4).
+step 4), and can compare them with those another reader recorded.
 
 What a check costs and shows:
 

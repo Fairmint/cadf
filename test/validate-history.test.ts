@@ -802,6 +802,7 @@ describe("validateFeed on a feed with a log", () => {
           {
             status: "active",
             template_id: log.head.template_id ?? null,
+            signatories: [log.publisher.party_id],
             declaration: onLedger(head, log),
           },
         ],
@@ -817,7 +818,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(findings(report, "ledger")).toEqual(
         expect.arrayContaining([
           "pass the head of example-equity is active and holds the log's root and size",
-          "pass the head is the feed's one active declaration",
+          "pass the head is the one active declaration of the feed that the reading party sees",
           "pass declaration for 2027-01-01T00:00:00Z r1 is covered by the head",
           "pass the head matches its snapshot",
         ]),
@@ -909,6 +910,7 @@ describe("validateFeed on a feed with a log", () => {
       read.set(first.declaration.contract_id, {
         status: "archived",
         template_id: log.head.template_id ?? "",
+        signatories: [log.publisher.party_id],
         declaration: {
           ...onLedger(first, log),
           history: { size: "1", root: "88".repeat(32), previous: null },
@@ -944,6 +946,7 @@ describe("validateFeed on a feed with a log", () => {
       read.set(first.declaration.contract_id, {
         status: "archived",
         template_id: log.head.template_id ?? "",
+        signatories: [log.publisher.party_id],
         declaration: {
           ...onLedger(first, log),
           history: { size: "1", root: "88".repeat(32), previous: null },
@@ -1016,6 +1019,7 @@ describe("validateFeed on a feed with a log", () => {
             {
               status: "active",
               template_id: moved.head.template_id ?? null,
+              signatories: [log.publisher.party_id],
               declaration: {
                 ...onLedger(head, log),
                 merkleRoot: newRoot,
@@ -1251,6 +1255,7 @@ describe("validateFeed on a feed with a log", () => {
         read.set(log.head.contract_id, {
           status: "active",
           template_id: log.head.template_id ?? null,
+          signatories: [log.publisher.party_id],
           declaration: declared,
         });
         const report = await run({ ledger: ledger(read, []) });
@@ -1272,6 +1277,7 @@ describe("validateFeed on a feed with a log", () => {
         read.set(first.declaration.contract_id, {
           status: "active",
           template_id: log.head.template_id ?? null,
+          signatories: [log.publisher.party_id],
           declaration: onLedger(first, log),
         });
         const report = await run({ ledger: ledger(read, []) });

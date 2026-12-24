@@ -14,12 +14,14 @@ import { utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds, fullModeEntry, hashedText } from "../core/item.js";
 import { leafHash, merkleRoot } from "../core/merkle.js";
-import type {
-  ArchiveDeclaration,
-  ArchiveSnapshot,
-  DeclarationHistory,
-  DiscoveryDocument,
-  LogHead,
+import {
+  type ArchiveDeclaration,
+  type ArchiveSnapshot,
+  type DeclarationHistory,
+  type DiscoveryDocument,
+  type LogHead,
+  readsSpecVersion,
+  SPEC_VERSION,
 } from "../core/types.js";
 import { sameInstant } from "../internal/time.js";
 import { errorText, isRecord } from "../internal/util.js";
@@ -89,6 +91,15 @@ export type DeclarationLookup =
        * for).
        */
       template_id: string | null;
+      /**
+       * The parties that signed the contract, as the ledger names them, or null
+       * when a released package's own `CadfDeclaration_Check` returned it (a
+       * disclosure check: that package has the publisher sign). The contract's
+       * `publisher` field alone does not say who signed it: another package can
+       * have a template of the same name. A fetcher that reads the contract
+       * gives the parties; a match needs the publisher alone.
+       */
+      signatories: readonly string[] | null;
       declaration: LedgerDeclaration;
       /** Its create's update id and record time, when the fetcher reads them. */
       created?: CreatedIn;
@@ -103,6 +114,8 @@ export type DeclarationLookup =
        * them (route A, until it prunes the archive's offset).
        */
       declaration?: LedgerDeclaration;
+      /** As on an active one; needed with `declaration`. */
+      signatories?: readonly string[] | null;
       created?: CreatedIn;
       warnings?: string[];
     }
@@ -159,8 +172,8 @@ export interface DeclarationFetcher {
   /** Looks a declaration up by contract id. */
   fetchDeclaration(contractId: string, context: DeclarationContext): Promise<DeclarationLookup>;
   /**
-   * Every active declaration of `feed_id` the reader sees (route A only: a
-   * disclosure check cannot list contracts). Absent when the fetcher cannot
+   * Every active declaration of `feed_id` that `publisher_party` signed and the
+   * reader sees (route A only: a disclosure check cannot list contracts). Absent when the fetcher cannot
    * list, and the fork check is then not run.
    */
   listActiveDeclarations?(context: {
@@ -254,7 +267,7 @@ export function parseDeclarationArgument(arg: unknown): LedgerDeclaration {
  * and the template id the feed serves. `found` is null when a disclosure
  * check confirmed the contract without saying which package created it.
  */
-function templateErrors(
+export function templateErrors(
   found: string | null,
   served: string | undefined,
   discovery: DiscoveryDocument,
@@ -275,16 +288,36 @@ function templateErrors(
   const released = KNOWN_DECLARATION_PACKAGES.some(
     (p) => p.package_name === t.package_name && p.template === t.template && p.package_id === pkg,
   );
-  // The pin names the release the publisher creates under now; any known release passes too
-  // (after an upgrade, earlier declarations keep the package that created them), as does the pin
-  // when this validator does not know it yet.
-  if (pkg !== t.package_id && !released)
+  // Any release passes, not only the pinned one: after an upgrade, earlier declarations keep the
+  // package that created them. The pin itself does not make a package released: the feed serves it.
+  if (!released)
     errors.push(
-      `package id ${pkg} is not ${t.package_id !== null ? `${t.package_id} or another released cadf-declaration` : "a released cadf-declaration"}`,
+      `package id ${pkg} is not a released cadf-declaration that this validator knows (a newer version may)`,
     );
   if (served !== undefined && served !== found)
     errors.push(`template_id ${served} is not the ledger's ${found}`);
   return errors;
+}
+
+/** The contract must be signed by the publisher alone, whatever its `publisher` field says. */
+export function signatoryErrors(
+  signatories: readonly string[] | null | undefined,
+  publisher: string,
+): string[] {
+  if (signatories === null) return [];
+  if (signatories === undefined) return ["the ledger lookup does not say who signed it"];
+  return signatories.length === 1 && signatories[0] === publisher
+    ? []
+    : [`it is signed by ${signatories.join(", ") || "nobody"}, not by the publisher ${publisher}`];
+}
+
+/** A feed goes on across versions, so a declaration need not have discovery's, but one this library reads (SPEC.md 13). */
+function specVersionErrors(x: LedgerDeclaration): string[] {
+  return readsSpecVersion(x.specVersion)
+    ? []
+    : [
+        `specVersion ${x.specVersion}; this validator reads ${SPEC_VERSION} and the later versions of the same major`,
+      ];
 }
 
 function historyText(h: DeclarationHistory | null): string {
@@ -323,13 +356,19 @@ function createdMatchErrors(
 }
 
 /** What a match takes from a lookup: an active one, or an archived one whose create was read. */
-export type FoundDeclaration = Pick<ActiveDeclaration, "template_id" | "declaration" | "created">;
+export type FoundDeclaration = Pick<
+  ActiveDeclaration,
+  "template_id" | "declaration" | "created"
+> & {
+  /** As on the lookup. One that is not given fails the match. */
+  signatories?: ActiveDeclaration["signatories"];
+};
 
 /**
  * Compares the head read from the ledger with the log document's `head`
- * (VERIFY route A step 3, route B step 1): template and package, publisher,
- * feed, mode, root, `history`, and when the fetcher read them the create's
- * update id and record time. Returns the mismatches.
+ * (VERIFY route A steps 2 and 3, route B step 1): template and package,
+ * signatory, publisher, feed, specification version, mode, root, `history`, and when the fetcher
+ * read them the create's update id and record time. Returns the mismatches.
  */
 export function headMatchErrors(
   found: FoundDeclaration,
@@ -338,10 +377,14 @@ export function headMatchErrors(
   discovery: DiscoveryDocument,
 ): string[] {
   const x = found.declaration;
-  const errors = templateErrors(found.template_id, head.template_id, discovery);
+  const errors = [
+    ...templateErrors(found.template_id, head.template_id, discovery),
+    ...signatoryErrors(found.signatories, discovery.publisher.party_id),
+  ];
   if (x.publisher !== discovery.publisher.party_id)
     errors.push("publisher is not the discovery document's party");
   if (x.feedId !== feedId) errors.push(`feedId ${x.feedId} is not ${feedId}`);
+  errors.push(...specVersionErrors(x));
   if (x.mode.toLowerCase() !== head.mode) errors.push(`mode ${x.mode} is not ${head.mode}`);
   if (x.merkleRoot !== head.merkle_root)
     errors.push(`wrong root: ledger has ${x.merkleRoot}, the log's head ${head.merkle_root}`);
@@ -356,7 +399,8 @@ export type ActiveDeclaration = Extract<DeclarationLookup, { status: "active" }>
 /**
  * Compares a declaration read from the ledger with the archived snapshot
  * that names it and the discovery document: template and package,
- * publisher, feed, `as_of`, root, methodology hash, signing key, mode,
+ * signatory, publisher, feed, `as_of`, specification version, root,
+ * methodology hash, signing key, mode,
  * `supersedes`, `history`, in full mode the items, and when the fetcher read
  * them the create's update id and record time (the anchor's). Returns the
  * mismatches; an empty list is a match.
@@ -367,7 +411,10 @@ export function declarationMatchErrors(
   discovery: DiscoveryDocument,
 ): string[] {
   const s = snapshot;
-  const errors = templateErrors(found.template_id, s.declaration.template_id, discovery);
+  const errors = [
+    ...templateErrors(found.template_id, s.declaration.template_id, discovery),
+    ...signatoryErrors(found.signatories, discovery.publisher.party_id),
+  ];
   const x = found.declaration;
   if (x.publisher !== discovery.publisher.party_id)
     errors.push("publisher is not the discovery document's party");
@@ -381,6 +428,7 @@ export function declarationMatchErrors(
     errors.push("methodologyHash differs from the served methodology hash");
   if (x.signingKeyId !== s.signing_key_id)
     errors.push(`signingKeyId ${x.signingKeyId} is not ${s.signing_key_id}`);
+  errors.push(...specVersionErrors(x));
   if (x.mode.toLowerCase() !== s.declaration.mode)
     errors.push(`mode ${x.mode} is not ${s.declaration.mode}`);
   if (x.revision === null)

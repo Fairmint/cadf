@@ -204,9 +204,21 @@ function memoryLedgerFetcher(ledger: MemoryLedger, readsArchived = false): Decla
       if (!d) return { status: "not_found" };
       const created = { update_id: d.ref.update_id, record_time: d.ref.record_time };
       if (d.active)
-        return { status: "active", template_id: TEMPLATE_ID, declaration: onLedger(d), created };
+        return {
+          status: "active",
+          template_id: TEMPLATE_ID,
+          signatories: [onLedger(d).publisher],
+          declaration: onLedger(d),
+          created,
+        };
       return readsArchived
-        ? { status: "archived", template_id: TEMPLATE_ID, declaration: onLedger(d), created }
+        ? {
+            status: "archived",
+            template_id: TEMPLATE_ID,
+            signatories: [onLedger(d).publisher],
+            declaration: onLedger(d),
+            created,
+          }
         : { status: "archived", template_id: TEMPLATE_ID };
     },
     async listActiveDeclarations({ feed_id }) {

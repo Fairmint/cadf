@@ -10,7 +10,7 @@ export const SPEC_VERSION = "0.5";
 
 /**
  * Whether this library reads documents of `version`: its own and every later one with the same
- * number before the dot, which only adds to it (SPEC.md section 1).
+ * number before the dot, which only adds to it (SPEC.md section 13).
  */
 export function readsSpecVersion(version: string): boolean {
   const [major, minor] = SPEC_VERSION.split(".").map(Number);

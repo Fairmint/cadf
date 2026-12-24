@@ -24,13 +24,19 @@ beforeAll(async () => {
   snapshot = must(model.snapshots[2]);
   const entry = must(model.ledger.get(snapshot.declaration.contract_id));
   if (entry.status !== "archived" || !entry.declaration) throw new Error("fixture");
-  found = { status: "active", template_id: entry.template_id, declaration: entry.declaration };
+  found = {
+    status: "active",
+    template_id: entry.template_id,
+    signatories: [entry.declaration.publisher],
+    declaration: entry.declaration,
+  };
 });
 
 const errorsWith = (declaration: Partial<LedgerDeclaration>, templateId?: string | null) =>
   declarationMatchErrors(
     {
       template_id: templateId === undefined ? found.template_id : templateId,
+      signatories: found.signatories,
       declaration: { ...found.declaration, ...declaration },
     },
     snapshot,
@@ -53,6 +59,7 @@ describe("declarationMatchErrors", () => {
     ["root", { merkleRoot: "0".repeat(64) }, /wrong root: ledger has 0{64}/],
     ["methodology hash", { methodologyHash: "1".repeat(64) }, /methodologyHash differs/],
     ["signing key", { signingKeyId: "other-key" }, /signingKeyId other-key is not/],
+    ["specification version", { specVersion: "0.3" }, /specVersion 0.3; this validator reads 0.5/],
     ["mode", { mode: "Full" }, /mode Full is not root/],
     ["revision", { revision: "3" }, /revision 3 is not 2/],
     ["missing revision", { revision: null }, /has no revision; every declaration carries one/],
@@ -61,6 +68,39 @@ describe("declarationMatchErrors", () => {
     ["root-mode items", { items: ["x"] }, /a root-mode declaration carries items/],
   ])("reports another %s", (_, change, message) => {
     expect(errorsWith(change)).toContainEqual(expect.stringMatching(message));
+  });
+
+  it("needs the publisher to be the only party that signed the contract", () => {
+    const { publisher } = found.declaration;
+    const signedBy = (signatories: readonly string[] | null | undefined) => {
+      const { signatories: _, ...rest } = found;
+      return declarationMatchErrors(
+        signatories === undefined ? rest : { ...rest, signatories },
+        snapshot,
+        model.discovery,
+      );
+    };
+    expect(signedBy([publisher])).toEqual([]);
+    // A released package's own check returned it.
+    expect(signedBy(null)).toEqual([]);
+    for (const others of [["someone-else::1220"], [publisher, "someone-else::1220"], []])
+      expect(signedBy(others)).toEqual([expect.stringMatching(/^it is signed by .*, not by/)]);
+    expect(signedBy(undefined)).toEqual(["the ledger lookup does not say who signed it"]);
+  });
+
+  it("does not take a package for released because discovery pins it", () => {
+    const pinned = "9".repeat(64);
+    const discovery = {
+      ...model.discovery,
+      declaration_template: { ...model.discovery.declaration_template, package_id: pinned },
+    };
+    expect(
+      declarationMatchErrors(
+        { ...found, template_id: `${pinned}:Cadf.Declaration:CadfDeclaration` },
+        snapshot,
+        discovery,
+      ),
+    ).toEqual([expect.stringMatching(/package id 9{64} is not a released/)]);
   });
 
   it("reports a template or package discovery does not name", () => {

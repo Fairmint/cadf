@@ -36,6 +36,7 @@ describe("pqsDeclarationFetcher.fetchDeclaration", () => {
       {
         template_fqn: `cadf-declaration:${TEMPLATE}`,
         creation_package_id: PKG,
+        signatories: [PARTY],
         archived_at_offset: null,
         payload: payload("f", { size: "2", root: "d".repeat(64), previous: "00z" }),
       },
@@ -46,6 +47,7 @@ describe("pqsDeclarationFetcher.fetchDeclaration", () => {
     expect(found).toMatchObject({
       status: "active",
       template_id: `${PKG}:${TEMPLATE}`,
+      signatories: [PARTY],
       declaration: { feedId: "f", history: { size: "2", previous: "00z" } },
     });
     // PQS has no record time: the create is not compared, and the result says so.
@@ -58,6 +60,7 @@ describe("pqsDeclarationFetcher.fetchDeclaration", () => {
       {
         template_fqn: `cadf-declaration:${TEMPLATE}`,
         creation_package_id: PKG,
+        signatories: [PARTY],
         archived_at_offset: 41,
         payload: JSON.stringify(payload("f")),
       },
@@ -89,6 +92,15 @@ describe("pqsDeclarationFetcher.fetchDeclaration", () => {
   it("fails on a row that is not a PQS contract row, and on a driver error", async () => {
     const bad = recording([{ payload: payload("f") }]);
     await expect(bad.fetcher.fetchDeclaration("00abc", ctx)).rejects.toThrow(LedgerError);
+    const row = {
+      template_fqn: `cadf-declaration:${TEMPLATE}`,
+      creation_package_id: PKG,
+      archived_at_offset: null,
+      payload: payload("f"),
+    };
+    await expect(recording([row]).fetcher.fetchDeclaration("00abc", ctx)).rejects.toThrow(
+      "no signatories",
+    );
     const down = pqsDeclarationFetcher({
       query: async () => {
         throw new Error("connection refused");
@@ -105,6 +117,7 @@ describe("pqsDeclarationFetcher.listActiveDeclarations", () => {
     ]);
     const listed = await fetcher.listActiveDeclarations?.({ publisher_party: PARTY, feed_id: "f" });
     expect(calls[0]?.sql).toContain("active($1)");
+    expect(calls[0]?.sql).toContain("$3 = any(signatories)");
     expect(calls[0]?.params).toEqual([`cadf-declaration:${TEMPLATE}`, "f", PARTY]);
     expect(listed).toMatchObject([{ contract_id: "00a", template_id: `${PKG}:${TEMPLATE}` }]);
   });
