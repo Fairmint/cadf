@@ -28,7 +28,8 @@ flowchart TB
 history fails the next sync. A head is kept once its log rebuilt, extends every head kept before, and passed the ledger and
 fork checks where they ran. While the log fails, new items stay pending.
 
-An archive or an item that fails does not stop the head from being kept. It holds back only the items of its own snapshot.
+A smaller failure does not stop the head from being kept. An item that fails only on a feed page is held back alone. An
+archive that is missing or fails, for example because it holds an altered item, holds back the items of its own snapshot.
 
 `SyncResult.log` is null when the sync read no log: it had no new or held item, and the head it recorded before is
 still active (or was not looked up).
