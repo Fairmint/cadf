@@ -43,6 +43,7 @@ function activeHead(
   return {
     status: "active",
     template_id: head.template_id ?? null,
+    signatories: [log.publisher.party_id],
     declaration: {
       publisher: log.publisher.party_id,
       observers: [],
@@ -479,6 +480,7 @@ describe("a feed with a log", () => {
         return {
           status: "active",
           template_id: head.template_id ?? "",
+          signatories: [log.publisher.party_id],
           declaration: {
             ...head.declaration,
             merkleRoot: first.merkle_root,
@@ -527,6 +529,7 @@ describe("a feed with a log", () => {
           return {
             status: "archived",
             template_id: head.template_id ?? "",
+            signatories: [log.publisher.party_id],
             declaration: {
               ...head.declaration,
               merkleRoot: first.merkle_root,

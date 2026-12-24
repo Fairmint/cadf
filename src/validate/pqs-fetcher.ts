@@ -27,19 +27,27 @@ const PQS_TEMPLATE = `${DECLARATION_PACKAGE_NAME}:${DECLARATION_TEMPLATE}`;
 
 // `lookup_contract` and `active` are the PQS SQL API; the tables behind them are not. A PQS
 // database holds only the contracts of the parties it follows, so there is no `readAs` here.
-const LOOKUP_SQL = `select template_fqn, creation_package_id, archived_at_offset, payload
+const LOOKUP_SQL = `select template_fqn, creation_package_id, archived_at_offset, signatories, payload
 from lookup_contract($1)
 where payload_type = 'template'`;
 
 const ACTIVE_SQL = `select contract_id, creation_package_id, payload
 from active($1)
-where payload->>'feedId' = $2 and payload->>'publisher' = $3`;
+where payload->>'feedId' = $2 and $3 = any(signatories)`;
 
 function text(row: Record<string, unknown>, column: string): string {
   const v = row[column];
   if (typeof v !== "string" || v === "")
     throw new LedgerError(`PQS row has no ${column} (is it a PQS database?)`);
   return v;
+}
+
+/** Who signed the contract: a `text[]`, which drivers return as an array. */
+function signatoriesOf(row: Record<string, unknown>): string[] {
+  const { signatories } = row;
+  if (!Array.isArray(signatories) || !signatories.every((p) => typeof p === "string"))
+    throw new LedgerError("PQS row has no signatories (is it a PQS database?)");
+  return signatories;
 }
 
 /** jsonb arrives parsed from most drivers and as text from some. */
@@ -92,6 +100,7 @@ export function pqsDeclarationFetcher(opts: PqsDeclarationFetcherOptions): Decla
       return {
         status: archived ? "archived" : "active",
         template_id: `${text(row, "creation_package_id")}:${DECLARATION_TEMPLATE}`,
+        signatories: signatoriesOf(row),
         declaration: parseDeclarationArgument(payloadOf(row)),
         warnings: [
           "its create's update id and record time were not compared: PQS records the ledger effective time, not the record time",

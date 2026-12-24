@@ -708,9 +708,11 @@ serves, every signing key ever used with its status and validity, the observer p
 (package name, template, and the package id of the release new declarations
 are created under). The pinned id does not exclude other releases: a
 publisher creates by package name, so after an upgrade its earlier
-declarations keep the release that created them, and a validator accepts
-any release section 15 lists as well as the pinned one. The reference
-publisher pins 0.6.0. Each `feed_id` and each signing key's `key_id` appears
+declarations keep the release that created them. A validator accepts
+any release section 15 lists, and no other package, whatever discovery
+pins: a package's name does not show what its contracts allow. Readers
+therefore need a validator that lists a new release before a publisher
+uses it. The reference publisher pins 0.6.0. Each `feed_id` and each signing key's `key_id` appears
 once in discovery: a reader MUST refuse a document that repeats one, and
 records nothing from it.
 
@@ -1090,8 +1092,9 @@ ignores the preference. The check's package says nothing of the package that cre
 declaration: only a sent `template_id` makes the ledger confirm that. The submitting participant
 checks that the blob authenticates against the contract id, and the publisher's participant, which
 confirms as the signatory's, refuses the exercise unless the declaration is active. A successful
-check therefore shows that the declaration exists, is active at that point and holds the returned
-fields. Each check is a transaction that the checker's participant pays traffic for; the publisher,
+check therefore shows that the publisher's participant vouches for this declaration now: it exists,
+is active at that point and holds the returned fields. It does not show when the declaration was
+created, or that it is the feed's only one (section 16). Each check is a transaction that the checker's participant pays traffic for; the publisher,
 an informee, sees which party checked. The participants of the checker and of the publisher must vet
 the pinned version; observers are not informees of a check.
 
@@ -1141,7 +1144,8 @@ Every choice that follows a declaration is consuming and archives it, so conflic
 it have one successor, and each observer, an informee of the whole exercise, sees the next
 declaration created under the advance of the one it follows. The ledger checks nothing else: not
 the log root, and not that a feed has one chain, since the publisher as sole signatory can create
-a declaration directly (Canton 3.x has no contract keys that could make a feed's head unique).
+a declaration directly (contract keys, where Canton has them, are not unique, so they would not
+prevent it).
 Validators check the log root (section 12); only a reader of the declarations sees a second chain
 (section 16).
 
@@ -1166,14 +1170,14 @@ A guarantee marked publisher trust has no check that can fail.
 | Guarantee | Enforced by | Where |
 | --- | --- | --- |
 | A declaration is well formed: a non-empty `feedId`; `methodologyHash`, `merkleRoot` and the history root 64 lowercase hex characters; `items` non-empty in `Full` mode and empty in `Root` mode; `revision` at least 1, and 1 exactly when there is no `supersedes`; observers without repeats or the publisher; history `size` at least 1, and a `previous` exactly when it is more than 1 | Ledger (`ensure`) | Section 15 |
-| A declaration exists, is signed by the publisher and is active now | Ledger; a validator sees it only as a reader or any party | [VERIFY, route A and B](VERIFY.md#check-a-declaration-on-canton) |
+| A declaration exists, is signed by the publisher and is active now | Ledger, through the publisher's participant, which confirms for the signatory; a validator sees it only as a reader or any party | [VERIFY, route A and B](VERIFY.md#check-a-declaration-on-canton) |
 | A declaration created through `CadfDeclaration_Advance` has the same publisher, feed and observers as the one it follows, and a history one entry longer naming that one as `previous`. The choice archives the declaration it follows, so it has one successor through the choices; `CadfDeclaration_AddObservers` and `CadfDeclaration_RemoveObservers` keep the snapshot and history and only add or only remove observers. A declaration the publisher creates directly passes no such check | Ledger (consuming choices) | Section 15 |
 | The head's log root is the root of the feed's snapshot roots in order, and every served snapshot has its entry in it | Validator, rebuilt from the log document and the archive | [VERIFY, Check the log](VERIFY.md#check-the-log), steps 1 to 3 |
 | An item is unaltered, in its snapshot root, in the log, signed by a key valid at its anchor time, and under the methodology it names | Validator, from the public routes | Section 12, [VERIFY, Check an item](VERIFY.md#check-an-item) |
 | Each item's id (section 3.6), its metric, dimensions, unit, trust, aggregation, asset and source against its methodology entry (section 10), its profile's vocabulary and disclosure rules (section 11), its kind and period against its methodology entry (section 3.3), its release block (section 4.1: `value_as_of` not after `as_of`; `as_of` and `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |
 | A series agrees with itself over time: one value per release until a correction, no period overlaps another, `value_as_of` never goes back, kind and unit stay | Validator, over the snapshots it read | [VERIFY, Check the series](VERIFY.md#check-the-series), S1 to S5 |
 | New releases keep the public parts of their rule (`schedule`, `lag`, `freeze`, `round_down`, `never_decrease`) and `series_start` | Validator, over the snapshots it read | [VERIFY, Check the series](VERIFY.md#check-the-series), S6 and S7 |
-| No active declaration of the feed other than the head exists (any one fails) | Reader only: only a party that sees the declarations can list the active ones | [VERIFY, route A](VERIFY.md#route-a-as-the-publisher-or-an-observer), step 4 |
+| No active declaration of the feed other than the head is visible to the reader (any one fails) | Reader only. An observer sees only the declarations that name it, so only a reader with the publisher's own read access can rule out another one | [VERIFY, route A](VERIFY.md#route-a-as-the-publisher-or-an-observer), step 4 |
 | No snapshot was dropped or changed since an earlier read | Whoever recorded an earlier head and still checks it; Canton alone after pruning does not | [VERIFY, Check the log](VERIFY.md#check-the-log), step 4 |
 | The per-contributor rule parts (`large_change_holdout`, `max_share`, `min_contributors`, on points and on flows) were applied | A reviewer with the publisher's restricted record, and only against that record | [VERIFY, Recompute a value](VERIFY.md#recompute-a-value) |
 | A published value follows from the source data | Publisher trust, or a reviewer replaying the publisher's own stored inputs | [VERIFY, Recompute a value](VERIFY.md#recompute-a-value) |
@@ -1196,9 +1200,17 @@ for it:
 - **Which declarations exist.** The sole signatory can create a declaration, archive one, or start
   a second chain by creating a declaration directly: the ledger checks the link
   from `next` to `previous`, not that a feed has one chain or that the log root is right. A
-  reader's fork check sees a second chain while both are active. A validator holding a recorded
+  reader's fork check sees a second chain while both are active, if the reader sees its
+  declarations: an observer sees only those that name it. A validator holding a recorded
   head sees it only when the publisher serves the second chain in place of the first. A
-  validator with only the public routes, or an any-party check, sees the one chain it is served.
+  validator with only the public routes, or an any-party check, sees the one chain it is served. Readers
+  that compare the heads they recorded can find two chains that none of them sees alone.
+- **What the publisher's participant says.** Canton asks the signatory's participant to confirm, so a
+  check of the head rests on it. What a reader can hold against it later is its own record: the
+  heads it recorded, and the transactions its own participant stored. A publisher that wants the
+  check to rest on more than one operator can host its party on several participants, run
+  independently, with a confirmation threshold above one. Checks and publishing then stop when too few
+  of them are available.
 - **That the host speaks for the party.** A validator takes the publisher's party id and signing
   keys from the discovery document it fetched. Started from a base URL, nothing binds the URL to
   the party, so the consumer pins the base URL, and the party and key it expects, itself. Started
@@ -1229,3 +1241,4 @@ version of `@fairmint/cadf` that carried the change.
 | 2026-12-22 | 0.18.0 | VERIFY, route B: the disclosed contract always names a `synchronizerId`, empty when none is served; a checker that is not on the served synchronizer checks once more without it; and the codes with which Canton 3.4 refuses a wrong blob are listed | None: a check that followed the earlier text was refused by the ledger when the feed served no `synchronizer_id`, or one the checker is not on |
 | 2026-12-22 | After 0.18.0 | Clarification: profile pages and the extension registry list the keys in use; a retired key's row is removed (11) | None |
 | 2026-12-24 | 0.19.0 | **0.4.** Fewer restrictions. Snapshots at any instant and any frequency: `as_of` is the exclusive instant itself, and ids and archives name it. Periods and value dates at any instant. A snapshot can leave a metric out. Release rules are optional, and a schedule is any interval. Any unit, dimension value, asset scheme and network. New: `meta`, `source` in the methodology, `update_policy`, `max_interval` and `access` in discovery, the `general` profile kind. Dropped: `release.schedule`, `privacy.visibility`, discovery's `anchored` and `history`. The rule parts that change a value moved to [`RULES.md`](RULES.md) | Everyone: a 0.3 reader refuses a 0.4 feed. A publisher starts a new feed. The declaration contract is unchanged |
+| 2026-12-24 | 0.20.0 | A validator accepts a declaration only from a release section 15 lists, no longer from another package that discovery pins (9.1), and compares its `specVersion` with discovery's (VERIFY, route A). What a check on Canton shows, and to whom, is stated more exactly (15, 16; VERIFY, Check a declaration on Canton) | A feed whose declarations come from a package of its own: its check on Canton now fails. The checks of the public routes are unchanged |

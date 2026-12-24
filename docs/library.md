@@ -378,9 +378,8 @@ process.once("SIGTERM", () => void service.close());
 - A publisher with its own process model or scheduler uses `runJob` and `createFeedHandler`
   directly ([Publish from your own code](library.md)).
 
-**A small active set.** Before every write the anchor lists the publisher party's active
-declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an answer
-longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413). A feed
-keeps one active declaration, so the limit counts the party's feeds, not its snapshots; past it anchoring
-fails, never silently. A publisher beyond it gives `CantonDeclarationLedger` a `DeclarationLedgerApi`
-that reads the streaming endpoint.
+**Many active declarations.** Before every write the anchor lists the active declarations the publisher
+party sees through `/v2/state/active-contracts`. The participant refuses an HTTP answer longer than its
+`http-list-max-elements-limit` (200 by default, HTTP 413). `jsonApiLedger` then reads the same list over
+the endpoint's WebSocket, so a proxy in front of the participant must let WebSockets through. It uses the
+runtime's `WebSocket` (Node.js 22 or later), or the one you pass as `webSocketImpl`.

@@ -68,6 +68,20 @@ const UNVETTED_ROUTING: ReadonlyMap<string, RegExp> = new Map([
   ],
 ]);
 
+/**
+ * How the package selection of a participant (`PACKAGE_SELECTION_FAILED`) or of
+ * its JSON API refuses a command when a participant of it, often the
+ * checker's own, has not vetted the package. The codes are for that alone, but
+ * only this reason counts, as above.
+ */
+const PACKAGE_SELECTION_CODES: ReadonlySet<string> = new Set([
+  "PACKAGE_SELECTION_FAILED",
+  "JSON_API_PACKAGE_SELECTION_FAILED",
+]);
+const UNVETTED_SELECTION = /^No synchronizer satisfies the vetting requirements\b/;
+/** The party whose participant lacks the package, when the refusal names one. */
+const UNVETTED_PARTY = /\bvetted by all hosting participants of party ([^\s,()]+)/;
+
 /** A Canton error code on its own, as the JSON API's `code` member holds it. */
 const ERROR_CODE = /^[A-Z][A-Z0-9_]*[A-Z0-9]$/;
 /**
@@ -99,15 +113,24 @@ export function isContractRefusal(code: string, text: string): boolean {
 
 /**
  * Whether a refusal means a participant of the check has not vetted the check
- * package: `PACKAGE_NOT_VETTED_BY_RECIPIENTS`, or a routing refusal whose
- * cause gives the unknown-package reason (`UNVETTED_ROUTING`).
+ * package: `PACKAGE_NOT_VETTED_BY_RECIPIENTS`, a routing refusal whose cause
+ * gives the unknown-package reason (`UNVETTED_ROUTING`), or a package
+ * selection that found none vetted.
  */
 export function isUnvetted(code: string | null, text: string): boolean {
   if (code === UNVETTED_CODE) return true;
-  const pattern = code === null ? undefined : UNVETTED_ROUTING.get(code);
+  if (code === null) return false;
+  const pattern = PACKAGE_SELECTION_CODES.has(code)
+    ? UNVETTED_SELECTION
+    : UNVETTED_ROUTING.get(code);
   if (pattern === undefined) return false;
   const cause = ledgerErrorCause(text);
   return cause !== null && pattern.test(cause);
+}
+
+/** The party whose participant has not vetted the package, as a refusal names it (Canton shortens it), or null. */
+export function unvettedParty(text: string): string | null {
+  return UNVETTED_PARTY.exec(ledgerErrorCause(text) ?? "")?.[1] ?? null;
 }
 
 /**

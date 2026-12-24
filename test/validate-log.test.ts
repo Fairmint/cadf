@@ -411,6 +411,7 @@ describe("the ledger's history", () => {
       template_id: discovery.declaration_template.package_id
         ? `${discovery.declaration_template.package_id}:Cadf.Declaration:CadfDeclaration`
         : null,
+      signatories: ["p::1"],
       declaration: { ...ledgerDeclaration(), history: doc.head.history },
     };
     expect(headMatchErrors(found, doc.head, FEED, d)).toEqual([]);
@@ -451,6 +452,7 @@ describe("the head against its log entry", () => {
     const lookup: DeclarationLookup = {
       status: "active",
       template_id: `${discovery.declaration_template.package_id}:Cadf.Declaration:CadfDeclaration`,
+      signatories: ["p::1"],
       declaration: { ...x, ...changes },
     };
     return confirmHead({ fetchDeclaration: async () => lookup }, log, d);

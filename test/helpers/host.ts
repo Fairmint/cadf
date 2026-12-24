@@ -118,6 +118,7 @@ export function ledgerOf(feed: TestFeed): DeclarationFetcher & { asked: string[]
       return {
         status: "active",
         template_id: templateId,
+        signatories: [log.publisher.party_id],
         declaration: {
           publisher: log.publisher.party_id,
           observers: [],

@@ -14,6 +14,7 @@ import {
   headMatchErrors,
   type LedgerDeclaration,
   type ListedDeclaration,
+  signatoryErrors,
 } from "./ledger.js";
 import { declarationsOf, type FeedLog } from "./log.js";
 
@@ -128,18 +129,17 @@ export async function previousCheck(
     return { problems: [`ledger lookup failed: ${errorText(e)}`] };
   }
   if ((lookup.status === "active" || lookup.status === "archived") && lookup.declaration) {
-    const problems = prefixErrors(
-      log,
-      previous,
-      lookup.declaration,
-      `the head's previous declaration ${previous}`,
-    );
+    const which = `the head's previous declaration ${previous}`;
+    const problems = [
+      ...signatoryErrors(lookup.signatories, discovery.publisher.party_id).map(
+        (e) => `${which}: ${e}`,
+      ),
+      ...prefixErrors(log, previous, lookup.declaration, which),
+    ];
     // Advance archives the declaration it follows, so a feed has one active declaration, its head.
     // A fetcher that lists active declarations reports this through the fork check instead.
     if (lookup.status === "active" && !fetcher.listActiveDeclarations)
-      problems.push(
-        `the head's previous declaration ${previous} is still active; a feed has one active declaration`,
-      );
+      problems.push(`${which} is still active; a feed has one active declaration`);
     return { problems };
   }
   return { problems: [], skipped: notReadable(lookup) };

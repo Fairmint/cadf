@@ -180,7 +180,7 @@ describe.skipIf(!LEDGER_URL)("the declarations of a publisher", { timeout: 60_00
     expect(await statuses(unknown)).toEqual(["not_found", "rejected"]);
   });
 
-  it("fails on more declarations than the participant lists, and never reads a cut list", async () => {
+  it("lists more declarations than the participant answers over HTTP, for a publisher and a reader", async () => {
     const many = Array.from({ length: 201 }, (_, i) => ({
       CreateCommand: {
         templateId: CADF_DECLARATION_TEMPLATE_ID,
@@ -199,10 +199,29 @@ describe.skipIf(!LEDGER_URL)("the declarations of a publisher", { timeout: 60_00
     const created = (await submit("many", many)) as {
       transaction: { events: { CreatedEvent: { contractId: string } }[] };
     };
-    await expect(ledger.activeDeclarations("feed-1")).rejects.toMatchObject({
-      code: "ledger_unavailable",
-      status: 413,
+    expect(await ledger.activeDeclarations("feed-200")).toHaveLength(1);
+    const listed = (feed_id: string) =>
+      jsonApiDeclarationFetcher({ url: LEDGER_URL as string }).listActiveDeclarations?.({
+        publisher_party: publisher,
+        feed_id,
+      });
+    expect(await listed("feed-200")).toHaveLength(1);
+    // Another party's declarations that name this one as observer fill its list, not its feeds.
+    const stranger = await newParty("stranger");
+    const theirs = createArguments(stranger, declaration({ observers: [publisher] }));
+    await api.submitAndWaitForTransaction({
+      commands: [
+        {
+          CreateCommand: { templateId: CADF_DECLARATION_TEMPLATE_ID, createArguments: theirs },
+        },
+      ],
+      commandId: "theirs",
+      submissionId: "theirs",
+      actAs: [stranger],
+      packageIdSelectionPreference: [CADF_DECLARATION_PACKAGE_ID],
+      transactionFormat: undefined as never,
     });
+    expect(await listed("stock")).toEqual([]);
     // Left active, they would fail every reader of all parties (`CADF_LEDGER_READ_AS=*`) too.
     const archive = { choice: "Archive", choiceArgument: {} } as const;
     const templateId = CADF_DECLARATION_TEMPLATE_ID;

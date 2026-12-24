@@ -110,7 +110,8 @@ export interface DeclarationLedgerApi {
    * the parties and template (for example from the streaming or websocket
    * `/v2/state/active-contracts`): a list cut at the node's
    * `http-list-max-elements-limit` would make anchoring fail or miss an
-   * existing declaration. The client asks for no created-event blobs here.
+   * existing declaration. Leave each created event's `signatories` in: a
+   * contract the publisher did not sign is skipped. The client asks for no created-event blobs here.
    */
   getActiveContracts(params: {
     parties: string[];
@@ -419,7 +420,11 @@ export interface CantonLedgerOptions {
   publisherParty: string;
 }
 
-function activeEventsOf(response: unknown): Record<string, unknown>[] {
+/**
+ * The active declarations `publisher` signed. Another party's contract can name the publisher in its
+ * arguments, and even have it as an observer: the publisher's log has nothing to do with it.
+ */
+function activeEventsOf(response: unknown, publisher: string): Record<string, unknown>[] {
   return (Array.isArray(response) ? response : [])
     .map((entry) => {
       if (!isRecord(entry) || !isRecord(entry.contractEntry)) return null;
@@ -428,7 +433,10 @@ function activeEventsOf(response: unknown): Record<string, unknown>[] {
     })
     .filter(
       (e): e is Record<string, unknown> =>
-        e !== null && isDeclarationTemplate(e.templateId) && isRecord(e.createArgument),
+        e !== null &&
+        isDeclarationTemplate(e.templateId) &&
+        isRecord(e.createArgument) &&
+        !(Array.isArray(e.signatories) && !e.signatories.includes(publisher)),
     );
 }
 
@@ -500,7 +508,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     // The choice copies publisher, feed and observers and sets the log size itself. Check those
     // against the live head before it is consumed. A head already gone is a retry: write recovers
     // the successor when this command created it.
-    const held = activeEventsOf(await this.readActive()).find((e) => e.contractId === current);
+    const held = (await this.readActive()).find((e) => e.contractId === current);
     if (held) {
       const mismatches = inheritedAdvanceMismatches(held, expected);
       if (mismatches.length > 0) {
@@ -532,7 +540,7 @@ export class CantonDeclarationLedger implements LedgerClient {
   ): Promise<DeclarationRef> {
     const publisher = this.options.publisherParty;
     const before = createArguments(publisher, declaration);
-    const held = activeEventsOf(await this.readActive()).find((e) => e.contractId === current);
+    const held = (await this.readActive()).find((e) => e.contractId === current);
     // The copy is the ledger's declaration with other observers: one it holds otherwise
     // would be created and then not recognized.
     if (held && !argumentsMatch(held.createArgument, before)) {
@@ -585,8 +593,7 @@ export class CantonDeclarationLedger implements LedgerClient {
    * (0.5.0 under 0.6.0) can still be archived while its package is vetted.
    */
   async archiveDeclaration(contractId: string, commandId: string): Promise<void> {
-    const find = async () =>
-      activeEventsOf(await this.readActive()).find((e) => e.contractId === contractId);
+    const find = async () => (await this.readActive()).find((e) => e.contractId === contractId);
     const held = await find();
     if (!held) return;
     const packageId =
@@ -614,7 +621,7 @@ export class CantonDeclarationLedger implements LedgerClient {
 
   async activeDeclarations(feedId: string): Promise<ActiveDeclaration[]> {
     const out: ActiveDeclaration[] = [];
-    for (const event of activeEventsOf(await this.readActive())) {
+    for (const event of await this.readActive()) {
       const a = argumentOf(event);
       if (a.publisher !== this.options.publisherParty || a.feedId !== feedId) continue;
       const history = historyOf(a.history);
@@ -646,12 +653,13 @@ export class CantonDeclarationLedger implements LedgerClient {
     return (await this.options.api.now?.()) ?? null;
   }
 
-  private readActive(): Promise<unknown> {
-    return this.options.api.getActiveContracts({
+  private async readActive(): Promise<Record<string, unknown>[]> {
+    const response = await this.options.api.getActiveContracts({
       parties: this.parties,
       templateIds: [CADF_DECLARATION_TEMPLATE_ID],
       includeCreatedEventBlob: false,
     });
+    return activeEventsOf(response, this.options.publisherParty);
   }
 
   private submit(
@@ -730,7 +738,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     commandId: string,
     current: string | null,
   ): Promise<DeclarationRef | null> {
-    const candidates = activeEventsOf(await this.readActive()).filter((e) => {
+    const candidates = (await this.readActive()).filter((e) => {
       const a = argumentOf(e);
       if (a.publisher !== expected.publisher || a.feedId !== expected.feedId) return false;
       const follows = current !== null && historyOf(a.history)?.previous === current;

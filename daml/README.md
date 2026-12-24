@@ -51,8 +51,9 @@ argument carries only what changes from one snapshot to the next (`asOf`, `specV
 `profiles`, `methodologyHash`, `mode`, `merkleRoot`, `items`, `signingKeyId`, `revision`,
 `supersedes`, and the new log root `logRoot`). The choice copies `publisher`, `observers` and
 `feedId`, and builds the history itself: one entry longer, root `logRoot`, `previous` the
-declaration being advanced. A feed therefore cannot switch publisher, feed or observers in an
-advance, and its log cannot skip or repeat an entry. Conflict detection lets only one transaction
+declaration being advanced. An advance therefore cannot switch publisher, feed or observers, and
+makes the log exactly one entry longer. The ledger does not check what the entry is: a wrong or repeated one
+gives a log root the validator refuses. Conflict detection lets only one transaction
 archive a declaration, so each has one successor.
 
 The choice is consuming on purpose. A consuming exercise shows its whole transaction to the
@@ -80,8 +81,7 @@ validator's job, against the archived snapshots. The choices check each step the
 declaration links back to the one it follows, its log is one entry longer, and the one it follows
 is archived. The `ensure` clause refuses a log of more than one entry without a `previous`. Nothing
 stops the publisher, as sole signatory, from creating a declaration directly that names the head as
-`previous` while the head stays active (contract keys, which could make a feed's head unique, do
-not exist in Canton 3.x), so a second chain for the same feed is still possible on the ledger. One
+`previous` while the head stays active (contract keys, where Canton has them, are not unique, so they would not prevent it), so a second chain for the same feed is still possible on the ledger. One
 log per feed is a publisher rule; validators check it off the ledger (a declaration followed twice
 is a fork).
 
@@ -97,8 +97,9 @@ exercises the check with the declaration as an explicitly disclosed contract (th
 `created_event_blob`, and its `template_id` and `synchronizer_id` when served). The publisher is
 the signatory, so its participant confirms the exercise, and refuses it unless the declaration
 is active; the submitting participant also checks that the blob authenticates against the
-contract id. A successful check therefore proves the declaration exists, is active at that point
-and holds the returned fields.
+contract id. A successful check therefore shows that the publisher's participant vouches
+for this declaration now: it exists, is active at that point and holds the returned fields. It does not
+show when it was created, or that the feed has no other.
 
 What a check costs and shows:
 

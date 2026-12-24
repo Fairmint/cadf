@@ -54,7 +54,7 @@ says how many of the feed's snapshots it covered. `--since start` reads them all
 | `--network <name>` | Fail unless discovery names this network (`mainnet`, `devnet`, ...) |
 | `--cns <name>` | Start from this CNS name instead of a base URL: discovery must name the entry's owner as the publisher (SPEC 9.1) |
 | `--scan-url <url>` | With `--cns`: the Scan API to read the entry from. Use one you trust, over `https` |
-| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A): the head is active with the log's root and size, no active declaration of the feed but the head exists, and each declaration's entry, the head's included, is in the head's log with its `as_of` and revision |
+| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A): the head is active with the log's root and size, the reading party sees no other active declaration of the feed (an observer sees only those that name it), and each declaration's entry, the head's included, is in the head's log with its `as_of` and revision |
 | `--disclosure` | With `--ledger`: check as any party instead ([Checking by disclosure](#checking-by-disclosure)) |
 | `--timeout <seconds>` | End the whole run after this long. It then has no result: nothing is printed on stdout, nothing is recorded, and the exit code is 1 |
 | `--max-pages <n>` | Feed pages per walk (default 1000) |
@@ -120,6 +120,8 @@ a disclosed contract (VERIFY route B). It makes one transaction per head, and no
 - Any party on a participant connected to the declarations' synchronizer can check, provided that
   participant and the publisher's both vet cadf-declaration 0.6.0, the package the check runs.
 - Each check is a transaction, and the publisher's participant sees which party checked.
+- The publisher's participant confirms the check, so the check needs it online, and shows that it vouches for the
+  head now, not when the head was created or that it is the only one.
 - If the publisher's participant has not vetted 0.6.0, Canton refuses the check and the head is
   reported as not checked.
 - A disclosure check confirms only an active declaration: the publisher's participant refuses one of a
@@ -152,7 +154,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.19 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.20 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -170,7 +172,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.19 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.20 because a minor version may change the checks.
 
 ## cadf export
 

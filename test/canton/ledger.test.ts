@@ -166,6 +166,27 @@ describe("CantonDeclarationLedger", () => {
     await expect(ledger.createDeclaration(ARGS, "cmd-2")).rejects.toThrow(/another command/);
   });
 
+  it("leaves out a declaration that another party signed", async () => {
+    const fake = new FakeLedger();
+    const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
+    await ledger.createDeclaration(ARGS, "cmd-1");
+    const list = fake.getActiveContracts.bind(fake);
+    const signedBy = (party: string) => {
+      fake.getActiveContracts = async (params) => {
+        const entries = structuredClone(await list(params));
+        for (const e of entries)
+          Object.assign(e.contractEntry.JsActiveContract.createdEvent, { signatories: [party] });
+        return entries;
+      };
+    };
+    signedBy(PUBLISHER);
+    expect(await ledger.activeDeclarations(ARGS.feed_id)).toHaveLength(1);
+    signedBy("someone-else::1220aa");
+    expect(await ledger.activeDeclarations(ARGS.feed_id)).toEqual([]);
+    // It does not take the place of the publisher's own.
+    expect((await ledger.createDeclaration(ARGS, "cmd-2")).contract_id).toBe("00cid2");
+  });
+
   it("classifies replay errors", () => {
     expect(isReplayError(new Error("DUPLICATE_COMMAND(10,x)"))).toBe(true);
     expect(isReplayError(new Error("x", { cause: { code: "ALREADY_EXISTS" } }))).toBe(true);

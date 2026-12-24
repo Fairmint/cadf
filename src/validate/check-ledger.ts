@@ -5,7 +5,8 @@
  * head's log. A fetcher that reads archived declarations (route A) also
  * checks each archived declaration, and the head's `previous`, against the
  * log and the archive while the participant still holds them. The head is
- * the feed's one active declaration: any other found active fails.
+ * the feed's one active declaration: any other found active fails. An observer
+ * sees only the declarations that name it, so its fork check covers those.
  */
 import type { DiscoveryDocument } from "../core/types.js";
 import { errorText } from "../internal/util.js";
@@ -131,7 +132,13 @@ async function checkHead(
     s.r.skip("ledger", feedId, "fork check not run: it lists active declarations (route A)");
   else if (forks.failed !== null)
     s.r.fail("ledger", feedId, `listing the active declarations failed: ${forks.failed}`);
-  else s.r.expect("ledger", feedId, forks.errors, "the head is the feed's one active declaration");
+  else
+    s.r.expect(
+      "ledger",
+      feedId,
+      forks.errors,
+      "the head is the one active declaration of the feed that the reading party sees",
+    );
   return head;
 }
 
