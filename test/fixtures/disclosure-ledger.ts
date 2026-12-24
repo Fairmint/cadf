@@ -107,8 +107,7 @@ export class FakeDisclosureLedger {
         ? (this.selectInstead ?? preferred)
         : PACKAGE_ID_TEMPLATE.exec(exercise.templateId)?.[1];
     if (
-      !exercise ||
-      exercise.choice !== "CadfDeclaration_Check" ||
+      exercise?.choice !== "CadfDeclaration_Check" ||
       exercisedPackage === undefined ||
       actAs.length !== 1 ||
       exercise.choiceArgument.checker !== actAs[0]

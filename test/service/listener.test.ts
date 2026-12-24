@@ -45,18 +45,16 @@ const echo = async (request: Request) =>
     : new Response(request.url, { headers: { "content-type": "text/plain" } });
 
 describe("nodeListener", () => {
-  it.each([
-    "POST",
-    "DELETE",
-    "TRACE",
-    "PUT",
-  ])("answers 405 to %s and logs no failure", async (m) => {
-    const { port, log } = await listening(echo);
-    const answer = await raw(port, `${m} / HTTP/1.1`);
-    expect(answer).toMatch(/^HTTP\/1\.1 405 /);
-    expect(answer).toMatch(/^allow: GET, HEAD\r$/im);
-    expect(log.lines).toEqual([]);
-  });
+  it.each(["POST", "DELETE", "TRACE", "PUT"])(
+    "answers 405 to %s and logs no failure",
+    async (m) => {
+      const { port, log } = await listening(echo);
+      const answer = await raw(port, `${m} / HTTP/1.1`);
+      expect(answer).toMatch(/^HTTP\/1\.1 405 /);
+      expect(answer).toMatch(/^allow: GET, HEAD\r$/im);
+      expect(log.lines).toEqual([]);
+    },
+  );
 
   it.each([
     ["GET /feeds/a.json?since=2 HTTP/1.1", "https://feed.example/feeds/a.json?since=2"],

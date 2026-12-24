@@ -8,8 +8,7 @@ import type { Methodology, MetricSourceRegistry } from "../publisher/types.js";
 
 /** What a sources module may export: the registry, or a function that builds it from the environment. */
 type SourcesExport =
-  | MetricSourceRegistry
-  | ((env: Env) => MetricSourceRegistry | Promise<MetricSourceRegistry>);
+  MetricSourceRegistry | ((env: Env) => MetricSourceRegistry | Promise<MetricSourceRegistry>);
 
 export interface SourcesModule {
   /** The registry the module exports, checked. A factory is called with the environment and may be async. */

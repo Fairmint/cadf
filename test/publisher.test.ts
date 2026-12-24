@@ -347,26 +347,26 @@ describe("crash recovery", () => {
 
   // Hedged ML-DSA signatures differ each time, so a resumed run that signed again would serve and
   // archive two versions of one item.
-  it.each([
-    "sign",
-    "archive",
-  ] as const)("keeps the saved hedged ML-DSA signatures after a crash after %s", async (step) => {
-    const signer = mlDsa65SeedSigner("test-key-2", new Uint8Array(32).fill(7));
-    const env = makeEnv({ store: crashAfter(step), signer });
-    await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/injected crash/);
-    const saved = must(env.store.list(env.ctx.methodology.feed_id)[0]?.sign).items;
-    expect(saved[0]?.signature?.alg).toBe("ml-dsa-65");
+  it.each(["sign", "archive"] as const)(
+    "keeps the saved hedged ML-DSA signatures after a crash after %s",
+    async (step) => {
+      const signer = mlDsa65SeedSigner("test-key-2", new Uint8Array(32).fill(7));
+      const env = makeEnv({ store: crashAfter(step), signer });
+      await expect(runSnapshot(env.ctx, "2026-12-31")).rejects.toThrow(/injected crash/);
+      const saved = must(env.store.list(env.ctx.methodology.feed_id)[0]?.sign).items;
+      expect(saved[0]?.signature?.alg).toBe("ml-dsa-65");
 
-    const r = await runSnapshot(env.ctx, "2026-12-31");
-    expect(r.status).toBe("published");
-    expect(must(r.state.sign).items).toEqual(saved);
-    await checkServed(env, saved, must(r.state.commit).root);
-    const archived = [...env.archive.objects.keys()].map((k) => must(env.archive.text(k)));
-    for (const item of saved) {
-      const sig = must(item.signature).sig;
-      expect(archived.some((body) => body.includes(sig))).toBe(true);
-    }
-  });
+      const r = await runSnapshot(env.ctx, "2026-12-31");
+      expect(r.status).toBe("published");
+      expect(must(r.state.sign).items).toEqual(saved);
+      await checkServed(env, saved, must(r.state.commit).root);
+      const archived = [...env.archive.objects.keys()].map((k) => must(env.archive.text(k)));
+      for (const item of saved) {
+        const sig = must(item.signature).sig;
+        expect(archived.some((body) => body.includes(sig))).toBe(true);
+      }
+    },
+  );
 
   it("resumes when the ledger created the contract but the reply was lost", async () => {
     let lost = false;

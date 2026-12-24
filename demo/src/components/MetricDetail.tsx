@@ -217,7 +217,7 @@ function FlowChart({ points, unit }: { points: readonly Point[]; unit: string })
               y={props.y}
               width={Math.max(1, props.width * span - 2)}
               height={props.height}
-              fill={props.fill}
+              {...(props.fill !== undefined && { fill: props.fill })}
             />
           );
         },

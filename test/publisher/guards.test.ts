@@ -86,22 +86,23 @@ describe("a methodology edited without a new name", () => {
     }),
   };
 
-  it.each(
-    Object.keys(archives),
-  )("is refused before anything is decided (the archive refuses with %s)", async (how) => {
-    const env = setup();
-    await runSnapshot(env.ctx, day(0));
-    env.ctx.adapters.archive = must(archives[how])(env.archive);
-    const edited = withMethodology(env.ctx, edit(env.ctx.methodology));
+  it.each(Object.keys(archives))(
+    "is refused before anything is decided (the archive refuses with %s)",
+    async (how) => {
+      const env = setup();
+      await runSnapshot(env.ctx, day(0));
+      env.ctx.adapters.archive = must(archives[how])(env.archive);
+      const edited = withMethodology(env.ctx, edit(env.ctx.methodology));
 
-    const error = await failure(runSnapshot(edited, day(1)));
-    expect(error).toBeInstanceOf(PublisherError);
-    expect(error.message).toContain("already published with different content");
-    expect(error.message).toContain("new name");
-    expect(errorContext(error)).toEqual({ code: "methodology_name_reused", step: "decide" });
-    expect(env.ledger.declarations).toHaveLength(1);
-    expect(must(await env.store.loadSnapshot(key(1))).decide).toBeUndefined();
-  });
+      const error = await failure(runSnapshot(edited, day(1)));
+      expect(error).toBeInstanceOf(PublisherError);
+      expect(error.message).toContain("already published with different content");
+      expect(error.message).toContain("new name");
+      expect(errorContext(error)).toEqual({ code: "methodology_name_reused", step: "decide" });
+      expect(env.ledger.declarations).toHaveLength(1);
+      expect(must(await env.store.loadSnapshot(key(1))).decide).toBeUndefined();
+    },
+  );
 
   it.each([
     ["restored", (m: Methodology) => m],
@@ -548,20 +549,23 @@ describe("a store restored from an old copy", () => {
   it.each([
     ["kept", ["obs-a"]],
     ["set back", []],
-  ])("finds its head after a lost observer change beside such a declaration, observers %s", async (_how, observers) => {
-    const env = setup();
-    await runSnapshot(env.ctx, day(0));
-    const args = must(env.ledger.declarations[0]).args;
-    const history = { size: "9", root: args.history.root, previous: "00another" };
-    await env.ledger.createDeclaration({ ...args, history }, "by-hand");
-    env.ctx.config.observers = ["obs-a"];
-    env.ledger.loseNextReply = true;
-    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
-    env.ctx.config.observers = observers;
-    expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
-    // The next day too, whose compute step checks the store again.
-    expect((await runSnapshot(env.ctx, day(2))).status).toBe("published");
-  });
+  ])(
+    "finds its head after a lost observer change beside such a declaration, observers %s",
+    async (_how, observers) => {
+      const env = setup();
+      await runSnapshot(env.ctx, day(0));
+      const args = must(env.ledger.declarations[0]).args;
+      const history = { size: "9", root: args.history.root, previous: "00another" };
+      await env.ledger.createDeclaration({ ...args, history }, "by-hand");
+      env.ctx.config.observers = ["obs-a"];
+      env.ledger.loseNextReply = true;
+      await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
+      env.ctx.config.observers = observers;
+      expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
+      // The next day too, whose compute step checks the store again.
+      expect((await runSnapshot(env.ctx, day(2))).status).toBe("published");
+    },
+  );
 
   it("names the declaration that is ahead", async () => {
     const env = setup();
@@ -723,28 +727,29 @@ describe("published_at", () => {
     expect(Date.parse(must(await publishedAt(env, key(3))))).toBe(Date.parse(newest) + 1000);
   });
 
-  it.each([
-    1, 9,
-  ])("follows a correction published after %i days that entered the log later", async (days) => {
-    const env = setup();
-    await runThrough(env.ctx, day(1));
-    const { archive } = env.ctx.adapters;
-    env.ctx.adapters.archive = {
-      put: async (k, b, t) => {
-        if (k.endsWith("r2.json")) throw new Error("archive unavailable");
-        return archive.put(k, b, t);
-      },
-    };
-    await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow("archive");
-    for (let n = 2; n < 2 + days; n++) await runSnapshot(env.ctx, day(n));
-    env.ctx.adapters.archive = archive;
-    env.clock.advance(3_600_000);
-    await runCorrection(env.ctx, day(0), [ONBOARDED]);
-    const corrected = await publishedAt(env, key(0, 2));
-    env.clock.advance(-1_800_000);
-    await runSnapshot(env.ctx, day(2 + days));
-    expect(await publishedAt(env, key(2 + days))).toBe(corrected);
-  });
+  it.each([1, 9])(
+    "follows a correction published after %i days that entered the log later",
+    async (days) => {
+      const env = setup();
+      await runThrough(env.ctx, day(1));
+      const { archive } = env.ctx.adapters;
+      env.ctx.adapters.archive = {
+        put: async (k, b, t) => {
+          if (k.endsWith("r2.json")) throw new Error("archive unavailable");
+          return archive.put(k, b, t);
+        },
+      };
+      await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow("archive");
+      for (let n = 2; n < 2 + days; n++) await runSnapshot(env.ctx, day(n));
+      env.ctx.adapters.archive = archive;
+      env.clock.advance(3_600_000);
+      await runCorrection(env.ctx, day(0), [ONBOARDED]);
+      const corrected = await publishedAt(env, key(0, 2));
+      env.clock.advance(-1_800_000);
+      await runSnapshot(env.ctx, day(2 + days));
+      expect(await publishedAt(env, key(2 + days))).toBe(corrected);
+    },
+  );
 
   it("is the clock's time otherwise", async () => {
     const env = setup();

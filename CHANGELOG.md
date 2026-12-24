@@ -13,6 +13,7 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 - `storeContract` has a case for `ComputeOutput.frozen` (new in 0.16.0): a store of your own that keeps
   steps in columns must keep it too. The migration notes of 0.16.0 now say so.
+- `@noble/curves` and `@noble/hashes` are updated to 2.5.1.
 
 ## 0.18.0
 

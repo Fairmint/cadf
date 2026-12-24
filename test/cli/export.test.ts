@@ -96,16 +96,16 @@ describe("cadf export to stdout", () => {
     expect(rowsOf(stopped.stdout)).toHaveLength(18);
   });
 
-  it.each([
-    "csv",
-    "jsonl",
-  ])("keeps %s rows in a file named as the state's with .tmp", async (format) => {
-    const out = file("state.json.tmp");
-    const argv = ["--format", format, "--out", out, "--state", file("state.json")];
-    expect((await run(...argv)).code).toBe(0);
-    expect(readFileSync(out, "utf8").match(/example-/g)?.length).toBeGreaterThan(17);
-    expect(readdirSync(file(".")).sort()).toEqual(["state.json", "state.json.tmp"]);
-  });
+  it.each(["csv", "jsonl"])(
+    "keeps %s rows in a file named as the state's with .tmp",
+    async (format) => {
+      const out = file("state.json.tmp");
+      const argv = ["--format", format, "--out", out, "--state", file("state.json")];
+      expect((await run(...argv)).code).toBe(0);
+      expect(readFileSync(out, "utf8").match(/example-/g)?.length).toBeGreaterThan(17);
+      expect(readdirSync(file(".")).sort()).toEqual(["state.json", "state.json.tmp"]);
+    },
+  );
 
   it("saves no state and exits 141, saying nothing, when the reader closed the pipe", async () => {
     const state = file("state.json");
@@ -448,42 +448,42 @@ describe("cadf export: a run that is refused", () => {
     expect(readFileSync(out, "utf8").trimEnd().length).toBe(text.length);
   });
 
-  it.each([
-    "jsonl",
-    "csv",
-  ])("leaves the --out file as it is when the feed cannot be read or is another one (%s)", async (format) => {
-    withoutRetryDelays();
-    const out = file(`items.${format}`);
-    const mine = file("mine.json");
-    expect((await run("--out", out, "--state", mine)).code).toBe(0);
-    const text = readFileSync(out, "utf8").trimEnd();
-    writeFileSync(out, text);
-    const theirs = file("theirs.json");
-    const saved = JSON.parse(read("mine.json")) as FollowState;
-    writeFileSync(
-      theirs,
-      JSON.stringify({ ...saved, publisher: { ...saved.publisher, party_id: "other::1220" } }),
-    );
-    const otherKey = hostOf(feed);
-    otherKey.edit = (_path, doc) => {
-      for (const key of (doc.signing_keys ?? []) as SigningKey[])
-        key.public_key = `${"A".repeat(43)}=`;
-    };
-    const down = async () => new Response(null, { status: 503 });
-    for (const [why, fetch, ...argv] of [
-      [/lists example-equity/, feed.fetch, "--feed", "typo"],
-      [/expected other::1220/, feed.fetch, "--party", "other::1220"],
-      [/mainnet/, feed.fetch, "--network", "mainnet"],
-      [/saved state follows/, feed.fetch, "--state", theirs],
-      [/lists another key under/, otherKey.fetch, "--state", mine],
-      [/503/, down],
-    ] as [RegExp, typeof feed.fetch, ...string[]][]) {
-      vi.stubGlobal("fetch", fetch);
-      const refused = await run("--out", out, ...argv);
-      expect(refused).toMatchObject({ code: 3, stderr: expect.stringMatching(why) });
-      expect(readFileSync(out, "utf8") === text, String(why)).toBe(true);
-    }
-  });
+  it.each(["jsonl", "csv"])(
+    "leaves the --out file as it is when the feed cannot be read or is another one (%s)",
+    async (format) => {
+      withoutRetryDelays();
+      const out = file(`items.${format}`);
+      const mine = file("mine.json");
+      expect((await run("--out", out, "--state", mine)).code).toBe(0);
+      const text = readFileSync(out, "utf8").trimEnd();
+      writeFileSync(out, text);
+      const theirs = file("theirs.json");
+      const saved = JSON.parse(read("mine.json")) as FollowState;
+      writeFileSync(
+        theirs,
+        JSON.stringify({ ...saved, publisher: { ...saved.publisher, party_id: "other::1220" } }),
+      );
+      const otherKey = hostOf(feed);
+      otherKey.edit = (_path, doc) => {
+        for (const key of (doc.signing_keys ?? []) as SigningKey[])
+          key.public_key = `${"A".repeat(43)}=`;
+      };
+      const down = async () => new Response(null, { status: 503 });
+      for (const [why, fetch, ...argv] of [
+        [/lists example-equity/, feed.fetch, "--feed", "typo"],
+        [/expected other::1220/, feed.fetch, "--party", "other::1220"],
+        [/mainnet/, feed.fetch, "--network", "mainnet"],
+        [/saved state follows/, feed.fetch, "--state", theirs],
+        [/lists another key under/, otherKey.fetch, "--state", mine],
+        [/503/, down],
+      ] as [RegExp, typeof feed.fetch, ...string[]][]) {
+        vi.stubGlobal("fetch", fetch);
+        const refused = await run("--out", out, ...argv);
+        expect(refused).toMatchObject({ code: 3, stderr: expect.stringMatching(why) });
+        expect(readFileSync(out, "utf8") === text, String(why)).toBe(true);
+      }
+    },
+  );
 
   it("leaves whole records in --out while an item is held back, and adds that one later", async () => {
     withoutRetryDelays();
