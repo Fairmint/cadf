@@ -1,10 +1,14 @@
 {
-  "cadf_methodology": "0.2",
+  "cadf_methodology": "0.3",
   "name": "coffee-0.1",
   "feed_id": "coffee",
-  "spec_version": "0.3",
-  "description": "Coffee in our warehouses at the end of each day, by grade, and coffee shipped during it.",
-  "asset": { "id_scheme": "registry-scoped", "id": "example:coffee", "asset_class": "commodity" },
+  "spec_version": "0.4",
+  "description": "Coffee in our warehouses at `as_of`, by grade, and coffee shipped since the snapshot before.",
+  "asset": {
+    "id_scheme": "registry-scoped",
+    "id": "example:coffee",
+    "asset_class": "commodity"
+  },
   "freeze_tags": [],
   "metrics": [
     {
@@ -13,22 +17,17 @@
       "unit": "tonnes",
       "profile": "example-warehouse/0.1",
       "source_key": "stock",
-      "source_params": { "commodity": "coffee" },
-      "description": "Standard grade coffee in our warehouses at the end of the day.",
-      "dimensions": { "grade": "standard" },
+      "source_params": {
+        "commodity": "coffee"
+      },
+      "description": "Standard grade coffee in our warehouses at `as_of`.",
+      "dimensions": {
+        "grade": "standard"
+      },
       "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
-      "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
-      }
+      "rule": {}
     },
     {
       "key": "example-warehouse/stock",
@@ -36,22 +35,17 @@
       "unit": "tonnes",
       "profile": "example-warehouse/0.1",
       "source_key": "stock",
-      "source_params": { "commodity": "coffee" },
-      "description": "Premium grade coffee in our warehouses at the end of the day.",
-      "dimensions": { "grade": "premium" },
+      "source_params": {
+        "commodity": "coffee"
+      },
+      "description": "Premium grade coffee in our warehouses at `as_of`.",
+      "dimensions": {
+        "grade": "premium"
+      },
       "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
-      "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
-      }
+      "rule": {}
     },
     {
       "key": "example-warehouse/shipped",
@@ -59,23 +53,16 @@
       "unit": "tonnes",
       "profile": "example-warehouse/0.1",
       "source_key": "shipments",
-      "source_params": { "commodity": "coffee" },
+      "source_params": {
+        "commodity": "coffee"
+      },
       "description": "Coffee of every grade shipped from our warehouses, by departure time, in the item's period.",
       "dimensions": {},
       "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
-      "series_start": "2026-12-01",
-      "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
-      }
+      "series_start": "2026-12-01T00:00:00Z",
+      "rule": {}
     }
   ]
 }

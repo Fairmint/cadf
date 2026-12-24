@@ -140,16 +140,16 @@ export interface ItemVerification {
     /** The cited methodology hashes to `methodology_sha256` and lists the metric (step 7). */
     readonly methodology: Check;
     /**
-     * The kind and period against the methodology entry (step 8, I1 to I4;
-     * SPEC 3.3, 4.4); `skipped` when the methodology was not checked.
+     * The kind and period against the methodology entry (step 8, I1 to I3;
+     * SPEC 3.3); `skipped` when the methodology was not checked.
      */
     readonly period: Check;
-    /** The release block against the snapshot date and record time (SPEC 4.1). */
+    /** The release block against `as_of` and the record time (SPEC 4.1). */
     readonly release: Check;
     /** The profile's vocabulary and disclosure rules (SPEC 11); `skipped` when the profile is not known. */
     readonly profile: Check;
   };
-  /** Findings that do not fail the item (an unknown profile, an odd `next_release_not_before`). */
+  /** Findings that do not fail the item (an unknown profile). */
   readonly warnings: readonly string[];
 }
 
@@ -186,7 +186,7 @@ export function problemsOf(
   const out: string[] = [];
   for (const [name, c] of Object.entries(verification.checks))
     if (c.status === "fail") for (const p of c.problems) out.push(`${name}: ${p}`);
-  for (const p of archiveProblems) out.push(`archive: ${p}`);
+  for (const p of archiveProblems) out.push(p.startsWith("archive: ") ? p : `archive: ${p}`);
   return out;
 }
 
@@ -233,7 +233,7 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
     profiles: profilesFor(context.profiles),
     methodology: (url) => context.methodologies.get(url),
   });
-  const warnings = [...own.release.warnings, ...own.profile.warnings];
+  const warnings = own.profile.warnings;
   const checks = {
     schema: check([]),
     id: check([...own.id, ...(own.correction ?? [])]),
@@ -241,7 +241,7 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
     inclusion: check(own.anchor),
     methodology: own.methodology ? check(methodologyProblems(own.methodology)) : SIGNATURE_FAILED,
     period: own.period ? check(own.period) : SKIPPED,
-    release: check(own.release.errors),
+    release: check(own.release),
     profile: own.profile.known ? check(own.profile.errors) : SKIPPED,
   };
   const ok = Object.values(checks).every((c) => c.status !== "fail");
@@ -256,7 +256,7 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
   return { itemId, item, canonical, ok, retryable, checks, warnings };
 }
 
-/** One snapshot of an archive date, checked. */
+/** One snapshot of an archive, checked. */
 export interface SnapshotVerification {
   readonly revision: string;
   readonly contractId: string;
@@ -267,8 +267,7 @@ export interface SnapshotVerification {
   /**
    * The snapshot's own checks (revision chain, correction, root rebuilt from
    * the items and padding leaves, log entry and proofs, every item of the feed) and the bindings of
-   * its archived items whose own checks passed. Only these hold a feed's log
-   * head back: an item failing its own checks (a bad signature) does not.
+   * its archived items whose own checks passed.
    */
   readonly snapshotProblems: readonly string[];
   /** Each archived item's own checks, in the archive's order. */
@@ -284,14 +283,14 @@ export interface ItemBinding {
 
 export interface ArchiveVerification {
   readonly url: string;
-  readonly date: string;
+  readonly asOf: string;
   /** The archive document, when it was read and is schema-valid. */
   readonly archive: ArchiveDocument | null;
   /** True when the document, every snapshot, every archived item and every binding passed. */
   readonly ok: boolean;
   /**
-   * Problems with the document itself: unreadable, schema, feed id, date, and,
-   * with the checked `log`, a log entry of the date it does not serve (VERIFY
+   * Problems with the document itself: unreadable, schema, feed id, `as_of`, and,
+   * with the checked `log`, a log entry it does not serve (VERIFY
    * "Check the log" step 3).
    */
   readonly problems: readonly string[];
@@ -300,29 +299,29 @@ export interface ArchiveVerification {
   readonly bindings: readonly ItemBinding[];
 }
 
-/** One archive date as read, before any check that needs the log. */
+/** One archive as read, before any check that needs the log. */
 export interface ArchiveRead {
   readonly url: string;
-  readonly date: string;
+  readonly asOf: string;
   /** The schema-valid document, or null when it could not be read (`problem`). */
   readonly archive: ArchiveDocument | null;
   readonly problem: string | null;
 }
 
-/** Reads the archive of `date`. Never throws: an unreadable one says why. */
+/** Reads the archive of `asOf`. Never throws: an unreadable one says why. */
 export async function readArchive(
   feed: DiscoveryFeed,
-  date: string,
+  asOf: string,
   options: FetchOptions,
 ): Promise<ArchiveRead> {
-  const url = archiveUrl(feed, date);
-  const unread = (problem: string): ArchiveRead => ({ url, date, archive: null, problem });
+  const url = archiveUrl(feed, asOf);
+  const unread = (problem: string): ArchiveRead => ({ url, asOf, archive: null, problem });
   try {
     const got = await getJson(url, options);
     if (!got) return unread(`${url} answered 304 to an unconditional request`);
     const parsed = parseDocument("archive", got.value);
     return parsed.ok
-      ? { url, date, archive: parsed.value, problem: null }
+      ? { url, asOf, archive: parsed.value, problem: null }
       : unread(`${url}: ${parsed.problems.map((p) => `schema: ${p}`).join("; ")}`);
   } catch (e) {
     return unread(errorText(e));
@@ -334,8 +333,8 @@ type ArchiveContext = Pick<VerifyContext, "discovery"> &
   FetchOptions & { bind?: readonly unknown[]; log?: FeedLog | null };
 
 /**
- * VERIFY.md "Check a snapshot" for one date of `feed` (its
- * `archive_url_template` from discovery): the document's feed id and date,
+ * VERIFY.md "Check a snapshot" for one `as_of` of `feed` (its
+ * `archive_url_template` from discovery): the document's feed id and `as_of`,
  * the revision chain, each root rebuilt from its items and padding leaves,
  * every archived item checked in full as `verifyItem` does for `feed` and
  * bound to the snapshot that holds it, and, for every item in `bind` (items
@@ -344,16 +343,16 @@ type ArchiveContext = Pick<VerifyContext, "discovery"> &
  * earlier one (SPEC.md 8). Each snapshot's entry,
  * history and proofs are checked against `log` (`verifyLog`; without it,
  * only that each `log_proof` folds), and each bound item's root against its
- * snapshot's `log_proof`. With `log`, every log entry of the date must be a
+ * snapshot's `log_proof`. With `log`, every log entry of that `as_of` must be a
  * snapshot the archive serves. A problem with the document itself fails every
  * binding too. Never throws for a bad archive; an unreadable one fails.
  */
 export async function verifyArchive(
   feed: DiscoveryFeed,
-  date: string,
+  asOf: string,
   context: ArchiveContext,
 ): Promise<ArchiveVerification> {
-  return checkArchive(feed, await readArchive(feed, date, context), context);
+  return checkArchive(feed, await readArchive(feed, asOf, context), context);
 }
 
 /** The checks of `verifyArchive` on an archive already read. */
@@ -362,17 +361,17 @@ export async function checkArchive(
   read: ArchiveRead,
   context: ArchiveContext,
 ): Promise<ArchiveVerification> {
-  const { url, date, archive } = read;
+  const { url, asOf, archive } = read;
   const bind = context.bind ?? [];
   const unbound = (problem: string): ArchiveVerification => ({
     url,
-    date,
+    asOf,
     archive: null,
     ok: false,
-    // Every log entry of the date goes unserved with it.
+    // Every log entry of it goes unserved with it.
     problems: [
       problem,
-      ...(context.log ? unservedEntryErrors(context.log, date, []).map((e) => `log: ${e}`) : []),
+      ...(context.log ? unservedEntryErrors(context.log, asOf, []).map((e) => `log: ${e}`) : []),
     ],
     snapshots: [],
     bindings: bind.map((raw) => ({
@@ -385,10 +384,10 @@ export async function checkArchive(
   const problems: string[] = [];
   if (archive.feed_id !== feed.feed_id)
     problems.push(`feed_id ${archive.feed_id} is not ${feed.feed_id}`);
-  if (archive.date !== date) problems.push(`date ${archive.date} is not the requested ${date}`);
-  // Not spread into one call: a log can have more entries of one date than a call takes arguments.
+  if (archive.as_of !== asOf) problems.push(`as_of ${archive.as_of} is not the requested ${asOf}`);
+  // Not spread into one call: a log can have more revisions than a call takes arguments.
   if (context.log)
-    for (const e of unservedEntryErrors(context.log, date, archive.snapshots))
+    for (const e of unservedEntryErrors(context.log, asOf, archive.snapshots))
       problems.push(`log: ${e}`);
 
   const itemContext: VerifyContext = {
@@ -401,7 +400,7 @@ export async function checkArchive(
   for (const [i, s] of archive.snapshots.entries()) {
     const previous = i > 0 ? (archive.snapshots[i - 1] ?? null) : null;
     const errors = [
-      ...snapshotChainErrors(date, s, i, previous),
+      ...snapshotChainErrors(asOf, s, i, previous),
       ...snapshotCorrectionErrors(s, archive.snapshots.slice(0, i)),
       ...snapshotRootErrors(s),
       ...archiveLogErrors(feed, s, context.log ?? null),
@@ -416,7 +415,7 @@ export async function checkArchive(
       const id = s.items[k]?.item_id ?? `item ${k}`;
       for (const p of problemsOf(v)) itemErrors.push(`${id}: ${p}`);
       if (v.item && v.canonical !== null)
-        for (const e of itemDeclarationErrors(v.item, v.canonical, s, date))
+        for (const e of itemDeclarationErrors(v.item, v.canonical, s, asOf))
           (v.ok ? errors : itemErrors).push(`${id}: ${e}`);
     }
     snapshots.push({
@@ -448,13 +447,13 @@ export async function checkArchive(
         ok: false,
         problems: [
           ...problems.map((p) => `archive: ${p}`),
-          `declaration ${contractId ?? "(none)"} is not in the archive for ${date}`,
+          `declaration ${contractId ?? "(none)"} is not in the archive for ${asOf}`,
         ],
       };
     const verified = snapshots.find((s) => s.contractId === contractId);
     const errors = [
       ...problems.map((p) => `archive: ${p}`),
-      ...itemDeclarationErrors(item, canonical, snapshot, date),
+      ...itemDeclarationErrors(item, canonical, snapshot, asOf),
       ...itemLogErrors(item, snapshot).map((e) => `log: ${e}`),
     ];
     if (verified && verified.snapshotProblems.length > 0)
@@ -464,7 +463,7 @@ export async function checkArchive(
 
   return {
     url,
-    date,
+    asOf,
     archive,
     ok: problems.length === 0 && snapshots.every((s) => s.ok) && bindings.every((b) => b.ok),
     problems,
@@ -473,7 +472,7 @@ export async function checkArchive(
   };
 }
 
-/** VERIFY "Check a snapshot" step 6 for one snapshot of an archive date, prefixed `log: `. */
+/** VERIFY "Check a snapshot" step 6 for one snapshot of an archive, prefixed `log: `. */
 function archiveLogErrors(feed: DiscoveryFeed, s: ArchiveSnapshot, log: FeedLog | null): string[] {
   const errors = log === null ? logProofErrors(s, feed.feed_id) : snapshotLogErrors(s, log);
   return errors.map((e) => `log: ${e}`);

@@ -1,0 +1,3993 @@
+{
+  "description": "Series of points and flows (SPEC 3.3, 4, 8 and 9.6; VERIFY 'Check an item' steps 7, 8 and 10 and 'Check the series'). Every item cites one of `methodologies` by its URL. `methodology_checks`: methodology documents and the checks M1 to M4 they break (a validator also refuses an invalid one by its schema). `item_checks`: items without signature and anchor, the replaced item for a correction, and the checks they break. `series_checks`: the archives a validator read, the `as_of` of every snapshot the feed has (`as_ofs`), and the checks S1 to S7 the items break together. `reading_checks`: the items of one series a reader holds, the item with its latest value (`latest`), a flow's amount per period (`periods`) and its sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time without data). `checks` names the check of each of `errors`, in the same order. The checks are normative, the texts of `errors` are the reference validator's.",
+  "feed_id": "example-series",
+  "methodologies": [
+    {
+      "url": "https://feed.example.com/methodology/series-vectors-0.1",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-0.1",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared"
+          },
+          {
+            "key": "example.com/widgets_weight",
+            "kind": "point",
+            "unit": "kg",
+            "description": "example.com/widgets_weight, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "round_down": "1000"
+            }
+          },
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_made_total, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "never_decrease": true
+            }
+          },
+          {
+            "key": "example.com/widgets_value",
+            "kind": "point",
+            "unit": "usd",
+            "description": "example.com/widgets_value, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              },
+              "lag": "P2D"
+            }
+          },
+          {
+            "key": "example.com/line_temperature",
+            "kind": "point",
+            "unit": "celsius",
+            "description": "example.com/line_temperature, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "PT1H",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_returned",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_returned, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "lag": "P1D"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_scrapped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_scrapped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+    },
+    {
+      "url": "https://feed.example.com/methodology/series-vectors-0.2",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-0.2",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Freezes widgets_in_stock and widgets_shipped.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "freeze": true
+            }
+          },
+          {
+            "key": "example.com/widgets_weight",
+            "kind": "point",
+            "unit": "kg",
+            "description": "example.com/widgets_weight, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "round_down": "1000"
+            }
+          },
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_made_total, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "never_decrease": true
+            }
+          },
+          {
+            "key": "example.com/widgets_value",
+            "kind": "point",
+            "unit": "usd",
+            "description": "example.com/widgets_value, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              },
+              "lag": "P2D"
+            }
+          },
+          {
+            "key": "example.com/line_temperature",
+            "kind": "point",
+            "unit": "celsius",
+            "description": "example.com/line_temperature, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "PT1H",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z",
+            "rule": {
+              "freeze": true
+            }
+          },
+          {
+            "key": "example.com/widgets_returned",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_returned, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "lag": "P1D"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_scrapped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_scrapped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "methodology_sha256": "ad00bca64949c9e2d84aaf9d7846d745972054521684d3bea4afc0b4d64be403"
+    },
+    {
+      "url": "https://feed.example.com/methodology/series-vectors-0.3",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-0.3",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Counts widgets_in_stock in boxes.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "boxes",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared"
+          },
+          {
+            "key": "example.com/widgets_weight",
+            "kind": "point",
+            "unit": "kg",
+            "description": "example.com/widgets_weight, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "round_down": "1000"
+            }
+          },
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_made_total, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "never_decrease": true
+            }
+          },
+          {
+            "key": "example.com/widgets_value",
+            "kind": "point",
+            "unit": "usd",
+            "description": "example.com/widgets_value, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              },
+              "lag": "P2D"
+            }
+          },
+          {
+            "key": "example.com/line_temperature",
+            "kind": "point",
+            "unit": "celsius",
+            "description": "example.com/line_temperature, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "PT1H",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_returned",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_returned, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "lag": "P1D"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_scrapped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_scrapped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "methodology_sha256": "575351395dd53b390590772de1e58c4d2236abbc08bd689c457ffef80ac0a822"
+    },
+    {
+      "url": "https://feed.example.com/methodology/series-vectors-0.4",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-0.4",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Lists widgets_in_stock as a flow.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_weight",
+            "kind": "point",
+            "unit": "kg",
+            "description": "example.com/widgets_weight, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "round_down": "1000"
+            }
+          },
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_made_total, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "never_decrease": true
+            }
+          },
+          {
+            "key": "example.com/widgets_value",
+            "kind": "point",
+            "unit": "usd",
+            "description": "example.com/widgets_value, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              },
+              "lag": "P2D"
+            }
+          },
+          {
+            "key": "example.com/line_temperature",
+            "kind": "point",
+            "unit": "celsius",
+            "description": "example.com/line_temperature, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "PT1H",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_returned",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_returned, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "lag": "P1D"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_scrapped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_scrapped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "methodology_sha256": "fa827e86f3919dbc471c792fd1ee4a0c0f048545b4b12d079bdd8ebfe2f59be8"
+    }
+  ],
+  "methodology_checks": [
+    {
+      "name": "valid: points and flows with and without a rule",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-0.1",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared"
+          },
+          {
+            "key": "example.com/widgets_weight",
+            "kind": "point",
+            "unit": "kg",
+            "description": "example.com/widgets_weight, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "round_down": "1000"
+            }
+          },
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_made_total, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "never_decrease": true
+            }
+          },
+          {
+            "key": "example.com/widgets_value",
+            "kind": "point",
+            "unit": "usd",
+            "description": "example.com/widgets_value, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              },
+              "lag": "P2D"
+            }
+          },
+          {
+            "key": "example.com/line_temperature",
+            "kind": "point",
+            "unit": "celsius",
+            "description": "example.com/line_temperature, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "PT1H",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_returned",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_returned, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "lag": "P1D"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          },
+          {
+            "key": "example.com/widgets_scrapped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_scrapped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "schedule": {
+                "every": "P1M",
+                "from": "2027-01-01T00:00:00Z"
+              }
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a rule part of the publisher's own",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "example.com/manual_review": "true"
+            }
+          }
+        ]
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "M1: an entry without a kind",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared"
+          }
+        ]
+      },
+      "checks": ["M1"],
+      "errors": ["example.com/widgets_in_stock: kind must be point or flow"]
+    },
+    {
+      "name": "M1: a profile key whose kind is not the profile's",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "equity/holders_count",
+            "kind": "flow",
+            "unit": "count",
+            "description": "equity/holders_count, for the series vectors.",
+            "trust": "declared",
+            "profile": "equity/0.1",
+            "aggregation": "publisher",
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M1"],
+      "errors": ["equity/holders_count: kind flow is not the profile's point (equity/0.1)"]
+    },
+    {
+      "name": "M1: a profile key whose unit is not the profile's",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "equity/shares_issued",
+            "kind": "flow",
+            "unit": "count",
+            "description": "equity/shares_issued, for the series vectors.",
+            "trust": "declared",
+            "profile": "equity/0.1",
+            "aggregation": "publisher",
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M1"],
+      "errors": ["equity/shares_issued: unit count is not the profile's shares (equity/0.1)"]
+    },
+    {
+      "name": "M2: a flow with round_down",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "round_down": "10"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M2"],
+      "errors": [
+        "example.com/widgets_shipped: round_down is for points and must be left out on a flow"
+      ]
+    },
+    {
+      "name": "M2: a flow with never_decrease",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "never_decrease": true
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M2"],
+      "errors": [
+        "example.com/widgets_shipped: never_decrease is for points and must be left out on a flow"
+      ]
+    },
+    {
+      "name": "M2: a flow with max_share",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "max_share": "0.3"
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M2"],
+      "errors": [
+        "example.com/widgets_shipped: max_share is for points and must be left out on a flow"
+      ]
+    },
+    {
+      "name": "M2: a flow with large_change_holdout",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_made_total",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_made_total, for the series vectors.",
+            "trust": "declared"
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "large_change_holdout": {
+                "threshold_by": "example.com/widgets_made_total",
+                "steps": [
+                  {
+                    "at_least": "0",
+                    "threshold": "10"
+                  }
+                ],
+                "exempt": []
+              }
+            },
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M2"],
+      "errors": [
+        "example.com/widgets_shipped: large_change_holdout is for points and must be left out on a flow"
+      ]
+    },
+    {
+      "name": "M3: threshold_by names a flow",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "large_change_holdout": {
+                "threshold_by": "example.com/widgets_shipped",
+                "steps": [
+                  {
+                    "at_least": "0",
+                    "threshold": "10"
+                  }
+                ],
+                "exempt": []
+              }
+            }
+          },
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M3"],
+      "errors": [
+        "example.com/widgets_in_stock: threshold_by names the flow example.com/widgets_shipped"
+      ]
+    },
+    {
+      "name": "M3: threshold_by names no entry",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metrics": [
+          {
+            "key": "example.com/widgets_in_stock",
+            "kind": "point",
+            "unit": "count",
+            "description": "example.com/widgets_in_stock, for the series vectors.",
+            "trust": "declared",
+            "rule": {
+              "large_change_holdout": {
+                "threshold_by": "example.com/widgets_made_total",
+                "steps": [
+                  {
+                    "at_least": "0",
+                    "threshold": "10"
+                  }
+                ],
+                "exempt": []
+              }
+            }
+          }
+        ]
+      },
+      "checks": ["M3"],
+      "errors": [
+        "example.com/widgets_in_stock: threshold_by names unknown metric example.com/widgets_made_total"
+      ]
+    },
+    {
+      "name": "M4: no asset, neither the entry's nor a default",
+      "methodology": {
+        "cadf_methodology": "0.3",
+        "name": "series-vectors-m",
+        "feed_id": "example-series",
+        "spec_version": "0.4",
+        "description": "Methodology of the series vectors.",
+        "metrics": [
+          {
+            "key": "example.com/widgets_shipped",
+            "kind": "flow",
+            "unit": "count",
+            "description": "example.com/widgets_shipped, for the series vectors.",
+            "trust": "declared",
+            "series_start": "2027-01-01T00:00:00Z"
+          }
+        ]
+      },
+      "checks": ["M4"],
+      "errors": ["example.com/widgets_shipped: names no asset, and the methodology has no default"]
+    }
+  ],
+  "item_checks": [
+    {
+      "name": "valid: a point",
+      "item": {
+        "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_in_stock",
+        "value": "340",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a point of an hour within the day",
+      "item": {
+        "item_id": "example-series:example.com/line_temperature:all:2027-01-05T13:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/line_temperature",
+        "value": "21.5",
+        "unit": "celsius",
+        "as_of": "2027-01-05T13:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-05T13:00:00Z",
+          "released_at": "2027-01-05T13:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a flow over one day",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a flow over an hour and a half",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T10:30:00Z",
+        "period_end": "2027-01-05T12:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-05T12:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a correction with the same period, released later",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z:r2",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "13",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T12:00:00Z"
+        },
+        "replaces": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "replaced": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "I1: a point with a period",
+      "item": {
+        "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_in_stock",
+        "value": "340",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I1"],
+      "errors": ["example.com/widgets_in_stock is a point and must not carry a period"]
+    },
+    {
+      "name": "I1: a flow without a period",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I1"],
+      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"]
+    },
+    {
+      "name": "I1: a flow with period_start only",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I1"],
+      "errors": ["example.com/widgets_shipped is a flow and needs period_start and period_end"]
+    },
+    {
+      "name": "I2: a boundary with a fraction of a second",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00.000Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I2"],
+      "errors": [
+        "period 2027-01-05T00:00:00.000Z/2027-01-06T00:00:00Z is not two UTC instants in whole seconds"
+      ]
+    },
+    {
+      "name": "I2: a boundary on a day that does not exist",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2026-11-31T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I2"],
+      "errors": [
+        "period 2026-11-31T00:00:00Z/2027-01-06T00:00:00Z is not two UTC instants in whole seconds"
+      ]
+    },
+    {
+      "name": "I2: an empty period",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-06T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I2"],
+      "errors": ["period 2027-01-06T00:00:00Z/2027-01-06T00:00:00Z is empty or reversed"]
+    },
+    {
+      "name": "I2: a reversed period",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-06T00:00:00Z",
+        "period_end": "2027-01-05T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-05T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I2"],
+      "errors": ["period 2027-01-06T00:00:00Z/2027-01-05T00:00:00Z is empty or reversed"]
+    },
+    {
+      "name": "I3: value_as_of is not the end of the period",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-05T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I3"],
+      "errors": [
+        "value_as_of 2027-01-05T00:00:00Z is not the end of period 2027-01-05T00:00:00Z/2027-01-06T00:00:00Z"
+      ]
+    },
+    {
+      "name": "I4: a correction that moved the period",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z:r2",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-04T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T12:00:00Z"
+        },
+        "replaces": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "replaced": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I4"],
+      "errors": [
+        "correction example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z:r2 changed the value_as_of or period of example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z"
+      ]
+    },
+    {
+      "name": "I4: a correction not released after the item it replaces",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z:r2",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "13",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "replaces": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "replaced": {
+        "item_id": "example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["I4"],
+      "errors": [
+        "correction example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z:r2 was released at 2027-01-06T00:30:00Z, not after example-series:example.com/widgets_shipped:all:2027-01-06T00:00:00Z at 2027-01-06T00:30:00Z"
+      ]
+    },
+    {
+      "name": "step 10: a value from after the snapshot's as_of",
+      "item": {
+        "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_in_stock",
+        "value": "340",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "trust": "declared",
+        "release": {
+          "value_as_of": "2027-01-07T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+        }
+      },
+      "checks": ["step 10"],
+      "errors": [
+        "value_as_of 2027-01-07T00:00:00Z is after the snapshot's as_of 2027-01-06T00:00:00Z"
+      ]
+    }
+  ],
+  "series_checks": [
+    {
+      "name": "valid: a point and a flow released by every snapshot",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "338",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                },
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "2",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "337",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                },
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "3",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "336",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-04T00:00:00Z",
+                    "released_at": "2027-01-04T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                },
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "period_start": "2027-01-03T00:00:00Z",
+                  "period_end": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-04T00:00:00Z",
+                    "released_at": "2027-01-04T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: snapshots at any instant, as a feed that publishes when a value changes makes them",
+      "as_ofs": ["2027-01-02T09:14:07Z", "2027-01-02T09:14:52Z", "2027-01-19T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T09:14:07Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T09:14:07Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T09:14:07Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T09:14:07Z",
+                    "released_at": "2027-01-02T09:44:07Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-02T09:14:52Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T09:14:52Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "341",
+                  "unit": "count",
+                  "as_of": "2027-01-02T09:14:52Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T09:14:52Z",
+                    "released_at": "2027-01-02T09:44:52Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-19T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-19T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "342",
+                  "unit": "count",
+                  "as_of": "2027-01-19T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-19T00:00:00Z",
+                    "released_at": "2027-01-19T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: an hourly point",
+      "as_ofs": ["2027-01-02T10:00:00Z", "2027-01-02T11:00:00Z", "2027-01-02T12:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T10:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/line_temperature:all:2027-01-02T10:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/line_temperature",
+                  "value": "21.5",
+                  "unit": "celsius",
+                  "as_of": "2027-01-02T10:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T10:00:00Z",
+                    "released_at": "2027-01-02T10:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-02T11:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/line_temperature:all:2027-01-02T11:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/line_temperature",
+                  "value": "21.5",
+                  "unit": "celsius",
+                  "as_of": "2027-01-02T11:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T11:00:00Z",
+                    "released_at": "2027-01-02T11:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-02T12:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/line_temperature:all:2027-01-02T12:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/line_temperature",
+                  "value": "21.5",
+                  "unit": "celsius",
+                  "as_of": "2027-01-02T12:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T12:00:00Z",
+                    "released_at": "2027-01-02T12:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a metric left out of a snapshot, and repeated in another",
+      "as_ofs": [
+        "2027-01-02T00:00:00Z",
+        "2027-01-03T00:00:00Z",
+        "2027-01-04T00:00:00Z",
+        "2027-01-05T00:00:00Z"
+      ],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "7",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-05T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-05T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "350",
+                  "unit": "count",
+                  "as_of": "2027-01-05T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-05T00:00:00Z",
+                    "released_at": "2027-01-05T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a monthly point lagged by two days, held between its releases",
+      "as_ofs": ["2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z", "2027-02-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_value:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1200",
+                  "unit": "usd",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-01T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_value:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1200",
+                  "unit": "usd",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-01T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-02-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_value:all:2027-02-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1300",
+                  "unit": "usd",
+                  "as_of": "2027-02-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-02-01T00:00:00Z",
+                    "released_at": "2027-02-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a scheduled value released late",
+      "as_ofs": ["2027-01-09T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-09T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_value:all:2027-01-09T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_value",
+                  "value": "1200",
+                  "unit": "usd",
+                  "as_of": "2027-01-09T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-01T00:00:00Z",
+                    "released_at": "2027-01-09T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a flow with a gap: the time between its periods has no data",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-05T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-05T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-05T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "5",
+                  "unit": "count",
+                  "as_of": "2027-01-05T00:00:00Z",
+                  "period_start": "2027-01-04T00:00:00Z",
+                  "period_end": "2027-01-05T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-05T00:00:00Z",
+                    "released_at": "2027-01-05T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a flow release that covers the days it missed",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-05T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-05T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-05T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "16",
+                  "unit": "count",
+                  "as_of": "2027-01-05T00:00:00Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-05T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-05T00:00:00Z",
+                    "released_at": "2027-01-05T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a flow released once a month",
+      "as_ofs": ["2027-02-01T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-02-01T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_scrapped:all:2027-02-01T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_scrapped",
+                  "value": "9",
+                  "unit": "count",
+                  "as_of": "2027-02-01T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-02-01T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-02-01T00:00:00Z",
+                    "released_at": "2027-02-01T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a hold repeats the replaced value before a correction, and the corrected one after it",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "355",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "355",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: under never_decrease, a correction lowers the value the next release compares with",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "100",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "80",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_made_total:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "90",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a new methodology freezes a point, which then holds",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
+                    "methodology_sha256": "ad00bca64949c9e2d84aaf9d7846d745972054521684d3bea4afc0b4d64be403"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "not checked: a hold of a release that was not read",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
+                    "methodology_sha256": "ad00bca64949c9e2d84aaf9d7846d745972054521684d3bea4afc0b4d64be403"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "not checked: a hold of a correction that was not read",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "355",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "S1: a hold with another value",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "999",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S1"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+          "message": "repeats the release of example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z with another value or period"
+        }
+      ]
+    },
+    {
+      "name": "S1: a hold with another period",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "period_start": "2026-12-31T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S1"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_shipped:all:2027-01-03T00:00:00Z",
+          "message": "repeats the release of example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z with another value or period"
+        }
+      ]
+    },
+    {
+      "name": "S2: a value_as_of that goes back",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "350",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S2"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:all:2027-01-04T00:00:00Z",
+          "message": "value_as_of 2027-01-02T00:00:00Z goes back from 2027-01-03T00:00:00Z in example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "S3: two periods that overlap",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "9",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "period_start": "2027-01-01T12:00:00Z",
+                  "period_end": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-04T00:00:00Z",
+                    "released_at": "2027-01-04T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S3"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_shipped:all:2027-01-04T00:00:00Z",
+          "message": "period 2027-01-01T12:00:00Z/2027-01-04T00:00:00Z overlaps 2027-01-01T00:00:00Z/2027-01-02T00:00:00Z in example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "S4: a value restated without a correction",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "341",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S4"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+          "message": "restates example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z with another released_at, and no correction does"
+        }
+      ]
+    },
+    {
+      "name": "S5: a series that changes its unit",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "34",
+                  "unit": "boxes",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.3",
+                    "methodology_sha256": "575351395dd53b390590772de1e58c4d2236abbc08bd689c457ffef80ac0a822"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S5"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+          "message": "has unit boxes, and the series count"
+        }
+      ]
+    },
+    {
+      "name": "S5: a series that changes its kind",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "5",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.4",
+                    "methodology_sha256": "fa827e86f3919dbc471c792fd1ee4a0c0f048545b4b12d079bdd8ebfe2f59be8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S5"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+          "message": "is a flow, and the series is a point"
+        }
+      ]
+    },
+    {
+      "name": "S6: a release off its schedule",
+      "as_ofs": ["2027-01-02T10:30:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T10:30:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/line_temperature:all:2027-01-02T10:30:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/line_temperature",
+                  "value": "21.5",
+                  "unit": "celsius",
+                  "as_of": "2027-01-02T10:30:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T10:30:00Z",
+                    "released_at": "2027-01-02T11:00:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S6"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/line_temperature:all:2027-01-02T10:30:00Z",
+          "message": "value_as_of 2027-01-02T10:30:00Z is not on the schedule PT1H from 2027-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "S6: a release before its lag",
+      "as_ofs": ["2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_returned:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_returned",
+                  "value": "1",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S6"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_returned:all:2027-01-03T00:00:00Z",
+          "message": "value_as_of 2027-01-03T00:00:00Z is less than P1D before as_of 2027-01-03T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "S6: a flow that starts before its series_start",
+      "as_ofs": ["2027-01-02T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2026-12-31T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S6"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+          "message": "describes 2026-12-31T00:00:00Z, before series_start 2027-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "S6: a frozen flow released",
+      "as_ofs": ["2027-01-02T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
+                    "methodology_sha256": "ad00bca64949c9e2d84aaf9d7846d745972054521684d3bea4afc0b4d64be403"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S6"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+          "message": "is released while its methodology freezes it"
+        }
+      ]
+    },
+    {
+      "name": "S7: a released value that is not rounded",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "5000",
+                  "unit": "kg",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "5120.5",
+                  "unit": "kg",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S7"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_weight:all:2027-01-03T00:00:00Z",
+          "message": "value 5120.5 is not a multiple of round_down 1000"
+        }
+      ]
+    },
+    {
+      "name": "S7: a lower value under never_decrease",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "100",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "3",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "trust": "declared",
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S7"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_made_total:all:2027-01-03T00:00:00Z",
+          "message": "value 3 is below 100 before it, under never_decrease"
+        }
+      ]
+    }
+  ],
+  "reading_checks": [
+    {
+      "name": "a point: the newest value_as_of wins, at its latest released_at",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z:r2",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "355",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:all:2027-01-03T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-03T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_in_stock:all:2027-01-02T00:00:00Z:r2"
+    },
+    {
+      "name": "a flow: a release, its correction, a hold of the correction and a two-day release",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "4",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z:r2",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "6",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-04T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "6",
+          "unit": "count",
+          "as_of": "2027-01-04T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-05T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "9",
+          "unit": "count",
+          "as_of": "2027-01-05T00:00:00Z",
+          "period_start": "2027-01-02T00:00:00Z",
+          "period_end": "2027-01-04T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-04T00:00:00Z",
+            "released_at": "2027-01-05T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_shipped:all:2027-01-05T00:00:00Z",
+      "periods": [
+        {
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "value": "6"
+        },
+        {
+          "period_start": "2027-01-02T00:00:00Z",
+          "period_end": "2027-01-04T00:00:00Z",
+          "value": "9"
+        }
+      ],
+      "sums": [
+        {
+          "from": "2027-01-01T00:00:00Z",
+          "to": "2027-01-04T00:00:00Z",
+          "value": "15"
+        },
+        {
+          "from": "2027-01-01T00:00:00Z",
+          "to": "2027-01-03T00:00:00Z",
+          "value": null
+        },
+        {
+          "from": "2027-01-01T00:00:00Z",
+          "to": "2027-01-05T00:00:00Z",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "a flow: two holds of one period, one from before its correction and one from after it",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-03T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "4",
+          "unit": "count",
+          "as_of": "2027-01-03T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-04T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "6",
+          "unit": "count",
+          "as_of": "2027-01-04T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_shipped:all:2027-01-04T00:00:00Z",
+      "periods": [
+        {
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "value": "6"
+        }
+      ],
+      "sums": [
+        {
+          "from": "2027-01-01T00:00:00Z",
+          "to": "2027-01-02T00:00:00Z",
+          "value": "6"
+        }
+      ]
+    },
+    {
+      "name": "a flow with a gap: no sum covers it",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "4",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:all:2027-01-05T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "5",
+          "unit": "count",
+          "as_of": "2027-01-05T00:00:00Z",
+          "period_start": "2027-01-04T00:00:00Z",
+          "period_end": "2027-01-05T00:00:00Z",
+          "dimensions": {},
+          "trust": "declared",
+          "release": {
+            "value_as_of": "2027-01-05T00:00:00Z",
+            "released_at": "2027-01-05T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "6248e4952943fcd88522963b1afd21e9c9d816f7bfd648b7a45fbdbebf959aa8"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_shipped:all:2027-01-05T00:00:00Z",
+      "periods": [
+        {
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "value": "4"
+        },
+        {
+          "period_start": "2027-01-04T00:00:00Z",
+          "period_end": "2027-01-05T00:00:00Z",
+          "value": "5"
+        }
+      ],
+      "sums": [
+        {
+          "from": "2027-01-04T00:00:00Z",
+          "to": "2027-01-05T00:00:00Z",
+          "value": "5"
+        },
+        {
+          "from": "2027-01-01T00:00:00Z",
+          "to": "2027-01-05T00:00:00Z",
+          "value": null
+        }
+      ]
+    }
+  ]
+}

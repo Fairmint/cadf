@@ -50,7 +50,7 @@ describe("two feeds under one base URL", () => {
     for (const f of d.feeds) {
       expect(f.feed_url).toBe(`${BASE_URL}/${f.feed_id}/feed.json`);
       expect(f.atom_url).toBe(`${BASE_URL}/${f.feed_id}/feed.atom`);
-      expect(f.archive_url_template).toBe(`${BASE_URL}/${f.feed_id}/archive/{date}`);
+      expect(f.archive_url_template).toBe(`${BASE_URL}/${f.feed_id}/archive/{as_of}`);
       expect(f.methodology_url).toBe(`${BASE_URL}/methodology/${f.feed_id}-0.1`);
     }
     expect(d.signing_keys.map((k) => k.key_id).sort()).toEqual([a.keyId, b.keyId].sort());
@@ -66,7 +66,7 @@ describe("two feeds under one base URL", () => {
       expect(page.items.length).toBeGreaterThan(0);
       expect(page.items.every((i) => i.feed_id === id)).toBe(true);
       expect(page.publisher.signing_key_id).toBe(fx.keyId);
-      const archive = await getJson<ArchiveDocument>(`/${id}/archive/2026-12-30`);
+      const archive = await getJson<ArchiveDocument>(`/${id}/archive/2026-12-31T00:00:00Z`);
       expect(archive.feed_id).toBe(id);
       const atom = await status(`/${id}/feed.atom`);
       expect(atom.status).toBe(200);
@@ -82,7 +82,11 @@ describe("two feeds under one base URL", () => {
   });
 
   it("answers 404 for a feed it does not serve, on every feed-scoped route", async () => {
-    for (const path of ["/other/feed.json", "/other/feed.atom", "/other/archive/2026-12-30"]) {
+    for (const path of [
+      "/other/feed.json",
+      "/other/feed.atom",
+      "/other/archive/2026-12-31T00:00:00Z",
+    ]) {
       const res = await status(path);
       expect(res.status, path).toBe(404);
       expect(res.body).toContain("feed_not_found");

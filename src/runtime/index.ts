@@ -44,7 +44,5 @@ export {
   type CorrectionTask,
   type JobDeps,
   type JobResult,
-  lastFullDay,
-  nextQuarterEnd,
   runJob,
 } from "./run.js";

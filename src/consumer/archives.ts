@@ -1,5 +1,5 @@
 /**
- * The archives one sync reads: a few at a time, checked in date order against
+ * The archives one sync reads: a few at a time, checked in order against
  * the feed's log, which is read again when a snapshot published meanwhile
  * shows a newer head (VERIFY.md "Check the log": "fetch both again").
  */
@@ -16,7 +16,7 @@ import {
   type VerifyContext,
 } from "./verify.js";
 
-/** Times one batch of dates reads the log again, and one archive date, for snapshots published meanwhile. */
+/** Times one batch reads the log again, and one archive, for snapshots published meanwhile. */
 const MAX_REFRESHES = 3;
 
 /**
@@ -42,8 +42,8 @@ export interface ArchiveReaderOptions extends LogContext {
   readonly methodologies: MethodologyCache;
   readonly profiles?: VerifyContext["profiles"];
   readonly concurrency: number;
-  /** The items to bind to the archive of `date`. */
-  readonly bind: (date: string) => readonly unknown[];
+  /** The items to bind to the archive of `asOf`. */
+  readonly bind: (asOf: string) => readonly unknown[];
   readonly onLog: (log: LogVerification) => void;
   readonly onArchive: (archive: ArchiveVerification) => void;
 }
@@ -55,7 +55,7 @@ interface TimedRead extends ArchiveRead {
 
 export class ArchiveReader {
   private refreshes = 0;
-  /** The dates checked so far, with the read each was checked from. */
+  /** The archives checked so far, by `as_of`, with the read each was checked from. */
   private readonly checked = new Map<string, TimedRead>();
 
   private constructor(
@@ -75,38 +75,38 @@ export class ArchiveReader {
   }
 
   /**
-   * Reads and checks the archives of `dates`, in that order. When the log had
-   * to be read again and gained a snapshot of a date checked before, that date
-   * is read again too, so every archive checked serves every entry of its date
-   * in `log`. Returns the last check of each date this call read.
+   * Reads and checks the archives of `asOfs`, in that order. When the log had
+   * to be read again and gained a revision of a snapshot checked before, that
+   * archive is read again too, so every archive checked serves every entry of
+   * its `as_of` in `log`. Returns the last check of each archive this call read.
    */
-  async check(dates: readonly string[]): Promise<ArchiveVerification[]> {
+  async check(asOfs: readonly string[]): Promise<ArchiveVerification[]> {
     const results = new Map<string, ArchiveVerification>();
     this.refreshes = 0;
     const { concurrency } = this.options;
-    for await (const read of inOrder(dates, concurrency, (date) => this.read(date)))
-      results.set(read.date, await this.checkOne(read));
+    for await (const read of inOrder(asOfs, concurrency, (asOf) => this.read(asOf)))
+      results.set(read.asOf, await this.checkOne(read));
     for (let round = 0; round < MAX_REFRESHES; round++) {
       const outdated = [...this.checked.values()].filter((r) => this.outdated(r));
       if (outdated.length === 0) break;
-      for (const { date } of outdated)
-        results.set(date, await this.checkOne(await this.read(date)));
+      for (const { asOf } of outdated)
+        results.set(asOf, await this.checkOne(await this.read(asOf)));
     }
     return [...results.values()];
   }
 
-  private async read(date: string): Promise<TimedRead> {
+  private async read(asOf: string): Promise<TimedRead> {
     const logSize = this.log.log?.size ?? 0;
-    return { ...(await readArchive(this.options.feed, date, this.options)), logSize };
+    return { ...(await readArchive(this.options.feed, asOf, this.options)), logSize };
   }
 
-  /** True when the log gained a snapshot of the date after this read. */
+  /** True when the log gained a revision of it after this read. */
   private outdated(read: TimedRead): boolean {
     const { log } = this.log;
     return (
       log !== null &&
       read.archive !== null &&
-      missesNewEntry(log, read.logSize, read.date, read.archive.snapshots)
+      missesNewEntry(log, read.logSize, read.asOf, read.archive.snapshots)
     );
   }
 
@@ -116,7 +116,7 @@ export class ArchiveReader {
       const { log } = this.log;
       if (log && this.refreshes < MAX_REFRESHES && servedLater(read, log)) await this.refresh();
       else if (reads < MAX_REFRESHES && this.outdated(read)) {
-        read = await this.read(read.date);
+        read = await this.read(read.asOf);
         reads++;
       } else break;
     }
@@ -124,10 +124,10 @@ export class ArchiveReader {
     const archive = await checkArchive(this.options.feed, read, {
       ...options,
       ...(profiles ? { profiles } : {}),
-      bind: bind(read.date),
+      bind: bind(read.asOf),
       log: this.log.log,
     });
-    this.checked.set(read.date, read);
+    this.checked.set(read.asOf, read);
     this.options.onArchive(archive);
     return archive;
   }

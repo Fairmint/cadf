@@ -1,7 +1,7 @@
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, parseStrictJson } from "../core/canonical-json.js";
 import { decCmp } from "../rules/decimal.js";
-import { seriesKey } from "../rules/engine.js";
+import { ruleOf, seriesKey } from "../rules/engine.js";
 import { methodologyDocumentErrors, methodologyRuleErrors } from "../validate/checks.js";
 import {
   bundledProfiles,
@@ -48,13 +48,13 @@ function methodologyOf(value: unknown): { methodology: Methodology | null; probl
 export function holdoutErrors(m: Methodology): string[] {
   const problems: string[] = [];
   for (const metric of m.metrics) {
-    const holdout = metric.rule.large_change_holdout;
+    const holdout = ruleOf(metric).large_change_holdout;
     if (holdout) {
       // The publisher looks the selecting value up by series key, so the
       // named metric must be one series: listed once, with no dimensions.
       // M3 (`methodologyRuleErrors`) refuses an unknown metric and a flow.
       const by = holdout.threshold_by;
-      const named = by === null ? [] : m.metrics.filter((x) => x.key === by);
+      const named = by === undefined ? [] : m.metrics.filter((x) => x.key === by);
       if (named.length > 1 || Object.keys(named[0]?.dimensions ?? {}).length > 0) {
         problems.push(
           `${metric.key}: threshold_by must name a metric listed once with no dimensions`,
@@ -104,14 +104,15 @@ export function checkMethodologyProfiles(
   const errors: string[] = [];
   const warnings = new Set<string>();
   for (const metric of methodology.metrics) {
+    const asset = metric.asset ?? methodology.asset;
     const check = checkProfileSubject(
       {
-        profile: metric.profile,
-        asset: metric.asset ?? methodology.asset,
+        ...(metric.profile === undefined ? {} : { profile: metric.profile }),
+        ...(asset ? { asset } : {}),
         metric: metric.key,
         unit: metric.unit,
-        dimensions: metric.dimensions,
-        aggregation: metric.aggregation,
+        dimensions: metric.dimensions ?? {},
+        ...(metric.aggregation === undefined ? {} : { aggregation: metric.aggregation }),
         kindError: (declared) =>
           metric.kind === declared
             ? null
@@ -140,9 +141,9 @@ export function archiveMethodologyKey(methodology: Pick<Methodology, "feed_id" |
 }
 
 /**
- * Ledger command id of a snapshot's declaration: stable for a feed, date and
- * revision, so a retried anchor step can never create a second declaration.
+ * Ledger command id of a snapshot's declaration: stable for a feed, `as_of`
+ * and revision, so a retried anchor step can never create a second declaration.
  */
 export function declarationCommandId(key: SnapshotKey): string {
-  return `cadf-${key.feed_id}-${key.date}-r${key.revision}`;
+  return `cadf-${key.feed_id}-${key.as_of}-r${key.revision}`;
 }

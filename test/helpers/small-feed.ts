@@ -22,43 +22,29 @@ import {
 } from "../../src/publisher/index.js";
 import { activeKeyFor } from "../../src/server/index.js";
 
-export const SMALL_START = "2026-12-01";
+export const SMALL_START = "2026-12-02T00:00:00Z";
 
 const metric = (key: string, kind: "point" | "flow", source: string) => ({
   key,
-  dimensions: {},
   kind,
   unit: "count",
   profile: "equity/0.1",
   source_key: source,
-  source_params: {},
   trust: "declared",
   aggregation: "publisher",
-  tags: [],
-  rule: {
-    schedule: "daily",
-    lag_days: "0",
-    round_down: null,
-    never_decrease: false,
-    large_change_holdout: null,
-    max_share: null,
-    min_contributors: null,
-    freeze: false,
-  },
-  ...(kind === "flow" ? { series_start: SMALL_START } : {}),
+  ...(kind === "flow" ? { series_start: "2026-12-01T00:00:00Z" } : {}),
   description: "A count for tests.",
 });
 
 export function smallMethodology(): Methodology {
   return parseMethodology(
     JSON.stringify({
-      cadf_methodology: "0.2",
+      cadf_methodology: "0.3",
       name: "small-0.1",
       feed_id: "small",
-      spec_version: "0.3",
+      spec_version: "0.4",
       description: "A feed for tests.",
       asset: { id_scheme: "registry-scoped", id: "example:small", asset_class: "equity" },
-      freeze_tags: [],
       metrics: [
         metric("example.com/parts", "point", "parts"),
         metric("example.com/moves", "flow", "moves"),
@@ -82,7 +68,7 @@ export async function smallFeed(
   const seed = new Uint8Array(32).fill(3);
   const probe = ed25519SeedSigner("probe", seed);
   const { keyId } = activeKeyFor(methodology.feed_id, await probe.publicKey());
-  const clock = parts.clock ?? new ManualClock(`${SMALL_START}T12:00:00Z`);
+  const clock = parts.clock ?? new ManualClock("2026-12-02T12:00:00Z");
   const archive = parts.archive ?? new MemoryArchive();
   let salt = 0;
   const run = Math.random();
@@ -94,11 +80,11 @@ export async function smallFeed(
       padToTreeSize: 4,
       methodologyUrl: (name) => `https://feed.example/methodology/${name}`,
       observers: [],
-      feedStart: SMALL_START,
+      schedule: { every: "P1D", from: SMALL_START },
     },
     adapters: {
       sources: {
-        parts: fixtureSource((_key, date) => String(100 + Number(date.slice(8)))),
+        parts: fixtureSource((_key, asOf) => String(100 + Number(asOf.slice(8, 10)))),
         moves: dailySumSource(() => "4"),
       },
       store,
@@ -122,14 +108,14 @@ export const SMALL_SCENARIO: readonly { name: string; run(feed: SmallFeed): Prom
     name: "two days",
     run: ({ ctx, clock }) => {
       clock.set(new Date("2026-12-03T00:31:00Z"));
-      return runThrough(ctx, "2026-12-02");
+      return runThrough(ctx, "2026-12-03T00:00:00Z");
     },
   },
   {
     name: "a correction",
     run: ({ ctx, clock }) => {
       clock.set(new Date("2026-12-03T06:00:00Z"));
-      return runCorrection(ctx, "2026-12-01", ["example.com/parts"], { revision: 2 });
+      return runCorrection(ctx, "2026-12-02T00:00:00Z", ["example.com/parts"], { revision: 2 });
     },
   },
   {
@@ -137,7 +123,7 @@ export const SMALL_SCENARIO: readonly { name: string; run(feed: SmallFeed): Prom
     run: ({ ctx, clock }) => {
       clock.set(new Date("2026-12-04T00:31:00Z"));
       const config = { ...ctx.config, observers: ["reader::1220aa"] };
-      return runThrough({ ...ctx, config }, "2026-12-03");
+      return runThrough({ ...ctx, config }, "2026-12-04T00:00:00Z");
     },
   },
 ];

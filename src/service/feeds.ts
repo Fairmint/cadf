@@ -6,14 +6,13 @@
 import { resolve } from "node:path";
 import { Pending } from "../internal/pending.js";
 import { errorText } from "../internal/util.js";
-import { datesToFinish } from "../publisher/guards.js";
+import { EARLIEST } from "../publisher/guards.js";
 import {
   type Methodology,
   type MetricSourceRegistry,
   methodologyHash,
   type SnapshotKey,
 } from "../publisher/index.js";
-import { seriesKey } from "../rules/engine.js";
 import { isFrozenName } from "../runtime/freeze.js";
 import { type AlertLog, errorLogFields, type JobResult } from "../runtime/index.js";
 import { discoveryResponse, type FeedHost } from "../server/index.js";
@@ -144,31 +143,8 @@ export class FeedSources {
 const SNAPSHOT_READS = 10;
 
 /**
- * The first day of the feed that was decided: the earliest of `known`, days
- * that were, or one before them. A day that is not in the log may be before all
- * that are, and before a feed start that was moved past it. So this goes back
- * release by release, also in the series that only an earlier file has.
- */
-async function firstDecidedDate(
-  { methodology, state }: Feed,
-  known: readonly string[],
-): Promise<string> {
-  const files = [methodology, ...state.earlier];
-  const series = new Set(files.flatMap((file) => file.metrics.map(seriesKey)));
-  let first = known.reduce((a, b) => (b < a ? b : a));
-  for (;;) {
-    const from = first;
-    for (const key of series) {
-      const last = await state.storage.store.loadPreviousRelease(methodology.feed_id, key, from);
-      if (last && last.date < first) first = last.date;
-    }
-    if (first === from) return first;
-  }
-}
-
-/**
- * The methodology names that items of the feed cite, those of a day or a
- * correction that is decided and not published included. What is published
+ * The methodology names that items of the feed cite, those of a
+ * snapshot that is decided and not published included. What is published
  * cites a methodology with a published hash, and most of those are files the
  * state keeps. Only for another hash (a freeze, or a file of version 0.14 or
  * earlier) are the snapshots read, newest first, until each has a name. What is
@@ -195,17 +171,15 @@ async function citedNames(feed: Feed): Promise<Set<string>> {
       await Promise.all(keys.slice(at, at + SNAPSHOT_READS).map(readName));
   };
   const log = (await store.loadLog(feed_id)).map((r) => r.key).reverse();
-  // Every such day, not only the latest or those since the feed start: versions before 0.16 went past one.
-  const latest = await store.latestDecidedDate(feed_id);
-  if (latest !== null) {
-    const from = await firstDecidedDate(feed, [latest, ...log.map(({ date }) => date)]);
-    const days = await datesToFinish(store, feed_id, from, latest);
-    await readNames(days.map((date) => ({ feed_id, date, revision: 1 })));
-  }
+  const latest = await store.latestDecided(feed_id);
+  const opened = latest === null ? [] : await store.listSnapshots(feed_id, EARLIEST, latest);
+  await readNames(
+    opened.flatMap(({ as_of, complete }) => (complete ? [] : [{ feed_id, as_of, revision: 1 }])),
+  );
   const corrections = await state.corrections.running();
   await readNames(
-    corrections.flatMap(({ date, revision }) =>
-      revision === undefined ? [] : [{ feed_id, date, revision }],
+    corrections.flatMap(({ asOf, revision }) =>
+      revision === undefined ? [] : [{ feed_id, as_of: asOf, revision }],
     ),
   );
   // One in the log is still to be published when no request runs it any more.
@@ -216,9 +190,9 @@ async function citedNames(feed: Feed): Promise<Set<string>> {
 
 /**
  * The names that `/methodology/<name>` would have to answer with the
- * methodologies of two feeds because items of one cite them: now, once a day
- * that is not finished is published, or after an operator freeze of the other.
- * Items cite them for good, so this is told before any day is decided. A name
+ * methodologies of two feeds because items of one cite them: now, once a
+ * snapshot that is not finished is published, or after an operator freeze of the other.
+ * Items cite them for good, so this is told before anything is decided. A name
  * that a feed only had, and that none of its items cite, is free. `feedsProblems`
  * compared the names that the feeds have now.
  */

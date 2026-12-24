@@ -15,37 +15,32 @@ import {
   type ArchiveSnapshot,
   type CadfItem,
   isExtensionKey,
-  PERIOD_BOUNDARY_RE,
   type SigningKey,
 } from "../core/types.js";
-import {
-  compareInstants,
-  compareUtcTimestamps,
-  isCalendarDate,
-  isUtcTimestamp,
-} from "../internal/time.js";
+import { compareInstants, compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
-import { addDays } from "../rules/dates.js";
-import { isFrozen, suppressionString } from "../rules/engine.js";
+import { isInstant } from "../rules/schedule.js";
 import { bundledProfiles, type ProfileDefinition } from "./profiles.js";
 
-/** Parses `<base>:<date>[:rN]` item ids. */
+/** Parses `<base>[:rN]` item ids, where `<base>` ends in the snapshot's `as_of`. */
 export function parseRevision(
   itemId: string,
 ): { base: string; revision: number; suffix: string | null } | null {
-  const m = /^(.+:[0-9]{4}-[0-9]{2}-[0-9]{2})(?::r([0-9]+))?$/.exec(itemId);
+  const m = /^(.+:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)(?::r([0-9]+))?$/.exec(
+    itemId,
+  );
   if (!m?.[1]) return null;
   return { base: m[1], revision: m[2] ? Number(m[2]) : 1, suffix: m[2] ?? null };
 }
 
-/** VERIFY "Check an item" step 2: the id follows SPEC 3.1 for the item's members, in `feedId`. */
+/** VERIFY "Check an item" step 2: the id follows SPEC 3.6 for the item's members, in `feedId`. */
 export function itemIdErrors(item: CadfItem, feedId: string): string[] {
   const errors: string[] = [];
   const rev = parseRevision(item.item_id);
   if (item.feed_id !== feedId) errors.push(`feed_id ${item.feed_id} is not ${feedId}`);
   if (!rev) {
-    errors.push("item_id does not end in a date");
+    errors.push("item_id does not end in an as_of");
     return errors;
   }
   if (rev.suffix !== null && rev.revision < 2)
@@ -55,7 +50,7 @@ export function itemIdErrors(item: CadfItem, feedId: string): string[] {
       feedId: item.feed_id,
       metric: item.metric,
       dimensions: item.dimensions,
-      date: item.as_of.slice(0, 10),
+      asOf: item.as_of,
       revision: Math.max(1, rev.revision),
     });
     if (expected !== item.item_id) errors.push(`item_id should be ${expected}`);
@@ -84,7 +79,7 @@ export function correctionErrors(item: CadfItem): string[] | null {
     const written = r && (r.revision < 2 ? null : String(r.revision)) === r.suffix;
     if (!written || r.base !== rev.base || r.revision >= rev.revision) {
       errors.push(
-        `replaces ${item.replaces}, which is not an earlier revision of the same metric and date`,
+        `replaces ${item.replaces}, which is not an earlier revision of the same metric and as_of`,
       );
     }
   }
@@ -139,39 +134,32 @@ export function itemSignatureErrors(
 }
 
 /**
- * VERIFY "Check an item" step 10 (SPEC 3.3 and 4.1): `as_of` and the release
- * block are consistent with the snapshot and its anchor. Warnings do not
- * fail: a feed whose `as_of` is another time of day was never refused for it.
+ * VERIFY "Check an item" step 10 (SPEC 3.1 and 4.1): the item's times are real
+ * and in order: `value_as_of` at or before `as_of`, and `as_of` and
+ * `released_at` at or before the declaration's record time.
  */
-export function releaseProblems(item: CadfItem): { errors: string[]; warnings: string[] } {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const date = item.as_of.slice(0, 10);
-  if (item.release.value_as_of > date)
-    errors.push(`value_as_of ${item.release.value_as_of} is after the snapshot date ${date}`);
+export function releaseErrors(item: CadfItem): string[] {
+  const { value_as_of, released_at, next_release_not_before: next } = item.release;
   const recordTime = item.evidence.anchor?.record_time;
-  // The schema's pattern admits impossible instants (February 30), which no
-  // comparison can order.
-  const invalid = Object.entries({
-    released_at: item.release.released_at,
-    ...(recordTime === undefined ? {} : { record_time: recordTime }),
-  }).filter(([, t]) => !isUtcTimestamp(t));
-  for (const [name, t] of invalid) errors.push(`${name} ${t} is not an RFC 3339 UTC timestamp`);
-  if (
-    invalid.length === 0 &&
-    recordTime !== undefined &&
-    compareUtcTimestamps(item.release.released_at, recordTime) > 0
-  ) {
-    errors.push(
-      `released_at ${item.release.released_at} is after the declaration's record_time ${recordTime}`,
-    );
-  }
-  if (item.as_of !== `${date}T23:59:59Z`)
-    warnings.push(`as_of ${item.as_of} is not the end of its day, ${date}T23:59:59Z`);
-  const next = item.release.next_release_not_before;
-  if (next !== null && next <= date)
-    warnings.push(`next_release_not_before ${next} is not after the snapshot date`);
-  return { errors, warnings };
+  const errors: string[] = [];
+  // The schema's pattern admits impossible instants (February 30), which no comparison can order.
+  for (const [name, t] of Object.entries({
+    as_of: item.as_of,
+    value_as_of,
+    ...(next === undefined ? {} : { next_release_not_before: next }),
+  }))
+    if (!isInstant(t)) errors.push(`${name} ${t} is not a UTC instant in whole seconds`);
+  for (const [name, t] of Object.entries({ released_at, record_time: recordTime }))
+    if (t !== undefined && !isUtcTimestamp(t))
+      errors.push(`${name} ${t} is not an RFC 3339 UTC timestamp`);
+  if (errors.length > 0) return errors;
+  if (value_as_of > item.as_of)
+    errors.push(`value_as_of ${value_as_of} is after the snapshot's as_of ${item.as_of}`);
+  if (recordTime === undefined) return errors;
+  for (const [name, t] of Object.entries({ as_of: item.as_of, released_at }))
+    if (compareUtcTimestamps(t, recordTime) > 0)
+      errors.push(`${name} ${t} is after the declaration's record_time ${recordTime}`);
+  return errors;
 }
 
 function sameDims(a: Record<string, string>, b: Record<string, string>): boolean {
@@ -190,7 +178,7 @@ export interface MethodologyDocumentOptions {
  * A methodology document names the feed (when `options.feedId` is given),
  * lists each series, a metric key with its dimensions, once (an item could
  * not say which entry it follows otherwise), and its entries pass VERIFY
- * "Check an item" step 7's checks M1 to M3 (`methodologyRuleErrors`).
+ * "Check an item" step 7's checks M1 to M4 (`methodologyRuleErrors`).
  */
 export function methodologyDocumentErrors(
   m: Methodology,
@@ -201,7 +189,7 @@ export function methodologyDocumentErrors(
     errors.push(`methodology feed_id ${m.feed_id} is not ${options.feedId}`);
   const series = new Set<string>();
   for (const metric of m.metrics) {
-    const key = `${metric.key} ${canonicalize(metric.dimensions)}`;
+    const key = `${metric.key} ${canonicalize(metric.dimensions ?? {})}`;
     if (series.has(key))
       errors.push(`metric ${metric.key} is listed twice with the same dimensions`);
     series.add(key);
@@ -214,15 +202,15 @@ function isRecord(value: unknown): value is { readonly [key: string]: unknown } 
 }
 
 /**
- * VERIFY "Check an item" step 7, M1 to M3 (SPEC 3.3, 4.4 and 10), on each
- * methodology entry:
+ * VERIFY "Check an item" step 7, M1 to M4, on each methodology entry:
  *
  * - M1: `kind` is `point` or `flow`; for a profile key, `kind` and `unit`
  *   equal the profile's (a profile `profiles` does not hold is not checked).
- * - M2: a flow has `series_start`, `never_decrease` false, and no
- *   `round_down`, `large_change_holdout` or `max_share`.
+ * - M2: a flow has none of the rule parts for levels (`round_down`,
+ *   `never_decrease`, `large_change_holdout`, `max_share`).
  * - M3: a holdout's `threshold_by`, when set, names a point of the same
  *   methodology.
+ * - M4: the entry has an asset, its own or the methodology's.
  *
  * It reads the document defensively, so a publisher can name these rules in
  * words for a document that also fails its schema.
@@ -253,18 +241,12 @@ export function methodologyRuleErrors(
     }
     const rule = isRecord(metric.rule) ? metric.rule : {};
     if (kind === "flow") {
-      if (metric.series_start === undefined) errors.push(`${key}: a flow needs series_start`);
-      for (const part of [
-        "round_down",
-        "never_decrease",
-        "large_change_holdout",
-        "max_share",
-      ] as const) {
-        const off = part === "never_decrease" ? false : null;
-        if (rule[part] !== undefined && rule[part] !== off)
-          errors.push(`${key}: ${part} is defined on points and must be off on a flow`);
-      }
+      for (const part of ["round_down", "never_decrease", "large_change_holdout", "max_share"])
+        if (rule[part] !== undefined && rule[part] !== false)
+          errors.push(`${key}: ${part} is for points and must be left out on a flow`);
     }
+    if (metric.asset === undefined && isRecord(value) && value.asset === undefined)
+      errors.push(`${key}: names no asset, and the methodology has no default`);
     const holdout = rule.large_change_holdout;
     const by = isRecord(holdout) ? holdout.threshold_by : null;
     if (typeof by === "string") {
@@ -292,74 +274,54 @@ export function methodologyHashErrors(item: CadfItem, sha256: string): string[] 
 /**
  * VERIFY "Check an item" step 7, second half: the methodology (already
  * checked against the item's hash) lists the item's metric and dimensions
- * with its unit, profile, trust, aggregation, schedule, rule and asset.
+ * with its unit, profile, trust, aggregation, asset and source.
  */
 export function methodologyErrors(item: CadfItem, m: Methodology): string[] {
   const metric = methodologyEntry(item, m);
   if (!metric)
     return [`${item.metric} with these dimensions is not a metric of methodology ${m.name}`];
   const errors: string[] = [];
-  if (metric.unit !== item.unit)
-    errors.push(`unit ${item.unit} is not the methodology's ${metric.unit}`);
-  if (metric.profile !== item.profile)
-    errors.push(`profile ${item.profile} is not the methodology's ${metric.profile}`);
-  if (metric.trust !== item.trust)
-    errors.push(`trust ${item.trust} is not the methodology's ${metric.trust}`);
-  if (metric.aggregation !== item.privacy.aggregation)
-    errors.push(
-      `aggregation ${item.privacy.aggregation} is not the methodology's ${metric.aggregation}`,
-    );
-  if (metric.rule.schedule !== item.release.schedule)
-    errors.push(`schedule ${item.release.schedule} is not the rule's ${metric.rule.schedule}`);
-  try {
-    const expected = suppressionString(metric.rule, isFrozen(m, metric));
-    if (expected !== item.privacy.suppression) {
-      errors.push(
-        `privacy.suppression '${item.privacy.suppression}' is not the methodology rule '${expected}'`,
-      );
-    }
-  } catch (e) {
-    errors.push(`methodology rule: ${errorText(e)}`);
-  }
   const asset = metric.asset ?? m.asset;
-  if (canonicalize(asset) !== canonicalize(item.asset))
+  for (const [name, stated, expected] of [
+    ["unit", item.unit, metric.unit],
+    ["profile", item.profile, metric.profile],
+    ["trust", item.trust, metric.trust],
+    ["aggregation", item.privacy?.aggregation, metric.aggregation],
+  ])
+    if (stated !== expected)
+      errors.push(`${name} ${stated ?? "(none)"} is not the methodology's ${expected ?? "(none)"}`);
+  if (canonicalize(asset ?? {}) !== canonicalize(item.asset))
     errors.push("asset differs from the methodology's");
+  if (canonicalize(metric.source ?? {}) !== canonicalize(item.source ?? {}))
+    errors.push("source differs from the methodology's");
   return errors;
 }
 
 /** The methodology entry an item follows: its metric key and dimensions. */
-function methodologyEntry(
+export function methodologyEntry(
   item: Pick<CadfItem, "metric" | "dimensions">,
   m: Methodology,
 ): MethodologyMetric | undefined {
-  return m.metrics.find((x) => x.key === item.metric && sameDims(x.dimensions, item.dimensions));
-}
-
-/** True for a period boundary on the grid: `YYYY-MM-DDT00:00:00Z` with a real date. */
-function onGrid(boundary: string): boolean {
-  return PERIOD_BOUNDARY_RE.test(boundary) && isCalendarDate(boundary.slice(0, 10));
+  return m.metrics.find(
+    (x) => x.key === item.metric && sameDims(x.dimensions ?? {}, item.dimensions),
+  );
 }
 
 /**
- * VERIFY "Check an item" step 8, I1 to I4 (SPEC 3.3 and 4.4): the item's
- * kind and period against the entry of `m` (already checked against the
- * item's hash) for its metric and dimensions. Empty when `m` has no such
- * entry or the entry's kind is neither point nor flow: `methodologyErrors`
- * and M1 report those.
+ * VERIFY "Check an item" step 8 (SPEC 3.3): the item's period against the
+ * entry of `m` (already checked against the item's hash) for its metric and
+ * dimensions. Empty when `m` has no such entry or the entry's kind is neither
+ * point nor flow: `methodologyErrors` and M1 report those.
  *
  * - I1: a period (`period_start` and `period_end`) exactly when the kind is flow;
- * - I2: both boundaries on the UTC-midnight grid, the start before the end;
- * - I3: the end not after the snapshot's cutoff, the start not before `series_start`;
- * - I4: `release.value_as_of` the last day of the period.
+ * - I2: both are real instants, the start before the end;
+ * - I3: `release.value_as_of` is `period_end`.
  *
- * I5, a correction keeps its period, needs the replaced item:
- * `correctionPeriodErrors`.
+ * I4, a correction keeps what it corrects, needs the replaced item:
+ * `correctionKeepErrors`.
  */
 export function itemPeriodErrors(
-  item: Pick<
-    CadfItem,
-    "metric" | "dimensions" | "as_of" | "period_start" | "period_end" | "release"
-  >,
+  item: Pick<CadfItem, "metric" | "dimensions" | "period_start" | "period_end" | "release">,
   m: Methodology,
 ): string[] {
   const metric = methodologyEntry(item, m);
@@ -372,45 +334,38 @@ export function itemPeriodErrors(
       : [`${item.metric} is a point and must not carry a period`];
   if (start === undefined || end === undefined)
     return [`${item.metric} is a flow and needs period_start and period_end`];
-  if (!onGrid(start) || !onGrid(end))
-    return [`period ${start}/${end} is not on the UTC-midnight grid`];
+  if (!isInstant(start) || !isInstant(end))
+    return [`period ${start}/${end} is not two UTC instants in whole seconds`];
   if (start >= end) return [`period ${start}/${end} is empty or reversed`];
-  const errors: string[] = [];
-  const date = item.as_of.slice(0, 10);
-  if (isCalendarDate(date)) {
-    const cutoff = `${addDays(date, 1)}T00:00:00Z`;
-    if (end > cutoff) errors.push(`period_end ${end} is after the snapshot cutoff ${cutoff}`);
-  }
-  const seriesStart = metric.series_start;
-  if (seriesStart !== undefined && start < `${seriesStart}T00:00:00Z`)
-    errors.push(`period_start ${start} is before series_start ${seriesStart}`);
-  const last = addDays(end.slice(0, 10), -1);
-  if (item.release.value_as_of !== last)
-    errors.push(
-      `value_as_of ${item.release.value_as_of} is not the last day of period ${start}/${end}`,
-    );
-  return errors;
+  return item.release.value_as_of === end
+    ? []
+    : [`value_as_of ${item.release.value_as_of} is not the end of period ${start}/${end}`];
 }
 
 /**
- * VERIFY "Check an item" step 8, I5 (SPEC 8): a correction has the period of
- * the item it replaces, or no period when that item has none. A flow
- * correction is also released after the item it replaces, so the latest
- * `released_at` of a period is its latest revision (SPEC 9.6).
+ * VERIFY "Check an item" step 8, I4 (SPEC 8): a correction keeps the
+ * `value_as_of` and the period of the item it replaces, and is released after
+ * it, so that the latest `released_at` is the latest revision.
  */
-export function correctionPeriodErrors(
+export function correctionKeepErrors(
   item: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
   replaced: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
 ): string[] {
-  if (item.period_start !== replaced.period_start || item.period_end !== replaced.period_end)
-    return [`correction ${item.item_id} changed the period of ${replaced.item_id}`];
-  if (item.period_start === undefined && item.period_end === undefined) return [];
+  const errors: string[] = [];
+  if (
+    item.release.value_as_of !== replaced.release.value_as_of ||
+    item.period_start !== replaced.period_start ||
+    item.period_end !== replaced.period_end
+  )
+    errors.push(
+      `correction ${item.item_id} changed the value_as_of or period of ${replaced.item_id}`,
+    );
   const order = compareInstants(item.release.released_at, replaced.release.released_at);
-  return order !== null && order <= 0
-    ? [
-        `correction ${item.item_id} was released at ${item.release.released_at}, not after ${replaced.item_id} at ${replaced.release.released_at}`,
-      ]
-    : [];
+  if (order !== null && order <= 0)
+    errors.push(
+      `correction ${item.item_id} was released at ${item.release.released_at}, not after ${replaced.item_id} at ${replaced.release.released_at}`,
+    );
+  return errors;
 }
 
 /**
@@ -474,12 +429,12 @@ export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
 }
 
 /**
- * VERIFY "Check a snapshot" step 4, for the snapshot at `index` of an archive
- * date: revisions run 1, 2, ... in order, each `supersedes` the one before
- * (revision 1 nothing), `as_of` is on the date, and the snapshot has items.
+ * VERIFY "Check a snapshot" step 4, for the snapshot at `index` of an archive:
+ * revisions run 1, 2, ... in order, each `supersedes` the one before
+ * (revision 1 nothing), `as_of` is the archive's, and the snapshot has items.
  */
 export function snapshotChainErrors(
-  date: string,
+  asOf: string,
   s: ArchiveSnapshot,
   index: number,
   previous: ArchiveSnapshot | null,
@@ -489,7 +444,7 @@ export function snapshotChainErrors(
     errors.push(
       `snapshot ${index + 1} has revision ${s.revision}; revisions run 1, 2, ... in order`,
     );
-  if (s.as_of.slice(0, 10) !== date) errors.push(`as_of ${s.as_of} is not on ${date}`);
+  if (s.as_of !== asOf) errors.push(`as_of ${s.as_of} is not ${asOf}`);
   const expectSupersedes = previous ? previous.declaration.contract_id : null;
   if (s.declaration.supersedes !== expectSupersedes) {
     errors.push(
@@ -499,13 +454,6 @@ export function snapshotChainErrors(
     );
   }
   if (s.items.length === 0) errors.push("a snapshot has at least one item");
-  if (
-    s.declaration.mode === "full" &&
-    s.declaration.created_event_blob !== null &&
-    s.items.some((it) => it.privacy.visibility !== "public")
-  ) {
-    errors.push("a full-mode created-event blob is served while some items are restricted");
-  }
   return errors;
 }
 
@@ -513,10 +461,10 @@ export function snapshotChainErrors(
  * VERIFY "Check a snapshot" step 4, the correction chain (SPEC 8): each item
  * of a revision 2 or later snapshot `replaces` the latest earlier revision's
  * id for the same metric and dimensions, an id that one of `previous` (the
- * date's earlier snapshots, in revision order) holds. Without this, a
+ * earlier revisions, in order) holds. Without this, a
  * correction that skips a revision leaves two revisions of one value
- * effective at once. A correction also keeps the period of the item it
- * replaces (VERIFY "Check an item" step 8, I5; SPEC 8).
+ * effective at once. A correction also keeps the `value_as_of` and
+ * period of the item it replaces (VERIFY "Check an item" step 8, I4; SPEC 8).
  */
 export function snapshotCorrectionErrors(
   s: ArchiveSnapshot,
@@ -535,14 +483,14 @@ export function snapshotCorrectionErrors(
     if (!rev) continue;
     const expected = latest.get(rev.base);
     if (expected === undefined) {
-      errors.push(`${item.item_id} corrects an item that no earlier snapshot of the date holds`);
+      errors.push(`${item.item_id} corrects an item that no earlier revision holds`);
       continue;
     }
     if (item.replaces !== expected.item_id)
       errors.push(
         `${item.item_id} replaces ${item.replaces ?? "nothing"}; the latest earlier revision is ${expected.item_id}`,
       );
-    errors.push(...correctionPeriodErrors(item, expected));
+    errors.push(...correctionKeepErrors(item, expected));
   }
   return errors;
 }
@@ -550,23 +498,23 @@ export function snapshotCorrectionErrors(
 /**
  * Binds a served item to the archived snapshot its anchor names: the anchor
  * carries the declaration's root, tree size, update id, record time and mode,
- * the snapshot is archived under the item's date, and the archive holds an
+ * the snapshot is archived under the item's `as_of`, and the archive holds an
  * identical item (same canonical JSON) under the same id.
  */
 export function itemDeclarationErrors(
   item: CadfItem,
   canonical: string,
   snapshot: ArchiveSnapshot,
-  snapshotDate: string,
+  archivedAs: string,
 ): string[] {
   const anchor = item.evidence.anchor;
   if (!anchor) return ["item has no anchor"];
-  const date = item.as_of.slice(0, 10);
+  const asOf = item.as_of;
   const d = snapshot.declaration;
   const errors: string[] = [];
   if (anchor.contract_id !== d.contract_id)
     errors.push(`anchor names declaration ${anchor.contract_id}, not ${d.contract_id}`);
-  if (snapshotDate !== date) errors.push(`its declaration is archived under ${snapshotDate}`);
+  if (archivedAs !== asOf) errors.push(`its declaration is archived under ${archivedAs}`);
   if (anchor.merkle_root !== d.merkle_root)
     errors.push(`wrong root: anchor names ${anchor.merkle_root}, the declaration ${d.merkle_root}`);
   if (anchor.tree_size !== d.tree_size)
@@ -579,7 +527,7 @@ export function itemDeclarationErrors(
     errors.push("anchor update_id, record_time or mode differs from the declaration");
   }
   const archived = snapshot.items.find((x) => x.item_id === item.item_id);
-  if (!archived) errors.push(`not among the archived items of ${date} r${snapshot.revision}`);
+  if (!archived) errors.push(`not among the archived items of ${asOf} r${snapshot.revision}`);
   else if (canonicalize(archived) !== canonical)
     errors.push("differs from the archived item with the same id");
   return errors;

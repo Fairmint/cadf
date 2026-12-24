@@ -25,7 +25,7 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   const id = seen.subject;
   const anchor = item.evidence.anchor;
   if (!anchor || !item.signature) return; // the served schema requires both
-  const date = item.as_of.slice(0, 10);
+  const asOf = item.as_of;
 
   const own = await ownItemChecks(item, {
     feedId: feed.feed_id,
@@ -42,19 +42,18 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   const decl = s.declaration(feed.feed_id, anchor.contract_id);
   const binding = decl
     ? {
-        declaration: itemDeclarationErrors(item, seen.canonical, decl.snapshot, decl.date),
+        declaration: itemDeclarationErrors(item, seen.canonical, decl.snapshot, decl.asOf),
         log: itemLogErrors(item, decl.snapshot),
       }
     : {
-        declaration: [`declaration ${anchor.contract_id} is not in the archive for ${date}`],
+        declaration: [`declaration ${anchor.contract_id} is not in the archive for ${asOf}`],
         log: [],
       };
   s.r.expect("declaration", id, binding.declaration);
   if (decl) s.r.expect("item.log", id, binding.log);
   const bound = binding.declaration.length === 0 && binding.log.length === 0;
 
-  for (const w of own.release.warnings) s.r.warn("item.release", id, w);
-  s.r.expect("item.release", id, own.release.errors);
+  s.r.expect("item.release", id, own.release);
 
   const m = own.methodology;
   if (!m) s.r.skip("item.methodology", id, "not read: the item's signature does not verify");
@@ -68,12 +67,7 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   for (const w of own.profile.warnings) s.r.warn("item.profile", id, w);
   if (own.profile.known) s.r.expect("item.profile", id, own.profile.errors);
 
-  // A binding failure withholds the head; an item failing its own checks does not.
-  if (!ownChecksPassed(own)) return;
-  if (!bound) {
-    s.withholdHead(feed.feed_id, `${id} did not bind to its snapshot`);
-    return;
-  }
+  if (!ownChecksPassed(own) || !bound) return;
   const accepted = s.acceptedKeys.get(feed.feed_id) ?? new Set();
   s.acceptedKeys.set(feed.feed_id, accepted.add(item.signature.key_id));
 }

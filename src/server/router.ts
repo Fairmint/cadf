@@ -24,7 +24,6 @@ import {
 } from "./handlers.js";
 import { CONTENT_TYPE } from "./http.js";
 import { isMethodologyName } from "./sources.js";
-import { isCalendarDate } from "./time.js";
 
 const LIMIT_RE = /^[0-9]{1,4}$/;
 
@@ -175,11 +174,8 @@ export async function routeFeedRequest(
     }
     const archive = /^\/([^/]+)\/archive\/([^/]+)$/.exec(path);
     if (archive?.[1] !== undefined && archive[2] !== undefined) {
-      const date = segment(archive[2]);
-      if (!isCalendarDate(date)) {
-        throw new FeedHttpError(400, "invalid_date", `${date} is not a calendar date`);
-      }
-      return await archiveResponse(host, segment(archive[1]), date, ifNoneMatch);
+      const asOf = segment(archive[2]);
+      return await archiveResponse(host, segment(archive[1]), asOf, ifNoneMatch);
     }
     return null;
   } catch (error) {

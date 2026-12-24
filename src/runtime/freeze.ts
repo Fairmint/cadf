@@ -110,11 +110,11 @@ export function assertFreezeChange(change: FreezeChange): void {
 export interface EffectiveMethodologyOptions {
   /**
    * Also apply the freezes in force when the methodology is asked for, on top
-   * of those in force at `asOf`. A failing source is noticed after its day's
-   * cutoff, so by default the freeze made in response never covers the stuck
-   * day, and every later day waits behind it. With this, a freeze covers every
-   * day not yet decided. Clearing one never reaches back: a freeze in force at
-   * a day's cutoff still holds that day. Default false.
+   * of those in force at `asOf`. A failing source is noticed after its
+   * snapshot's instant, so by default the freeze made in response never covers the stuck
+   * one, and every later snapshot waits behind it. With this, a freeze covers every
+   * snapshot not yet decided. Clearing one never reaches back: a freeze in force at
+   * a snapshot's instant still holds that snapshot. Default false.
    */
   includeCurrent?: boolean;
 }
@@ -144,7 +144,7 @@ export function effectiveMethodologyAt(
  * under the methodology it was decided with, whatever the freezes are now.
  *
  * `earlier` lists the feed's earlier methodology files, newest first, tried
- * after `base` in the same way: a day decided before a new file was deployed
+ * after `base` in the same way: a snapshot decided before a new file was deployed
  * then still finishes. Pass every file a snapshot may have been decided under
  * and not finished.
  */
@@ -227,7 +227,7 @@ async function freezePast(
 }
 
 /**
- * Every two of `states` together, each set once: the freezes of a day's cutoff
+ * Every two of `states` together, each set once: the freezes of a snapshot's instant
  * and those of the run that decided it. Without those that equal one state.
  */
 function* pairsOf({ states }: FreezePast): Generator<FreezeRecord[]> {
@@ -248,7 +248,7 @@ const COMBINED_TARGETS = 8;
 /**
  * Any set of the targets frozen last: a change recorded while the clock was
  * set back also changes what earlier times say, so no time may give the set a
- * day was decided under. For a day that saved no freezes (before version 0.16).
+ * snapshot was decided under. For one that saved no freezes (before version 0.16).
  */
 function* combinationsOf({ frozen }: FreezePast): Generator<FreezeRecord[]> {
   const targets = frozen.slice(0, COMBINED_TARGETS);
@@ -368,16 +368,17 @@ export function effectiveMethodology(
   const series = new Set(active.filter((f) => f.kind === "series").map((f) => f.target));
   const tags = new Set(active.filter((f) => f.kind === "tag").map((f) => f.target));
   const metrics = base.metrics.map((m) =>
-    series.has(seriesKey(m)) && !m.rule.freeze ? { ...m, rule: { ...m.rule, freeze: true } } : m,
+    series.has(seriesKey(m)) && !m.rule?.freeze ? { ...m, rule: { ...m.rule, freeze: true } } : m,
   );
-  const knownTags = new Set(base.metrics.flatMap((m) => m.tags));
-  const addedTags = [...tags].filter((t) => knownTags.has(t) && !base.freeze_tags.includes(t));
+  const baseTags = base.freeze_tags ?? [];
+  const knownTags = new Set(base.metrics.flatMap((m) => m.tags ?? []));
+  const addedTags = [...tags].filter((t) => knownTags.has(t) && !baseTags.includes(t));
   const frozenSeries = base.metrics
     .filter((m, i) => metrics[i] !== m)
     .map(seriesKey)
     .sort();
   if (frozenSeries.length === 0 && addedTags.length === 0) return base;
-  const freezeTags = [...base.freeze_tags, ...addedTags].sort();
+  const freezeTags = [...baseTags, ...addedTags].sort();
   const overlay = { series: frozenSeries, tags: [...addedTags].sort() };
   const fits = base.name.length + FREEZE_SUFFIX_LENGTH <= METHODOLOGY_NAME_MAX;
   const hashed = fits ? overlay : { base: base.name, ...overlay };
@@ -389,7 +390,7 @@ export function effectiveMethodology(
   return {
     ...base,
     name: frozenName(base.name, hash),
-    description: `${base.description} Operator freeze on top of ${base.name}: ${parts.join(", ")}.`,
+    description: `${base.description ? `${base.description} ` : ""}Operator freeze on top of ${base.name}: ${parts.join(", ")}.`,
     freeze_tags: freezeTags,
     metrics,
   };
@@ -412,11 +413,12 @@ export function freezeStatus(
   return base.metrics.map((m) => {
     const key = seriesKey(m);
     const by: string[] = [];
-    if (m.rule.freeze) by.push("methodology rule");
-    for (const t of m.tags) if (base.freeze_tags.includes(t)) by.push(`methodology tag ${t}`);
+    if (m.rule?.freeze) by.push("methodology rule");
+    for (const t of m.tags ?? [])
+      if (base.freeze_tags?.includes(t)) by.push(`methodology tag ${t}`);
     for (const f of active) {
       if (f.kind === "series" && f.target === key) by.push(`operator (${f.changedBy})`);
-      if (f.kind === "tag" && m.tags.includes(f.target)) {
+      if (f.kind === "tag" && m.tags?.includes(f.target)) {
         by.push(`operator tag ${f.target} (${f.changedBy})`);
       }
     }

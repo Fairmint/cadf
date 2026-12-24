@@ -79,7 +79,7 @@ function withoutTrailingSlashes(url: string): string {
  *
  * `now` is the `Date` header of the participant's (or its proxy's) answer, in
  * whole seconds, or null without one: the publisher compares its own clock
- * with it before it decides a day.
+ * with it before it decides a snapshot.
  */
 export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerApi {
   // Looked up at each call: a host may replace the global `fetch` (a proxy, a test) after this.
@@ -153,8 +153,8 @@ export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerA
     getUpdateByOffset: (params) => call("/v2/updates/update-by-offset", params),
 
     async now() {
-      const date = Date.parse((await request("/v2/state/ledger-end")).at.get("date") ?? "");
-      return Number.isNaN(date) ? null : new Date(date);
+      const asOf = Date.parse((await request("/v2/state/ledger-end")).at.get("date") ?? "");
+      return Number.isNaN(asOf) ? null : new Date(asOf);
     },
   };
 }

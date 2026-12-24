@@ -78,7 +78,7 @@ describe("newest page past MAX_PAGE_SIZE items", () => {
     return { context: { ...fx.context, reader }, calls };
   }
 
-  const START = { publishedAt: "2027-01-03T00:31:00Z", date: "2027-01-02", revision: 1 };
+  const START = { publishedAt: "2027-01-03T00:31:00Z", asOf: "2027-01-03T00:00:00Z", revision: 1 };
 
   it.each([
     [MAX_PAGE_SIZE, 2],

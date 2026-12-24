@@ -5,9 +5,9 @@
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { type CadfJson, canonicalize } from "../core/canonical-json.js";
 import { DATE_RE } from "../core/types.js";
-import { addDays, dateOfCutoff, daysBetween } from "../rules/dates.js";
 import { decAdd, isDecimal, normalizeDecimal } from "../rules/decimal.js";
 import { seriesKey } from "../rules/engine.js";
+import { isInstant, scheduledBetween } from "../rules/schedule.js";
 import { cutoffIso, hashInput, periodLabel } from "./source-helpers.js";
 import type {
   ComputeRequest,
@@ -26,9 +26,9 @@ function wrongKind(source: string, request: ComputeRequest): Error {
 
 /**
  * `dated_list` (points): counts the entries of `source_params.entries`
- * (`[{ "id": string, "from": "YYYY-MM-DD" }]`) whose `from` is on or before
- * the value date. For example tokenized securities, each counted from its
- * public launch date. The list lives in the methodology, so its hash covers it.
+ * (`[{ "id": string, "from": <date or instant> }]`) whose `from` is before
+ * the cutoff; a date is the start of that UTC day. For example products, each
+ * counted from its public launch. The list lives in the methodology, so its hash covers it.
  */
 export const datedListSource: MetricSource = {
   kinds: ["point"],
@@ -37,7 +37,7 @@ export const datedListSource: MetricSource = {
     const entries = request.params.entries;
     if (!Array.isArray(entries))
       throw new Error("dated_list: source_params.entries must be a list");
-    const day = dateOfCutoff(request.cutoff);
+    const cutoff = cutoffIso(request.cutoff);
     const ids = new Set<string>();
     let count = 0;
     for (const e of entries) {
@@ -45,16 +45,18 @@ export const datedListSource: MetricSource = {
         throw new Error("dated_list: each entry is an object");
       }
       const { id, from } = e as { [k: string]: CadfJson };
-      if (typeof id !== "string" || typeof from !== "string" || !DATE_RE.test(from)) {
-        throw new Error("dated_list: each entry needs a string id and a from date");
+      const start =
+        typeof from === "string" && DATE_RE.test(from) ? `${from}T00:00:00Z` : String(from);
+      if (typeof id !== "string" || !isInstant(start)) {
+        throw new Error("dated_list: each entry needs a string id and a from date or instant");
       }
       if (ids.has(id)) throw new Error(`dated_list: duplicate id ${id}`);
       ids.add(id);
-      if (from <= day) count++;
+      if (start < cutoff) count++;
     }
     return {
       metric_key: request.metric_key,
-      cutoff: cutoffIso(request.cutoff),
+      cutoff,
       value: String(count),
       input_hashes: [hashInput("source_params", request.params)],
     };
@@ -80,37 +82,38 @@ function lookupSeries(request: ComputeRequest): LookupSeries {
 export type FixtureValue = string | { value: string; contributions?: Contribution[] };
 
 /**
- * A point source backed by a function of (metric key, value date, params,
- * series), for tests, replays of stored history and simulations. Returning
- * `undefined` throws, so a missing fixture never publishes a guess. For a
- * flow, use `dailySumSource`.
+ * A point source backed by a function of (metric key, cutoff, params, series),
+ * for tests, replays of stored history and simulations. `null` means that
+ * there is no value yet; `undefined` throws, so a missing fixture never
+ * publishes a guess. For a flow, use `dailySumSource`.
  */
 export function fixtureSource(
   lookup: (
     metricKey: string,
-    date: string,
+    cutoff: string,
     params: SourceParams,
     series: LookupSeries,
-  ) => FixtureValue | undefined,
+  ) => FixtureValue | null | undefined,
 ): MetricSource {
   return {
     kinds: ["point"],
-    async compute(request): Promise<MetricValue> {
+    async compute(request): Promise<MetricValue | null> {
       if (request.kind !== "point") throw wrongKind("fixture", request);
-      const { metric_key: metricKey, cutoff } = request;
-      const date = dateOfCutoff(cutoff);
+      const { metric_key: metricKey } = request;
+      const cutoff = cutoffIso(request.cutoff);
       const series = lookupSeries(request);
-      const found = lookup(metricKey, date, request.params, series);
+      const found = lookup(metricKey, cutoff, request.params, series);
       const name = seriesKey({ key: metricKey, dimensions: series.dimensions });
-      if (found === undefined) throw new Error(`no fixture for ${name} on ${date}`);
+      if (found === undefined) throw new Error(`no fixture for ${name} at ${cutoff}`);
+      if (found === null) return null;
       const v = typeof found === "string" ? { value: found } : found;
       return {
         metric_key: metricKey,
-        cutoff: cutoffIso(cutoff),
+        cutoff,
         value: v.value,
         ...(v.contributions ? { contributions: v.contributions } : {}),
         input_hashes: [
-          { input: `fixture:${name}@${date}`, sha256: sha256Hex(utf8(canonicalize(v))) },
+          { input: `fixture:${name}@${cutoff}`, sha256: sha256Hex(utf8(canonicalize(v))) },
         ],
       };
     },
@@ -125,11 +128,11 @@ export type DayAmount = FixtureValue;
  * period is the sum of `lookupDay` over each day it covers, and each
  * contributor's part is the sum of its daily parts, so the values of
  * adjacent periods add up to the value of their union (SPEC.md 3.3, edges)
- * by construction. `lookupDay` may be async and may throw
- * `SourceNotReadyError`; returning `undefined` throws, so a missing day never
- * publishes a guess. Its input hash covers every day's amount, labelled
- * `<series>@<start>/<end>`. It stops between days once the request's `signal`
- * is aborted.
+ * by construction. `lookupDay` may be async. `null` means that the day's
+ * amount is not there yet, and the metric waits; `undefined` throws, so a
+ * missing day never publishes a guess. For whole UTC days only. Its input
+ * hash covers every day's amount, labelled `<series>@<start>/<end>`. It stops
+ * between days once the request's `signal` is aborted.
  */
 export function dailySumSource(
   lookupDay: (
@@ -137,27 +140,30 @@ export function dailySumSource(
     date: string,
     params: SourceParams,
     series: LookupSeries,
-  ) => DayAmount | undefined | Promise<DayAmount | undefined>,
+  ) => DayAmount | null | undefined | Promise<DayAmount | null | undefined>,
 ): MetricSource {
   return {
     kinds: ["flow"],
-    async compute(request): Promise<MetricValue> {
+    async compute(request): Promise<MetricValue | null> {
       if (request.kind !== "flow") throw wrongKind("daily sum", request);
       const { metric_key: metricKey, period } = request;
       const label = periodLabel(period);
       const series = lookupSeries(request);
       const name = seriesKey({ key: metricKey, dimensions: series.dimensions });
-      const first = period.start.toISOString().slice(0, 10);
-      const days = daysBetween(first, dateOfCutoff(period.end));
+      const [start, end] = [cutoffIso(period.start), cutoffIso(period.end)];
+      const days = scheduledBetween({ every: "P1D", from: start }, start, end);
+      if (!start.endsWith("T00:00:00Z") || days.pop() !== end)
+        throw new Error(`${name}: ${label} is not whole UTC days`);
       let total = "0";
       const parts = new Map<string, Contribution>();
       let withParts: boolean | null = null;
       const read: { date: string; amount: DayAmount }[] = [];
-      for (let i = 0; i <= days; i++) {
-        const date = addDays(first, i);
+      for (const day of days) {
+        const date = day.slice(0, 10);
         series.signal?.throwIfAborted();
         const found = await lookupDay(metricKey, date, request.params, series);
         if (found === undefined) throw new Error(`no amount for ${name} on ${date}`);
+        if (found === null) return null;
         const amount = typeof found === "string" ? { value: found } : found;
         if (!isDecimal(amount.value)) {
           throw new Error(`the amount for ${name} on ${date} is not a decimal`);
@@ -179,8 +185,8 @@ export function dailySumSource(
       }
       return {
         metric_key: metricKey,
-        cutoff: cutoffIso(period.end),
-        period_start: cutoffIso(period.start),
+        cutoff: end,
+        period_start: start,
         value: normalizeDecimal(total),
         ...(withParts ? { contributions: [...parts.values()] } : {}),
         input_hashes: [{ input: `${name}@${label}`, sha256: sha256Hex(utf8(canonicalize(read))) }],

@@ -19,13 +19,13 @@ import { type BarShapeProps, Rectangle } from "recharts";
 import { ANCHOR_AS_SERVED, LEDGER_CHECK_URL, WHO_CAN_CHECK } from "../lib/canton";
 import {
   compactValue,
-  dateOf,
   dimensionsLabel,
-  formatDate,
-  formatDay,
   formatPeriod,
+  formatStartTick,
   formatTimestamp,
   formatValue,
+  formatValueInstant,
+  formatValueTick,
   heldState,
   shorten,
   valueDate,
@@ -97,10 +97,10 @@ function PointDetails({
               ],
               [
                 "Snapshot",
-                dateOf(item.as_of) === item.release.value_as_of ? null : formatDate(item.as_of),
+                item.as_of === item.release.value_as_of ? null : formatValueInstant(item.as_of),
               ],
               ["Released", formatTimestamp(item.release.released_at)],
-              ["Next release", formatDate(held.nextRelease)],
+              ["Next release", held.nextRelease],
               ["Held", held.reason ?? "No"],
               [
                 "Corrects",
@@ -194,9 +194,9 @@ function ChartTip({ when, exact, unit }: { when: string; exact: string; unit: st
 }
 
 /**
- * A flow as bars (SPEC 9.6): one per distinct period, as wide as the days it
- * covers. Adding the bars gives the amount over their range; the days of a
- * held period are not counted again.
+ * A flow as bars (SPEC 9.6): one per distinct period, as wide as the time it
+ * covers. Adding the bars gives the amount over their range; the time of a
+ * held period is not counted again.
  */
 function FlowChart({ points, unit }: { points: readonly Point[]; unit: string }) {
   const rows = flowBars(points, formatPeriod);
@@ -208,7 +208,7 @@ function FlowChart({ points, unit }: { points: readonly Point[]; unit: string })
       series={[{ name: "value", label: "Value", color: "indigo.5" }]}
       barChartProps={{ barCategoryGap: 0, barGap: 0 }}
       barProps={{
-        // A period's bar starts on its first day and spans every day it covers.
+        // A period's bar starts on its first step and spans every step it covers.
         shape: (props: BarShapeProps) => {
           const span = (props.payload as FlowBarRow | undefined)?.span ?? 1;
           return (
@@ -232,7 +232,7 @@ function FlowChart({ points, unit }: { points: readonly Point[]; unit: string })
       }}
       xAxisProps={{
         padding: { left: 16, right: 16 },
-        tickFormatter: (date: string) => formatDay(date.slice(0, 10)),
+        tickFormatter: (date: string) => formatStartTick(date.split("/")[0] ?? date),
       }}
       yAxisProps={{
         domain: zeroBasedDomain(points.filter((p) => p.effective).map((p) => Number(p.item.value))),
@@ -284,9 +284,9 @@ export function MetricDetail({
           <AreaChart
             h={220}
             data={points.map((p) => ({
-              // One x value per day (the ISO date), labeled without the year.
+              // One x value per instant, labeled without the year.
               date: p.item.release.value_as_of,
-              fullDate: formatDate(p.item.release.value_as_of),
+              fullDate: formatValueInstant(p.item.release.value_as_of),
               value: p.effective ? Number(p.item.value) : null,
               // The exact decimal for the tooltip: Number() rounds large values.
               exact: p.item.value,
@@ -306,7 +306,7 @@ export function MetricDetail({
             }}
             xAxisProps={{
               padding: { left: 16, right: 16 },
-              tickFormatter: (day: string) => formatDay(day),
+              tickFormatter: (instant: string) => formatValueTick(instant),
             }}
             yAxisProps={{
               domain: zeroBasedDomain(

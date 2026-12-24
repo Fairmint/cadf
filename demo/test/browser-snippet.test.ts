@@ -69,7 +69,7 @@ describe("the browser snippet", () => {
     const { lines, errors, tables, run } = harness(pub, "example-equity");
     await run();
     expect(lines).toEqual(["7 newly verified items"]);
-    expect(tables.at(-1)?.map((r) => r.metric)).toContain("example.com/companies_onboarded_count");
+    expect(tables.at(-1)?.map((r) => r.metric)).toContain("example.com/issuers_count");
     pub.log.length = 0;
     await run();
     expect(lines.at(-1)).toBe("0 newly verified items");
@@ -81,11 +81,13 @@ describe("the browser snippet", () => {
   it("verifies on a later load the items a transient archive failure left pending", async () => {
     const pub = fakePublisher();
     const { saved, lines, errors, tables, run } = harness(pub, null);
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     await run();
     expect(lines).toEqual(["0 newly verified items"]);
     expect(tables.at(-1)).toEqual([]);
-    expect(String(errors[0])).toContain("/example-equity/archive/2026-12-31 answered HTTP 500");
+    expect(String(errors[0])).toContain(
+      "/example-equity/archive/2027-01-01T00:00:00Z answered HTTP 500",
+    );
     pub.model.failPaths.clear();
     await run();
     expect(lines.at(-1)).toBe("7 newly verified items");

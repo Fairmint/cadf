@@ -134,7 +134,7 @@ onPosix(
   "the publisher quickstart works as written",
   async () => {
     const { output } = await publishAndValidate("publishing.md", "Quickstart", 1);
-    expect(output.match(/"cadf snapshot"/g)).toHaveLength(3);
+    expect(output.match(/"cadf snapshot"/g)).toHaveLength(4);
   },
   40_000,
 );
@@ -145,8 +145,8 @@ onPosix(
     const { output, stdout } = await publishAndValidate("several-feeds.md", "Try it", 2);
     // From `cadf check`, before the service starts.
     expect(output).toMatch(/feed coffee, sha256[\s\S]*feed tea, sha256[\s\S]*RESULT: PASS/);
-    expect(output.match(/"cadf snapshot","feedId":"coffee"/g)).toHaveLength(3);
-    expect(output.match(/"cadf snapshot","feedId":"tea"/g)).toHaveLength(1);
+    expect(output.match(/"cadf snapshot","feedId":"coffee"/g)).toHaveLength(4);
+    expect(output.match(/"cadf snapshot","feedId":"tea"/g)).toHaveLength(2);
     expect(output).toContain('"feeds":["coffee","tea"]');
     for (const feed of ["coffee", "tea"]) expect(stdout).toContain(feed);
   },

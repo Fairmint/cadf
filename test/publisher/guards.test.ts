@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ed25519SeedSigner } from "../../src/core/index.js";
-import { loggedDaysFirst } from "../../src/publisher/guards.js";
+import { snapshotsToFinish } from "../../src/publisher/guards.js";
 import {
   type ArchiveWriter,
   archiveMethodologyKey,
@@ -29,16 +29,17 @@ import {
   type Store,
   StoreBehindLedgerError,
 } from "../../src/publisher/index.js";
-import { addDays, daysBetween } from "../../src/rules/index.js";
+import { addSeconds } from "../../src/rules/index.js";
 import { MemoryFeedReader } from "../../src/server/index.js";
 import { bundledProfiles } from "../../src/validate/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
-import { FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { correctLater, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { addDays, at } from "../helpers/time.js";
 
 const FEED = "example-equity";
-const ONBOARDED = "example.com/companies_onboarded_count";
+const ONBOARDED = "example.com/issuers_count";
 const day = (n: number) => addDays(FEED_START, n);
-const key = (n: number, revision = 1): SnapshotKey => ({ feed_id: FEED, date: day(n), revision });
+const key = (n: number, revision = 1): SnapshotKey => ({ feed_id: FEED, as_of: day(n), revision });
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("expected a value");
@@ -160,7 +161,7 @@ function changed(m: Methodology, edit: Partial<Methodology["metrics"][number]>):
 
 const VALUATION = "equity/valuation_usd";
 /** What selects the holdout step of VALUATION. */
-const CAP_TABLES = "example.com/cap_tables_count";
+const CAP_TABLES = "example.com/registers_count";
 
 /** The methodology with the entry of `key` replaced by `edit` of it. */
 function edited(
@@ -190,6 +191,7 @@ describe("a methodology that readers would refuse", () => {
     const ctx = withMethodology(env.ctx, edited);
     const message = `${ONBOARDED}: unit changed from count to tonnes; a series keeps both for good, so publish it under a new key`;
     expect(await refused(env, runSnapshot(ctx, day(1)), key(1))).toBe(message);
+    env.clock.advance(1_000);
     expect(await refused(env, runCorrection(ctx, day(0), [ONBOARDED]), key(0, 2))).toBe(message);
     // The same check for a service to make at its start.
     await expect(assertSeriesKept(env.store, edited)).rejects.toThrow(message);
@@ -218,11 +220,12 @@ describe("a methodology that readers would refuse", () => {
       ...withMethodology(env.ctx, tonnes),
       adapters: {
         ...env.ctx.adapters,
-        store: storeWith(env.store, { latestDecidedDate: async () => null }),
+        store: storeWith(env.store, { latestDecided: async () => null }),
         ...over,
       },
     });
     const activeDeclarations = () => Promise.reject(new Error("ledger down"));
+    env.clock.advance(1_000);
     const down = asBefore({ ledger: ledgerWith(env.ledger, { activeDeclarations }) });
     await expect(runCorrection(down, day(0), [ONBOARDED])).rejects.toThrow("ledger down");
     expect(must(await env.store.loadSnapshot(key(0, 2))).decide).toBeDefined();
@@ -249,7 +252,7 @@ describe("a methodology that readers would refuse", () => {
 
   it("is refused when it breaks its schema or its rules, though no parser read it", async () => {
     const env = setup();
-    const unit = withMethodology(env.ctx, changed(env.ctx.methodology, { unit: "Tonnes" }));
+    const unit = withMethodology(env.ctx, changed(env.ctx.methodology, { unit: "t".repeat(65) }));
     expect(await refused(env, runSnapshot(unit, day(0)), key(0))).toContain("metrics[0].unit");
     const m = env.ctx.methodology;
     const twice = { ...m, metrics: [...m.metrics, must(m.metrics[0])] };
@@ -276,7 +279,7 @@ describe("a methodology that readers would refuse", () => {
       "its steps are not in order",
       (m: Methodology) =>
         edited(m, VALUATION, (x) => {
-          const holdout = must(x.rule.large_change_holdout);
+          const holdout = must(x.rule?.large_change_holdout);
           const steps = [...holdout.steps].reverse();
           return { ...x, rule: { ...x.rule, large_change_holdout: { ...holdout, steps } } };
         }),
@@ -320,7 +323,7 @@ describe("a methodology that readers would refuse", () => {
         `${VALUATION}: unit eur is not the profile's usd`,
       );
       expect(await refused(env, runSnapshot(passing(asset), day(0)), key(0))).toContain(
-        "below the publisher level",
+        "is not the publisher level",
       );
     }
     // The host's copy applies as well: the file that follows the bundled one breaks it.
@@ -363,73 +366,33 @@ describe("a methodology that readers would refuse", () => {
 });
 
 describe("a correction while the newest day is not published", () => {
-  it.each([
-    [
-      "anchored",
-      (env: FeedEnv) => {
-        env.ledger.loseNextReply = true;
-      },
-    ],
-    [
-      "archived",
-      (env: FeedEnv) => {
-        const { archive } = env.ctx.adapters;
-        env.ctx.adapters.archive = {
-          put: async (k, b, t) => {
-            if (!k.includes("methodology")) throw new Error("socket hang up");
-            return archive.put(k, b, t);
-          },
-        };
-      },
-    ],
-  ])("waits until that day is finished (it was not %s)", async (_how, fail) => {
+  it("waits until that day is anchored", async () => {
+    const env = setup();
+    await runSnapshot(env.ctx, day(0));
+    env.ledger.loseNextReply = true;
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
+    const error = await failure(correctLater(env, day(0), [ONBOARDED]));
+    expect(error).toBeInstanceOf(LogEntryHeldError);
+    expect(error.message).toContain(`${day(1)} r1 holds log entry 1 but is not anchored`);
+    expect((await env.store.loadSnapshot(key(0, 2)))?.log).toBeUndefined();
+    await runSnapshot(env.ctx, day(1));
+    expect((await correctLater(env, day(0), [ONBOARDED])).status).toBe("published");
+  });
+
+  it("does not wait for its archive", async () => {
     const env = setup();
     await runSnapshot(env.ctx, day(0));
     const { archive } = env.ctx.adapters;
-    fail(env);
-    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
-    env.ctx.adapters.archive = archive;
-    const error = await failure(runCorrection(env.ctx, day(0), [ONBOARDED]));
-    expect(error).toBeInstanceOf(LogEntryHeldError);
-    expect(error.message).toContain(`${day(1)} r1 is decided and not published`);
-    expect(await env.store.loadSnapshot(key(0, 2))).toBeNull();
-    await runSnapshot(env.ctx, day(1));
-    expect((await runCorrection(env.ctx, day(0), [ONBOARDED])).status).toBe("published");
-  });
-});
-
-describe("a correction while a day before the newest is not published", () => {
-  it.each([
-    ["with Store.incompleteDates", (store: MemoryStore): Store => store],
-    [
-      "without it",
-      (store: MemoryStore): Store => {
-        const { incompleteDates: _none, ...rest } = storeWith(store, {});
-        return rest;
-      },
-    ],
-  ])("waits until that day is finished (a store %s)", async (_how, storeOf) => {
-    const env = setup();
-    const { adapters } = env.ctx;
-    adapters.store = storeOf(env.store);
-    await runSnapshot(env.ctx, day(0));
-    const { archive } = adapters;
-    adapters.archive = {
+    env.ctx.adapters.archive = {
       put: async (k, b, t) => {
         if (!k.includes("methodology")) throw new Error("socket hang up");
         return archive.put(k, b, t);
       },
     };
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
-    adapters.archive = archive;
-    // The host goes on with the newest day only.
-    expect((await runSnapshot(env.ctx, day(2))).status).toBe("published");
-    const error = await failure(runCorrection(env.ctx, day(0), [ONBOARDED]));
-    expect(error).toBeInstanceOf(LogEntryHeldError);
-    expect(error.message).toContain(`${day(1)} r1 is decided and not published`);
-    expect(await env.store.loadSnapshot(key(0, 2))).toBeNull();
-    await runSnapshot(env.ctx, day(1));
-    expect((await runCorrection(env.ctx, day(0), [ONBOARDED])).status).toBe("published");
+    env.ctx.adapters.archive = archive;
+    expect((await correctLater(env, day(0), [ONBOARDED])).status).toBe("published");
+    expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
   });
 });
 
@@ -438,12 +401,12 @@ describe("a day after a correction whose reply was lost", () => {
     const env = setup();
     await runSnapshot(env.ctx, day(0));
     env.ledger.loseNextReply = true;
-    await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow("socket hang up");
+    await expect(correctLater(env, day(0), [ONBOARDED])).rejects.toThrow("socket hang up");
     const error = await failure(runSnapshot(env.ctx, day(1)));
     expect(error).toBeInstanceOf(LogEntryHeldError);
     expect(errorContext(error)).toEqual({ code: "log_entry_held", step: "decide" });
     expect(must(await env.store.loadSnapshot(key(1))).decide).toBeUndefined();
-    await runCorrection(env.ctx, day(0), [ONBOARDED]);
+    await correctLater(env, day(0), [ONBOARDED]);
     expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
   });
 });
@@ -633,24 +596,24 @@ describe("a local clock that differs from the ledger's", () => {
     ["when it cannot at first", 1, "decide"],
   ])("leaves no value of a day that is not over, %s", async (_when, silent, step) => {
     const env = setup();
-    const real = new ManualClock(`${day(0)}T20:30:00Z`);
-    env.clock.set(`${day(1)}T00:30:00Z`);
+    const real = new ManualClock(at(day(-1), "20:30:00"));
+    env.clock.set(at(day(0), "00:30:00"));
     let asked = 0;
     env.ctx.adapters.ledger = ledgerWith(new MemoryLedger(real), {
       now: async () => (asked++ < silent ? null : real.now()),
     });
     // Like a query on a table that grows: 20 by now, 24 once the day is over.
     const { sources } = env.ctx.adapters;
-    const name = must(env.ctx.methodology.metrics.find((m) => m.key === ONBOARDED)).source_key;
+    const name = must(env.ctx.methodology.metrics.find((m) => m.key === ONBOARDED)?.source_key);
     const source = must(sources[name]);
     env.ctx.adapters.sources = {
       ...sources,
       [name]: {
         ...source,
         compute: async (request) => {
-          const hours = (real.now().getTime() - Date.parse(`${day(0)}T00:00:00Z`)) / 3_600_000;
+          const hours = (real.now().getTime() - Date.parse(day(-1))) / 3_600_000;
           return {
-            ...(await source.compute(request)),
+            ...must(await source.compute(request)),
             value: String(Math.min(24, Math.floor(hours))),
           };
         },
@@ -658,7 +621,7 @@ describe("a local clock that differs from the ledger's", () => {
     };
     const error = await failure(runSnapshot(env.ctx, day(0)));
     expect(errorContext(error)).toEqual({ code: "clock_skew", step });
-    real.set(`${day(1)}T00:30:00Z`);
+    real.set(at(day(0), "00:30:00"));
     const { state } = await runSnapshot(env.ctx, day(0));
     expect(state.sign?.items.find((i) => i.metric === ONBOARDED)?.value).toBe("24");
   });
@@ -695,10 +658,17 @@ describe("published_at", () => {
   const publishedAt = async (env: { store: MemoryStore }, k: SnapshotKey) =>
     must(await env.store.loadSnapshot(k)).publish?.published_at;
 
+  /** Without the series that are held, which wait for the time of their release. */
+  const onlyPoint = (m: Methodology): Methodology => ({
+    ...m,
+    metrics: m.metrics.filter((x) => x.key === ONBOARDED),
+  });
+
   it("never goes back, so a reader's cursor still finds the next day", async () => {
     const env = setup();
     const reader = MemoryFeedReader.fromStore(env.store, FEED);
     const later = "2028-01-01T00:00:00Z";
+    env.ctx.methodology = onlyPoint(env.ctx.methodology);
     env.clock.set("2027-01-01T00:36:00Z");
     await runSnapshot(env.ctx, day(0));
     const cursor = must((await reader.itemsAfter(FEED, null, 100, later)).at(-1)).position;
@@ -710,14 +680,15 @@ describe("published_at", () => {
     expect(warnings?.map((w) => w.code)).toEqual(["published_at_moved"]);
     const next = await reader.itemsAfter(FEED, cursor, 100, later);
     expect(next.length).toBeGreaterThan(0);
-    expect(new Set(next.map((i) => i.position.date))).toEqual(new Set([day(1)]));
+    expect(new Set(next.map((i) => i.position.asOf))).toEqual(new Set([day(1)]));
   });
 
   it("moves a second on for a correction that would sort before the newest day", async () => {
     const env = setup();
+    env.ctx.methodology = onlyPoint(env.ctx.methodology);
     await runThrough(env.ctx, day(2));
     const newest = must(await publishedAt(env, key(2)));
-    const { warnings } = await runCorrection(env.ctx, day(0), [ONBOARDED]);
+    const { warnings } = await correctLater(env, day(0), [ONBOARDED]);
     expect(Date.parse(must(await publishedAt(env, key(0, 2))))).toBe(Date.parse(newest) + 1000);
     // A second is not worth a warning.
     expect(warnings).toBeUndefined();
@@ -739,11 +710,11 @@ describe("published_at", () => {
           return archive.put(k, b, t);
         },
       };
-      await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow("archive");
+      await expect(correctLater(env, day(0), [ONBOARDED])).rejects.toThrow("archive");
       for (let n = 2; n < 2 + days; n++) await runSnapshot(env.ctx, day(n));
       env.ctx.adapters.archive = archive;
       env.clock.advance(3_600_000);
-      await runCorrection(env.ctx, day(0), [ONBOARDED]);
+      await correctLater(env, day(0), [ONBOARDED]);
       const corrected = await publishedAt(env, key(0, 2));
       env.clock.advance(-1_800_000);
       await runSnapshot(env.ctx, day(2 + days));
@@ -760,56 +731,65 @@ describe("published_at", () => {
   });
 });
 
-describe("loggedDaysFirst", () => {
+describe("snapshotsToFinish", () => {
   /** A store with these days in its log, in this order; those in `open` are not published. */
-  function logOf(days: readonly string[], open: readonly string[], tellsIncomplete: boolean) {
-    const loadSnapshot = vi.fn(async (key: SnapshotKey) =>
-      days.includes(key.date) ? { key, ...(open.includes(key.date) ? {} : { publish: {} }) } : null,
+  function contextOf(days: readonly string[], open: readonly string[]) {
+    const env = setup();
+    const loadSnapshot = vi.fn(async (k: SnapshotKey) =>
+      days.includes(k.as_of) ? { key: k, decide: {} } : null,
     );
-    const store = {
+    env.ctx.adapters.store = {
+      ...storeWith(env.store, {}),
       loadLog: async () =>
-        days.map((date) => ({ key: { feed_id: "small", date, revision: 1 }, contract_id: null })),
-      latestDecidedDate: async () => [...days].sort().at(-1) ?? null,
+        days.map((as_of) => ({ key: { feed_id: FEED, as_of, revision: 1 }, contract_id: null })),
+      latestDecided: async () => [...days].sort().at(-1) ?? null,
+      listSnapshots: async (_: string, from: string, through: string) =>
+        [...days]
+          .sort()
+          .filter((d) => d >= from && d <= through)
+          .map((as_of) => ({ as_of, complete: !open.includes(as_of) })),
       loadSnapshot,
-      ...(tellsIncomplete
-        ? {
-            // With days that were never decided, as a store may give them.
-            incompleteDates: async (_: string, from: string, through: string) =>
-              Array.from({ length: daysBetween(from, through) + 1 }, (_, i) =>
-                addDays(from, i),
-              ).filter((d) => !days.includes(d) || open.includes(d)),
-          }
-        : {}),
-    };
-    return { store: store as unknown as Store, loadSnapshot };
+    } as unknown as Store;
+    return { ctx: env.ctx, loadSnapshot };
   }
-  const day = (i: number) => addDays("2026-12-01", i);
   const range = (n: number) => Array.from({ length: n }, (_, i) => day(i));
 
-  describe.each([true, false])("on a store that tells the incomplete days: %s", (tells) => {
-    it("leaves a day its turn that a published one went past", async () => {
-      const { store } = logOf(range(3), [day(0), day(2)], tells);
-      const dates = tells ? [day(0), day(2)] : range(3);
-      const first = await loggedDaysFirst(store, "small", dates, day(2));
-      expect(first.indexOf(day(2))).toBeLessThan(first.indexOf(day(0)));
-    });
+  it("names every snapshot of the schedule that is due, oldest first", async () => {
+    const { ctx } = contextOf([], []);
+    expect(await snapshotsToFinish(ctx, day(3))).toEqual(range(4));
+    const hourly = { every: "PT1H", from: day(0) };
+    const config = { ...ctx.config, schedule: hourly };
+    expect(await snapshotsToFinish({ ...ctx, config }, addSeconds(day(0), 7_300))).toEqual([
+      day(0),
+      addSeconds(day(0), 3_600),
+      addSeconds(day(0), 7_200),
+    ]);
+  });
 
-    it("puts a logged day that a published one went past before a day that was left out", async () => {
-      const { store } = logOf([day(0), day(2), day(3)], [day(2)], tells);
-      const first = await loggedDaysFirst(store, "small", [day(1), day(2)], day(3));
-      // A store that does not tell keeps the order of the days.
-      expect(first).toEqual(tells ? [day(2), day(1)] : [day(1), day(2)]);
-    });
+  it("names only what was opened without a schedule", async () => {
+    const { ctx } = contextOf(range(3), [day(1)]);
+    const { schedule: _none, ...config } = ctx.config;
+    expect(await snapshotsToFinish({ ...ctx, config }, day(9))).toEqual([day(1)]);
+  });
 
-    it("finds a day after the last one asked for, however many are logged after it", async () => {
-      const { store } = logOf(range(30), [day(5)], tells);
-      expect(await loggedDaysFirst(store, "small", [], day(2))).toEqual([day(5)]);
-    });
+  it("puts the log's unfinished entries first, in the log's order", async () => {
+    const { ctx } = contextOf([day(2), day(0), day(1)], [day(0), day(2)]);
+    expect(await snapshotsToFinish(ctx, day(3))).toEqual([day(2), day(0), day(3)]);
+  });
 
-    it("reads one snapshot at most when all are published", async () => {
-      const { store, loadSnapshot } = logOf(range(30), [], tells);
-      expect(await loggedDaysFirst(store, "small", [], day(29))).toEqual([]);
-      expect(loadSnapshot.mock.calls.length).toBeLessThanOrEqual(1);
-    });
+  it("leaves out a snapshot that a later one went past", async () => {
+    const { ctx } = contextOf([day(0), day(2)], [day(2)]);
+    expect(await snapshotsToFinish(ctx, day(3))).toEqual([day(2), day(3)]);
+  });
+
+  it("finds one after the last asked for, however many are logged after it", async () => {
+    const { ctx } = contextOf(range(30), [day(5)]);
+    expect(await snapshotsToFinish(ctx, day(2))).toEqual([day(5)]);
+  });
+
+  it("reads no snapshot when all are published", async () => {
+    const { ctx, loadSnapshot } = contextOf(range(30), []);
+    expect(await snapshotsToFinish(ctx, day(29))).toEqual([]);
+    expect(loadSnapshot).not.toHaveBeenCalled();
   });
 });

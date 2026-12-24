@@ -110,11 +110,11 @@ describe("a broken adapter fails its contract", () => {
       "store: appends to the log at its end only",
     ],
     [
-      "counts the date asked for",
+      "counts the snapshot asked for",
       (inner) => ({
         loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, `${d}~`),
       }),
-      "store: finds the latest release before a date",
+      "store: finds the latest release before a snapshot",
     ],
     [
       "accepts any observer change",

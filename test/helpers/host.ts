@@ -92,8 +92,8 @@ export async function logOf(feed: TestFeed): Promise<LogDocument> {
 
 async function headSnapshot(feed: TestFeed, log: LogDocument) {
   const own = log.entries.at(-1);
-  const date = own?.as_of.slice(0, 10);
-  const res = await feed.fetch(`${feed.baseUrl}/${feed.feedId}/archive/${date}`);
+  const asOf = own?.as_of;
+  const res = await feed.fetch(`${feed.baseUrl}/${feed.feedId}/archive/${asOf}`);
   const { snapshots } = (await res.json()) as ArchiveDocument;
   return snapshots.find((s) => s.declaration.contract_id === own?.contract_id);
 }
@@ -123,7 +123,7 @@ export function ledgerOf(feed: TestFeed): DeclarationFetcher & { asked: string[]
           observers: [],
           feedId: log.feed_id,
           asOf: snapshot?.as_of ?? "",
-          specVersion: "0.3",
+          specVersion: "0.4",
           profiles: ["equity/0.1"],
           methodologyHash: snapshot?.methodology_sha256 ?? "",
           mode: "Root",

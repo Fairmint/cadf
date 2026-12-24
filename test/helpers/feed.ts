@@ -15,19 +15,20 @@ import {
   MemoryLedger,
   type Methodology,
   type PublisherContext,
+  runCorrection,
   type Store,
 } from "../../src/publisher/index.js";
-import { daysBetween } from "../../src/rules/index.js";
 import { exampleMethodology } from "../../src/testing/index.js";
+import { daysBetween } from "./time.js";
 
 export { exampleMethodology };
 
-export const FEED_START = "2026-06-01";
+export const FEED_START = "2026-06-02T00:00:00Z";
 
-const day = (date: string) => daysBetween(FEED_START, date);
+const day = (asOf: string) => daysBetween(FEED_START, asOf);
 
-function companies(date: string): Contribution[] {
-  const d = Math.max(0, day(date));
+function companies(asOf: string): Contribution[] {
+  const d = Math.max(0, day(asOf));
   return Array.from({ length: 6 }, (_, i) => ({
     contributor_id: `co-${i}`,
     value: String(20_000_000 + i * 3_000_000 + d * 150_000 * (1 + (i % 3))),
@@ -53,7 +54,7 @@ export function feedEnv(
   const signer = ed25519SeedSigner("test-key-1", new Uint8Array(32).fill(7));
   let salt = 0;
   const count = (base: number, perDay: number) =>
-    fixtureSource((_key, date) => String(base + Math.floor(day(date) * perDay)));
+    fixtureSource((_key, asOf) => String(base + Math.floor(day(asOf) * perDay)));
   const ctx: PublisherContext = {
     methodology: opts.methodology ?? exampleMethodology(),
     config: {
@@ -62,25 +63,25 @@ export function feedEnv(
       padToTreeSize: 4,
       methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: [],
-      feedStart: FEED_START,
+      schedule: { every: "P1D", from: FEED_START },
     },
     adapters: {
       sources: {
         "example.issuers": count(40, 0.5),
         "example.registers": count(30, 0.4),
         dated_list: datedListSource,
-        "example.valuations": fixtureSource((_k, date) => {
-          const contributions = companies(date);
+        "example.valuations": fixtureSource((_k, asOf) => {
+          const contributions = companies(asOf);
           return {
             value: String(contributions.reduce((s, c) => s + BigInt(c.value), 0n)),
             contributions,
           };
         }),
         "example.holders": count(12_000, 37),
-        "example.share_issuances": dailySumSource((_k, date) =>
-          String(1_000 + 10 * Number(date.slice(8, 10))),
+        "example.share_issuances": dailySumSource((_k, asOf) =>
+          String(1_000 + 10 * Number(asOf.slice(8, 10))),
         ),
-        "example.ledger_activity": dailySumSource(() => "3"),
+        "example.transactions": dailySumSource(() => "3"),
       },
       store,
       ledger: opts.ledger ? opts.ledger(ledger) : ledger,
@@ -91,4 +92,13 @@ export function feedEnv(
     },
   };
   return { ctx, ledger, archive, clock, signer };
+}
+
+/** `runCorrection` a second later: an item is corrected after its release only. */
+export function correctLater(
+  env: Pick<FeedEnv, "ctx" | "clock">,
+  ...args: Parameters<typeof runCorrection> extends [unknown, ...infer Rest] ? Rest : never
+): ReturnType<typeof runCorrection> {
+  env.clock.advance(1_000);
+  return runCorrection(env.ctx, ...args);
 }

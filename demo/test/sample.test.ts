@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   type Port,
   SAMPLE_BASE_URL,
-  SAMPLE_DAYS,
   SAMPLE_METRIC,
+  SAMPLE_SNAPSHOTS,
   SampleClient,
   serveSample,
 } from "../src/lib/sample";
@@ -29,8 +29,8 @@ function connect(create: () => Promise<TestFeed>): SampleClient {
   return client;
 }
 
-const sampleOf = (days: number) =>
-  connect(() => createTestFeed({ days, baseUrl: SAMPLE_BASE_URL }));
+const sampleOf = (snapshots: number) =>
+  connect(() => createTestFeed({ snapshots, baseUrl: SAMPLE_BASE_URL }));
 
 async function reader(client: SampleClient) {
   const session = new ConsumerSession(SAMPLE_BASE_URL, null, client.fetch);
@@ -44,12 +44,12 @@ const pointOf = (session: ConsumerSession) =>
     ?.points.at(-1);
 
 describe("the sample feed", () => {
-  it("verifies as a publisher's feed does, with a chart's worth of days", async () => {
-    const session = await reader(sampleOf(SAMPLE_DAYS));
+  it("verifies as a publisher's feed does, with a chart's worth of values", async () => {
+    const session = await reader(sampleOf(SAMPLE_SNAPSHOTS));
     expect(session.runs[0]?.outcome).toBe("ok");
     expect(storeStatus(session)).toEqual({ tone: "ok", count: session.records.length });
     const series = buildSeries(session.records, session.effectiveCopies(), session.methodologyDocs);
-    expect(series.map((s) => s.points.length)).toContain(SAMPLE_DAYS);
+    expect(series.map((s) => s.points.length)).toContain(SAMPLE_SNAPSHOTS);
     // The quarterly ones repeat their first release, which the page explains.
     expect(series.filter(heldNow).map((s) => s.name)).toEqual(["Valuation", "Holders"]);
     // The body is empty on a 304, which a Response takes only as null.
@@ -61,7 +61,7 @@ describe("the sample feed", () => {
     const client = sampleOf(2);
     const session = await reader(client);
     const change = await client.tamper();
-    expect(change).toMatchObject({ kind: "tampered", date: "2027-01-01", before: "41" });
+    expect(change).toMatchObject({ kind: "tampered", asOf: "2027-01-02T00:00:00Z", before: "41" });
     expect(change.after).toBe("410");
     const run = await session.run("replay");
     expect(run.steps.find((s) => s.id === "verify")?.status).toBe("fail");

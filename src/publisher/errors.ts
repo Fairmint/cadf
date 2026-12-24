@@ -29,8 +29,8 @@ export const CADF_ERROR_CODES = [
   "methodology_mismatch",
   /** The snapshot was submitted or anchored under another signing key. */
   "signing_key_mismatch",
-  /** A later date is already decided. */
-  "date_order",
+  /** A later snapshot is already decided. */
+  "snapshot_order",
   /** The correction cannot be made as asked. */
   "correction_refused",
   /** A flow would be corrected no later than the item it replaces was released; retried. */
@@ -43,9 +43,9 @@ export const CADF_ERROR_CODES = [
   "source_not_registered",
   /** A source threw. */
   "source_failed",
-  /** A source's inputs for the day are not there yet; retried. */
+  /** A source's inputs for the snapshot are not there yet; retried. */
   "source_not_ready",
-  /** A source will never have the inputs for the day. */
+  /** A source will never have the inputs for the snapshot. */
   "source_input_missing",
   /** A source did not answer in `PublisherConfig.sourceTimeoutMs`; retried. */
   "source_timeout",

@@ -23,11 +23,11 @@ import {
   syncFeed,
 } from "../../src/consumer/index.js";
 import { sha256Hex, utf8 } from "../../src/core/index.js";
-import { addDays } from "../../src/rules/index.js";
 import { createTestFeed } from "../../src/testing/index.js";
 import { hideItems, hostOf, newMethodology } from "../helpers/host.js";
+import { addDays } from "../helpers/time.js";
 
-const METRIC = "example.com/companies_onboarded_count";
+const METRIC = "example.com/issuers_count";
 
 /** A generator of the numbers in [0, 1) that `seed` fixes (mulberry32). */
 function randomOf(seed: number) {
@@ -76,7 +76,7 @@ function expectSameValues(full: ItemStore, small: ItemStore) {
 
 /** Signed-looking items of two points and two flows, as a publisher would release them. */
 async function publisherOf(random: Random) {
-  const test = await createTestFeed({ days: 1 });
+  const test = await createTestFeed({ snapshots: 1 });
   const base = test.items().find((i) => i.metric === METRIC) as CadfItem;
   let day = 0;
   let now = Date.parse("2027-01-01T01:00:00Z");
@@ -86,27 +86,27 @@ async function publisherOf(random: Random) {
   };
   const all: CadfItem[] = [];
   const last = new Map<string, CadfItem>();
-  const make = (metric: string, date: string, over: Partial<CadfItem>): CadfItem => ({
+  const make = (metric: string, asOf: string, over: Partial<CadfItem>): CadfItem => ({
     ...structuredClone(base),
     metric,
-    as_of: `${date}T23:59:59Z`,
-    item_id: `${base.feed_id}:${metric}:all:${date}`,
+    as_of: asOf,
+    item_id: `${base.feed_id}:${metric}:all:${asOf}`,
     value: String(random.below(1e6)),
-    release: { ...base.release, value_as_of: date, released_at: instant() },
+    release: { ...base.release, value_as_of: asOf, released_at: instant() },
     ...over,
   });
-  const publishDay = () => {
-    const date = addDays("2027-01-01", day++);
-    const items = ["example.com/a_count", "example.com/b_count"].map((m) => make(m, date, {}));
+  const publish = () => {
+    const asOf = addDays("2027-01-02T00:00:00Z", day++);
+    const items = ["example.com/a_count", "example.com/b_count"].map((m) => make(m, asOf, {}));
     for (const metric of ["example.com/c_created", "example.com/d_created"]) {
       const held = last.get(metric);
       const { value, release, period_start, period_end } = held ?? {};
       if (held && value && release && period_start && period_end && random.chance(0.6))
-        items.push(make(metric, date, { value, release, period_start, period_end }));
+        items.push(make(metric, asOf, { value, release, period_start, period_end }));
       else {
         const start = period_end ?? "2026-12-01T00:00:00Z";
-        const end = `${addDays(date, 1)}T00:00:00Z`;
-        const item = make(metric, date, { period_start: start, period_end: end });
+        const end = asOf;
+        const item = make(metric, asOf, { period_start: start, period_end: end });
         last.set(metric, item);
         items.push(item);
       }
@@ -116,11 +116,7 @@ async function publisherOf(random: Random) {
   };
   /** The next revision of a random released item; a hold is never corrected. */
   const correct = () => {
-    const releases = all.filter(
-      (i) =>
-        i.period_end === undefined ||
-        i.period_end.slice(0, 10) === addDays(i.as_of.slice(0, 10), 1),
-    );
+    const releases = all.filter((i) => i.period_end === undefined || i.period_end === i.as_of);
     const { item_id } = random.pick(releases);
     const baseId = item_id.replace(/:r\d+$/, "");
     const revisions = all.filter((i) => i.item_id.replace(/:r\d+$/, "") === baseId);
@@ -144,7 +140,7 @@ async function publisherOf(random: Random) {
     store.recordKeys(keys, new Set([test.feedId]));
     expect(store.keys()).toHaveLength(1);
   };
-  return { all, publishDay, correct, recordKey };
+  return { all, publish, correct, recordKey };
 }
 
 describe("a compacted store decides as a full one", () => {
@@ -167,7 +163,7 @@ describe("a compacted store decides as a full one", () => {
           for (const id of small.compactedIds()) if (before.has(id) && !after.has(id)) retired++;
         };
         for (let step = 0; step < 50; step++) {
-          for (const item of publisher.publishDay()) {
+          for (const item of publisher.publish()) {
             // Some wait for a check, and pass it days later.
             const late = random.chance(0.05);
             if (late) waiting.push(item);
@@ -229,17 +225,17 @@ describe("a compacted reader", () => {
     const seen = { recovered: 0, blocked: 0, pending: 0, retired: 0 };
     for (let seed = 1; seed <= 2; seed++) {
       const random = randomOf(seed);
-      const test = await createTestFeed({ days: 3 });
+      const test = await createTestFeed({ snapshots: 3 });
       const host = hostOf(test);
       const methodology = newMethodology(test);
       const options = { fetch: host.fetch, retries: 0 };
       const full = followFeed(host.baseUrl, options);
       let small = followFeed(host.baseUrl, options);
       for (let round = 0; round < 12; round++) {
-        for (let i = random.below(3); i > 0; i--) await test.publishDay();
+        for (let i = random.below(3); i > 0; i--) await test.publish();
         if (random.chance(0.6)) {
-          const dates = [...new Set(test.items().map((i) => i.as_of.slice(0, 10)))];
-          await test.correct(random.pick(dates), METRIC, String(random.below(1000)));
+          const asOfs = [...new Set(test.items().map((i) => i.as_of))];
+          await test.correct(random.pick(asOfs), METRIC, String(random.below(1000)));
         }
         // This round's host: what its pages leave out, what its archive alters, what is down.
         const hidden = new Set(idsOf(test.items()).filter(() => random.chance(0.05)));
@@ -284,8 +280,8 @@ describe("a compacted reader", () => {
 });
 
 describe("compact", () => {
-  async function storeOf(days: number) {
-    const test = await createTestFeed({ days });
+  async function storeOf(snapshots: number) {
+    const test = await createTestFeed({ snapshots });
     const feed = followFeed(test.baseUrl, { fetch: test.fetch });
     await feed.sync();
     return { test, feed };
@@ -298,8 +294,8 @@ describe("compact", () => {
     const size = JSON.stringify(store.toJSON()).length;
     expect(store.toJSON().compacted).toBeUndefined();
     expect(store.compact({ keepDays: 3 })).toBeGreaterThan(30);
-    // The newest three of the ten days from 2026-12-31, the newest older value of each series, and the first item.
-    const recent = before.filter((i) => i.as_of >= "2027-01-07");
+    // The newest three of the ten days from 2027-01-01T00:00:00Z, the newest older value of each series, and the first item.
+    const recent = before.filter((i) => i.as_of >= "2027-01-08T00:00:00Z");
     expect(store.items()).toEqual(expect.arrayContaining(recent));
     expect(store.items()).toHaveLength(recent.length + 7);
     expect([...store.effectiveIds()].sort()).toEqual(idsOf(before).sort());
@@ -319,7 +315,7 @@ describe("compact", () => {
   });
 
   it("is safe between the syncs of an unfinished read, and asks for nothing twice", async () => {
-    const test = await createTestFeed({ days: 8 });
+    const test = await createTestFeed({ snapshots: 8 });
     const read = async (compact: boolean) => {
       const { baseUrl, fetch, log } = hostOf(test);
       const paged = (url: string, init?: RequestInit) =>
@@ -339,21 +335,21 @@ describe("compact", () => {
 
   it("reads no archive again for dropped items while the pages leave out a correction", async () => {
     const read = async (compact: boolean) => {
-      const test = await createTestFeed({ days: 3 });
+      const test = await createTestFeed({ snapshots: 3 });
       const host = hostOf(test);
       const paged = (url: string, init?: RequestInit) =>
         host.fetch(url.includes("since=") ? `${url}&limit=12` : url, init);
       const options = { fetch: paged, maxPages: 1, retries: 0 };
       let feed = followFeed(host.baseUrl, options);
       while (!(await feed.sync()).complete);
-      const [hidden] = await test.correct("2026-12-31", METRIC, "99");
-      for (let i = 0; i < 10; i++) await test.publishDay();
+      const [hidden] = await test.correct("2027-01-01T00:00:00Z", METRIC, "99");
+      for (let i = 0; i < 10; i++) await test.publish();
       host.edit = hideItems((id) => id === hidden?.item_id);
       let result = await feed.sync();
       let archives: string[] = [];
       // A day that was read and accepted some syncs before the last.
       host.answer = (path) =>
-        path.endsWith("/archive/2027-01-04") && idsOf(feed.store.items()).some(isLate)
+        path.endsWith("/archive/2027-01-05T00:00:00Z") && idsOf(feed.store.items()).some(isLate)
           ? new Response("", { status: 503 })
           : undefined;
       while (!result.complete) {
@@ -367,17 +363,17 @@ describe("compact", () => {
       expect(result).toMatchObject({ ok: true, blocked: [], unserved: [hidden?.item_id] });
       return archives;
     };
-    const isLate = (id: string) => id.endsWith("2027-01-06");
+    const isLate = (id: string) => id.endsWith("2027-01-07T00:00:00Z");
     expect(await read(true)).toEqual(await read(false));
   });
 
   it("keeps every item of a signing key that is not recorded yet, for its own feed", async () => {
-    const test = await createTestFeed({ days: 8 });
+    const test = await createTestFeed({ snapshots: 8 });
     const listed = (await discover(test.baseUrl, { fetch: test.fetch })).keys;
     const [key] = listed.values();
     if (!key) throw new Error("expected a key");
     const store = new ItemStore();
-    const isNew = (i: CadfItem) => i.as_of >= "2027-01-03";
+    const isNew = (i: CadfItem) => i.as_of >= "2027-01-04T00:00:00Z";
     for (const i of test.items()) {
       const signature = i.signature && { ...i.signature, key_id: isNew(i) ? "new" : key.key_id };
       expect(store.add({ ...i, signature }, { status: "verified" }).outcome).toBe("added");
@@ -397,10 +393,10 @@ describe("compact", () => {
   });
 
   it("still gets back what was left out before the reader compared its first log", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const host = hostOf(test);
-    const [hidden] = await test.correct("2027-01-01", METRIC, "99");
-    for (let i = 0; i < 4; i++) await test.publishDay();
+    const [hidden] = await test.correct("2027-01-02T00:00:00Z", METRIC, "99");
+    for (let i = 0; i < 4; i++) await test.publish();
     host.edit = hideItems((id) => id === hidden?.item_id);
     const store = new ItemStore();
     const read = async (state: PollState | null, checkArchive: boolean) => {
@@ -411,7 +407,7 @@ describe("compact", () => {
     // From a stored cursor, the oldest item held says which part of the log to compare.
     const { compared: _, ...state } = (await read(null, false)).state;
     store.compact({ keepDays: 1 });
-    await test.publishDay();
+    await test.publish();
     const result = await read(state, true);
     expect(result.unserved).toEqual([hidden?.item_id]);
     expect(result.noLongerEffective).toEqual([hidden?.replaces]);
@@ -420,7 +416,7 @@ describe("compact", () => {
   it("does not take a dropped item for one the pages left out", async () => {
     const { test, feed } = await storeOf(6);
     feed.store.compact({ keepDays: 1 });
-    const [corrected] = await test.correct("2027-01-02", METRIC, "99");
+    const [corrected] = await test.correct("2027-01-03T00:00:00Z", METRIC, "99");
     const result = await feed.sync();
     expect(result).toMatchObject({ ok: true, recovered: [], unserved: [] });
     expect(idsOf(result.newlyEffective)).toEqual([corrected?.item_id]);
@@ -435,7 +431,7 @@ describe("compact", () => {
       store: { compacted: { item_id: string; sha256: string }[] };
     }>(feed);
     const other = state.store.compacted.find((c) =>
-      c.item_id.endsWith("holders_count:all:2027-01-02"),
+      c.item_id.endsWith("holders_count:all:2027-01-03T00:00:00Z"),
     );
     if (!other) throw new Error("the item was dropped");
     // The copy received before had other bytes.
@@ -444,7 +440,7 @@ describe("compact", () => {
     const { compared: _, ...older } = poll;
     const saved = { ...state, poll: older } as unknown as FollowState;
     const next = followFeed(test.baseUrl, { fetch: test.fetch, state: saved });
-    await test.correct("2027-01-02", METRIC, "99");
+    await test.correct("2027-01-03T00:00:00Z", METRIC, "99");
     const result = await next.sync();
     expect(result).toMatchObject({ newlyConflicted: [other.item_id], unserved: [] });
     expect(result.noLongerEffective).toContain(other.item_id);
@@ -452,9 +448,9 @@ describe("compact", () => {
 
   it("keeps an earlier revision that verifies late out of effect", async () => {
     const { feed } = await storeOf(5);
-    const [first] = feed.items() as [CadfItem];
+    const first = feed.items().find((i) => i.metric === METRIC) as CadfItem;
     const store = new ItemStore();
-    for (const item of feed.items().slice(1)) store.add(item, { status: "verified" });
+    for (const item of feed.items()) if (item !== first) store.add(item, { status: "verified" });
     store.recordKeys(feed.discovery?.keys ?? new Map(), new Set([first.feed_id]));
     const { item_id } = first;
     store.add(first, { status: "pending", signed: true });
@@ -477,7 +473,7 @@ describe("compact", () => {
   });
 
   it("refuses a state whose compacted items or keys are malformed", () => {
-    const state = { version: 2, items: [], supersessions: [] } as const;
+    const state = { version: 3, items: [], supersessions: [] } as const;
     for (const compacted of [{}, [1], [{ item_id: "a", sha256: "b" }]])
       expect(() => ItemStore.fromJSON({ ...state, compacted } as never)).toThrow(/compacted/);
     for (const compacted_anchors of [{}, [1], [{ contract_id: "00" }]])

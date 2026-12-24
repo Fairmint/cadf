@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import type { ReactNode } from "react";
-import { formatDate } from "../lib/format";
+import { formatValueInstant } from "../lib/format";
 import type { SampleOutcome } from "../lib/useConsumer";
 
 /** A button with one sentence on what it does. */
@@ -49,7 +49,7 @@ function Outcome({
   onShowItem: () => void;
 }) {
   const { before, after, shown } = outcome;
-  const which = `${name} on ${formatDate(outcome.date)}`;
+  const which = `${name} on ${formatValueInstant(outcome.asOf)}`;
   return outcome.kind === "tampered" ? (
     <Alert color="red" title="Altered item rejected">
       The server now serves {after} for {which}, but the publisher signed {before}. The signature no
@@ -127,7 +127,7 @@ export function SamplePanel({
           disabled={busy || outcome?.kind === "corrected"}
           onClick={onCorrect}
         >
-          The publisher signs a new number for the same day, to fix a mistake.
+          The publisher signs a new number for the same date, to fix a mistake.
         </Action>
       </SimpleGrid>
       {/* Always there, so a screen reader announces what appears in it. */}

@@ -21,8 +21,8 @@ import type {
   PublisherConfig,
 } from "./types.js";
 
-/** What the publisher expects a value to echo: its cutoff, and a flow's period start. */
-export interface Expected {
+/** What a source is asked for, and echoes: a cutoff, and a flow's period start. */
+export interface Wanted {
   cutoff: string;
   period_start?: string;
 }
@@ -59,11 +59,11 @@ function boundedCompute(
   request: ComputeRequest,
   where: string,
   wait: SourceWait,
-): Promise<MetricValue> {
+): Promise<MetricValue | null> {
   const { timeoutMs, signal } = wait;
   if (timeoutMs === undefined && signal === undefined) return source.compute(request);
   const controller = new AbortController();
-  return new Promise<MetricValue>((resolve, reject) => {
+  return new Promise<MetricValue | null>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = (finish: () => void): void => {
       clearTimeout(timer);
@@ -97,13 +97,9 @@ function sameInstant(a: unknown, b: string): boolean {
 }
 
 /** What is wrong with a source's answer, in words, or null. */
-function answerProblem(
-  metric: MethodologyMetric,
-  expected: Expected,
-  value: unknown,
-): string | null {
+function answerProblem(metric: MethodologyMetric, expected: Wanted, value: unknown): string | null {
   if (!isRecord(value)) {
-    const got = value === null ? "null" : Array.isArray(value) ? "a list" : typeof value;
+    const got = Array.isArray(value) ? "a list" : typeof value;
     return `returned ${got}, not an object with metric_key, cutoff, value and input_hashes`;
   }
   if (value.metric_key !== metric.key) {
@@ -149,25 +145,27 @@ function codeOf(error: unknown) {
 /**
  * Asks `source` for one value and checks the answer. Whatever fails, the
  * error says which source and series (`errorContext`), and an error the source
- * threw is rethrown as it is, so a host still recognizes its class.
+ * threw is rethrown as it is, so a host still recognizes its class. Null when
+ * the source has no value yet.
  */
 export async function askSource(
   source: MetricSource,
   metric: MethodologyMetric,
   request: ComputeRequest,
-  expected: Expected,
+  expected: Wanted,
   wait: SourceWait,
-): Promise<MetricValue> {
+): Promise<MetricValue | null> {
   const series = seriesKey(metric);
   const where = `source ${metric.source_key} for ${series}`;
-  const at = { source: metric.source_key, series };
-  let value: MetricValue;
+  const at = { source: metric.source_key ?? "", series };
+  let value: MetricValue | null;
   try {
     value = await boundedCompute(source, request, where, wait);
   } catch (error) {
     attachErrorContext(error, { code: codeOf(error), ...at });
     throw error;
   }
+  if (value === null) return null;
   const problem = answerProblem(metric, expected, value);
   if (problem !== null) {
     const error = new PublisherError(`${where} ${problem}`, { code: "source_answer_invalid" });

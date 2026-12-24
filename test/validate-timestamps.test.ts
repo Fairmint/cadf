@@ -4,7 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { CadfItem, SigningKey } from "../src/core/types.js";
-import { itemSignatureErrors, releaseProblems } from "../src/validate/index.js";
+import { itemSignatureErrors, releaseErrors } from "../src/validate/index.js";
 import { buildModel, must } from "./fixtures/feed-server.js";
 
 let item: CadfItem;
@@ -29,16 +29,16 @@ function shifted(micros: number): string {
 describe("timestamps at full precision", () => {
   it("fails released_at one microsecond after the record time", () => {
     const at = (released_at: string) =>
-      releaseProblems({ ...item, release: { ...item.release, released_at } }).errors;
+      releaseErrors({ ...item, release: { ...item.release, released_at } });
     expect(at(shifted(0))).toEqual([]);
     expect(at(shifted(1))).toEqual([expect.stringMatching(/released_at .* is after/)]);
   });
 
   it("fails a released_at that is not a calendar instant", () => {
-    const errors = releaseProblems({
+    const errors = releaseErrors({
       ...item,
       release: { ...item.release, released_at: "2027-02-30T00:31:00Z" },
-    }).errors;
+    });
     expect(errors).toEqual(["released_at 2027-02-30T00:31:00Z is not an RFC 3339 UTC timestamp"]);
   });
 

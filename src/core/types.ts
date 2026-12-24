@@ -5,7 +5,7 @@
 import type { SignatureAlgorithm } from "./algorithms.js";
 import type { PathStep } from "./merkle.js";
 
-export const SPEC_VERSION = "0.3";
+export const SPEC_VERSION = "0.4";
 
 /** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign. */
 export const DECIMAL_RE = /^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/;
@@ -16,6 +16,9 @@ export const DATE_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 /** RFC 3339 UTC timestamp, whole seconds or fractional, `Z` suffix. */
 export const TIMESTAMP_RE =
   /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z$/;
+/** A UTC instant in whole seconds, no fraction: one instant has one text, and string order is time order. */
+export const INSTANT_RE =
+  /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$/;
 /** Feed ids: lowercase, no colon (the item id separator). */
 export const FEED_ID_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 /**
@@ -49,52 +52,50 @@ export function metricNamespace(key: string): string {
 export function isExtensionKey(key: string): boolean {
   return METRIC_KEY_RE.test(key) && EXTENSION_NAMESPACE_RE.test(metricNamespace(key));
 }
-/** Dimension keys and values. */
+/** Dimension names. A dimension's value is any non-empty text. */
 export const DIMENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_.-]*$/;
-/** Suppression rule list: `name[-param]` joined by `; `. */
-export const SUPPRESSION_RE = /^[a-z][a-z_]*(-[0-9.]+)?(; [a-z][a-z_]*(-[0-9.]+)?)*$/;
-
 /**
- * What a metric measures (SPEC.md section 3.3). A `point` is a level at the
- * snapshot cutoff and is never added. A `flow` is an amount over the item's
+ * What a metric measures (SPEC.md section 3.3). A `point` is a level at an
+ * instant and is never added. A `flow` is an amount over the item's
  * period `[period_start, period_end)` and is additive over distinct periods.
  */
 export type MetricKind = "point" | "flow";
 
-/** A flow period boundary: UTC midnight, `YYYY-MM-DDT00:00:00Z` (SPEC.md section 3.3). */
-export const PERIOD_BOUNDARY_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T00:00:00Z$/;
-
 export type Trust = "declared" | "recomputed" | "proven";
-export type Visibility = "public" | "restricted";
 export type Aggregation = "publisher" | "asset" | "record";
 export type PublicationMode = "root" | "full";
-export type Network = "mainnet" | "devnet" | "testnet" | "localnet";
+/** `mainnet`, `testnet`, `devnet`, `localnet`, or the name of another Canton network. */
+export type Network = string;
 
 export interface Asset {
-  id_scheme: "cip0056-instrument" | "registry-scoped" | "isin" | "cusip";
+  /** `cip0056-instrument`, `isin`, `cusip`, `registry-scoped`, or any other scheme (SPEC.md 3.4). */
+  id_scheme: string;
   id: string;
-  asset_class: string;
+  /** The instrument admin party; required for `cip0056-instrument`, whose `id` is the instrument's id. */
+  admin?: string;
+  asset_class?: string;
   name?: string;
   symbol?: string;
 }
 
-/** When and how the value was released (SPEC.md 4.1). */
+/** Extension members: DNS-prefixed keys with text values (SPEC.md 3.7). */
+export type Meta = Record<string, string>;
+
+/** When the value was true, and when it was released (SPEC.md 4.1). */
 export interface Release {
-  /** Rule schedule name, for example `daily` or `quarter_start`. */
-  schedule: string;
-  /** Date whose data the value was taken from. */
+  /** A point: the instant the value describes. A flow: its `period_end`. */
   value_as_of: string;
   /** When the publisher released this value. */
   released_at: string;
-  /** Earliest date a different value may appear, or null when unknown (a frozen metric). */
-  next_release_not_before: string | null;
+  /** Informative: the publisher expects no newer value before this instant. */
+  next_release_not_before?: string;
 }
 
 export interface Privacy {
-  visibility: Visibility;
-  aggregation: Aggregation;
-  /** The rule parts applied, for example `quarter_start; round_down-100000000`. */
-  suppression: string;
+  /** What the value adds up. */
+  aggregation?: Aggregation;
+  /** What was held back, in the publisher's words, for example `round_down-1000`. */
+  suppression?: string;
 }
 
 export interface Anchor {
@@ -135,22 +136,24 @@ export interface ItemSignature {
 export interface CadfItem {
   item_id: string;
   feed_id: string;
-  profile: string;
+  /** The profile whose vocabulary and rules the item follows, `<name>/<version>`. */
+  profile?: string;
   asset: Asset;
   metric: string;
   value: string;
   unit: string;
   as_of: string;
-  /** Flows only: the start of the period the value covers, included (UTC midnight). */
+  /** Flows only: the start of the period the value covers, included. */
   period_start?: string;
-  /** Flows only: the end of the period the value covers, excluded (UTC midnight). */
+  /** Flows only: the end of the period the value covers, excluded. */
   period_end?: string;
   dimensions: Record<string, string>;
   trust: Trust;
   release: Release;
-  privacy: Privacy;
+  privacy?: Privacy;
   evidence: Evidence;
   source?: Source;
+  meta?: Meta;
   replaces?: string;
   signature?: ItemSignature;
 }
@@ -198,17 +201,22 @@ export interface SigningKey {
 export interface DiscoveryFeed {
   feed_id: string;
   title: string;
-  profiles: string[];
+  /** Who can read the feed; `public` when absent (SPEC.md 9.1). */
+  access?: "public" | "restricted";
+  /** When the publisher publishes, in words. */
+  update_policy?: string;
+  /** The publisher expects no longer gap between snapshots, for example `P1D`. Absent when it promises none. */
+  max_interval?: string;
+  profiles?: string[];
   feed_url: string;
-  atom_url: string;
+  atom_url?: string;
+  /** The archive's URL with `{as_of}` in place of the snapshot's instant. */
   archive_url_template: string;
-  methodology_url: string;
-  mode: PublicationMode;
-  anchored: boolean;
-  /** Always `log`: every feed keeps a history log (SPEC.md 5.7). */
-  history: "log";
   /** The feed's log document. */
   log_url: string;
+  methodology_url: string;
+  mode: PublicationMode;
+  meta?: Meta;
 }
 
 export interface DiscoveryDocument {
@@ -275,7 +283,7 @@ export interface ArchiveSnapshot {
 export interface ArchiveDocument {
   spec_version: string;
   feed_id: string;
-  date: string;
+  as_of: string;
   snapshots: ArchiveSnapshot[];
 }
 

@@ -20,7 +20,7 @@ export const NO_CANTON_TEXT =
 
 /** The line under a snapshot's anchor values. */
 export const ANCHOR_AS_SERVED =
-  "The publisher records one hash of all the day's items, the Merkle root, on the Canton ledger. These values are as the publisher serves them: this page has no Canton participant to ask, so it did not check them against the ledger.";
+  "The publisher records one hash of all the items it publishes at one time, the Merkle root, on the Canton ledger. These values are as the publisher serves them: this page has no Canton participant to ask, so it did not check them against the ledger.";
 
 /** How a finished run is announced. `empty`: the feed has published nothing. */
 export function runFinishedLine(run: number, outcome: RunOutcome, empty = false): string {

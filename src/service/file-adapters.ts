@@ -57,9 +57,9 @@ function textOf(value: unknown): string {
   return `${JSON.stringify(value)}\n`;
 }
 
-/** Feed ids have no path separator; the encoding keeps any other key inside the directory too. */
+/** The encoding keeps any key inside the directory, and the colons of `as_of` out of a Windows file name. */
 function snapshotFileName(key: SnapshotKey): string {
-  return `${encodeURIComponent(key.feed_id)}_${key.date}_r${key.revision}.json`;
+  return `${encodeURIComponent(key.feed_id)}_${encodeURIComponent(key.as_of)}_r${key.revision}.json`;
 }
 
 /**
@@ -167,7 +167,7 @@ export class FileStore extends MemoryStore {
         `${this.index} has no logs, archived or observer_changes; restore it from a backup`,
       );
     // A snapshot the log does not name is fine: it is written before its log entry.
-    const ids = new Set(snapshots.map((s) => `${s.key.feed_id}|${s.key.date}|${s.key.revision}`));
+    const ids = new Set(snapshots.map((s) => `${s.key.feed_id}|${s.key.as_of}|${s.key.revision}`));
     const lost = Object.values(index.logs)
       .flat()
       .find((id) => !ids.has(id));
@@ -262,9 +262,9 @@ export class FileStore extends MemoryStore {
     return super.loadSnapshot(key);
   }
 
-  override async incompleteDates(feedId: string, from: string, through: string) {
+  override async listSnapshots(...args: Parameters<Store["listSnapshots"]>) {
     await this.settle();
-    return super.incompleteDates(feedId, from, through);
+    return super.listSnapshots(...args);
   }
 
   /** Every run and every resumed one starts here, and goes on from the steps that were saved. */

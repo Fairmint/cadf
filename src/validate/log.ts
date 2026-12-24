@@ -420,22 +420,21 @@ export function servedWithNewerHead(s: ArchiveSnapshot, log: FeedLog): boolean {
 }
 
 /**
- * True when `log` gained an entry of `date` after its first `size` entries
- * that `snapshots` does not hold: a snapshot of the date was published after
+ * True when `log` gained an entry of `asOf` after its first `size` entries
+ * that `snapshots` does not hold: a revision was published after
  * its archive was read, so read the archive again.
  */
 export function missesNewEntry(
   log: FeedLog,
   size: number,
-  date: string,
+  asOf: string,
   snapshots: readonly Pick<ArchiveSnapshot, "declaration">[],
 ): boolean {
   return log.entries
     .slice(size)
     .some(
       (e) =>
-        e.as_of.slice(0, 10) === date &&
-        !snapshots.some((x) => x.declaration.contract_id === e.contract_id),
+        e.as_of === asOf && !snapshots.some((x) => x.declaration.contract_id === e.contract_id),
     );
 }
 
@@ -543,17 +542,17 @@ export function itemLogErrors(item: CadfItem, s: ArchiveSnapshot): string[] {
 }
 
 /**
- * VERIFY "Check the log" step 3 for one archive date: every entry of the log
- * whose `as_of` falls on `date` is a snapshot the archive serves, by contract
+ * VERIFY "Check the log" step 3 for one archive: every entry of the log
+ * of that `as_of` is a snapshot the archive serves, by contract
  * id. A logged snapshot the archive hides (a correction left out) is a failure.
  */
 export function unservedEntryErrors(
   log: FeedLog,
-  date: string,
+  asOf: string,
   snapshots: readonly Pick<ArchiveSnapshot, "declaration">[],
 ): string[] {
   const served = new Set(snapshots.map((x) => x.declaration.contract_id));
   return log.entries
-    .filter((e) => e.as_of.slice(0, 10) === date && !served.has(e.contract_id))
+    .filter((e) => e.as_of === asOf && !served.has(e.contract_id))
     .map((e) => `log entry ${e.log_index} (${e.contract_id}) is not in the archive`);
 }

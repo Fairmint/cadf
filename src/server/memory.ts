@@ -22,7 +22,7 @@ function compareText(a: string, b: string): number {
 export function comparePositions(a: FeedPosition, b: FeedPosition): number {
   return (
     compareUtcTimestamps(a.publishedAt, b.publishedAt) ||
-    compareText(a.date, b.date) ||
+    compareText(a.asOf, b.asOf) ||
     a.revision - b.revision ||
     a.leafIndex - b.leafIndex
   );
@@ -36,7 +36,7 @@ export function publishedSnapshotOf(state: SnapshotState): PublishedSnapshot | n
   const { compute, commit, anchor, sign, publish } = state;
   if (!publish || !compute || !commit || !anchor || !sign) return null;
   return {
-    date: state.key.date,
+    asOf: state.key.as_of,
     revision: state.key.revision,
     publishedAt: publish.published_at,
     supersedes: state.supersedes,
@@ -74,7 +74,7 @@ export interface LogLister {
 }
 
 function keyId(key: SnapshotKey): string {
-  return `${key.date}|${key.revision}`;
+  return `${key.as_of}|${key.revision}`;
 }
 
 /**
@@ -116,7 +116,7 @@ export function publishedLogOf(
       throw new Error(`log entry ${r.log_index} is before the head but not anchored`);
     return {
       logIndex: r.log_index,
-      date: r.key.date,
+      asOf: r.key.as_of,
       revision: r.key.revision,
       merkleRoot: r.merkle_root,
       contractId: r.contract_id,
@@ -164,35 +164,35 @@ function inLeafOrder(snapshot: PublishedSnapshot): PublishedSnapshot {
 interface Projection {
   /** In publication order, items in leaf order. */
   ordered: readonly PublishedSnapshot[];
-  /** Per date, in revision order. */
-  byDate: ReadonlyMap<string, readonly PublishedSnapshot[]>;
+  /** Per `as_of`, in revision order. */
+  byAsOf: ReadonlyMap<string, readonly PublishedSnapshot[]>;
   /** Earliest record time per signing key id. */
   firstUse: ReadonlyMap<string, string>;
   methodologyHashes: ReadonlySet<string>;
 }
 
 function startOf(s: PublishedSnapshot, leafIndex: number): FeedPosition {
-  return { publishedAt: s.publishedAt, date: s.date, revision: s.revision, leafIndex };
+  return { publishedAt: s.publishedAt, asOf: s.asOf, revision: s.revision, leafIndex };
 }
 
 function project(snapshots: readonly PublishedSnapshot[]): Projection {
   const ordered = snapshots
     .map(inLeafOrder)
     .sort((a, b) => comparePositions(startOf(a, 0), startOf(b, 0)));
-  const byDate = new Map<string, PublishedSnapshot[]>();
+  const byAsOf = new Map<string, PublishedSnapshot[]>();
   const firstUse = new Map<string, string>();
   for (const s of ordered) {
-    const sameDate = byDate.get(s.date);
+    const sameDate = byAsOf.get(s.asOf);
     if (sameDate) sameDate.push(s);
-    else byDate.set(s.date, [s]);
+    else byAsOf.set(s.asOf, [s]);
     const seen = firstUse.get(s.signingKeyId);
     if (seen === undefined || compareUtcTimestamps(s.recordTime, seen) < 0)
       firstUse.set(s.signingKeyId, s.recordTime);
   }
-  for (const sameDate of byDate.values()) sameDate.sort((a, b) => a.revision - b.revision);
+  for (const sameDate of byAsOf.values()) sameDate.sort((a, b) => a.revision - b.revision);
   return {
     ordered,
-    byDate,
+    byAsOf,
     firstUse,
     methodologyHashes: new Set(ordered.map((s) => s.methodologySha256)),
   };
@@ -326,8 +326,8 @@ export class MemoryFeedReader implements PublicFeedReader {
     };
   }
 
-  async snapshotsOn(feedId: string, date: string): Promise<PublishedSnapshot[]> {
-    return [...(this.published(feedId).byDate.get(date) ?? [])];
+  async snapshotsOn(feedId: string, asOf: string): Promise<PublishedSnapshot[]> {
+    return [...(this.published(feedId).byAsOf.get(asOf) ?? [])];
   }
 
   async keyFirstUse(feedId: string): Promise<Map<string, string>> {

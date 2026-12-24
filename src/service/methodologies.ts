@@ -1,6 +1,6 @@
 /**
  * Every methodology text the service was started with, kept by hash in the
- * state directory. A day decided under one file and not finished (the ledger
+ * state directory. A snapshot decided under one file and not finished (the ledger
  * was down) finishes only under that file, also after the next one was
  * deployed.
  */
@@ -46,7 +46,7 @@ export function readMethodology(ops: FileOps, stateDir: string, hash: string): M
 
 /**
  * The feed's kept methodologies other than `current`. A file that cannot be
- * used is left out with a warning: it matters only if a day still waits for it.
+ * used is left out with a warning: it matters only if a snapshot still waits for it.
  */
 export function earlierMethodologies(
   ops: FileOps,

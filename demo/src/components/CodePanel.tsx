@@ -14,10 +14,10 @@ import {
   browserSnippet,
   cantonLedger,
   cliCommands,
-  dailyJob,
   flows,
   httpRecipe,
   quickstart,
+  scheduledJob,
 } from "../lib/snippets";
 
 const REPO = "https://github.com/Fairmint/cadf/blob/main";
@@ -36,13 +36,13 @@ const OPTIONS = {
   },
   flows: {
     label: "Flows",
-    note: "Paste into flows.mjs and run it. A flow is an amount over a period, such as shares issued in a day: this prints every period's amount once and sums them. A held period repeats under new item ids, so a flow is read by period, never added up by as_of.",
+    note: "Paste into flows.mjs and run it. A flow is an amount over a period, such as shares issued: this prints every period's amount once and sums them. A held period repeats under new item ids, so a flow is read by period, never added up by as_of.",
     code: flows,
   },
   daily: {
-    label: "Node.js daily job",
-    note: "Run once a day from cron. It saves its state to a file, appends each newly verified item to a JSONL file, and exits 1 when an item fails a check, 2 when the feed cannot be read.",
-    code: dailyJob,
+    label: "Node.js scheduled job",
+    note: "Run from cron, as often as you need new values. It saves its state to a file, appends each newly verified item to a JSONL file, and exits 1 when an item fails a check, 2 when the feed cannot be read.",
+    code: scheduledJob,
   },
   browser: {
     label: "Browser",

@@ -39,13 +39,13 @@ couldn't check (the `snapshots` member of `--json`; every snapshot is "couldn't 
 `--ledger`). A snapshot confirmed through the active declaration's history log counts as anchored.
 [`spec/VERIFY.md`](../spec/VERIFY.md) states every check, so that you can do it without this tool.
 
-A plain run reads the newest page and the archives of its dates, which is a sample: the result line
+A plain run reads the newest page and the archives of its snapshots, which is a sample: the result line
 says how many of the feed's snapshots it covered. `--since start` reads them all.
 
 | Option | Effect |
 | --- | --- |
 | `--since <cursor>` | Also walk the feed from this cursor to the end; `--since start` walks the whole history (SPEC 9.2) |
-| `--date <YYYY-MM-DD>` | Also check this archive date (repeatable) |
+| `--as-of <instant>` | Also check the archive of this `as_of` (repeatable); a date alone means its midnight UTC |
 | `--feed <feed_id>` | Only this feed of the discovery document |
 | `--min-items <n>` | Fail when fewer than `n` items of a feed were checked. A feed that has published nothing yet passes otherwise, so use it on a feed that should have items |
 | `--state <file>` | The log heads recorded on earlier runs ([The state file](#the-state-file-of-validate)) |
@@ -54,7 +54,7 @@ says how many of the feed's snapshots it covered. `--since start` reads them all
 | `--network <name>` | Fail unless discovery names this network (`mainnet`, `devnet`, ...) |
 | `--cns <name>` | Start from this CNS name instead of a base URL: discovery must name the entry's owner as the publisher (SPEC 9.1) |
 | `--scan-url <url>` | With `--cns`: the Scan API to read the entry from. Use one you trust, over `https` |
-| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A): the head is active with the log's root and size, no active declaration of the feed but the head exists, and each declaration's entry, the head's included, is in the head's log with its date and revision |
+| `--ledger` | Also check on Canton through the Ledger JSON API v2, reading as the publisher or an observer (VERIFY route A): the head is active with the log's root and size, no active declaration of the feed but the head exists, and each declaration's entry, the head's included, is in the head's log with its `as_of` and revision |
 | `--disclosure` | With `--ledger`: check as any party instead ([Checking by disclosure](#checking-by-disclosure)) |
 | `--timeout <seconds>` | End the whole run after this long. It then has no result: nothing is printed on stdout, nothing is recorded, and the exit code is 1 |
 | `--max-pages <n>` | Feed pages per walk (default 1000) |
@@ -84,13 +84,9 @@ extend every head, or the publisher rebuilt its history. Use the same file on ev
 head that was never recorded protects nothing.
 
 - The file is created when missing. When it is a link, the file it names is written.
-- A feed's new head takes the place of its earlier ones, which its log extends, once these all passed
-  (VERIFY "Check the log" step 4): its log, ledger and fork checks; the ledger and prefix check of each
-  declaration looked up (with `--ledger`); every feed page walked (read, and its envelope discovery's);
-  every archive and snapshot checked; and the binding of every copy of an item the feed served whose own
-  checks passed.
-- An archive that cannot be read holds the head back when it was asked for with `--date` or the log has
-  an entry of its date. An item failing only its own checks, or a failure in another feed, does not.
+- A feed's new head takes the place of its earlier ones, which its log extends, once the log itself verified
+  (VERIFY "Check the log"): its entries, its head on the ledger and the fork check (with `--ledger`). An
+  archive, a page or an item that fails does not hold the head back: the run fails, and the head is remembered.
 - When discovery lists a feed or a key id twice (a consumer's `discover` refuses it), or names another
   publisher than `--party`, `--network` or `--cns` ask for, no feed of that document records a head. A
   feed listed twice is checked as first listed.
@@ -157,7 +153,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.18 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.19 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -175,7 +171,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.18 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.19 because a minor version may change the checks.
 
 ## cadf export
 
@@ -192,7 +188,7 @@ rows. It is the way to read a feed from Python, SQL or a shell; loading the rows
 # A first look: the newest value of each metric
 npx @fairmint/cadf export https://feed.example.com --latest --format table
 
-# A daily job: a CSV file of every verified item, and what was read so far
+# A scheduled job: a CSV file of every verified item, and what was read so far
 npx @fairmint/cadf export https://feed.example.com --state cadf-state.json --out cadf-items.csv
 
 # Only the rows since the last run, into a program of yours
@@ -330,13 +326,13 @@ configuration is not valid or it could not start. The guide is [Run a publisher]
 ## Operating a running service
 
 ```text
-cadf correct <YYYY-MM-DD> --series <key>... --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf correct <as_of> --series <key>... --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
 cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
 cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
 cadf requests [--state-dir <dir>] [--feed <feed_id>] [--json]
 ```
 
-- **`cadf correct`** asks for a correction of one date: the service computes the named series again from the
+- **`cadf correct`** asks for a correction of one snapshot, by its `as_of` (a date alone means its midnight UTC): the service computes the named series again from the
   sources and publishes them as a new revision. Put the source right first; the value is never given here.
 - **`cadf freeze`** holds a series at its last released value, and **`cadf unfreeze`** lifts that. The items
   name a methodology version that states the freeze, so it is public.

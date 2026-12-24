@@ -82,7 +82,7 @@ function assertNothingUnsigned({ active }: KeyCheck, states: readonly SnapshotSt
     const bound = anchor?.signing_key_id ?? log?.signing_key_id;
     if (sign || bound === undefined || bound === active.keyId) continue;
     throw new Error(
-      `snapshot ${key.date} r${key.revision} is ${anchor ? "anchored but not signed" : "about to be anchored"} under signing key ${bound}, and only that key can finish it. Start with the old key once more, wait until the snapshot is published, then change the key`,
+      `snapshot ${key.as_of} r${key.revision} is ${anchor ? "anchored but not signed" : "about to be anchored"} under signing key ${bound}, and only that key can finish it. Start with the old key once more, wait until the snapshot is published, then change the key`,
     );
   }
 }

@@ -1,51 +1,35 @@
 {
-  "description": "How a point's rule parts apply on one snapshot (SPEC 4.5). Inputs: the snapshot `date`, the methodology entry's `rule`, the `true_value` for the value date (null when none was computed), each contributor's value and disclosure (`contributors`, null when the source gives none), the true value of the holdout's `threshold_by` metric in the same snapshot (`threshold_by_value`, null when unknown), the series' `previous` release (null before its first) with each contributor's counted value, and `released_at`, the time of this decision. `expected`: `action` is release, hold or absent (never released, so the series is not in the snapshot); `value`, `value_as_of`, `released_at` and `next_release_not_before` are the item's; `counted` is each contributor's counted value after it, by contributor_id; `held_out` is each contributor this release held out and by which part. The contributor values are restricted data on a real feed (SPEC 10); these are made up.",
+  "description": "How a point's rule parts apply on one snapshot (RULES). Inputs: the snapshot's `as_of`, the methodology entry's `rule`, the `true_value` for the value's instant (null when none was computed), each contributor's value and disclosure (`contributors`, null when the source gives none), the true value of the holdout's `threshold_by` metric in the same snapshot (`threshold_by_value`, null when unknown), the series' `previous` release (null before its first) with each contributor's counted value, and `released_at`, the time of this decision. `expected`: `action` is release, hold or absent (never released, so the series is not in the snapshot); `value`, `value_as_of`, `released_at` and `next_release_not_before` are the item's; `counted` is each contributor's counted value after it, by contributor_id; `held_out` is each contributor this release held out and by which part. The contributor values are restricted data on a real feed (SPEC 10); these are made up.",
   "released_at": "2027-04-01T00:31:00Z",
   "cases": [
     {
-      "name": "a daily point releases its true value",
-      "date": "2027-03-31",
-      "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
-      },
+      "name": "a point without a schedule releases its true value",
+      "as_of": "2027-04-01T00:00:00Z",
+      "rule": {},
       "true_value": "340",
       "contributors": null,
       "threshold_by_value": null,
       "previous": {
         "value": "350",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "release",
         "value": "340",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
-      "name": "lag_days: value_as_of is the date the value is for",
-      "date": "2027-03-31",
+      "name": "lag: value_as_of is the instant the value is for",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "2",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "lag": "P2D"
       },
       "true_value": "340",
       "contributors": null,
@@ -54,25 +38,21 @@
       "expected": {
         "action": "release",
         "value": "340",
-        "value_as_of": "2027-03-29",
+        "value_as_of": "2027-03-30T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
-      "name": "quarter_start on the quarter's last day: the next release is a quarter on",
-      "date": "2027-03-31",
+      "name": "schedule: a release at one of its instants names the next one",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "quarter_start",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "schedule": {
+          "every": "P3M",
+          "from": "2027-01-01T00:00:00Z"
+        }
       },
       "true_value": "340",
       "contributors": null,
@@ -81,56 +61,68 @@
       "expected": {
         "action": "release",
         "value": "340",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-07-01",
+        "next_release_not_before": "2027-07-01T00:00:00Z",
         "counted": null,
         "held_out": []
       }
     },
     {
-      "name": "quarter_start on the day before: held, and the next release is two days on",
-      "date": "2027-03-30",
+      "name": "schedule: a snapshot after the instant still releases its value",
+      "as_of": "2027-04-03T00:00:00Z",
       "rule": {
-        "schedule": "quarter_start",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "schedule": {
+          "every": "P3M",
+          "from": "2027-01-01T00:00:00Z"
+        }
+      },
+      "true_value": "340",
+      "contributors": null,
+      "threshold_by_value": null,
+      "previous": null,
+      "expected": {
+        "action": "release",
+        "value": "340",
+        "value_as_of": "2027-04-01T00:00:00Z",
+        "released_at": "2027-04-01T00:31:00Z",
+        "next_release_not_before": "2027-07-01T00:00:00Z",
+        "counted": null,
+        "held_out": []
+      }
+    },
+    {
+      "name": "schedule: held between two of its instants",
+      "as_of": "2027-03-31T00:00:00Z",
+      "rule": {
+        "schedule": {
+          "every": "P3M",
+          "from": "2027-01-01T00:00:00Z"
+        }
       },
       "true_value": "340",
       "contributors": null,
       "threshold_by_value": null,
       "previous": {
         "value": "300",
-        "value_as_of": "2026-12-31",
+        "value_as_of": "2027-01-01T00:00:00Z",
         "released_at": "2027-01-01T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "hold",
         "value": "300",
-        "value_as_of": "2026-12-31",
+        "value_as_of": "2027-01-01T00:00:00Z",
         "released_at": "2027-01-01T00:31:00Z",
-        "next_release_not_before": "2027-04-01",
+        "next_release_not_before": "2027-04-01T00:00:00Z",
         "counted": null,
         "held_out": []
       }
     },
     {
-      "name": "frozen: held on a release day, with no next release",
-      "date": "2027-03-31",
+      "name": "frozen: held, with no next release",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
         "freeze": true
       },
       "true_value": "340",
@@ -138,14 +130,14 @@
       "threshold_by_value": null,
       "previous": {
         "value": "300",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "hold",
         "value": "300",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "next_release_not_before": null,
         "counted": null,
@@ -153,56 +145,40 @@
       }
     },
     {
-      "name": "no true value for the value date: held on a release day",
-      "date": "2027-03-31",
-      "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
-      },
+      "name": "no true value: held",
+      "as_of": "2027-04-01T00:00:00Z",
+      "rule": {},
       "true_value": null,
       "contributors": null,
       "threshold_by_value": null,
       "previous": {
         "value": "300",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "hold",
         "value": "300",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
       "name": "a rule that needs contributors, and none were given: held",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": "0.3",
-        "min_contributors": null,
-        "freeze": false
+        "max_share": "0.3"
       },
       "true_value": "340",
       "contributors": null,
       "threshold_by_value": null,
       "previous": {
         "value": "300",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -214,9 +190,9 @@
       "expected": {
         "action": "hold",
         "value": "300",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -228,15 +204,8 @@
     },
     {
       "name": "frozen before the first release: absent",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
         "freeze": true
       },
       "true_value": "340",
@@ -255,16 +224,9 @@
     },
     {
       "name": "round_down: to a multiple of S",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": "1000",
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "round_down": "1000"
       },
       "true_value": "12999.5",
       "contributors": null,
@@ -273,25 +235,18 @@
       "expected": {
         "action": "release",
         "value": "12000",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
       "name": "round_down: a negative value goes toward negative infinity",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": "10",
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "round_down": "10"
       },
       "true_value": "-12.5",
       "contributors": null,
@@ -300,87 +255,69 @@
       "expected": {
         "action": "release",
         "value": "-20",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
       "name": "never_decrease: a lower value keeps the last published one, with a new value_as_of",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": true,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "never_decrease": true
       },
       "true_value": "3",
       "contributors": null,
       "threshold_by_value": null,
       "previous": {
         "value": "100",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "release",
         "value": "100",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
       "name": "never_decrease compares after round_down",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
         "round_down": "10",
-        "never_decrease": true,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "never_decrease": true
       },
       "true_value": "109",
       "contributors": null,
       "threshold_by_value": null,
       "previous": {
         "value": "105",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "release",
         "value": "105",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
       "name": "large_change_holdout: a rise above the threshold counts at the value before",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -388,10 +325,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "191",
       "contributors": [
@@ -409,7 +343,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -425,9 +359,9 @@
       "expected": {
         "action": "release",
         "value": "80",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -452,14 +386,9 @@
     },
     {
       "name": "large_change_holdout: a rise of exactly the threshold counts",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -467,10 +396,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "90",
       "contributors": [
@@ -483,7 +409,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "40",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -495,9 +421,9 @@
       "expected": {
         "action": "release",
         "value": "90",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -509,14 +435,9 @@
     },
     {
       "name": "large_change_holdout: a fall counts at once, whatever its size",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -524,10 +445,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "10",
       "contributors": [
@@ -540,7 +458,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "400",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -552,9 +470,9 @@
       "expected": {
         "action": "release",
         "value": "10",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -566,14 +484,9 @@
     },
     {
       "name": "large_change_holdout: a contributor no longer given counts as 0 at once",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -581,10 +494,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "40",
       "contributors": [
@@ -597,7 +507,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "440",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -613,9 +523,9 @@
       "expected": {
         "action": "release",
         "value": "40",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -627,14 +537,9 @@
     },
     {
       "name": "large_change_holdout: a first release starts every contributor from 0",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -642,10 +547,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "130",
       "contributors": [
@@ -665,9 +567,9 @@
       "expected": {
         "action": "release",
         "value": "30",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -688,14 +590,9 @@
     },
     {
       "name": "large_change_holdout: a disclosure in `exempt` counts in full, one that is not in it does not",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -703,10 +600,7 @@
             }
           ],
           "exempt": ["public"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "200",
       "contributors": [
@@ -726,9 +620,9 @@
       "expected": {
         "action": "release",
         "value": "100",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -749,12 +643,8 @@
     },
     {
       "name": "large_change_holdout: the last step whose at_least the threshold_by value reaches",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
           "threshold_by": "example.com/widgets_total",
           "steps": [
@@ -772,10 +662,7 @@
             }
           ],
           "exempt": []
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "45",
       "contributors": [
@@ -795,9 +682,9 @@
       "expected": {
         "action": "release",
         "value": "15",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -818,12 +705,8 @@
     },
     {
       "name": "large_change_holdout: the smallest threshold of any step when the threshold_by value is unknown",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
           "threshold_by": "example.com/widgets_total",
           "steps": [
@@ -841,10 +724,7 @@
             }
           ],
           "exempt": []
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "50",
       "contributors": [
@@ -864,9 +744,9 @@
       "expected": {
         "action": "release",
         "value": "20",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -887,16 +767,9 @@
     },
     {
       "name": "max_share: a contributor above the share counts at the value before",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": "0.5",
-        "min_contributors": null,
-        "freeze": false
+        "max_share": "0.5"
       },
       "true_value": "165",
       "contributors": [
@@ -919,7 +792,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "90",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -939,9 +812,9 @@
       "expected": {
         "action": "release",
         "value": "95",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -966,16 +839,9 @@
     },
     {
       "name": "max_share: checked again after each contributor is held out",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": "0.4",
-        "min_contributors": null,
-        "freeze": false
+        "max_share": "0.4"
       },
       "true_value": "180",
       "contributors": [
@@ -998,7 +864,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1018,9 +884,9 @@
       "expected": {
         "action": "release",
         "value": "80",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1049,16 +915,9 @@
     },
     {
       "name": "max_share: an unchanged contributor may stay above the share",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": "0.3",
-        "min_contributors": null,
-        "freeze": false
+        "max_share": "0.3"
       },
       "true_value": "100",
       "contributors": [
@@ -1076,7 +935,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "95",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1092,9 +951,9 @@
       "expected": {
         "action": "release",
         "value": "100",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1110,16 +969,9 @@
     },
     {
       "name": "max_share: a first release can hold out every contributor and publish 0",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": "0.3",
-        "min_contributors": null,
-        "freeze": false
+        "max_share": "0.3"
       },
       "true_value": "200",
       "contributors": [
@@ -1149,9 +1001,9 @@
       "expected": {
         "action": "release",
         "value": "0",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1192,16 +1044,9 @@
     },
     {
       "name": "max_share: with no large_change_holdout there is no exemption, a public contributor included",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": "0.5",
-        "min_contributors": null,
-        "freeze": false
+        "max_share": "0.5"
       },
       "true_value": "140",
       "contributors": [
@@ -1219,7 +1064,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1235,9 +1080,9 @@
       "expected": {
         "action": "release",
         "value": "80",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1258,14 +1103,10 @@
     },
     {
       "name": "max_share: uses the exemptions of large_change_holdout",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
+        "max_share": "0.5",
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -1273,10 +1114,7 @@
             }
           ],
           "exempt": ["public"]
-        },
-        "max_share": "0.5",
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "140",
       "contributors": [
@@ -1294,7 +1132,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1310,9 +1148,9 @@
       "expected": {
         "action": "release",
         "value": "140",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1328,16 +1166,9 @@
     },
     {
       "name": "no part that needs contributors: the ones given are not counted",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": "100",
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        "round_down": "100"
       },
       "true_value": "345",
       "contributors": [
@@ -1355,7 +1186,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "200",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1367,23 +1198,18 @@
       "expected": {
         "action": "release",
         "value": "300",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": null,
         "held_out": []
       }
     },
     {
       "name": "large_change_holdout: after a release that kept no counted values, every contributor starts from 0",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -1391,10 +1217,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": null,
-        "freeze": false
+        }
       },
       "true_value": "345",
       "contributors": [
@@ -1412,16 +1235,16 @@
       "threshold_by_value": null,
       "previous": {
         "value": "345",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": null
       },
       "expected": {
         "action": "release",
         "value": "45",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1442,16 +1265,9 @@
     },
     {
       "name": "min_contributors: too few changes keep the published and counted values, with a new value_as_of",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": "2",
-        "freeze": false
+        "min_contributors": "2"
       },
       "true_value": "90",
       "contributors": [
@@ -1469,7 +1285,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1485,9 +1301,9 @@
       "expected": {
         "action": "release",
         "value": "80",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1503,16 +1319,9 @@
     },
     {
       "name": "min_contributors: changes from N contributors release the total",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": "2",
-        "freeze": false
+        "min_contributors": "2"
       },
       "true_value": "95",
       "contributors": [
@@ -1530,7 +1339,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1546,9 +1355,9 @@
       "expected": {
         "action": "release",
         "value": "95",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1564,14 +1373,10 @@
     },
     {
       "name": "min_contributors: a contributor held out is not a change",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
+        "min_contributors": "2",
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -1579,10 +1384,7 @@
             }
           ],
           "exempt": ["public", "agreed"]
-        },
-        "max_share": null,
-        "min_contributors": "2",
-        "freeze": false
+        }
       },
       "true_value": "545",
       "contributors": [
@@ -1600,7 +1402,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "80",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1616,9 +1418,9 @@
       "expected": {
         "action": "release",
         "value": "80",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",
@@ -1634,16 +1436,9 @@
     },
     {
       "name": "min_contributors: too few contributors for a first release: absent",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
-        "round_down": null,
-        "never_decrease": false,
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": "2",
-        "freeze": false
+        "min_contributors": "2"
       },
       "true_value": "50",
       "contributors": [
@@ -1667,14 +1462,11 @@
     },
     {
       "name": "every part: hold out, sum, round_down, then never_decrease",
-      "date": "2027-03-31",
+      "as_of": "2027-04-01T00:00:00Z",
       "rule": {
-        "schedule": "daily",
-        "lag_days": "0",
         "round_down": "100",
         "never_decrease": true,
         "large_change_holdout": {
-          "threshold_by": null,
           "steps": [
             {
               "at_least": "0",
@@ -1684,8 +1476,7 @@
           "exempt": ["public", "agreed"]
         },
         "max_share": "0.9",
-        "min_contributors": "2",
-        "freeze": false
+        "min_contributors": "2"
       },
       "true_value": "2770",
       "contributors": [
@@ -1708,7 +1499,7 @@
       "threshold_by_value": null,
       "previous": {
         "value": "700",
-        "value_as_of": "2027-03-30",
+        "value_as_of": "2027-03-31T00:00:00Z",
         "released_at": "2027-03-31T00:31:00Z",
         "counted": [
           {
@@ -1728,9 +1519,9 @@
       "expected": {
         "action": "release",
         "value": "900",
-        "value_as_of": "2027-03-31",
+        "value_as_of": "2027-04-01T00:00:00Z",
         "released_at": "2027-04-01T00:31:00Z",
-        "next_release_not_before": "2027-04-02",
+        "next_release_not_before": null,
         "counted": [
           {
             "contributor_id": "a",

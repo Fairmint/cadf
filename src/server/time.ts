@@ -1,1 +1,1 @@
-export { compareUtcTimestamps, isCalendarDate, isUtcTimestamp } from "../internal/time.js";
+export { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";

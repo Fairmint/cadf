@@ -61,7 +61,7 @@ export interface TestFeeds {
   stop(): Promise<void>;
 }
 
-/** Feed start 2026-12-01 for coffee and 2026-12-02 for tea, with the clock on 2026-12-04. */
+/** Feed start 2026-12-02T00:00:00Z for coffee and 2026-12-03T00:00:00Z for tea, with the clock on 2026-12-05T00:00:00Z. */
 export function testFeeds(): TestFeeds {
   const dir = mkdtempSync(join(tmpdir(), "cadf-feeds-"));
   const clock = new ManualClock("2026-12-04T00:30:00Z");
@@ -90,8 +90,8 @@ export function testFeeds(): TestFeeds {
       CADF_SETTLE_SECONDS: "0",
     },
     feeds: {
-      coffee: entry("coffee", "methodology.json", "2026-12-01"),
-      tea: entry("tea", "tea-methodology.json", "2026-12-02"),
+      coffee: entry("coffee", "methodology.json", "2026-12-02T00:00:00Z"),
+      tea: entry("tea", "tea-methodology.json", "2026-12-03T00:00:00Z"),
     },
     clock,
     ledger,

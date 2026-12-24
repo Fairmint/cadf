@@ -13,8 +13,8 @@ function fixture<T>(name: string): T {
   return JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as T;
 }
 
-describe("follow state version 2", () => {
-  const saved = fixture<FollowState>("follow-state-v2.json");
+describe("follow state version 3", () => {
+  const saved = fixture<FollowState>("follow-state-v3.json");
 
   it("loads and writes back the same JSON, its recorded heads included", () => {
     const feed = followFeed(BASE, { state: saved });
@@ -42,7 +42,7 @@ describe("follow state version 2", () => {
   it("refuses a state for another publisher, another feed or an unknown version", () => {
     expect(() => followFeed("https://other.example", { state: saved })).toThrow(/follows/);
     expect(() => followFeed(BASE, { state: saved, feedId: "other" })).toThrow(/feed/);
-    for (const version of [1, 3])
+    for (const version of [2, 4])
       expect(() => followFeed(BASE, { state: { ...saved, version } as never })).toThrow(
         `unknown follow state version ${version}`,
       );
@@ -52,24 +52,24 @@ describe("follow state version 2", () => {
   });
 });
 
-describe("item store state version 2", () => {
-  const store = fixture<FollowState>("follow-state-v2.json").store;
+describe("item store state version 3", () => {
+  const store = fixture<FollowState>("follow-state-v3.json").store;
 
   it("loads and writes back the same JSON", () => {
     expect(JSON.parse(JSON.stringify(ItemStore.fromJSON(store).toJSON()))).toEqual(store);
   });
 
   it("refuses an unknown version and a malformed state with a clear error", () => {
-    for (const version of [1, 3])
+    for (const version of [2, 4])
       expect(() => ItemStore.fromJSON({ ...store, version } as never)).toThrow(
         `unknown item store state version ${version}`,
       );
-    expect(() => ItemStore.fromJSON({ version: 2, supersessions: [] } as never)).toThrow(
+    expect(() => ItemStore.fromJSON({ version: 3, supersessions: [] } as never)).toThrow(
       /items is not a list/,
     );
     expect(() =>
       ItemStore.fromJSON({
-        version: 2,
+        version: 3,
         items: [{ item: store.items[0]?.item, status: "maybe" }],
         supersessions: [],
       } as never),

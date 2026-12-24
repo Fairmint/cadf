@@ -2,8 +2,10 @@
 import { readFileSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { declarationFetcherFromEnv, disclosureFetcherFromEnv, type Env } from "../cli-env.js";
+import { DATE_RE } from "../core/types.js";
 import { withMissingScheme } from "../internal/request.js";
 import { errorText } from "../internal/util.js";
+import { isInstant } from "../rules/schedule.js";
 import type { ExpectedPublisher } from "../validate/expect.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
 import { type ProfileDefinition, parseProfile } from "../validate/profiles.js";
@@ -68,6 +70,14 @@ export function feedSourceOf(
   if (rest.length > 0)
     throw new UsageError(`cadf ${command} takes one base URL, and got also: ${rest.join(" ")}`);
   return { baseUrl: httpUrl(baseUrl, "the base URL") };
+}
+
+/** A whole-second UTC instant; a date alone is its midnight. */
+export function instantOf(option: string, value: string): string {
+  const instant = DATE_RE.test(value) ? `${value}T00:00:00Z` : value;
+  if (!isInstant(instant))
+    throw new UsageError(`${option} ${value} is not YYYY-MM-DDTHH:MM:SSZ, nor a date`);
+  return instant;
 }
 
 /** A whole number, 1 or more. */

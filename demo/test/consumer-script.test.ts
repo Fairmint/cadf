@@ -15,18 +15,18 @@ import {
   type FakePublisher,
   fakePublisher,
 } from "../../test/consumer/publisher";
-import { dailyJob, flows, quickstart } from "../src/lib/snippets";
+import { flows, quickstart, scheduledJob } from "../src/lib/snippets";
 import { consumerProject, type Run, runNode, serve } from "./examples";
 
 const FEED_ID = "example-equity";
-const ARCHIVE = "/example-equity/archive/2026-12-31";
+const ARCHIVE = "/example-equity/archive/2027-01-01T00:00:00Z";
 const METHODOLOGY = "/methodology/example-equity-0.1";
 
 let project: { dir: string; remove: () => Promise<void> } | undefined;
 
 beforeAll(async () => {
   project = await consumerProject();
-  await writeFile(join(project.dir, "cadf-consumer.mjs"), dailyJob(BASE, FEED_ID));
+  await writeFile(join(project.dir, "cadf-consumer.mjs"), scheduledJob(BASE, FEED_ID));
   await writeFile(join(project.dir, "quickstart.mjs"), quickstart(BASE, FEED_ID));
   await writeFile(join(project.dir, "quickstart-one-feed.mjs"), quickstart(BASE, null));
   await writeFile(join(project.dir, "flows.mjs"), flows(BASE, FEED_ID));
@@ -70,12 +70,12 @@ describe("the quickstart", () => {
       expect(out.stderr).toBe("");
       expect(out.code).toBe(0);
       // One row per metric; the corrected one shows the correction's value, 151, not 150.
-      expect(out.stdout.match(/companies_onboarded_count/g)).toHaveLength(1);
-      expect(out.stdout).toMatch(/companies_onboarded_count.*'151'/);
+      expect(out.stdout.match(/issuers_count/g)).toHaveLength(1);
+      expect(out.stdout).toMatch(/issuers_count.*'151'/);
       expect(out.stdout).toMatch(/equity\/valuation_usd.*'1600000000'.*'usd'/);
       // A flow prints its period, so a held one is never read as today's amount.
       expect(out.stdout).toMatch(
-        /ledger_transactions_submitted.*'37'.*'2026-12-18T00:00:00Z\/2026-12-19T00:00:00Z'/,
+        /transactions_count.*'37'.*'2026-12-18T00:00:00Z\/2026-12-19T00:00:00Z'/,
       );
     }
   });
@@ -90,8 +90,8 @@ describe("the flows example", () => {
     expect(out.stdout.trim().split("\n")).toEqual([
       "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
       "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
-      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
-      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z total 37",
+      "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
+      "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z total 37",
     ]);
   });
 
@@ -102,20 +102,20 @@ describe("the flows example", () => {
     // the package's own.
     if (!project) throw new Error("no project");
     const items = exampleItems();
-    const ledger = items.find((i) => i.metric === "example.com/ledger_transactions_submitted");
+    const ledger = items.find((i) => i.metric === "example.com/transactions_count");
     const shares = items.find((i) => i.metric === "equity/shares_issued");
     if (!ledger || !shares) throw new Error("the example feed has no flows");
     const later = {
       ...ledger,
-      item_id: "example-equity:example.com/ledger_transactions_submitted:all:2026-12-22",
-      as_of: "2026-12-22T23:59:59Z",
+      item_id: "example-equity:example.com/transactions_count:all:2026-12-23T00:00:00Z",
+      as_of: "2026-12-23T00:00:00Z",
       period_start: "2026-12-20T00:00:00Z",
       period_end: "2026-12-21T00:00:00Z",
       value: "5",
       release: {
         ...(ledger.release as JsonObject),
-        value_as_of: "2026-12-20",
-        released_at: "2026-12-22T00:31:10Z",
+        value_as_of: "2026-12-21T00:00:00Z",
+        released_at: "2026-12-23T00:31:10Z",
       },
     };
     const dir = await mkdtemp(join(tmpdir(), "cadf-flows-gap-"));
@@ -139,16 +139,16 @@ export const followFeed = () => ({ sync: async () => ({ complete: true, ok: true
     expect(out.stderr).toBe("");
     expect(out.code).toBe(0);
     expect(out.stdout.trim().split("\n")).toEqual([
-      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
-      "example.com/ledger_transactions_submitted 2026-12-20T00:00:00Z/2026-12-21T00:00:00Z 5",
-      "example.com/ledger_transactions_submitted 2026-12-18T00:00:00Z/2026-12-21T00:00:00Z total unavailable: 2026-12-19T00:00:00Z/2026-12-20T00:00:00Z has no released period",
+      "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
+      "example.com/transactions_count 2026-12-20T00:00:00Z/2026-12-21T00:00:00Z 5",
+      "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-21T00:00:00Z total unavailable: 2026-12-19T00:00:00Z/2026-12-20T00:00:00Z has no released period",
       "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
       "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
     ]);
   });
 });
 
-describe("the daily job", () => {
+describe("the scheduled job", () => {
   it("writes each verified item once, then polls from the saved cursor", async () => {
     const { pub, run, read, written } = await scenario("daily");
     const first = await run();

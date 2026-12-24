@@ -38,7 +38,7 @@ import {
   stateFiles,
 } from "../service/state-dir.js";
 import { type CliOutput, type Command, OutputError, UsageError } from "./command.js";
-import { parseOptions } from "./options.js";
+import { instantOf, parseOptions } from "./options.js";
 
 const STATE_OPTION = { "state-dir": { type: "string" }, feed: { type: "string" } } as const;
 const PERSON_OPTIONS = { reason: { type: "string" }, author: { type: "string" } } as const;
@@ -130,11 +130,11 @@ async function file(service: Service, request: NewOperatorRequest, out: CliOutpu
 /* cadf correct                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Every revision of `date`, oldest first. */
-async function revisionsOf(store: Store, feedId: string, date: string): Promise<SnapshotState[]> {
+/** Every revision of the snapshot at `asOf`, oldest first. */
+async function revisionsOf(store: Store, feedId: string, asOf: string): Promise<SnapshotState[]> {
   const out: SnapshotState[] = [];
   for (let revision = 1; ; revision++) {
-    const state = await store.loadSnapshot({ feed_id: feedId, date, revision });
+    const state = await store.loadSnapshot({ feed_id: feedId, as_of: asOf, revision });
     if (!state) return out;
     out.push(state);
   }
@@ -146,33 +146,34 @@ function hasItem(state: SnapshotState, series: string): boolean {
   );
 }
 
-/** Why the service could not correct `date` now; empty when it can. */
+/** Why the service could not correct the snapshot at `asOf` now; empty when it can. */
 async function correctionProblems(
   { stateDir, methodology, fileStore }: Service,
-  date: string,
+  asOf: string,
   series: readonly string[],
 ): Promise<string[]> {
   const open = readCorrections(stateFiles(stateDir).corrections).find(
-    (r) => r.date === date && (r.status === "pending" || r.status === "running"),
+    (r) => r.asOf === asOf && (r.status === "pending" || r.status === "running"),
   );
-  if (open) return [`request ${open.id} for ${date} is ${open.status}; wait until it is done`];
-  const waiting = waitingRequests(stateDir).find((r) => r.kind === "correct" && r.date === date);
-  if (waiting) return [`request ${waiting.id} for ${date} still waits for the service`];
+  if (open) return [`request ${open.id} for ${asOf} is ${open.status}; wait until it is done`];
+  const waiting = waitingRequests(stateDir).find((r) => r.kind === "correct" && r.asOf === asOf);
+  if (waiting) return [`request ${waiting.id} for ${asOf} still waits for the service`];
   // The host keeps its snapshots elsewhere: the service itself checks them.
   if (!fileStore) return [];
-  const revisions = await revisionsOf(new FileStore(stateDir), methodology.feed_id, date);
-  if (!revisions[0]?.publish) return [`there is no published snapshot of ${date}`];
+  const revisions = await revisionsOf(new FileStore(stateDir), methodology.feed_id, asOf);
+  if (!revisions[0]?.publish) return [`there is no published snapshot of ${asOf}`];
   return series
     .filter((s) => !revisions.some((state) => hasItem(state, s)))
-    .map((s) => `the snapshot of ${date} has no item of ${s}`);
+    .map((s) => `the snapshot of ${asOf} has no item of ${s}`);
 }
 
 const correct: Command = {
   name: "correct",
-  summary: "ask the running service to publish a correction of one date",
-  help: `usage: cadf correct <YYYY-MM-DD> --series <key> [--series <key>]... --reason <text> --author <who>
+  summary: "ask the running service to publish a correction of one snapshot",
+  help: `usage: cadf correct <as_of> --series <key> [--series <key>]... --reason <text> --author <who>
 
-Asks for a correction of the snapshot of one date: the service computes the named series again
+Asks for a correction of the snapshot with this as_of (YYYY-MM-DDTHH:MM:SSZ; a date alone
+is its midnight UTC): the service computes the named series again
 from the sources, passes them through the same release rules, and publishes them as a new
 revision that replaces the old items. Put the source right first. The value is never given here.
 
@@ -183,15 +184,17 @@ ${PERSON_HELP}
 ${FILED_HELP}
 
 Example:
-  cadf correct 2027-01-05 --series example.com/stock --reason "late scanner upload" --author ops@example.com`,
+  cadf correct 2027-01-05T00:00:00Z --series example.com/stock --reason "late scanner upload" --author ops@example.com`,
   async run(argv, env, out) {
     const { values, positionals } = parseOptions(argv, {
       ...STATE_OPTION,
       ...PERSON_OPTIONS,
       series: { type: "string", multiple: true },
     });
-    const [date, ...rest] = positionals;
-    if (date === undefined || rest.length > 0) throw new UsageError("cadf correct takes one date");
+    const [given, ...rest] = positionals;
+    if (given === undefined || rest.length > 0)
+      throw new UsageError("cadf correct takes the as_of of one snapshot");
+    const asOf = instantOf("as_of", given);
     if (!values.series) throw new UsageError("--series <key> is required");
     const { reason, author } = personOf(values);
     const service = serviceOf(values, env);
@@ -202,7 +205,7 @@ Example:
     try {
       ({ series } = checkCorrectionRequest(service.methodology, {
         feedId,
-        date,
+        asOf,
         series: values.series,
         reason,
         requestedBy: author,
@@ -211,9 +214,9 @@ Example:
       const known = service.methodology.metrics.map(seriesKey).join(", ");
       return refuse(out, [`${errorText(e)}; the methodology's series: ${known}`]);
     }
-    const problems = await inState(service, () => correctionProblems(service, date, series));
+    const problems = await inState(service, () => correctionProblems(service, asOf, series));
     if (problems.length > 0) return refuse(out, problems);
-    return file(service, { kind: "correct", feedId, date, series, reason, author }, out);
+    return file(service, { kind: "correct", feedId, asOf, series, reason, author }, out);
   },
 };
 
@@ -295,7 +298,7 @@ Example:
 
 const freeze = freezeCommand("freeze", {
   summary: "ask the running service to hold a series at its last released value",
-  about: `Holds a series at its last released value from the next day decided on, a day that is stuck
+  about: `Holds a series at its last released value from the next snapshot decided on, one that is stuck
 included: a frozen series is not asked of its source. A flow is not released while it is frozen;
 its next release covers the whole period since. The freeze is public: items name a methodology
 version that states it.`,
@@ -303,7 +306,7 @@ version that states it.`,
 
 const unfreeze = freezeCommand("unfreeze", {
   summary: "ask the running service to lift a freeze",
-  about: `Lifts a freeze that cadf freeze made. A day whose cutoff passed while the freeze was in force
+  about: `Lifts a freeze that cadf freeze made. A snapshot whose cutoff passed while the freeze was in force
 stays held.`,
 });
 
@@ -340,7 +343,7 @@ function subjectOf(r: OperatorRequest | RefusedRequest): string {
   if ("targetKind" in r) return `${r.kind} ${r.targetKind === "tag" ? "tag " : ""}${r.target}`;
   // In a refused file that a person wrote, any member can have any type.
   if (!("series" in r) || !Array.isArray(r.series)) return r.kind;
-  return `correct ${r.date} ${r.series.join(", ")}`;
+  return `correct ${r.asOf} ${r.series.join(", ")}`;
 }
 
 function section(title: string, lines: readonly string[]): string {
@@ -350,7 +353,7 @@ function section(title: string, lines: readonly string[]): string {
 function correctionLine(r: CorrectionRequest): string {
   const outcome = `${r.status}${r.revision === null ? "" : `, revision ${r.revision}`}`;
   const why = r.error === null ? "" : `\n    refused: ${r.error}`;
-  return `${r.id}  ${r.date} ${r.series.join(", ")}  ${outcome}  (${r.requestedBy}: ${r.reason})${why}`;
+  return `${r.id}  ${r.asOf} ${r.series.join(", ")}  ${outcome}  (${r.requestedBy}: ${r.reason})${why}`;
 }
 
 function textOf(listing: Listing, methodology: Methodology): string {

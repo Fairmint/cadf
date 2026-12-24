@@ -22,7 +22,7 @@ sample as a button.
 
 On the sample feed, two buttons show what verification is for. "Tamper with an item" serves the
 newest value of one metric altered, with its old signature: the check fails, the altered copy is
-rejected and the value stays. "Publish a correction" signs a new value for the same day: the value
+rejected and the value stays. "Publish a correction" signs a new value for the same date: the value
 updates, and its details lead back to the item it replaced. "Reset the sample" starts a new sample
 feed and a new consumer.
 
@@ -35,7 +35,7 @@ feed and a new consumer.
 <details>
 <summary>Each part in detail</summary>
 
-**Metrics tab.** One card per metric: its latest verified value and a sparkline (a flow's spans each period's days, as its chart's bar does). A card opens the metric's chart, its values by date and, for each date, the release, the checks, the Canton anchor (as served, with who can check it on the ledger) and the item as served. A flow (SPEC 3.3) is charted as one bar per distinct period, as wide as the days it covers, with its period on the card, in the table and in the tooltip; a held period counts once (SPEC 9.6). A held value says why, from the item's `release` and `privacy.suppression`: frozen, a schedule that does not release that day, a flow's `min_contributors` gate, or a raised lag. A value that failed verification, failed its archive or is in conflict is marked "Not verified" and left out of the chart as a gap. A corrected value shows what it was and the item it replaced; a verified value served with another, altered copy says that the copy was rejected.
+**Metrics tab.** One card per metric: its latest verified value and a sparkline (a flow's spans each period, as its chart's bar does). A card opens the metric's chart, its values by date and, for each date, the release, the checks, the Canton anchor (as served, with who can check it on the ledger) and the item as served. A flow (SPEC 3.3) is charted as one bar per distinct period, as wide as the days it covers, with its period on the card, in the table and in the tooltip; a held period counts once (SPEC 9.6). A held value says why, from the item's `release` and `privacy.suppression`: frozen, a schedule that does not release that day, a flow's `min_contributors` gate, or a raised lag. A value that failed verification, failed its archive or is in conflict is marked "Not verified" and left out of the chart as a gap. A corrected value shows what it was and the item it replaced; a verified value served with another, altered copy says that the copy was rejected.
 
 **Code tab.** Copy-paste code filled in with the feed on the page: a short [quickstart](examples/quickstart.mjs) that prints the newest verified value of each metric (with a flow's period), a [flows](examples/flows.mjs) example that reads each flow's distinct periods once (`flowPeriods`) and sums them (`sumFlow`), a [daily Node.js job](examples/cadf-consumer.mjs) (state in a file, newly verified items appended to JSONL, exit codes for cron), a [browser](examples/browser.mjs) version with its state in `localStorage`, the plain HTTP calls for any language, a [Canton ledger](examples/canton-ledger.mjs) check (through a participant's Ledger JSON API: the feed's head is active and holds the history log the feed serves, which commits to every snapshot. It has placeholders for the participant and party; the page itself cannot run it), and `cadf validate` with its on-ledger checks.
 
@@ -84,7 +84,7 @@ one against a fake Ledger JSON API), and the browser one in-process. The quickst
 ## Deploy
 
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) typechecks and tests the site,
-builds it, adds the JSON Schemas under `schema/0.3/` (where each schema's `$id` points) and deploys
+builds it, adds the JSON Schemas under `schema/0.4/` (where each schema's `$id` points) and deploys
 it to GitHub Pages on every push to `main` (and on demand). Pages must first be enabled in the
 repository settings with Source "GitHub Actions". The base path comes from Pages: `/<repo>/` on
 `github.io`, `/` once a custom domain is set.
@@ -93,5 +93,5 @@ repository settings with Source "GitHub Actions". The base path comes from Pages
 
 A browser reads a feed only when the publisher allows cross-origin reads. It sees an `ETag` only when
 the publisher also lists it in `Access-Control-Expose-Headers`; without it the page says so, and the
-repeat poll is a full request. `createFeedHandler(host, { cors: true })` sets both. A server-side consumer always gets the `ETag`, so its idle daily poll
+repeat poll is a full request. `createFeedHandler(host, { cors: true })` sets both. A server-side consumer always gets the `ETag`, so an idle poll
 is one `304 Not Modified`.

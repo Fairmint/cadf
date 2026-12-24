@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 it("writes the rows and names a few of the items the pages left out", async () => {
-  const feed = await createTestFeed({ days: 1 });
+  const feed = await createTestFeed({ snapshots: 1 });
   serve(feed);
   const out = join(dir, "items.jsonl");
   const { code, stderr } = await cadf(["export", feed.baseUrl, "--out", out]);

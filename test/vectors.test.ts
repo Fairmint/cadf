@@ -5,7 +5,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { flowPeriods, sumFlow } from "../src/consumer/series.js";
+import { flowPeriods, latestBySeries, sumFlow } from "../src/consumer/series.js";
 import {
   type CadfItem,
   canonicalize,
@@ -28,21 +28,21 @@ import {
 import { checkMethodology, methodologyHash } from "../src/publisher/methodology.js";
 import type { Contribution, Methodology, ReleaseRule } from "../src/publisher/types.js";
 import { decideMetric } from "../src/rules/engine.js";
+import { valueInstant } from "../src/rules/schedule.js";
 import {
   bundledProfiles,
   checkItemProfile,
   correctionErrors,
-  correctionPeriodErrors,
-  flowSeriesProblems,
+  correctionKeepErrors,
   itemIdErrors,
   itemPeriodErrors,
   itemSignatureErrors,
   methodologyDocumentErrors,
   methodologyErrors,
-  pointSeriesWarnings,
-  releaseProblems,
+  releaseErrors,
   type SeriesFinding,
   type SeriesSnapshot,
+  seriesProblems,
 } from "../src/validate/index.js";
 import { validateDocument } from "../src/validate/schemas.js";
 
@@ -401,27 +401,29 @@ function expectChecks(c: { name: string; errors: unknown[]; checks: string[] }):
   if (c.checks[0]) expect(c.name).toMatch(new RegExp(`^${c.checks[0]}: `));
 }
 
-describe("flow vectors", () => {
-  const v = read("vectors/flows.json");
-  const methodology: Methodology = v.methodology;
-
-  const versions = new Map<string, Methodology>(
-    (v.methodology_versions as { url: string; methodology: Methodology }[]).map((x) => [
+describe("series vectors", () => {
+  const v = read("vectors/series.json");
+  const methodologies = new Map<string, Methodology>(
+    (v.methodologies as { url: string; methodology: Methodology }[]).map((x) => [
       x.url,
       x.methodology,
     ]),
   );
+  /** Every case names the check it breaks first. */
+  const covered = (cases: { checks: string[] }[]) =>
+    [...new Set(cases.flatMap((c) => c.checks))].sort();
 
   it("cite valid methodologies by their hash", () => {
-    expect(validateDocument("methodology", methodology)).toEqual([]);
-    expect(methodologyHash(methodology)).toBe(v.methodology_sha256);
-    for (const x of v.methodology_versions as {
-      methodology: Methodology;
-      methodology_sha256: string;
-    }[]) {
+    for (const x of v.methodologies) {
       expect(validateDocument("methodology", x.methodology)).toEqual([]);
       expect(methodologyHash(x.methodology)).toBe(x.methodology_sha256);
     }
+  });
+
+  it("cover every check", () => {
+    expect(covered(v.methodology_checks)).toEqual(["M1", "M2", "M3", "M4"]);
+    expect(covered(v.item_checks)).toEqual(["I1", "I2", "I3", "I4", "step 10"]);
+    expect(covered(v.series_checks)).toEqual(["S1", "S2", "S3", "S4", "S5", "S6", "S7"]);
   });
 
   for (const c of v.methodology_checks as {
@@ -445,90 +447,52 @@ describe("flow vectors", () => {
   }[])
     it(`item: ${c.name}`, () => {
       expectChecks(c);
-      expect(c.item.evidence.methodology).toBe(v.methodology_url);
+      const methodology = methodologies.get(c.item.evidence.methodology) as Methodology;
       expect([
         ...itemPeriodErrors(c.item, methodology),
-        ...(c.replaced ? correctionPeriodErrors(c.item, c.replaced) : []),
+        ...(c.replaced ? correctionKeepErrors(c.item, c.replaced) : []),
+        ...releaseErrors(c.item),
       ]).toEqual(c.errors);
     });
 
   for (const c of v.series_checks as {
     name: string;
-    snapshot_dates?: string[];
-    archives: { date: string; snapshots: SeriesSnapshot[] }[];
+    as_ofs: string[];
+    archives: { as_of: string; snapshots: SeriesSnapshot[] }[];
     errors: SeriesFinding[];
-    warnings: SeriesFinding[];
     checks: string[];
   }[])
     it(`series: ${c.name}`, () => {
       expectChecks(c);
-      const got = flowSeriesProblems({
-        archives: new Map(c.archives.map((d) => [d.date, d.snapshots])),
-        ...(c.snapshot_dates ? { snapshotDates: c.snapshot_dates } : {}),
-        methodology: (url) =>
-          url === v.methodology_url ? methodology : (versions.get(url) ?? null),
+      const { errors } = seriesProblems({
+        archives: new Map(c.archives.map((a) => [a.as_of, a.snapshots])),
+        asOfs: c.as_ofs,
+        methodology: (url) => methodologies.get(url) ?? null,
       });
-      expect({ errors: got.errors, warnings: got.warnings }).toEqual({
-        errors: c.errors,
-        warnings: c.warnings,
-      });
+      expect(errors).toEqual(c.errors);
     });
 
   for (const c of v.reading_checks as {
     name: string;
     items: CadfItem[];
-    periods: { period_start: string; period_end: string; value: string }[];
-    sums: { from: string; to: string; value: string | null }[];
+    latest: string;
+    periods?: { period_start: string; period_end: string; value: string }[];
+    sums?: { from: string; to: string; value: string | null }[];
   }[])
     it(`reading: ${c.name}`, () => {
-      expect(flowPeriods(c.items).map(({ item: _item, ...p }) => p)).toEqual(c.periods);
-      for (const r of c.sums) {
-        if (r.value === null) expect(() => sumFlow(c.items, r.from, r.to)).toThrow();
-        else expect(sumFlow(c.items, r.from, r.to)).toBe(r.value);
+      expect(latestBySeries(c.items).map((i) => i.item_id)).toEqual([c.latest]);
+      if (c.periods)
+        expect(flowPeriods(c.items).map(({ item: _item, ...p }) => p)).toEqual(c.periods);
+      for (const sum of c.sums ?? []) {
+        if (sum.value === null) expect(() => sumFlow(c.items, sum.from, sum.to)).toThrow();
+        else expect(sumFlow(c.items, sum.from, sum.to)).toBe(sum.value);
       }
     });
 });
 
-describe("point vectors", () => {
-  const v = read("vectors/points.json");
-  const methodologies = new Map<string, Methodology>();
-
-  it("cite valid methodologies by their hash", () => {
-    for (const m of v.methodologies) {
-      expect(validateDocument("methodology", m.methodology)).toEqual([]);
-      expect(methodologyHash(m.methodology)).toBe(m.methodology_sha256);
-    }
-  });
-  for (const m of v.methodologies) methodologies.set(m.url, m.methodology);
-
-  for (const c of v.series_checks as {
-    name: string;
-    snapshot_dates: string[];
-    archives: { date: string; snapshots: SeriesSnapshot[] }[];
-    warnings: SeriesFinding[];
-    checks: string[];
-  }[])
-    it(`series: ${c.name}`, () => {
-      expectChecks({ ...c, errors: c.warnings });
-      const input = {
-        archives: new Map(c.archives.map((d) => [d.date, d.snapshots])),
-        snapshotDates: c.snapshot_dates,
-        methodology: (url: string) => methodologies.get(url) ?? null,
-      };
-      expect(pointSeriesWarnings(input)).toEqual(c.warnings);
-      // Points stay out of the flow checks, whose problems can fail a feed.
-      expect(flowSeriesProblems(input)).toEqual({ errors: [], warnings: [], compared: 0 });
-    });
-
-  it("cover P1 to P6", () => {
-    const codes = new Set(v.series_checks.flatMap((c: { checks: string[] }) => c.checks));
-    expect([...codes].sort()).toEqual(["P1", "P2", "P3", "P4", "P5", "P6"]);
-  });
-});
-
 interface RuleVector {
   name: string;
-  date: string;
+  as_of: string;
   rule: ReleaseRule;
   true_value: string | null;
   contributors: Contribution[] | null;
@@ -548,7 +512,7 @@ interface RuleVector {
 }
 
 /**
- * Steps 2 to 6 of SPEC 4.5, written from the text and not from the engine.
+ * The steps of RULES.md for a point, written from the text and not from the engine.
  * The vectors' numbers are small, so plain numbers are exact enough here.
  */
 function applyRule(c: RuleVector) {
@@ -562,7 +526,7 @@ function applyRule(c: RuleVector) {
     const rows = [...new Set([...given.keys(), ...before.keys()])].sort().map((id) => {
       const value = Number(given.get(id)?.value ?? 0);
       const disclosure = given.get(id)?.disclosure;
-      const exempt = !!disclosure && !!rule.large_change_holdout?.exempt.includes(disclosure);
+      const exempt = !!disclosure && !!rule.large_change_holdout?.exempt?.includes(disclosure);
       return { id, value, c: before.get(id) ?? 0, counted: value, exempt, held: "" };
     });
     const hold = (r: (typeof rows)[number], by: string) => {
@@ -573,7 +537,7 @@ function applyRule(c: RuleVector) {
       const { steps, threshold_by } = rule.large_change_holdout;
       const reached = steps.filter((s) => Number(c.threshold_by_value) >= +s.at_least);
       const t =
-        threshold_by === null
+        threshold_by === undefined
           ? Number(steps[0]?.threshold)
           : c.threshold_by_value === null
             ? Math.min(...steps.map((s) => +s.threshold))
@@ -590,7 +554,7 @@ function applyRule(c: RuleVector) {
       }
     }
     const changed = rows.filter((r) => r.counted !== r.c).length;
-    if (rule.min_contributors !== null && changed < +rule.min_contributors)
+    if (rule.min_contributors !== undefined && changed < +rule.min_contributors)
       return c.previous
         ? { value: c.previous.value, counted: c.previous.counted, held_out: [] }
         : { value: null, counted: null, held_out: [] };
@@ -627,14 +591,14 @@ describe("rule vectors", () => {
           tags: [],
           rule: c.rule,
         },
-        frozen: c.rule.freeze,
-        date: c.date,
+        frozen: c.rule.freeze === true,
+        asOf: c.as_of,
         value:
           c.true_value === null
             ? null
             : {
                 metric_key: "example.com/widgets_in_stock",
-                cutoff: `${c.date}T00:00:00Z`,
+                cutoff: valueInstant(c.rule, c.as_of) ?? c.as_of,
                 value: c.true_value,
                 ...(c.contributors ? { contributions: c.contributors } : {}),
                 input_hashes: [],
@@ -642,7 +606,7 @@ describe("rule vectors", () => {
         thresholdByValue: c.threshold_by_value,
         previous: p && {
           metric_key: "example.com/widgets_in_stock",
-          date: p.value_as_of,
+          as_of: p.value_as_of,
           published_value: p.value,
           value_as_of: p.value_as_of,
           released_at: p.released_at,
@@ -663,7 +627,7 @@ describe("rule vectors", () => {
     });
 
     if (c.expected.action === "release")
-      it(`SPEC 4.5 as written: ${c.name}`, () => {
+      it(`RULES as written: ${c.name}`, () => {
         const { value, counted, held_out } = c.expected;
         expect(applyRule(c)).toEqual({ value, counted, held_out });
       });
@@ -677,16 +641,16 @@ describe("item vectors", () => {
   const sorted = (ids: string[]) =>
     [...ids].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 
-  it("item ids (SPEC 3.1)", () => {
+  it("item ids (SPEC 3.6)", () => {
     for (const c of v.item_ids) {
       const dims = Object.keys(c.dimensions)
         .sort()
-        .map((k) => `${k}=${c.dimensions[k]}`);
-      const id = [c.feed_id, c.metric, dims.join(",") || "all", c.date].join(":");
+        .map((k) => `${k}=${encodeURIComponent(c.dimensions[k])}`);
+      const id = [c.feed_id, c.metric, dims.join(",") || "all", c.as_of].join(":");
       expect(c.revision === "1" ? id : `${id}:r${c.revision}`).toBe(c.item_id);
-      const { feed_id: feedId, metric, dimensions, date } = c;
+      const { feed_id: feedId, metric, dimensions, as_of: asOf } = c;
       const revision = Number(c.revision);
-      expect(makeItemId({ feedId, metric, dimensions, date, revision })).toBe(c.item_id);
+      expect(makeItemId({ feedId, metric, dimensions, asOf, revision })).toBe(c.item_id);
     }
   });
 
@@ -743,7 +707,7 @@ describe("item vectors", () => {
       ["6", itemSignatureErrors(item, keys).length > 0],
       ["7", methodologyErrors(item, methodology).length > 0],
       ["8", itemPeriodErrors(item, methodology).length > 0],
-      ["10", releaseProblems(item).errors.length > 0],
+      ["10", releaseErrors(item).length > 0],
       ["11", checkItemProfile(item, bundledProfiles()).errors.length > 0],
     ];
     return steps.flatMap(([step, failed]) => (failed ? [step] : []));

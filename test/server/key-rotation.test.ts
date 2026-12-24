@@ -34,7 +34,7 @@ async function rotatedFeed() {
   );
   feed.ctx.adapters.signer = mlDsa65SeedSigner(active.keyId, seed);
   (feed.ctx.adapters.clock as unknown as { advance(ms: number): void }).advance(24 * 3600_000);
-  await runThrough(feed.ctx, "2027-01-03");
+  await runThrough(feed.ctx, "2027-01-04T00:00:00Z");
   const context = {
     ...feed.context,
     config: { ...feed.context.config, configuredKeys: [retired] },

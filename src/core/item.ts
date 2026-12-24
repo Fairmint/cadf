@@ -17,6 +17,7 @@ import {
   DIMENSION_TOKEN_RE,
   FEED_ID_RE,
   type HashedItem,
+  INSTANT_RE,
   METRIC_KEY_RE,
   type PublicationMode,
   UINT_RE,
@@ -46,30 +47,47 @@ export function itemLeafHash(item: CadfItem | HashedItem, saltHex: string): stri
 }
 
 /**
- * Item id: `<feed_id>:<metric>:<dims>:<YYYY-MM-DD>` with `:r<n>` appended
- * for revision n >= 2 (a correction). `<dims>` is `all` when the item has no
- * dimensions, else `key=value` pairs sorted by key and joined by `,`.
+ * Percent-encodes a dimension value for an item id: every UTF-8 byte outside
+ * `A-Z a-z 0-9 _ . -` as `%XX` (SPEC.md 3.6).
+ */
+function encodeDimension(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!~*'()]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+/**
+ * The `<dims>` part of an item id: `all` with no dimensions, else
+ * `name=value` pairs sorted by name and joined by `,`, each value encoded.
+ */
+export function dimensionsText(dimensions: Readonly<Record<string, string>> = {}): string {
+  const pairs = Object.entries(dimensions)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => {
+      if (!DIMENSION_TOKEN_RE.test(k) || v === "") throw new Error(`invalid dimension ${k}=${v}`);
+      return `${k}=${encodeDimension(v)}`;
+    });
+  return pairs.length === 0 ? "all" : pairs.join(",");
+}
+
+/**
+ * Item id: `<feed_id>:<metric>:<dims>:<as_of>` with `:r<n>` appended for
+ * revision n >= 2 (a correction).
  */
 export function makeItemId(args: {
   feedId: string;
   metric: string;
-  dimensions?: Record<string, string>;
-  date: string;
+  dimensions?: Readonly<Record<string, string>>;
+  asOf: string;
   revision?: number;
 }): string {
   if (!FEED_ID_RE.test(args.feedId)) throw new Error(`invalid feed id ${args.feedId}`);
   if (!METRIC_KEY_RE.test(args.metric)) throw new Error(`invalid metric key ${args.metric}`);
-  const dims = Object.entries(args.dimensions ?? {})
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => {
-      if (!DIMENSION_TOKEN_RE.test(k) || !DIMENSION_TOKEN_RE.test(v)) {
-        throw new Error(`invalid dimension ${k}=${v}`);
-      }
-      return `${k}=${v}`;
-    });
+  if (!INSTANT_RE.test(args.asOf)) throw new Error(`invalid as_of ${args.asOf}`);
   const revision = args.revision ?? 1;
   if (!Number.isInteger(revision) || revision < 1) throw new Error("revision must be >= 1");
-  const base = `${args.feedId}:${args.metric}:${dims.length === 0 ? "all" : dims.join(",")}:${args.date}`;
+  const base = `${args.feedId}:${args.metric}:${dimensionsText(args.dimensions)}:${args.asOf}`;
   return revision === 1 ? base : `${base}:r${revision}`;
 }
 

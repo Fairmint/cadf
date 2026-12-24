@@ -1,6 +1,6 @@
 # Governance of the standard
 
-Version 1. This document says how the CADF specification, its profiles and its extension
+Version 2. This document says how the CADF specification, its profiles and its extension
 registry change, and who decides. It covers the standard only; the SDK follows
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
@@ -17,33 +17,28 @@ This repository is the one public home of the standard:
 
 ## Review group
 
-Changes under `spec/`, `spec/profiles/` and `vectors/` are approved by a review group of
-publishers and consumers on record.
+Changes under `spec/` and `vectors/` are approved by a review group of publishers and consumers.
 
-| Member | Role | Status |
-| --- | --- | --- |
-| Fairmint | Publisher (the reference publisher and the equity feed) | Member |
-| Blockworks | Consumer | Pending confirmation: Blockworks has not yet agreed to join, and is not a member until it does |
+| Member | Role |
+| --- | --- |
+| Fairmint | Publisher |
 
 Any publisher or consumer of a CADF feed may ask to join the group by opening an issue that
-names the feed it publishes or consumes. The members are the rows of this table, and a change to
-the table is itself a reviewed change.
+names the feed it publishes or consumes. The members are the rows of this table.
 
 ## Approving a change
 
-Every change to the standard is a pull request with a public comment window. It needs one
-approval from a publisher in the review group and, once the group has a consumer
-member, one from a consumer. Until then, the publisher approval and the public comment window
-are enough. A spec change starts as a
-"Spec or profile proposal" issue, as [`CONTRIBUTING.md`](CONTRIBUTING.md) says, so it is discussed
-before it is written. Normative changes carry their schema, vector and test updates in the same
-pull request, and `VERIFY.md` stays in step with `SPEC.md`.
+Every change is a public pull request, open to comment until it merges. It needs one publisher
+approval and, once the group has a consumer member, one consumer approval. A maintainer of a member
+who merges it approves it.
+
+Normative changes carry their schema, vector and test updates in the same pull request, and
+`VERIFY.md` stays in step with `SPEC.md`.
 
 ## Adding a metric or a profile
 
-A proposal carries, for each metric, a definition, a unit, its dimensions and a methodology note.
-A proposal for a new profile also states its disclosure rules: public aggregate or restricted
-record-level (SPEC section 11).
+A proposal has, for each metric, a definition, a unit, a kind and its dimensions. A proposal for a
+new profile also states its kind: `general` or `public_aggregate` (SPEC section 11).
 
 ## Definitions never change
 
@@ -61,25 +56,17 @@ above. The extension key keeps its meaning and stays registered.
 
 ## Keys: kind, naming and retirement
 
-A key's kind is `point` (a level at the cutoff) or `flow` (an amount over the item's period), and
+A key's kind is `point` (a level at an instant) or `flow` (an amount over the item's period), and
 the methodology entry that publishes the key states the same kind (SPEC section 3.3). A flow's name
 SHOULD be a past-participle event (`shares_issued`); a measurement unit (`bytes`, `cc`, `usd`) goes
 only in the unit, never in a new key's name, and a point that counts things MAY end in `_count`;
 keys registered before this rule (such as `equity/valuation_usd`) keep their names. A published key never changes meaning: a wrong definition is fixed by a new key and the
 retirement of the old one.
 
-Before 1.0 a key MAY be retired in a minor version, with no deprecation period: readers of an older
-spec version already refuse the new one. From 1.0 a key is first deprecated, with a sunset date at
-least one minor version later and a validator warning, and is retired at the sunset; it is never a
-hard break inside a major version. A retired key's row is removed from its profile page or
-registry file, and the key is never used again, with any meaning.
-
-## Ownership
-
-Fairmint stewards the repository during the funded window. Afterwards Blockworks and Fairmint
-co-steward under this same process, Blockworks leading the consumer side, and any publisher or
-consumer on record may join the review group. The co-stewardship depends on Blockworks'
-confirmation, which is pending; the agreement is published here once it exists.
+Before 1.0 a key MAY be retired at any time. From 1.0 a key is first deprecated, with a sunset date
+and a validator warning, and retired at the sunset, never as a hard break inside a major version. A
+retired key's row is removed from its profile page or registry file, and the key is never used
+again, with any meaning.
 
 ## Changing this document
 

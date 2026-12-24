@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ConsumerError, discover, followFeed, isJsonObject } from "../../src/consumer/index.js";
 import { createTestFeed, exampleMethodology, type TestFeed } from "../../src/testing/index.js";
 
-const ONBOARDED = "example.com/companies_onboarded_count";
+const ONBOARDED = "example.com/issuers_count";
 
 let open: TestFeed[] = [];
 afterEach(async () => {
@@ -22,41 +22,41 @@ async function testFeed(...args: Parameters<typeof createTestFeed>): Promise<Tes
 
 describe("createTestFeed", () => {
   it("serves a feed the consumer quickstart verifies, with no port", async () => {
-    const feed = await testFeed({ days: 3 });
+    const feed = await testFeed({ snapshots: 3 });
     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
     const result = await followed.sync();
 
-    expect(feed.lastDate).toBe("2027-01-02");
+    expect(feed.lastAsOf).toBe("2027-01-03T00:00:00Z");
     expect(result.items.length).toBe(feed.items().length);
     expect(result.items.filter((i) => !i.ok).map((i) => i.problems)).toEqual([]);
     expect(result.archives.every((a) => a.ok)).toBe(true);
     // One newest value per metric the example methodology releases (one metric is frozen).
-    const released = exampleMethodology().metrics.filter((m) => !m.rule.freeze);
+    const released = exampleMethodology().metrics.filter((m) => !m.rule?.freeze);
     expect(
       followed
         .latest()
         .map((i) => i.metric)
         .sort(),
     ).toEqual(released.map((m) => m.key).sort());
-    expect(followed.latest().every((i) => i.as_of.startsWith("2027-01-02"))).toBe(true);
+    expect(followed.latest().every((i) => i.as_of.startsWith("2027-01-03T00:00:00Z"))).toBe(true);
   });
 
   it("signs with ML-DSA-65 on request, and the consumer verifies it the same way", async () => {
-    const feed = await testFeed({ days: 1, signingAlg: "ml-dsa-65" });
+    const feed = await testFeed({ snapshots: 1, signingAlg: "ml-dsa-65" });
     const { items } = await followFeed(feed.baseUrl, { fetch: feed.fetch }).sync();
     expect(items.length).toBeGreaterThan(0);
     expect(items.filter((i) => !i.ok).map((i) => i.problems)).toEqual([]);
     expect(feed.items().every((i) => i.signature?.alg === "ml-dsa-65")).toBe(true);
   });
 
-  it("publishes the next day on request", async () => {
-    const feed = await testFeed({ days: 1 });
+  it("publishes the next snapshot on request", async () => {
+    const feed = await testFeed({ snapshots: 1 });
     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
     await followed.sync();
     expect((await followed.sync()).items).toEqual([]);
 
-    const published = await feed.publishDay();
-    expect(feed.lastDate).toBe("2027-01-01");
+    const published = await feed.publish();
+    expect(feed.lastAsOf).toBe("2027-01-02T00:00:00Z");
     const { newlyEffective } = await followed.sync();
     expect(newlyEffective.map((i) => i.item_id).sort()).toEqual(
       published.map((i) => i.item_id).sort(),
@@ -64,14 +64,14 @@ describe("createTestFeed", () => {
   });
 
   it("publishes a correction that replaces the original", async () => {
-    const feed = await testFeed({ days: 2 });
+    const feed = await testFeed({ snapshots: 2 });
     const followed = followFeed(feed.baseUrl, { fetch: feed.fetch });
     await followed.sync();
     const original = feed
       .items()
-      .find((i) => i.metric === ONBOARDED && i.as_of.startsWith("2026-12-31"));
+      .find((i) => i.metric === ONBOARDED && i.as_of.startsWith("2027-01-01T00:00:00Z"));
 
-    const [correction, ...rest] = await feed.correct("2026-12-31", ONBOARDED, "45");
+    const [correction, ...rest] = await feed.correct("2027-01-01T00:00:00Z", ONBOARDED, "45");
     expect(rest).toEqual([]);
     expect(correction).toMatchObject({ value: "45", replaces: original?.item_id });
 
@@ -82,7 +82,7 @@ describe("createTestFeed", () => {
   });
 
   it("serves a tampered item that fails verification and is never used", async () => {
-    const feed = await testFeed({ days: 1 });
+    const feed = await testFeed({ snapshots: 1 });
     const target = feed.items().find((i) => i.metric === ONBOARDED);
     if (!target) throw new Error("no item");
     feed.tamper(target.item_id);
@@ -101,7 +101,7 @@ describe("createTestFeed", () => {
   });
 
   it("takes an edit for the tampered copy", async () => {
-    const feed = await testFeed({ days: 1 });
+    const feed = await testFeed({ snapshots: 1 });
     const target = feed.items()[0];
     if (!target) throw new Error("no item");
     feed.tamper(target.item_id, (item) => ({ ...item, unit: "usd" }));
@@ -114,7 +114,7 @@ describe("createTestFeed", () => {
   });
 
   it("serves under a base URL with a path, and refuses other hosts", async () => {
-    const feed = await testFeed({ days: 0, baseUrl: "https://data.example.test/cadf/" });
+    const feed = await testFeed({ snapshots: 0, baseUrl: "https://data.example.test/cadf/" });
     expect(feed.baseUrl).toBe("https://data.example.test/cadf");
     expect(feed.items()).toEqual([]);
     const discovery = await discover(feed.baseUrl, { fetch: feed.fetch });
@@ -125,7 +125,7 @@ describe("createTestFeed", () => {
   });
 
   it("serves on a local HTTP server with listen", async () => {
-    const feed = await testFeed({ days: 2, listen: true });
+    const feed = await testFeed({ snapshots: 2, listen: true });
     expect(feed.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     // No fetch option: the platform's fetch reaches the server.
     const followed = followFeed(feed.baseUrl);
@@ -136,6 +136,6 @@ describe("createTestFeed", () => {
   });
 
   it("refuses a negative day count", async () => {
-    await expect(createTestFeed({ days: -1 })).rejects.toThrow(TypeError);
+    await expect(createTestFeed({ snapshots: -1 })).rejects.toThrow(TypeError);
   });
 });

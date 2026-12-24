@@ -48,7 +48,7 @@ function activeHead(
       observers: [],
       feedId: log.feed_id,
       asOf: own?.as_of ?? "",
-      specVersion: "0.3",
+      specVersion: "0.4",
       profiles: ["equity/0.1"],
       methodologyHash: "",
       mode: "Root",
@@ -89,6 +89,9 @@ function rebuiltLog(log: LogDocument): JsonObject {
   );
   return doc as unknown as JsonObject;
 }
+
+/** The archive of the example feed's one snapshot. */
+const ARCHIVE = "/example-equity/archive/2027-01-01T00:00:00Z";
 
 describe("a feed with a log", () => {
   it("verifies every item through the log and records the head", async () => {
@@ -157,9 +160,11 @@ describe("a feed with a log", () => {
     expect(
       result.items.some((i) => i.problems.some((p) => p.includes("its root is not entry"))),
     ).toBe(true);
-    // The log rebuilt, but a snapshot failed: its head must not bind later reads.
+    // The log itself rebuilt, so its head is recorded: later logs must extend it.
     expect(result.log?.ok).toBe(true);
-    expect(result.heads).toEqual([]);
+    expect(result.heads).toEqual([
+      expect.objectContaining({ root: exampleLog(publisher).head.history.root }),
+    ]);
   });
 
   it("records the head when only an item's own checks fail", async () => {
@@ -258,7 +263,7 @@ describe("a feed with a log", () => {
     const publisher = fakePublisher();
     const [forged, ...rest] = publisher.model.items;
     if (!forged) throw new Error("no items");
-    publisher.model.items = [{ ...forged, as_of: "2026-12-30T23:59:59Z" }, ...rest];
+    publisher.model.items = [{ ...forged, as_of: "2026-12-31T00:00:00Z" }, ...rest];
     const discovery = await discover(BASE, { fetch: publisher.fetch });
     const result = await syncFeed({
       discovery,
@@ -267,7 +272,7 @@ describe("a feed with a log", () => {
       state: null,
       fetch: publisher.fetch,
     });
-    const missing = result.archives.find((a) => a.date === "2026-12-30");
+    const missing = result.archives.find((a) => a.asOf === "2026-12-31T00:00:00Z");
     expect(missing?.archive).toBeNull();
     expect(missing?.problems).toContainEqual(expect.stringMatching(/404/));
     expect(result.items[0]?.verification.ok).toBe(false);
@@ -277,37 +282,30 @@ describe("a feed with a log", () => {
     ]);
   });
 
-  it("does not record the head when the archive of a logged date cannot be read", async () => {
-    for (const serve of [
-      (p: ReturnType<typeof fakePublisher>) =>
-        p.model.failPaths.add("/example-equity/archive/2026-12-31"),
-      (p: ReturnType<typeof fakePublisher>) =>
-        p.model.raw.set("/example-equity/archive/2026-12-31", "{}"),
-    ]) {
-      const { publisher, discovery, feed } = await setup();
-      // Every item fails its own checks, so none withholds the head through its binding.
-      publisher.model.failPaths.add("/methodology/example-equity-0.1");
-      serve(publisher);
-      const result = await syncFeed({
-        discovery,
-        feed,
-        store: new ItemStore(),
-        state: null,
-        fetch: publisher.fetch,
-      });
-      expect(result.log?.ok).toBe(true);
-      expect(result.archives[0]?.archive).toBeNull();
-      expect(result.items.every((i) => !i.verification.ok)).toBe(true);
-      expect(result.items[0]?.problems).toContainEqual(
-        expect.stringMatching(
-          /^archive: log: head not recorded: archive 2026-12-31: .*; archive 2026-12-31: log: log entry 0 \(00[0-9a-f]+\) is not in the archive/,
-        ),
-      );
-      expect(result.heads).toEqual([]);
-    }
+  it.each<[string, (publisher: ReturnType<typeof fakePublisher>) => void]>([
+    ["cannot be read", (p) => p.model.failPaths.add(ARCHIVE)],
+    ["is no archive", (p) => p.model.raw.set(ARCHIVE, "{}")],
+  ])("holds only the items of a snapshot whose archive %s", async (_how, serve) => {
+    const { publisher, discovery, feed } = await setup();
+    serve(publisher);
+    const result = await syncFeed({
+      discovery,
+      feed,
+      store: new ItemStore(),
+      state: null,
+      fetch: publisher.fetch,
+    });
+    expect(result.log?.ok).toBe(true);
+    expect(result.archives[0]?.archive).toBeNull();
+    expect(result.items.every((i) => i.verification.ok && i.status === "pending")).toBe(true);
+    expect(result.blocked).toContainEqual(expect.stringMatching(/^archive 2027-01-01T00:00:00Z: /));
+    // The head is the log's, and the log was read.
+    expect(result.heads).toEqual([
+      expect.objectContaining({ root: exampleLog(publisher).head.history.root }),
+    ]);
   });
 
-  it("holds every item pending when one whose own checks pass does not bind", async () => {
+  it("holds only the item that does not bind when its own checks pass", async () => {
     const publisher = fakePublisher();
     const [first, ...rest] = publisher.model.items;
     if (!first) throw new Error("no items");
@@ -330,11 +328,8 @@ describe("a feed with a log", () => {
     });
     expect(result.archives[0]?.snapshots.every((x) => x.snapshotProblems.length === 0)).toBe(true);
     expect(result.items[0]?.verification.ok).toBe(true);
-    expect(result.items[0]?.problems).toContainEqual(
-      `archive: log: head not recorded: ${first.item_id} did not bind to its snapshot`,
-    );
-    expect(result.items.every((i) => i.status === "pending")).toBe(true);
-    expect(result.heads).toEqual([]);
+    expect(result.items.map((i) => i.status)).toEqual(["pending", ...rest.map(() => "verified")]);
+    expect(result.blocked).toContain(`${first.item_id} did not bind to its snapshot`);
   });
 
   it("holds a date's items pending when its archive hides a logged correction", async () => {
@@ -365,11 +360,7 @@ describe("a feed with a log", () => {
     expect(result.items.length).toBeGreaterThan(0);
     expect(result.items.every((i) => i.status === "pending")).toBe(true);
     expect(result.items[0]?.problems).toContainEqual(
-      expect.stringMatching(
-        new RegExp(
-          `^archive: log: head not recorded: archive 2026-12-31: log: log entry 1 \\(${correction.declaration.contract_id}\\) is not in the archive`,
-        ),
-      ),
+      `archive: log: log entry 1 (${correction.declaration.contract_id}) is not in the archive`,
     );
     expect(result.heads).toEqual(first.heads);
   });

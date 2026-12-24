@@ -40,18 +40,18 @@ function pageContracts({ walkOrder, newest }: Walked): string[] {
 }
 
 /**
- * The dates of the log's snapshots that a whole walk from `start` served
+ * The `as_of` of the log's snapshots that a whole walk from `start` served
  * nothing of, though the pages serve it or a newer one. Their archives are read too, to
  * name what is missing.
  */
-export function unservedDates(s: Session, feed: DiscoveryFeed, walked: Walked): string[] {
+export function unservedSnapshots(s: Session, feed: DiscoveryFeed, walked: Walked): string[] {
   const log = s.logs.get(feed.feed_id);
   if (!log || !walked.allIds) return [];
   const served = new Set(walked.walkOrder);
   return log.entries
     .slice(0, newestOf(log, pageContracts(walked)) + 1)
     .filter((e) => !served.has(e.contract_id))
-    .map((e) => e.as_of.slice(0, 10));
+    .map((e) => e.as_of);
 }
 
 /**
@@ -94,7 +94,7 @@ function reportUnserved(
 ): boolean {
   const missing = entry.snapshot.items.filter((i) => !servedIds.has(i.item_id));
   if (missing.length === 0) return true;
-  const which = `${entry.date} r${entry.snapshot.revision}`;
+  const which = `${entry.asOf} r${entry.snapshot.revision}`;
   const message = `the walk from start leaves out ${missing.length} item(s) of the snapshot ${which} (${missing[0]?.item_id}), though the log lists it and the pages serve it or a newer one`;
   // Two publishers' clocks may disagree by a moment about which of two new snapshots came first.
   if (isRecent(entry.snapshot.declaration.record_time))

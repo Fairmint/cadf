@@ -13,7 +13,7 @@ export const SYNCHRONIZER = "example-synchronizer::1220test";
 export const ARGS: DeclarationArgs = {
   feed_id: "example-equity",
   as_of: "2026-12-01T00:00:00Z",
-  spec_version: "0.3",
+  spec_version: "0.4",
   profiles: ["equity/0.1"],
   methodology_sha256: "a".repeat(64),
   mode: "root",

@@ -90,7 +90,7 @@ describe("examples/kms-signer.ts", () => {
       CADF_BASE_URL: "http://feed.test",
       CADF_HOST: "127.0.0.1",
       CADF_PORT: "0",
-      CADF_FEED_START: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      CADF_FEED_START: new Date().toISOString().slice(0, 10),
       CADF_SETTLE_SECONDS: "0",
     };
     const service = await serveWithKms(fakeKms("ml-dsa-65").kms, "k", "ml-dsa-65", env);

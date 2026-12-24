@@ -11,8 +11,8 @@ it("examples/publish-and-serve.ts publishes, serves and verifies a week of a poi
   const table = vi.spyOn(console, "table").mockImplementation(() => {});
   try {
     await import("../examples/publish-and-serve.js");
-    expect(log).toHaveBeenCalledWith("21 of 21 items verified");
-    expect(log).toHaveBeenCalledWith("history log: 7 snapshots, verified");
+    expect(log).toHaveBeenCalledWith("23 of 23 items verified");
+    expect(log).toHaveBeenCalledWith("history log: 8 snapshots, verified");
     const rows = table.mock.calls[0]?.[0] as {
       metric: string;
       grade: string;
@@ -30,9 +30,9 @@ it("examples/publish-and-serve.ts publishes, serves and verifies a week of a poi
     expect(stock("premium")?.period).toBe("");
     // The flow's latest item is yesterday's amount: one daily period, ending at today's start.
     const shipped = rows.find((r) => r.metric === "example-warehouse/shipped");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
     expect(shipped?.value).toBe("40");
-    expect(shipped?.period).toMatch(new RegExp(`T00:00:00Z/${today}T00:00:00Z$`));
+    expect(shipped?.period).toMatch(new RegExp(`T00:00:00Z/${today}$`));
   } finally {
     log.mockRestore();
     table.mockRestore();

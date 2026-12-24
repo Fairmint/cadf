@@ -218,7 +218,7 @@ it is recorded and their items are verified; every other item this sync checked 
 ## Item ids and copy status
 
 Consumers dedupe on `item_id`, and a publisher never serves two different items under one id
-([SPEC 3.1](../spec/SPEC.md#31-item-ids)). The store keeps every copy it receives with a status:
+([SPEC 3.6](../spec/SPEC.md#36-item-ids)). The store keeps every copy it receives with a status:
 
 | Status | When | Checked again |
 | --- | --- | --- |

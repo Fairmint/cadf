@@ -15,18 +15,17 @@ import {
   newestDeclaration,
   observerChangeCommandId,
   type PublisherContext,
-  runCorrection,
   runSnapshot,
   runThrough,
   type SnapshotKey,
 } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/index.js";
 import { type CorrectionTask, runJob } from "../../src/runtime/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
-import { FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { correctLater, FEED_START, type FeedEnv, feedEnv } from "../helpers/feed.js";
+import { addDays, at } from "../helpers/time.js";
 
 const FEED = "example-equity";
-const ONBOARDED = "example.com/companies_onboarded_count";
+const ONBOARDED = "example.com/issuers_count";
 const day = (n: number) => addDays(FEED_START, n);
 
 function must<T>(value: T | null | undefined): T {
@@ -41,7 +40,7 @@ function setup(config: Partial<PublisherContext["config"]> = {}): FeedEnv & { st
   return { ...env, store };
 }
 
-const keyText = (k: SnapshotKey) => `${k.date} r${k.revision}`;
+const keyText = (k: SnapshotKey) => `${k.as_of} r${k.revision}`;
 
 /**
  * Checks the ledger and the archive against the store's log: every
@@ -116,7 +115,7 @@ describe("history log: root mode", () => {
   it("keeps one active declaration over a log of every snapshot, a correction included", async () => {
     const env = setup();
     await runThrough(env.ctx, day(4));
-    await runCorrection(env.ctx, day(1), [ONBOARDED]);
+    await correctLater(env, day(1), [ONBOARDED]);
     await runThrough(env.ctx, day(6));
     const log = await env.store.loadLog(FEED);
     expect(log.map((r) => keyText(r.key))).toEqual([
@@ -172,8 +171,8 @@ describe("history log: root mode", () => {
     });
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/ledger down/);
     env.ctx.adapters.ledger = ledger;
-    await expect(runCorrection(env.ctx, day(0), [ONBOARDED])).rejects.toThrow(
-      `snapshot ${day(1)} r1 is decided and not published; finish it before the correction ${day(0)} r2`,
+    await expect(correctLater(env, day(0), [ONBOARDED])).rejects.toThrow(
+      `snapshot ${day(1)} r1 holds log entry 1 but is not anchored; finish it before ${day(0)} r2`,
     );
     await expect(runSnapshot(env.ctx, day(2))).rejects.toThrow(
       `snapshot ${day(1)} r1 holds log entry 1 but is not anchored`,
@@ -266,7 +265,7 @@ describe("history log: observer changes", () => {
     env.ctx.config.observers = ["pub"];
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/cannot also be an observer/);
     expect(env.ledger.active()[0]?.args.observers).toEqual(["obs-a"]);
-    expect((await env.store.loadLog(FEED)).map((r) => r.key.date)).toEqual([day(0)]);
+    expect((await env.store.loadLog(FEED)).map((r) => r.key.as_of)).toEqual([day(0)]);
   });
 
   it("does nothing when the observers are unchanged", async () => {
@@ -290,7 +289,7 @@ describe("history log: a snapshot planned with an unknown action", () => {
     });
     await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow(/ledger down/);
     env.ctx.adapters.ledger = ledger;
-    const key = { feed_id: FEED, date: day(1), revision: 1 };
+    const key = { feed_id: FEED, as_of: day(1), revision: 1 };
     const state = must(await env.store.loadSnapshot(key));
     const plan = must(state.log);
     if (plan.history !== "log") throw new Error("expected a log plan");
@@ -298,7 +297,7 @@ describe("history log: a snapshot planned with an unknown action", () => {
     env.ctx.adapters.store = storeWith(env.store, {
       openSnapshot: async (k, s) => {
         const opened = await env.store.openSnapshot(k, s);
-        return k.date === day(1)
+        return k.as_of === day(1)
           ? { ...opened, log: { ...plan, action: "extend" as never } }
           : opened;
       },
@@ -325,9 +324,9 @@ describe("feed job with a log", () => {
     const tasks: CorrectionTask[] = [
       {
         id: "req-1",
-        date: day(0),
+        asOf: day(0),
         series: [ONBOARDED],
-        requestedAt: new Date(`${day(2)}T12:00:00Z`),
+        requestedAt: new Date(at(day(1), "12:00:00")),
       },
     ];
     const running: CorrectionTask[] = [];
@@ -353,12 +352,14 @@ describe("feed job with a log", () => {
         fail: async () => {},
       },
     };
-    const first = await runJob(deps, new Date(`${day(2)}T00:30:00Z`));
+    await runThrough(env.ctx, day(1));
+    env.clock.advance(1_000);
+    const first = await runJob(deps, new Date(at(day(1), "00:30:00")));
     expect(first.correction?.status).toBe("retrying");
     down = false;
-    const second = await runJob(deps, new Date(`${day(4)}T00:30:00Z`));
+    const second = await runJob(deps, new Date(at(day(3), "00:30:00")));
     expect(second.correction?.status).toBe("done");
-    expect(second.snapshots.map((s) => s.date)).toEqual([day(2), day(3)]);
+    expect(second.snapshots.map((s) => s.asOf)).toEqual([day(2), day(3)]);
     const log = await env.store.loadLog(FEED);
     expect(log.map((r) => keyText(r.key))).toEqual([
       `${day(0)} r1`,

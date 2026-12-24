@@ -135,7 +135,7 @@ describe("cadf check --feeds", () => {
     methodology,
     profiles: [join(EXAMPLE, "profile.json")],
     sources,
-    feed_start: "2027-01-01",
+    feed_start: "2027-01-02T00:00:00Z",
   });
   const feeds = (all: Json) => fileOf("feeds.json", { feeds: all });
   const tea = entry(join(EXAMPLE, "tea-methodology.json"));
@@ -165,7 +165,9 @@ describe("cadf check --feeds", () => {
     const report = JSON.parse(stdout);
     expect(code).toBe(1);
     expect(report.ok).toBe(false);
-    expect(report.feeds.coffee.errors).toEqual(["feed_start must be a calendar date, YYYY-MM-DD"]);
+    expect(report.feeds.coffee.errors).toEqual([
+      "feed_start must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ",
+    ]);
     expect(report.feeds.tea.errors).toEqual([expect.stringContaining("unit count is not")]);
     expect(report.feeds.milk.errors).toEqual([
       "methodology is required",
@@ -289,7 +291,7 @@ export const close = () => {
 });
 
 describe("--previous", () => {
-  const TODAY = "2026-12-10";
+  const TODAY = "2026-12-11T00:00:00Z";
   const compare = (edit: (m: Json) => void, before: (m: Json) => void = () => {}) =>
     compareMethodologies(
       parseMethodology(JSON.stringify(edited(before))),
@@ -323,7 +325,7 @@ describe("--previous", () => {
   it("keeps the series_start of a flow that may have been released", () => {
     const move = (m: Json) => {
       next(m);
-      m.metrics[2].series_start = "2026-12-05";
+      m.metrics[2].series_start = "2026-12-05T00:00:00Z";
     };
     expect(compare(move).errors).toEqual([expect.stringContaining("keeps its series_start")]);
     const unreleased = compare(move, (m) => {

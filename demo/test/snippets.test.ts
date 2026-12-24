@@ -6,11 +6,11 @@ import {
   browserSnippet,
   cantonLedger,
   cliCommands,
-  dailyJob,
   fill,
   flows,
   httpRecipe,
   quickstart,
+  scheduledJob,
   shellQuote,
 } from "../src/lib/snippets";
 
@@ -18,21 +18,21 @@ const GUIDE = readFileSync(new URL("../../docs/consuming.md", import.meta.url), 
 
 describe("snippets", () => {
   it("fills every example with the picked feed", () => {
-    for (const snippet of [quickstart, flows, dailyJob, browserSnippet, cantonLedger]) {
+    for (const snippet of [quickstart, flows, scheduledJob, browserSnippet, cantonLedger]) {
       const code = snippet("https://publisher.example/cadf", "its-feed");
       expect(code).toContain('"https://publisher.example/cadf";');
       expect(code).toContain('"its-feed";');
       expect(code).not.toContain("feed.example.com");
       expect(code).toContain('from "@fairmint/cadf"');
     }
-    expect(dailyJob("https://p.example", "f")).toContain(
+    expect(scheduledJob("https://p.example", "f")).toContain(
       'const BASE_URL = process.env.CADF_BASE_URL || "https://p.example";',
     );
   });
 
   it("follows the publisher's only feed when no feed id is known", () => {
     expect(quickstart("https://p.example", null)).toContain("const FEED_ID = undefined;");
-    expect(dailyJob("https://p.example", null)).toContain(
+    expect(scheduledJob("https://p.example", null)).toContain(
       "const FEED_ID = process.env.CADF_FEED_ID || undefined;",
     );
   });

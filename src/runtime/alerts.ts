@@ -9,7 +9,7 @@
  * contributor ids. A sink must not log or forward those objects as they are.
  * For an ordinary channel it selects the restricted-safe lines instead:
  * `report.summary` (the snapshot's published values) and
- * `previewLines(previews)` (metric, release date, action, outcomes and
+ * `previewLines(previews)` (metric, release time, action, outcomes and
  * held-out count: no value, since the release is not out yet). Error
  * messages and waiting reasons can quote private inputs, so they are
  * restricted too: log `errorLogFields(error)`, which says what failed and
@@ -18,7 +18,7 @@
  * `p.decision.published_value` of each preview or the error it was given.
  */
 import { type ErrorContext, errorContext, type SnapshotWarning } from "../publisher/errors.js";
-import type { DecisionReport, ReleasePreview } from "../rules/index.js";
+import type { DecisionReport, ReleasePreview, Schedule } from "../rules/index.js";
 
 /** A structured logger, as most logging libraries offer it. */
 export interface AlertLog {
@@ -34,47 +34,46 @@ export interface AlertLog {
  */
 export interface AlertSink {
   /**
-   * A snapshot was decided; `schedules` maps each series key to its release
-   * schedule. `report` is restricted (true values, contributors): log
+   * A snapshot was decided; `schedules` maps the key of each series
+   * that has a release schedule to it. `report` is restricted (true values, contributors): log
    * `report.summary`, not the report.
    */
   snapshot(
     report: DecisionReport,
     status: "published" | "empty",
-    schedules: Map<string, string>,
+    schedules: ReadonlyMap<string, Schedule>,
   ): void;
   /**
-   * The restricted preview of the next quarter-start release. `previews` hold
+   * The restricted preview of the next scheduled release. `previews` hold
    * true values, contributors and values not yet released: log
    * `previewLines(previews)`, not them.
    */
-  preview(date: string, previews: readonly ReleasePreview[]): void;
+  preview(asOf: string, previews: readonly ReleasePreview[]): void;
   /** `error` is restricted: its message can quote a source's private input. */
   failed(what: string, error: unknown): void;
   /**
    * Optional. The snapshot was published, but something about it needs a
    * person: `released_after_record` (its items fail validation) or
-   * `published_at_moved` (a clock was wrong). The message holds dates and
-   * times only. Without this method `failed` is called instead.
+   * `published_at_moved` (a clock was wrong). The message holds times only. Without this method `failed` is called instead.
    */
   warning?(what: string, warning: SnapshotWarning): void;
   /**
-   * A day's inputs are not ready yet; the next sweep retries it. `reason` is
+   * A snapshot's inputs are not ready yet; the next run retries it. `reason` is
    * restricted, and so is `error`, which `errorContext` reads the source and
    * series from.
    */
-  waiting(date: string, reason: string, error?: unknown): void;
+  waiting(asOf: string, reason: string, error?: unknown): void;
 }
 
 /**
- * Preview lines: each metric's release date, action and outcomes, and how many
+ * Preview lines: each metric's release time, action and outcomes, and how many
  * contributors would be held out. No value: the release is not out yet.
  */
 export function previewLines(previews: readonly ReleasePreview[]): string[] {
   return previews.map((p) => {
     const d = p.decision;
     const held = d.held_out?.length ? `, ${d.held_out.length} held out` : "";
-    return `${p.metricKey} on ${p.releaseDate}: ${d.action} [${(d.outcomes ?? []).join(", ")}${held}]`;
+    return `${p.metricKey} at ${p.releaseAt}: ${d.action} [${(d.outcomes ?? []).join(", ")}${held}]`;
   });
 }
 
@@ -151,14 +150,14 @@ export function logAlertSink(log: AlertLog, options: ErrorDetailOptions = {}): A
       const warn = report.metrics.some((m) => m.outcomes?.some((o) => WARN_OUTCOMES.has(o)));
       (warn ? log.warn : log.info).call(log, "cadf snapshot", {
         feedId: report.feedId,
-        date: report.date,
+        asOf: report.asOf,
         revision: report.revision,
         status,
         summary: [...report.summary],
       });
     },
-    preview(date, previews) {
-      log.warn("cadf release preview", { date, preview: previewLines(previews) });
+    preview(asOf, previews) {
+      log.warn("cadf release preview", { asOf, preview: previewLines(previews) });
     },
     failed(what, error) {
       log.error(`cadf ${what} failed`, { what, ...errorLogFields(error, options) });
@@ -166,10 +165,10 @@ export function logAlertSink(log: AlertLog, options: ErrorDetailOptions = {}): A
     warning(what, warning) {
       log.warn(`cadf ${what} needs attention`, { what, ...errorLogFields(warning, options) });
     },
-    waiting(date, reason, error) {
+    waiting(asOf, reason, error) {
       const { code, source, series } = errorContext(error);
       log.info("cadf inputs not ready", {
-        date,
+        asOf,
         ...(code ? { code } : {}),
         ...(source ? { source } : {}),
         ...(series ? { series } : {}),

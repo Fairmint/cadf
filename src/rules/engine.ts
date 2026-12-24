@@ -1,10 +1,11 @@
 /**
  * The CADF release-rule engine (SPEC.md section 4). Pure: it decides, for one
- * metric series and one snapshot date, whether the published value changes,
+ * metric series and one snapshot, whether the published value changes,
  * and to what. Every rule part is configured in the methodology; no metric is
  * named here.
  */
 
+import { dimensionsText } from "../core/item.js";
 import type { Release } from "../core/types.js";
 import type {
   Contribution,
@@ -15,57 +16,66 @@ import type {
   MethodologyMetric,
   MetricDecision,
   MetricValue,
+  Period,
   PreviousRelease,
   ReleaseRule,
 } from "../publisher/types.js";
-import {
-  addDays,
-  isReleaseDay,
-  lagDays,
-  nextReleaseDate,
-  nextReleaseNotBefore,
-  periodValueAsOf,
-} from "./dates.js";
 import { decCmp, decMul, decRoundDown, decSub, decSum, normalizeDecimal } from "./decimal.js";
+import { nextReleaseAt, valueInstant } from "./schedule.js";
 
-/** Series key of a metric: its key, plus `:<k=v,...>` (sorted) when it has dimensions. */
+/** Series key: the metric key, plus `:<dims>` as in its item ids when it has dimensions. */
 export function seriesKey(metric: Pick<MethodologyMetric, "key" | "dimensions">): string {
-  const dims = Object.entries(metric.dimensions)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k}=${v}`);
-  return dims.length === 0 ? metric.key : `${metric.key}:${dims.join(",")}`;
+  const dims = dimensionsText(metric.dimensions);
+  return dims === "all" ? metric.key : `${metric.key}:${dims}`;
+}
+
+/** The metric's release rule; one without a rule releases its value with every snapshot. */
+export function ruleOf(metric: Pick<MethodologyMetric, "rule">): ReleaseRule {
+  return metric.rule ?? {};
 }
 
 /** True when the metric is frozen by its rule or by a file-level `freeze_tags` tag. */
 export function isFrozen(
   methodology: Pick<Methodology, "freeze_tags">,
-  metric: MethodologyMetric,
+  metric: Pick<MethodologyMetric, "rule" | "tags">,
 ): boolean {
-  return metric.rule.freeze || metric.tags.some((t) => methodology.freeze_tags.includes(t));
-}
-
-/** The date whose data a snapshot for `date` publishes under this rule. */
-export function valueDate(rule: ReleaseRule, date: string): string {
-  return addDays(date, -lagDays(rule));
+  const { freeze_tags: frozen = [] } = methodology;
+  return ruleOf(metric).freeze === true || (metric.tags ?? []).some((t) => frozen.includes(t));
 }
 
 /**
- * `privacy.suppression`: the configured rule parts in SPEC.md table order,
- * joined by `; `. Parts are listed whether or not they changed the number
- * this time, so the string never reveals that a part fired.
+ * `privacy.suppression` as this publisher writes it: the rule parts that can
+ * hold something back, joined by `; `, or `none`. Parts are listed whether or
+ * not they changed the number this time, so the text never says that one did.
  */
 export function suppressionString(rule: ReleaseRule, frozen: boolean): string {
-  const parts: string[] = [rule.schedule];
-  if (lagDays(rule) > 0) parts.push(`lag_days-${lagDays(rule)}`);
-  if (rule.round_down !== null) parts.push(`round_down-${normalizeDecimal(rule.round_down)}`);
+  const parts: string[] = [];
+  if (rule.round_down) parts.push(`round_down-${normalizeDecimal(rule.round_down)}`);
   if (rule.never_decrease) parts.push("never_decrease");
-  if (rule.large_change_holdout !== null) parts.push("large_change_holdout");
-  if (rule.max_share !== null) parts.push(`max_share-${normalizeDecimal(rule.max_share)}`);
-  if (rule.min_contributors !== null) {
-    parts.push(`min_contributors-${normalizeDecimal(rule.min_contributors)}`);
-  }
+  if (rule.large_change_holdout) parts.push("large_change_holdout");
+  if (rule.max_share) parts.push(`max_share-${normalizeDecimal(rule.max_share)}`);
+  if (rule.min_contributors) parts.push(`min_contributors-${rule.min_contributors}`);
   if (frozen) parts.push("freeze");
-  return parts.join("; ");
+  return parts.join("; ") || "none";
+}
+
+/**
+ * The period a flow releases in the snapshot at `asOf`: from the end of its
+ * last released period, or `series_start` before the first, to the instant
+ * its rule allows. Null when there is nothing new.
+ */
+export function flowPeriod(
+  metric: Pick<MethodologyMetric, "key" | "dimensions" | "rule" | "series_start">,
+  asOf: string,
+  previous: Pick<PreviousRelease, "period_end"> | null,
+): Period | null {
+  const start = previous ? previous.period_end : metric.series_start;
+  if (start === undefined)
+    throw new Error(
+      `flow ${seriesKey(metric)} has no ${previous ? "period_end in its last release" : "series_start"}`,
+    );
+  const end = valueInstant(ruleOf(metric), asOf);
+  return end !== null && end > start ? { start, end } : null;
 }
 
 /**
@@ -80,7 +90,7 @@ export function holdoutThreshold(
 ): string {
   const [first, ...rest] = holdout.steps;
   if (!first) throw new Error("large_change_holdout has no steps");
-  if (holdout.threshold_by === null) return first.threshold;
+  if (holdout.threshold_by === undefined) return first.threshold;
   if (thresholdByValue === null) {
     return rest.reduce(
       (min, s) => (decCmp(s.threshold, min) < 0 ? s.threshold : min),
@@ -99,18 +109,17 @@ export interface RuleInput {
   metric: MethodologyMetric;
   /** From `isFrozen`. */
   frozen: boolean;
-  /** Snapshot date `YYYY-MM-DD`. */
-  date: string;
+  /** The snapshot's instant. */
+  asOf: string;
   /**
-   * The true value, or null when none was computed. A point's is the level
-   * at the end of `valueDate(rule, date)`. A flow's is the amount over the
-   * period it would release (`flowPeriod`), `[period_start, cutoff)`; null
-   * when there is no new period.
+   * The true value, or null when there is none: nothing new to release, or
+   * the source has no value yet. A point's is the level at
+   * `valueInstant(rule, asOf)`, a flow's the amount over `flowPeriod`.
    */
   value: MetricValue | null;
   /** True value of the holdout's `threshold_by` metric in this snapshot, or null. */
   thresholdByValue: string | null;
-  /** The series' latest release before `date`, or null. */
+  /** The series' latest release before `asOf`, or null. */
   previous: PreviousRelease | null;
   /** The release decision time, `released_at` of a new release. */
   releasedAt: string;
@@ -192,7 +201,7 @@ export function countContributors(
     }
   }
 
-  if (rule.max_share !== null) {
+  if (rule.max_share !== undefined) {
     const share = rule.max_share;
     for (;;) {
       const total = decSum(rows.map((r) => r.counted));
@@ -221,125 +230,161 @@ export function countContributors(
 
 function usesContributors(rule: ReleaseRule): boolean {
   return (
-    rule.large_change_holdout !== null || rule.max_share !== null || rule.min_contributors !== null
+    rule.large_change_holdout !== undefined ||
+    rule.max_share !== undefined ||
+    rule.min_contributors !== undefined
   );
 }
 
-/** Decides one metric series for one snapshot, by the point or flow rules of its kind. */
-export function decideMetric(input: RuleInput): RuleResult {
-  if (input.previous) {
-    const hasPeriod =
-      input.previous.period_start !== undefined || input.previous.period_end !== undefined;
-    if (hasPeriod !== (input.metric.kind === "flow")) {
-      throw new Error(
-        `${seriesKey(input.metric)} is a ${input.metric.kind}, but its previous release ${hasPeriod ? "has a" : "has no"} period`,
-      );
-    }
-  }
-  return input.metric.kind === "flow" ? decideFlow(input) : decidePoint(input);
+/** What a new release publishes, before it is written as a decision. */
+interface Released {
+  value: string;
+  reasons: string[];
+  outcomes: DecisionOutcome[];
+  counted?: Contribution[];
+  heldOut?: { contributor_id: string; rule: string }[];
 }
 
-/** SPEC.md 4.2 and 4.3: a level, held at its last release between releases. */
-function decidePoint(input: RuleInput): RuleResult {
-  const { metric, frozen, date, value, previous } = input;
-  const rule = metric.rule;
-  const suppression = suppressionString(rule, frozen);
-  const nextNotBefore = frozen ? null : nextReleaseNotBefore(rule.schedule, date);
-  const series = seriesKey(metric);
-  const trueValue = value ? normalizeDecimal(value.value) : null;
+/** Why a value that is due is held all the same. */
+interface Held {
+  reason: string;
+  outcomes: DecisionOutcome[];
+}
 
-  const hold = (reason: string, outcomes: DecisionOutcome[]): RuleResult => {
-    if (!previous) {
+/**
+ * Decides one metric series for one snapshot: a new release when its rule
+ * allows a newer value and there is one, else a repeat of the last release,
+ * or no item before the first.
+ */
+export function decideMetric(input: RuleInput): RuleResult {
+  const { metric, frozen, asOf, value, previous } = input;
+  const rule = ruleOf(metric);
+  const series = seriesKey(metric);
+  const flow = metric.kind === "flow";
+  if (previous && (previous.period_end !== undefined) !== flow) {
+    throw new Error(
+      `${series} is a ${metric.kind}, but its previous release ${flow ? "has no" : "has a"} period`,
+    );
+  }
+  const suppression = suppressionString(rule, frozen);
+  const trueValue = value ? normalizeDecimal(value.value) : null;
+  const due = valueInstant(rule, asOf);
+  const next = frozen ? null : nextReleaseAt(rule, asOf);
+  const base = { metric_key: series, true_value: trueValue };
+
+  const hold = ({ reason, outcomes }: Held, upToDate = false): RuleResult => {
+    if (!previous)
       return {
         decision: {
-          metric_key: series,
+          ...base,
           action: "hold",
           reason: `${reason}; never released, absent`,
-          true_value: trueValue,
           published_value: null,
           outcomes: [...outcomes, "absent"],
         },
         release: null,
         suppression,
       };
-    }
     return {
       decision: {
-        metric_key: series,
+        ...base,
         action: "hold",
         reason,
-        true_value: trueValue,
         published_value: previous.published_value,
         ...(previous.counted ? { counted: previous.counted } : {}),
         outcomes,
+        ...periodOf(previous.period_start, previous.period_end),
       },
       release: {
-        schedule: rule.schedule,
         value_as_of: previous.value_as_of,
         released_at: previous.released_at,
-        next_release_not_before: nextNotBefore,
+        ...(upToDate && next !== null ? { next_release_not_before: next } : {}),
       },
       suppression,
     };
   };
 
-  if (frozen) return hold("freeze: held at the last released value", ["frozen"]);
-  if (!isReleaseDay(rule.schedule, date)) {
-    return hold(`${rule.schedule}: not a release day`, ["not_release_day"]);
-  }
-  if (!value || trueValue === null) return hold("no true value for the value date", ["no_value"]);
+  if (frozen) return hold({ reason: "freeze: held at the last release", outcomes: ["frozen"] });
+  if (due === null || (previous && due <= previous.value_as_of))
+    return hold({ reason: "no newer value is due", outcomes: ["not_due"] }, true);
+  if (!value || trueValue === null)
+    return hold({ reason: `no value for ${due}`, outcomes: ["no_value"] });
+  if (flow && value.period_start === undefined)
+    throw new Error(`the true value of flow ${series} has no period_start`);
 
-  const reasons: string[] = [`${rule.schedule}: release day`];
-  const outcomes: DecisionOutcome[] = ["released"];
-  let total = trueValue;
+  const result = flow
+    ? releaseFlow(series, rule, value, trueValue)
+    : releasePoint(input, rule, value, trueValue);
+  if ("reason" in result) return hold(result);
+  const unchanged = previous !== null && decCmp(result.value, previous.published_value) === 0;
+  return {
+    decision: {
+      ...base,
+      action: "release",
+      reason: [`value of ${due}`, ...result.reasons].join("; "),
+      published_value: result.value,
+      ...(result.counted ? { counted: result.counted } : {}),
+      ...(result.heldOut?.length ? { held_out: result.heldOut } : {}),
+      outcomes: ["released", ...result.outcomes, unchanged ? "unchanged" : "changed"],
+      ...(flow ? periodOf(value.period_start, value.cutoff) : {}),
+    },
+    release: {
+      value_as_of: due,
+      released_at: input.releasedAt,
+      ...(next === null ? {} : { next_release_not_before: next }),
+    },
+    suppression,
+  };
+}
+
+function periodOf(
+  start: string | undefined,
+  end: string | undefined,
+): Pick<MetricDecision, "period_start" | "period_end"> {
+  return start === undefined || end === undefined ? {} : { period_start: start, period_end: end };
+}
+
+const NO_CONTRIBUTIONS: Held = {
+  reason: "rule needs per-contributor values and the source returned none",
+  outcomes: ["rule_input_missing"],
+};
+
+/** The value of a point's new release under the rule parts of RULES.md. */
+function releasePoint(
+  { previous, thresholdByValue }: RuleInput,
+  rule: ReleaseRule,
+  value: MetricValue,
+  trueValue: string,
+): Released | Held {
+  const reasons: string[] = [];
+  const outcomes: DecisionOutcome[] = [];
+  let published = trueValue;
   let counted: Contribution[] | undefined;
   let heldOut: { contributor_id: string; rule: string }[] = [];
 
   if (usesContributors(rule)) {
-    if (!value.contributions) {
-      return hold("rule needs per-contributor values and the source returned none", [
-        "rule_input_missing",
-      ]);
-    }
+    if (!value.contributions) return NO_CONTRIBUTIONS;
     const result = countContributors(
       rule,
       value.contributions,
       previous?.counted,
-      input.thresholdByValue,
+      thresholdByValue,
     );
     if (
-      rule.min_contributors !== null &&
+      rule.min_contributors !== undefined &&
       decCmp(String(result.changed_contributors), rule.min_contributors) < 0
     ) {
-      if (!previous) {
-        return hold(
-          `min_contributors-${rule.min_contributors}: ${result.changed_contributors} changed`,
-          ["min_contributors_not_met"],
-        );
-      }
-      // A release day: value_as_of advances, the number and counted values stay.
-      reasons.push(`min_contributors-${rule.min_contributors} not met; previous value kept`);
-      outcomes.push("min_contributors_not_met", "unchanged");
+      const unmet = `min_contributors-${rule.min_contributors}: ${result.changed_contributors} changed`;
+      if (!previous) return { reason: unmet, outcomes: ["min_contributors_not_met"] };
+      // Released all the same: value_as_of advances, the number and the counted values stay.
       return {
-        decision: {
-          metric_key: series,
-          action: "release",
-          reason: reasons.join("; "),
-          true_value: trueValue,
-          published_value: previous.published_value,
-          ...(previous.counted ? { counted: previous.counted } : {}),
-          outcomes,
-        },
-        release: {
-          schedule: rule.schedule,
-          value_as_of: valueDate(rule, date),
-          released_at: input.releasedAt,
-          next_release_not_before: nextNotBefore,
-        },
-        suppression,
+        value: previous.published_value,
+        ...(previous.counted ? { counted: previous.counted } : {}),
+        reasons: [`${unmet}; previous value kept`],
+        outcomes: ["min_contributors_not_met"],
       };
     }
-    total = result.total;
+    published = result.total;
     counted = result.counted;
     heldOut = result.held_out;
     if (heldOut.length > 0) {
@@ -348,116 +393,26 @@ function decidePoint(input: RuleInput): RuleResult {
     }
   }
 
-  let published = total;
-  if (rule.round_down !== null) published = decRoundDown(published, rule.round_down);
+  if (rule.round_down !== undefined) published = decRoundDown(published, rule.round_down);
   if (rule.never_decrease && previous && decCmp(published, previous.published_value) < 0) {
     published = previous.published_value;
     outcomes.push("decrease_held");
     reasons.push("never_decrease: lower value held");
   }
-  outcomes.push(
-    previous && decCmp(published, previous.published_value) === 0 ? "unchanged" : "changed",
-  );
-
-  return {
-    decision: {
-      metric_key: series,
-      action: "release",
-      reason: reasons.join("; "),
-      true_value: trueValue,
-      published_value: published,
-      ...(counted ? { counted } : {}),
-      ...(heldOut.length > 0 ? { held_out: heldOut } : {}),
-      outcomes,
-    },
-    release: {
-      schedule: rule.schedule,
-      value_as_of: valueDate(rule, date),
-      released_at: input.releasedAt,
-      next_release_not_before: nextNotBefore,
-    },
-    suppression,
-  };
+  return { value: published, ...(counted ? { counted } : {}), heldOut, reasons, outcomes };
 }
 
-/**
- * SPEC.md 4.4: an amount over `[period_start, period_end)`. A release is
- * unrounded so adjacent periods add up (`round_down` is invalid on a flow); a
- * hold repeats the value, period, `value_as_of` and `released_at` of the
- * series' last release.
- */
-function decideFlow(input: RuleInput): RuleResult {
-  const { metric, frozen, date, value, previous } = input;
-  const rule = metric.rule;
-  const suppression = suppressionString(rule, frozen);
-  const nextNotBefore = frozen ? null : nextReleaseNotBefore(rule.schedule, date);
-  const series = seriesKey(metric);
-  const trueValue = value ? normalizeDecimal(value.value) : null;
-
-  const hold = (reason: string, outcomes: DecisionOutcome[]): RuleResult => {
-    if (!previous) {
-      return {
-        decision: {
-          metric_key: series,
-          action: "hold",
-          reason: `${reason}; never released, absent`,
-          true_value: trueValue,
-          published_value: null,
-          outcomes: [...outcomes, "absent"],
-        },
-        release: null,
-        suppression,
-      };
-    }
-    const { period_start, period_end } = previous;
-    if (period_start === undefined || period_end === undefined) {
-      throw new Error(`the previous release of flow ${series} has no period`);
-    }
-    return {
-      decision: {
-        metric_key: series,
-        action: "hold",
-        reason,
-        true_value: trueValue,
-        published_value: previous.published_value,
-        outcomes,
-        period_start,
-        period_end,
-      },
-      release: {
-        schedule: rule.schedule,
-        value_as_of: previous.value_as_of,
-        released_at: previous.released_at,
-        next_release_not_before: nextNotBefore,
-      },
-      suppression,
-    };
-  };
-
-  if (frozen) return hold("freeze: held at the last released period", ["frozen"]);
-  if (!isReleaseDay(rule.schedule, date)) {
-    return hold(`${rule.schedule}: not a release day`, ["not_release_day"]);
-  }
-  if (!value || trueValue === null) {
-    return previous
-      ? hold("no new period: the value date is not after the last released period", [
-          "no_new_period",
-        ])
-      : hold("no true value for the value date", ["no_value"]);
-  }
-  if (value.period_start === undefined) {
-    throw new Error(`the true value of flow ${series} has no period_start`);
-  }
-  const period = { start: value.period_start, end: value.cutoff };
-
-  if (rule.min_contributors !== null) {
-    if (!value.contributions) {
-      // SPEC 4.4: a flow is held only when its gate failed; an unevaluated gate
-      // did not, so the snapshot waits until the amount can be decided.
-      throw new Error(
-        `${series} is a flow with min_contributors and the source returned no per-contributor values; it cannot be held for that`,
-      );
-    }
+/** A flow's new release: the exact amount, so that periods add up, or held by `min_contributors`. */
+function releaseFlow(
+  series: string,
+  rule: ReleaseRule,
+  value: MetricValue,
+  trueValue: string,
+): Released | Held {
+  if (rule.round_down !== undefined)
+    throw new Error(`${series} is a flow and must not set round_down (RULES.md)`);
+  if (rule.min_contributors !== undefined) {
+    if (!value.contributions) return NO_CONTRIBUTIONS;
     const seen = new Set<string>();
     let active = 0;
     for (const c of value.contributions) {
@@ -465,74 +420,47 @@ function decideFlow(input: RuleInput): RuleResult {
       seen.add(c.contributor_id);
       if (decCmp(c.value, "0") !== 0) active++;
     }
-    if (decCmp(String(active), rule.min_contributors) < 0) {
-      return hold(`min_contributors-${rule.min_contributors}: ${active} contributed`, [
-        "min_contributors_not_met",
-      ]);
-    }
+    if (decCmp(String(active), rule.min_contributors) < 0)
+      return {
+        reason: `min_contributors-${rule.min_contributors}: ${active} contributed`,
+        outcomes: ["min_contributors_not_met"],
+      };
   }
-
-  if (rule.round_down !== null) {
-    throw new Error(`${series} is a flow and must not set round_down (SPEC 4.4)`);
-  }
-  const published = trueValue;
   return {
-    decision: {
-      metric_key: series,
-      action: "release",
-      reason: `${rule.schedule}: release day; period ${period.start}/${period.end}`,
-      true_value: trueValue,
-      published_value: published,
-      outcomes: [
-        "released",
-        previous && decCmp(published, previous.published_value) === 0 ? "unchanged" : "changed",
-      ],
-      period_start: period.start,
-      period_end: period.end,
-    },
-    release: {
-      schedule: rule.schedule,
-      value_as_of: periodValueAsOf(period),
-      released_at: input.releasedAt,
-      next_release_not_before: nextNotBefore,
-    },
-    suppression,
+    value: trueValue,
+    reasons: [`period ${value.period_start}/${value.cutoff}`],
+    outcomes: [],
   };
 }
 
 export interface ReleasePreview {
   metricKey: string;
-  /** Snapshot date of the next release the schedule allows. */
-  releaseDate: string;
+  /** The earliest snapshot that can hold the next release. */
+  releaseAt: string;
   /** What that release would publish if the true values stayed as they are now. Restricted. */
   decision: MetricDecision;
 }
 
 /**
- * Restricted preview: what the next release would publish if today's true
- * values held until then. Sent before a quarter ends so a person can mark a
- * contributor public or agreed in time. `input.date` is today's snapshot date.
- * Points only: the rules a person acts on before a release (a holdout,
- * `max_share`) are invalid on a flow.
+ * Restricted preview: what the next scheduled release would publish if
+ * today's true values held until then, so a person can act before it (mark a
+ * contributor public or agreed). Null without a schedule. Points only: the
+ * rule parts a person acts on are invalid on a flow.
  */
-export function previewNextRelease(input: RuleInput): ReleasePreview {
-  if (input.metric.kind === "flow") {
+export function previewNextRelease(input: RuleInput): ReleasePreview | null {
+  if (input.metric.kind === "flow")
     throw new Error(`${seriesKey(input.metric)} is a flow; previews are for points`);
-  }
-  const releaseDate = nextReleaseDate(input.metric.rule.schedule, input.date);
-  const result = decideMetric({ ...input, date: releaseDate });
-  return {
-    metricKey: result.decision.metric_key,
-    releaseDate,
-    decision: result.decision,
-  };
+  const releaseAt = nextReleaseAt(ruleOf(input.metric), input.asOf);
+  if (releaseAt === null) return null;
+  const { decision } = decideMetric({ ...input, asOf: releaseAt });
+  return { metricKey: decision.metric_key, releaseAt, decision };
 }
 
 /** A restricted decision report, for the operator and the release alert. Never published. */
 export interface DecisionReport {
   restricted: true;
   feedId: string;
-  date: string;
+  asOf: string;
   revision: number;
   metrics: MetricDecision[];
   /** One line per metric, for the alert. Names no contributor. */
@@ -540,13 +468,13 @@ export interface DecisionReport {
 }
 
 export function decisionReport(
-  key: { feed_id: string; date: string; revision: number },
+  key: { feed_id: string; as_of: string; revision: number },
   decisions: readonly MetricDecision[],
 ): DecisionReport {
   return {
     restricted: true,
     feedId: key.feed_id,
-    date: key.date,
+    asOf: key.as_of,
     revision: key.revision,
     metrics: decisions.map((d) => ({ ...d })),
     summary: decisions.map((d) => {

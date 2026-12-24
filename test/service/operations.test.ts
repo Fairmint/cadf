@@ -76,10 +76,11 @@ describe("operator requests", () => {
     const running = await s.start({ sources });
     await running.sweep();
     premium = "8";
+    s.clock.advance(1_000);
     const { id } = await dropRequest(s.config.stateDir, {
       ...person,
       kind: "correct",
-      date: "2026-12-03",
+      asOf: "2026-12-04T00:00:00Z",
       series: [PREMIUM],
     });
     const result = await running.sweep();
@@ -111,7 +112,7 @@ describe("operator requests", () => {
     const target = { targetKind: "series", target: PREMIUM } as const;
     await dropRequest(s.config.stateDir, { ...person, kind: "freeze", ...target });
     // Day 3 ended before the freeze was made, and still runs under it.
-    expect((await running.sweep())?.snapshots.map((x) => x.date)).toEqual(["2026-12-03"]);
+    expect((await running.sweep())?.snapshots.map((x) => x.asOf)).toEqual(["2026-12-04T00:00:00Z"]);
     expect((await latest(running.url)).get("example-warehouse/stock premium")).toBe("7");
 
     await dropRequest(s.config.stateDir, { ...person, kind: "unfreeze", ...target });
@@ -212,9 +213,10 @@ describe("injected parts", () => {
     expect(await store.loadLog("coffee")).toHaveLength(3);
     expect(alerts.lines.filter((l) => l.message === "cadf snapshot")).toHaveLength(3);
 
+    s.clock.advance(1_000);
     await corrections.request({
       feedId: "coffee",
-      date: "2026-12-03",
+      asOf: "2026-12-04T00:00:00Z",
       series: [PREMIUM],
       reason: "r",
       requestedBy: "ops",
@@ -224,7 +226,7 @@ describe("injected parts", () => {
     await dropRequest(s.config.stateDir, {
       ...person,
       kind: "correct",
-      date: "2026-12-03",
+      asOf: "2026-12-04T00:00:00Z",
       series: [PREMIUM],
     });
     await running.sweep();
@@ -301,23 +303,23 @@ describe("/status", () => {
       running_since: null,
       last_run: null,
       newest_published: null,
-      days_behind: 3,
+      snapshots_behind: 3,
     });
     await running.sweep();
     expect((await read(running.url)).body).toMatchObject({
       last_run: { started_at: at, finished_at: at, result: "ok" },
-      newest_published: "2026-12-03",
-      days_behind: 0,
+      newest_published: "2026-12-04T00:00:00Z",
+      snapshots_behind: 0,
     });
     s.clock.set("2026-12-06T00:30:00Z");
     mode = "fail";
     await running.sweep();
     const failed = await read(running.url);
-    expect(failed.body).toMatchObject({ last_run: { result: "failed" }, days_behind: 2 });
+    expect(failed.body).toMatchObject({ last_run: { result: "failed" }, snapshots_behind: 2 });
     mode = "wait";
     await running.sweep();
     const waiting = await read(running.url);
-    expect(waiting.body).toMatchObject({ last_run: { result: "waiting" }, days_behind: 2 });
+    expect(waiting.body).toMatchObject({ last_run: { result: "waiting" }, snapshots_behind: 2 });
     expect(failed.text + waiting.text).not.toContain("Acme");
     // The process is alive all the while.
     expect((await fetch(`${running.url}/healthz`)).status).toBe(200);

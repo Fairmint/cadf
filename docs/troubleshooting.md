@@ -7,7 +7,7 @@ Start with what you see. The service's log names each failure by a [code](#error
 | You see | Look at |
 | --- | --- |
 | An error line with a `code` | [Error codes](#error-codes) |
-| `/status` says `waiting`, and `days_behind` grows | [Unblocking a stuck day](#unblocking-a-stuck-day) |
+| `/status` says `waiting`, and `snapshots_behind` grows | [Unblocking a stuck day](#unblocking-a-stuck-day) |
 | `clock_skew`, `release_too_early`, `released_after_record` | [Clocks](#clocks) |
 | `store_behind_ledger`, or the store is lost | [Restoring the store](#restoring-the-store) |
 | The service refuses to start after a new key | [Rotate the signing key](deploying.md#rotate-the-signing-key) |
@@ -43,7 +43,7 @@ ledger client has no code, unless it sets one of these: its class name and the s
 | `archive_conflict` | The archive holds other bytes at a key; with `cadf serve` the message names the file | Look for a second writer; nothing is overwritten |
 | `step_conflict`, `log_conflict`, `runs_overlapped` | Two runs wrote at once, or another process changed the files of a `FileStore` (`StoreChangedError`) | Run one at a time, and one process per state directory |
 | `store_invalid` | The store returned what its contract rules out | Run `storeContract` against it |
-| `date_order` | A later date is already decided | Correct past dates; do not lower `feedStart` |
+| `snapshot_order` | A later snapshot is already decided | Correct past snapshots; do not move the schedule's start back |
 | `config_invalid` | The configuration cannot work | Fix what the message names |
 | `release_too_early` | A release time an item would follow or repeat has not come, or an earlier version decided a day with a wrong one | Check the clock; the next sweep retries. When the message says to remove a snapshot, only that helps ([Clocks](#clocks), [A release time far ahead](#a-release-time-far-ahead)) |
 | `correction_too_early` | A flow's correction would not be released after the item it replaces | Check the clock ([Clocks](#clocks)); the job retries until that time has passed |
@@ -61,7 +61,7 @@ not call the source of a frozen series, unless another metric reads it as its ho
 <details>
 <summary>In your own host: let a freeze reach the day that is already stuck</summary>
 
-A failure is noticed after the day's cutoff, so a freeze made in response is too late for that day by default. A publisher that wants
+A failure is noticed after the snapshot's `as_of`, so a freeze made in response is too late for that snapshot by default. A publisher that wants
 freezes to unblock it asks for it, as `cadf serve` does:
 
 <!-- prelude
@@ -74,8 +74,8 @@ declare const methodology: Methodology;
 const effectiveMethodology = effectiveMethodologyAt(freezes, methodology, { includeCurrent: true });
 ```
 
-Every day not yet decided then runs under the freezes in force at its cutoff and those in force now.
-Clearing a freeze never reaches back: one in force at a day's cutoff still holds that day.
+Every snapshot not yet decided then runs under the freezes in force at its `as_of` and those in force now.
+Clearing a freeze never reaches back: one in force at a snapshot's `as_of` still holds that snapshot.
 `methodologyWithHash` finds such a day's methodology again if it is decided and not finished.
 
 </details>
@@ -169,7 +169,7 @@ past, which could not be decided again.
 ## Restoring the store
 
 The store is the only copy of the salts, the true values and the log's saved steps. A copy that misses the last snapshot cannot continue:
-the day would be computed again with new salts and another release time, which never match the declaration already on the ledger. So the
+the snapshot would be computed again with new salts and another release time, which never match the declaration already on the ledger. So the
 publisher compares its log with the one in the feed's active declaration, and stops with `store_behind_ledger` when the ledger is ahead.
 
 1. Stop the publisher, so nothing else writes.
@@ -177,7 +177,7 @@ publisher compares its log with the one in the feed's active declaration, and st
    directory ([Backup and recovery](deploying.md#backup-and-recovery)).
 3. With no copy that holds every entry, start a new log: archive the feed's active declaration
    (`CantonDeclarationLedger.archiveDeclaration`), and start with an empty store and archive and
-   `feedStart` after every date the old log anchored. For `cadf serve`, move `store/`, `archive/` and an old
+   a first snapshot (`CADF_FEED_START`) after every one the old log anchored. For `cadf serve`, move `store/`, `archive/` and an old
    `store.json` out of the feed's state directory and keep the rest: with
    [several feeds](several-feeds.md), a feed whose directory shows nothing of it
    does not start. Readers must be told, as in

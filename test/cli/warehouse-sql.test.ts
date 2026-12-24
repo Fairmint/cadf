@@ -82,14 +82,14 @@ it("the table has the columns of the CSV, in its order", () => {
 });
 
 it("the views read an export with corrections as the consumer reads the feed", async () => {
-  const feed = await createTestFeed({ days: 4 });
+  const feed = await createTestFeed({ snapshots: 4 });
   serve(feed);
   const file = (name: string) => join(dir, name);
   const argv = ["export", feed.baseUrl, "--state", file("state"), "--out", file("items.csv")];
   argv.push("--retired", file("retired.csv"));
   await cadf(argv);
-  await feed.correct("2027-01-01", "example.com/companies_onboarded_count", "45");
-  await feed.correct("2027-01-01", "equity/shares_issued", "9000");
+  await feed.correct("2027-01-02T00:00:00Z", "example.com/issuers_count", "45");
+  await feed.correct("2027-01-02T00:00:00Z", "equity/shares_issued", "9000");
   expect((await cadf(argv)).code).toBe(0);
 
   const read = (name: string) => rowsOf(readFileSync(file(name), "utf8"));
@@ -106,14 +106,14 @@ it("the views read an export with corrections as the consumer reads the feed", a
 });
 
 it("a held flow counts once, a held point once per release, and a withdrawn id never", async () => {
-  const feed = await createTestFeed({ days: 3 });
+  const feed = await createTestFeed({ snapshots: 3 });
   const items = feed.items();
-  const last = items.filter((i) => i.as_of.startsWith("2027-01-02"));
+  const last = items.filter((i) => i.as_of.startsWith("2027-01-03T00:00:00Z"));
   // The next day holds everything: each value again, under a new id.
   const held = last.map((i) => ({
     ...i,
-    item_id: i.item_id.replace("2027-01-02", "2027-01-03"),
-    as_of: "2027-01-03T23:59:59Z",
+    item_id: i.item_id.replace("2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"),
+    as_of: "2027-01-04T00:00:00Z",
   }));
   const [withdrawn] = held as [CadfItem];
   const rows = [...items, ...held].map((i) => cells(itemCsvRow(i)));

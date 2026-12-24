@@ -22,8 +22,7 @@ import type {
   HashedItem,
 } from "../../src/core/types.js";
 import { type Methodology, methodologyHash } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/dates.js";
-import { isFrozen, suppressionString } from "../../src/rules/engine.js";
+import { isFrozen, ruleOf, suppressionString } from "../../src/rules/engine.js";
 import {
   comparePositions,
   createFeedHandler,
@@ -38,6 +37,7 @@ import type {
   DeclarationLookup,
   LedgerDeclaration,
 } from "../../src/validate/ledger.js";
+import { at } from "../helpers/time.js";
 
 /** Narrows a value the fixture knows is present; throws otherwise. */
 export function must<T>(value: T | null | undefined): T {
@@ -93,7 +93,7 @@ function publishedSnapshots(model: FeedModel): PublishedSnapshot[] {
     }
     previous = publishedAt;
     return {
-      date: s.as_of.slice(0, 10),
+      asOf: s.as_of,
       revision: Number(s.revision),
       publishedAt,
       supersedes: s.declaration.supersedes,
@@ -164,7 +164,7 @@ export function contextFor(model: FeedModel, base: string): FeedServerContext {
       settleSeconds: 0,
       serveDisclosureReference: true,
     },
-    bundled: { feedId: feed.feed_id, name, profiles: feed.profiles, text: methodologyText },
+    bundled: { feedId: feed.feed_id, name, profiles: feed.profiles ?? [], text: methodologyText },
     reader: model.overlappingPages ? overlapping(memory) : memory,
     // Other methodology versions are served from the archive, as a publisher's would be.
     archive: {
@@ -237,16 +237,7 @@ export async function startFixtureServer(): Promise<FixtureServer> {
 /* ------------------------------------------------------------------ */
 
 export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodology {
-  const rule = {
-    schedule: "daily" as const,
-    lag_days: "0",
-    round_down: null,
-    never_decrease: true,
-    large_change_holdout: null,
-    max_share: null,
-    min_contributors: null,
-    freeze: false,
-  };
+  const rule = { never_decrease: true };
   const metric = (key: string, source: string) => ({
     key,
     kind: "point" as const,
@@ -262,24 +253,24 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
     rule,
   });
   return {
-    cadf_methodology: "0.2",
+    cadf_methodology: "0.3",
     name: "fixture-equity-0.1",
     feed_id: FEED_ID,
-    spec_version: "0.3",
+    spec_version: "0.4",
     description: "Validator fixture methodology.",
     asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
     freeze_tags: [],
     metrics: [
-      metric("example.com/companies_onboarded_count", "fixture.issuers"),
-      metric("example.com/cap_tables_count", "fixture.registers"),
-      metric("example.com/tokenized_securities_count", "fixture.tokens"),
+      metric("example.com/issuers_count", "fixture.issuers"),
+      metric("example.com/registers_count", "fixture.registers"),
+      metric("example.com/products_count", "fixture.tokens"),
       ...extra,
     ],
   } as Methodology;
 }
 
 export interface SnapshotSpec {
-  date: string;
+  asOf: string;
   revision?: number;
   supersedes?: string | null;
   values: {
@@ -287,20 +278,16 @@ export interface SnapshotSpec {
     value: string;
     dimensions?: Record<string, string>;
     replaces?: string;
-    /** A flow's period, `[start date, end date)`; its `value_as_of` defaults to the period's last day. */
+    /** A flow's period, `[start, end)`; its `value_as_of` defaults to the end. */
     period?: readonly [string, string];
     valueAsOf?: string;
-    /** Default: the day after `date` at 00:31:00Z. */
+    /** Default: `asOf`'s day at 00:31:00Z; an hour later for a correction. */
     releasedAt?: string;
   }[];
   padding?: number;
   signer?: Signer;
-  /** The declaration's record time. Default: the day after `date` at 00:31:10Z. */
+  /** The declaration's record time. Default: ten seconds after `releasedAt`'s. */
   recordTime?: string;
-}
-
-function nextDay(date: string): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }
 
 export async function buildSnapshot(
@@ -312,7 +299,6 @@ export async function buildSnapshot(
   const signer = spec.signer ?? keyA;
   const mUrl = `${base}/methodology/${methodology.name}`;
   const mHash = methodologyHash(methodology);
-  const after = nextDay(spec.date);
   const hashed: HashedItem[] = spec.values.map((v) => {
     const metric = must(methodology.metrics.find((m) => m.key === v.metric));
     return {
@@ -320,47 +306,42 @@ export async function buildSnapshot(
         feedId: FEED_ID,
         metric: v.metric,
         dimensions: v.dimensions ?? {},
-        date: spec.date,
+        asOf: spec.asOf,
         revision,
       }),
       feed_id: FEED_ID,
-      profile: metric.profile,
-      asset: metric.asset ?? methodology.asset,
+      profile: must(metric.profile),
+      asset: must(metric.asset ?? methodology.asset),
       metric: v.metric,
       value: v.value,
       unit: metric.unit,
-      as_of: `${spec.date}T23:59:59Z`,
-      ...(v.period
-        ? { period_start: `${v.period[0]}T00:00:00Z`, period_end: `${v.period[1]}T00:00:00Z` }
-        : {}),
+      as_of: spec.asOf,
+      ...(v.period ? { period_start: v.period[0], period_end: v.period[1] } : {}),
       dimensions: v.dimensions ?? {},
       trust: metric.trust,
       release: {
-        schedule: metric.rule.schedule,
-        value_as_of: v.valueAsOf ?? (v.period ? addDays(v.period[1], -1) : spec.date),
-        released_at: v.releasedAt ?? `${after}T00:31:00Z`,
-        next_release_not_before: nextDay(after),
+        value_as_of: v.valueAsOf ?? v.period?.[1] ?? spec.asOf,
+        released_at: v.releasedAt ?? at(spec.asOf, revision > 1 ? "01:31:00" : "00:31:00"),
       },
       privacy: {
-        visibility: "public",
-        aggregation: metric.aggregation,
-        suppression: suppressionString(metric.rule, isFrozen(methodology, metric)),
+        ...(metric.aggregation ? { aggregation: metric.aggregation } : {}),
+        suppression: suppressionString(ruleOf(metric), isFrozen(methodology, metric)),
       },
       evidence: { methodology: mUrl, methodology_sha256: mHash },
       ...(v.replaces ? { replaces: v.replaces } : {}),
     };
   });
-  const salt = (i: number) => sha256Hex(utf8(`salt:${spec.date}:${revision}:${i}`));
+  const salt = (i: number) => sha256Hex(utf8(`salt:${spec.asOf}:${revision}:${i}`));
   const paddingSalts = Array.from({ length: spec.padding ?? 2 }, (_, i) => salt(1000 + i));
   const commitment = commitItems(
     hashed.map((item, i) => ({ item, salt: salt(i) })),
     paddingSalts,
   );
-  const digest = sha256Hex(utf8(`${spec.date}:${revision}`));
+  const digest = sha256Hex(utf8(`${spec.asOf}:${revision}`));
   const decl = {
     contract_id: `00${digest}`,
     update_id: `1220${sha256Hex(utf8(digest))}`,
-    record_time: spec.recordTime ?? `${after}T00:31:10Z`,
+    record_time: spec.recordTime ?? at(spec.asOf, revision > 1 ? "01:31:10" : "00:31:10"),
     mode: "root" as const,
   };
   const items: CadfItem[] = [];
@@ -372,7 +353,7 @@ export async function buildSnapshot(
   return {
     snapshot: {
       revision: String(revision),
-      as_of: `${spec.date}T23:59:59Z`,
+      as_of: spec.asOf,
       methodology_url: mUrl,
       methodology_sha256: mHash,
       signing_key_id: signer.keyId,
@@ -395,8 +376,8 @@ export async function buildSnapshot(
       publisher: PARTY,
       observers: [],
       feedId: FEED_ID,
-      asOf: `${spec.date}T23:59:59Z`,
-      specVersion: "0.3",
+      asOf: spec.asOf,
+      specVersion: "0.4",
       profiles: ["equity/0.1"],
       methodologyHash: mHash,
       mode: "Root",
@@ -417,7 +398,7 @@ export async function discoveryFor(
   keys: Signer[],
 ): Promise<DiscoveryDocument> {
   return {
-    spec_version: "0.3",
+    spec_version: "0.4",
     publisher: { party_id: PARTY, display_name: "Example Registry" },
     network: "devnet",
     feeds: [
@@ -427,11 +408,9 @@ export async function discoveryFor(
         profiles: ["equity/0.1"],
         feed_url: `${base}/${FEED_ID}/feed.json`,
         atom_url: `${base}/${FEED_ID}/feed.atom`,
-        archive_url_template: `${base}/${FEED_ID}/archive/{date}`,
+        archive_url_template: `${base}/${FEED_ID}/archive/{as_of}`,
         methodology_url: `${base}/methodology/${methodology.name}`,
         mode: "root",
-        anchored: true,
-        history: "log",
         log_url: `${base}/${FEED_ID}/log`,
       },
     ],
@@ -475,32 +454,32 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
   const m = opts.methodology ?? fixtureMethodology();
   const signer = opts.signer ?? keyA;
   const day = (_date: string, n: number) => [
-    { metric: "example.com/companies_onboarded_count", value: String(40 + n) },
-    { metric: "example.com/cap_tables_count", value: String(30 + n) },
-    { metric: "example.com/tokenized_securities_count", value: "1" },
+    { metric: "example.com/issuers_count", value: String(40 + n) },
+    { metric: "example.com/registers_count", value: String(30 + n) },
+    { metric: "example.com/products_count", value: "1" },
   ];
   const d1 = await buildSnapshot(base, m, {
-    date: "2027-01-01",
-    values: day("2027-01-01", 0),
+    asOf: "2027-01-02T00:00:00Z",
+    values: day("2027-01-02T00:00:00Z", 0),
     signer,
   });
   const d2 = await buildSnapshot(base, m, {
-    date: "2027-01-02",
-    values: [...day("2027-01-02", 1), ...(opts.extraFromDay2 ?? [])],
+    asOf: "2027-01-03T00:00:00Z",
+    values: [...day("2027-01-03T00:00:00Z", 1), ...(opts.extraFromDay2 ?? [])],
     signer,
   });
   const d2r2 = await buildSnapshot(base, m, {
-    date: "2027-01-02",
+    asOf: "2027-01-03T00:00:00Z",
     revision: 2,
     supersedes: d2.snapshot.declaration.contract_id,
     values: [
       {
-        metric: "example.com/cap_tables_count",
+        metric: "example.com/registers_count",
         value: "32",
         replaces: makeItemId({
           feedId: FEED_ID,
-          metric: "example.com/cap_tables_count",
-          date: "2027-01-02",
+          metric: "example.com/registers_count",
+          asOf: "2027-01-03T00:00:00Z",
         }),
       },
     ],
@@ -508,8 +487,8 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
     signer,
   });
   const d3 = await buildSnapshot(base, m, {
-    date: "2027-01-03",
-    values: [...day("2027-01-03", 2), ...(opts.extraFromDay2 ?? [])],
+    asOf: "2027-01-04T00:00:00Z",
+    values: [...day("2027-01-04T00:00:00Z", 2), ...(opts.extraFromDay2 ?? [])],
     signer,
   });
   const snaps = [d1, d2, d2r2, d3];
@@ -562,7 +541,7 @@ export function logOver(
     log: {
       entries: snaps.map(({ snapshot: s }, i) => ({
         logIndex: i,
-        date: s.as_of.slice(0, 10),
+        asOf: s.as_of,
         revision: Number(s.revision),
         merkleRoot: s.declaration.merkle_root,
         contractId: s.declaration.contract_id,

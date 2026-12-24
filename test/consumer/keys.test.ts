@@ -41,8 +41,8 @@ vi.mock("../../src/validate/keys.js", async (original) => {
   return { ...real, verifiesUnder: vi.fn(real.verifiesUnder) };
 });
 
-const METRIC = "example.com/companies_onboarded_count";
-const START = "2026-12-31";
+const METRIC = "example.com/issuers_count";
+const START = "2027-01-01T00:00:00Z";
 const HOST_SEED = new Uint8Array(32).fill(99);
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const saved = (feed: { toJSON(): FollowState }): FollowState =>
@@ -109,7 +109,7 @@ async function later(act: () => Promise<void>) {
 
 /** A reader of two days, and a correction of the first that it has not read. */
 async function readerAndCorrection() {
-  const test = await createTestFeed({ days: 2 });
+  const test = await createTestFeed({ snapshots: 2 });
   const host = hostOf(test);
   const feed = followFeed(host.baseUrl, { fetch: host.fetch });
   expect((await feed.sync()).ok).toBe(true);
@@ -199,11 +199,11 @@ describe("a host that lists its own key", () => {
   });
 
   it("is not remembered by a state without keys when its item was held pending before the others", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const host = hostOf(test);
     const methodology = newMethodology(test);
     methodology.down.add("old");
-    await test.publishDay();
+    await test.publish();
     host.answer = methodology.serve;
     const options = { fetch: host.fetch, retries: 0 };
     const first = followFeed(host.baseUrl, options);
@@ -221,7 +221,7 @@ describe("a host that lists its own key", () => {
     }
     // The publisher's own host is read as before.
     host.edit = () => {};
-    await test.publishDay();
+    await test.publish();
     const result = await feed.sync();
     expect(result.newlyEffective).toEqual(expect.arrayContaining(test.items().slice(-6)));
   });
@@ -235,7 +235,7 @@ describe("a host that lists its own key", () => {
         lie(path, doc);
         hide(path, doc);
       };
-      if (hidden) await test.publishDay();
+      if (hidden) await test.publish();
       const rejected = hidden ? 0 : 1;
       for (let i = 0; i < 2; i++)
         expect(await feed.sync()).toMatchObject({ ok: false, rejected, unserved: [] });
@@ -284,7 +284,7 @@ describe("a host that lists its own key", () => {
     const { test, host, feed } = await readerAndCorrection();
     await feed.sync();
     const lies: Awaited<ReturnType<typeof lyingHost>>[] = [];
-    for (const { item_id } of await test.publishDay())
+    for (const { item_id } of await test.publish())
       lies.push(
         await lyingHost(test, "new-key", "2026-12-01T00:00:00Z", (x) => x.item_id === item_id),
       );
@@ -304,13 +304,13 @@ describe("a host that lists its own key", () => {
   });
 
   it("settles more failing entries than one comparison remembers after the same week", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
     await feed.sync();
     const lies: Awaited<ReturnType<typeof lyingHost>>[] = [];
     for (let i = 0; i < 30; i++)
-      for (const { item_id } of await test.publishDay())
+      for (const { item_id } of await test.publish())
         lies.push(
           await lyingHost(test, "new-key", "2026-12-01T00:00:00Z", (x) => x.item_id === item_id),
         );
@@ -336,7 +336,7 @@ describe("a host that lists its own key", () => {
     );
     const comparison = {
       log: { entries, size: entries.length } as unknown as FeedLog,
-      ...{ from: 0, upTo: 1499, newest: 1499, floor: 0, missingDates: [] },
+      ...{ from: 0, upTo: 1499, newest: 1499, floor: 0, missing: [] },
       unresolved: new Set<number>(),
       failing,
     };
@@ -346,11 +346,11 @@ describe("a host that lists its own key", () => {
   });
 
   it("gives each copy of a snapshot its own week", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
     await feed.sync();
-    const day = await test.publishDay();
+    const day = await test.publish();
     const [first, second] = day.map((i) => i.item_id);
     const lies = await Promise.all(
       day.map(({ item_id }) =>
@@ -499,7 +499,7 @@ describe("one store for the feeds of two publishers", () => {
 
 describe("recordKeys on a store filled by hand", () => {
   it("records a key once every verified item held under its id verifies with it", async () => {
-    const test = await createTestFeed({ days: 4 });
+    const test = await createTestFeed({ snapshots: 4 });
     const host = hostOf(test);
     const honest = await discover(host.baseUrl, { fetch: host.fetch });
     host.edit = await lyingHost(test, undefined, false, () => true);
@@ -517,7 +517,7 @@ describe("recordKeys on a store filled by hand", () => {
   });
 
   it("checks each feed on its own, in one pass over the store", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const { keys } = await discover(test.baseUrl, { fetch: test.fetch });
     const store = new ItemStore();
     const [item] = test.items() as [CadfItem];
@@ -552,7 +552,7 @@ describe("an honest rotation", () => {
       );
       feed.ctx.adapters.signer = mlDsa65SeedSigner(active.keyId, seed);
       (feed.ctx.adapters.clock as unknown as { advance(ms: number): void }).advance(86_400_000);
-      await runThrough(feed.ctx, "2027-01-03");
+      await runThrough(feed.ctx, "2027-01-04T00:00:00Z");
       const retired: SigningKey = {
         key_id: old.keyId,
         alg: old.alg,

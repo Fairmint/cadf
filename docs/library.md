@@ -27,8 +27,8 @@ flowchart LR
 A `MetricSource` computes metric values for the publisher. It states the `kinds` it computes, and
 each request is one of them:
 
-- a **point** (`kind: "point"`): the level at `request.cutoff`, the exclusive end of the value date
-  (holders of record at the end of the day). The value echoes the cutoff.
+- a **point** (`kind: "point"`): the level at `request.cutoff`, the instant the value describes
+  (holders of record at that moment). The value echoes the cutoff.
 - a **flow** (`kind: "flow"`): the amount over `request.period`, `[start, end)` on UTC midnights
   (shares issued during the period). The value echoes the period: `period_start` is its start and
   `cutoff` its end. Count only what happened inside the period, never a running total, so the
@@ -139,14 +139,18 @@ that runs ahead stops a day before it is decided ([Clocks](troubleshooting.md#cl
 
 ## Run the feed job
 
-`runJob` (`@fairmint/cadf/runtime`) is the job a publisher schedules, daily after the cutoff and
-as an hourly sweep. It publishes every missed day through yesterday, oldest first, stops at a day
-whose inputs are not ready, sends the quarter-end preview, and runs at most one queued correction.
+`runJob` (`@fairmint/cadf/runtime`) is the job you run on a timer, at least as often as the feed publishes. It
+publishes every snapshot of `config.schedule` that is due, oldest first, stops at one whose inputs are not ready, sends
+the preview of a coming release, and runs at most one queued correction.
+
+To publish when something changes, leave `config.schedule` out and call `runSnapshot(context, asOf)`
+(`@fairmint/cadf/publisher`) with the instant of the change. Still run `runJob` on a timer: it finishes a snapshot that was
+interrupted, and runs corrections.
 
 <!-- prelude
 import type { Methodology, PublisherContext } from "@fairmint/cadf/publisher";
 declare const methodology: Methodology;
-declare const publisherContext: PublisherContext; // adapters and config, with config.feedStart
+declare const publisherContext: PublisherContext; // adapters and config, with config.schedule
 -->
 ```ts
 import {
@@ -168,7 +172,7 @@ const result = await runJob({
 ```
 
 Set `profiles` in the context's `config` (`bundledProfiles()` from `@fairmint/cadf/validate`, and your
-own from `parseProfile`) and a methodology that breaks its profile's rules is refused before a day is
+own from `parseProfile`) and a methodology that breaks its profile's rules is refused before a snapshot is
 computed under it.
 
 Runs of one feed must not overlap: schedule them one at a time, or hold a lock around `runJob`.
@@ -238,18 +242,16 @@ These writes must be atomic:
 
 - `loadPreviousRelease` returns, for a flow, its first released period's start (`first_period_start`): the publisher
   refuses a methodology that moves a released flow's `series_start`.
-- `latestDecidedDate(feedId)` names the latest decided date. A date is decided only after every earlier one, so lowering
-  `feedStart` below a decided date makes the run refuse the earlier dates. A past date changes only through a correction.
-- `incompleteDates(feedId, from, through)` is optional: for example one indexed query on the step each snapshot reached.
-  With it, a run reads only the days that are not complete (and the preview days) instead of every day since the start.
+- `latestDecided(feedId)` names the newest decided `as_of`. Snapshots are decided in order, so an earlier start in
+  `schedule.from` makes the run refuse the earlier ones. A past snapshot changes only through a correction.
+- `listSnapshots(feedId, first, last)` lists the stored snapshots between two `as_of` instants, with the step each reached:
+  for example one indexed query.
 - `MemoryFeedReader` over a lister of your own reads every snapshot for each request, unless the lister has `version()`,
   a value that changes with every write: then it reads them once per version.
 - As a last guard, the publisher refuses to finish a snapshot whose decision and computed values name different
   methodologies, which only overlapping runs produce, before anything is anchored.
-- **Do not raise `feedStart` past a decided day that is not published**, since the run no longer visits that day. While it
-  is not anchored, every later day waits for it (`log_entry_held`); once it is, the later days go on and readers find it
-  missing. Corrections of earlier dates, and the requests queued after them, then wait until you set `feedStart` back to
-  that day and a run publishes it.
+- `runJob` finishes every snapshot a run began, whatever `config.schedule` now says. A decided snapshot that is not
+  anchored holds up every later one (`log_entry_held`).
 
 </details>
 
@@ -281,7 +283,7 @@ Each feed's `FeedServerContext` names a `PublicFeedReader` over the snapshots th
 | `/keys/<key_id>` | Publisher | `keyResponse(host, keyId, ifNoneMatch)` |
 | `/<feed_id>/feed.json?since=&limit=` | One feed | `feedJsonResponse(host, feedId, query, ifNoneMatch)` |
 | `/<feed_id>/feed.atom?since=&limit=` | One feed | `feedAtomResponse(host, feedId, query, ifNoneMatch)` |
-| `/<feed_id>/archive/<date>` | One feed | `archiveResponse(host, feedId, date, ifNoneMatch)` |
+| `/<feed_id>/archive/<as_of>` | One feed | `archiveResponse(host, feedId, asOf, ifNoneMatch)` |
 | `/<feed_id>/log?start=&limit=` | One feed | `logResponse(host, feedId, query, ifNoneMatch)` |
 | `/<feed_id>/log/consistency?from=` | One feed | `logConsistencyResponse(host, feedId, from, ifNoneMatch)` |
 
@@ -298,7 +300,7 @@ that falls through to its own routes calls `routeFeedRequest(host, { path, query
 request's `If-None-Match` header. Leave `cors` off when the host or a CDN sets CORS itself.
 
 **Errors.** A handler throws `FeedHttpError`; `feedErrorResponse(error)` maps it to the same JSON body. A
-malformed request is a 400: `invalid_date` (an archive date that is not a calendar date),
+malformed request is a 400: `invalid_as_of` (an archive `as_of` that is not an instant),
 `invalid_cursor`, `invalid_limit` (not an integer from 1 to `MAX_PAGE_SIZE`, or to
 `MAX_LOG_PAGE_SIZE` for a log page), `invalid_start` (a log page past the log), `invalid_from` (a
 consistency size not from 1 to the head's), or, from the router, `invalid_path` (a malformed

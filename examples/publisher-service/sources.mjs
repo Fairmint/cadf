@@ -2,7 +2,8 @@
 // file (CADF_SOURCES), which exports `sources`: one MetricSource per `source_key` of the methodology.
 // Replace the numbers with queries against your own data: a database, a provider API, or Canton
 // through PQS. A point source returns the level at the cutoff; a flow source returns the amount over
-// the period [start, end) it is asked for, never a running total.
+// the period [start, end) it is asked for, never a running total. A source with no data returns `null`:
+// that metric is left out, and the others are published.
 //
 // `sources` may also be a function, async or not, that is given the environment and returns this
 // object (to open a connection pool), and the module may export `close` to end what it opened:
@@ -55,11 +56,11 @@ export const sources = {
       onlyParams(request.params, ["commodity"], "shipments");
       const commodity = requiredParam(request.params, "commodity", "shipments");
       const { start, end } = request.period;
-      // Data that is not in yet is no failure: the service tries this day again at its next sweep.
+      // Data that is not in yet is no failure: the service tries this snapshot again at its next sweep.
       if (end.getTime() > Date.now()) throw new SourceNotReadyError("the period is not over");
       // Your query here: departed_at >= start and departed_at < end.
-      const days = (end.getTime() - start.getTime()) / 86_400_000;
-      const shipped = { commodity, tonnes: String(40 * days) };
+      const hours = (end.getTime() - start.getTime()) / 3_600_000;
+      const shipped = { commodity, tonnes: String(Math.round((40 * hours) / 24)) };
       return {
         metric_key: request.metric_key,
         cutoff: cutoffIso(end),

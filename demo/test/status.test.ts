@@ -15,7 +15,7 @@ describe("storeStatus", () => {
   });
 
   it("is neutral for a feed that has published nothing", async () => {
-    const feed = await createTestFeed({ days: 0 });
+    const feed = await createTestFeed({ snapshots: 0 });
     const session = new ConsumerSession(feed.baseUrl, null, feed.fetch);
     expect((await session.run("first")).outcome).toBe("ok");
     expect(storeStatus(session)).toEqual({ tone: "empty" });
@@ -24,7 +24,7 @@ describe("storeStatus", () => {
 
   it("keeps reporting items whose archive failed on a later poll", async () => {
     const pub = fakePublisher();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     await session.run("first");
     await session.run("again");
@@ -81,22 +81,26 @@ describe("syncNotice", () => {
 
   it("names the reason values are held back once, until a later poll settles it", async () => {
     const pub = fakePublisher();
-    pub.model.failPaths.add("/example-equity/archive/2026-12-31");
+    pub.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z");
     const session = new ConsumerSession(BASE, null, pub.fetch);
     const run = await session.run("first");
     const notice = syncNotice(session);
     expect(notice?.title).toBe("Some values are held back");
     expect(notice?.text).toContain("8 items could not be checked in full yet");
-    expect(notice?.reasons.filter((r) => r.includes("archive/2026-12-31"))).toHaveLength(1);
+    expect(notice?.reasons.filter((r) => r.includes("archive/2027-01-01T00:00:00Z"))).toHaveLength(
+      1,
+    );
     const store = run.steps.find((s) => s.id === "store");
-    expect(store?.details.some((d) => d.startsWith("Held back: archive 2026-12-31"))).toBe(true);
+    expect(
+      store?.details.some((d) => d.startsWith("Held back: archive 2027-01-01T00:00:00Z")),
+    ).toBe(true);
     pub.model.failPaths.clear();
     await session.run("again");
     expect(syncNotice(session)).toBeNull();
   });
 
   it("reports items the pages left out, and keeps a warning after a quiet poll", async () => {
-    const feed = await createTestFeed({ days: 3 });
+    const feed = await createTestFeed({ snapshots: 3 });
     const [hidden] = feed.items().filter((i) => i.as_of.startsWith("2027-01-01"));
     if (!hidden) throw new Error("no items");
     // A host that leaves one item out of its pages; its archive still holds it.
@@ -118,7 +122,7 @@ describe("syncNotice", () => {
   });
 
   it("says when the pages lag behind the log, until they catch up", async () => {
-    const feed = await createTestFeed({ days: 2 });
+    const feed = await createTestFeed({ snapshots: 2 });
     let withheld = true;
     const session = new ConsumerSession(feed.baseUrl, null, async (url, init) => {
       const response = await feed.fetch(url, init);
@@ -128,13 +132,13 @@ describe("syncNotice", () => {
       return new Response(JSON.stringify({ ...page, items, supersessions: [] }), response);
     });
     await session.run("first");
-    await feed.publishDay();
-    await feed.correct("2026-12-31", "example.com/companies_onboarded_count", "99");
+    await feed.publish();
+    await feed.correct("2027-01-01T00:00:00Z", "example.com/issuers_count", "99");
     await session.run("again");
     await session.run("again");
     expect(syncNotice(session)?.title).toBe("The feed's pages are behind");
     withheld = false;
-    await feed.publishDay();
+    await feed.publish();
     await session.run("again");
     await session.run("again");
     expect(syncNotice(session)?.title).toBe("The feed left items out");

@@ -15,12 +15,16 @@ describe("FileArchive", () => {
 
   it("reads back what it wrote, and an identical write is the same version", async () => {
     const a = archive();
-    const first = await a.put("widgets/archive/2027-01-02", utf8("{}"), "application/json");
-    expect(await a.put("widgets/archive/2027-01-02", utf8("{}"), "application/json")).toEqual(
-      first,
+    const first = await a.put(
+      "widgets/archive/2027-01-03T00:00:00Z",
+      utf8("{}"),
+      "application/json",
     );
-    expect(await a.get("widgets/archive/2027-01-02")).toBe("{}");
-    expect(await a.get("widgets/archive/2027-01-03")).toBeNull();
+    expect(
+      await a.put("widgets/archive/2027-01-03T00:00:00Z", utf8("{}"), "application/json"),
+    ).toEqual(first);
+    expect(await a.get("widgets/archive/2027-01-03T00:00:00Z")).toBe("{}");
+    expect(await a.get("widgets/archive/2027-01-04T00:00:00Z")).toBeNull();
   });
 
   it("never overwrites an object with different bytes", async () => {
@@ -73,13 +77,13 @@ describe("FileStore", () => {
 
   it("keeps an observer change across a restart, and loads a state saved without any", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cadf-store-"));
-    const key = { feed_id: "widgets", date: "2027-01-02", revision: 1 };
+    const key = { feed_id: "widgets", as_of: "2027-01-03T00:00:00Z", revision: 1 };
     // A store.json from before observer changes were kept: no `observer_changes` field.
     writeFileSync(
       join(dir, "store.json"),
       JSON.stringify({
         snapshots: [{ key, supersedes: null, commit: { root: "a".repeat(64) }, anchor: ref("c0") }],
-        logs: { widgets: ["widgets|2027-01-02|1"] },
+        logs: { widgets: ["widgets|2027-01-03T00:00:00Z|1"] },
         archived: [],
       }),
     );
@@ -93,7 +97,7 @@ describe("FileStore", () => {
     expect(reloaded?.observer_changes).toEqual([change]);
   });
 
-  const DAY = { feed_id: "widgets", date: "2027-01-02", revision: 1 };
+  const DAY = { feed_id: "widgets", as_of: "2027-01-03T00:00:00Z", revision: 1 };
   const compute = {} as StepOutputs["compute"];
   const open = (files: CrashFiles) => new FileStore("/state", files);
 
@@ -113,7 +117,7 @@ describe("FileStore", () => {
     files.broken = true;
     await expect(store.saveStep(DAY, "compute", compute)).rejects.toThrow("no space left");
     expect(await store.loadSnapshot(DAY)).toEqual({ key: DAY, supersedes: null });
-    const other = { ...DAY, date: "2027-01-03" };
+    const other = { ...DAY, as_of: "2027-01-04T00:00:00Z" };
     await expect(store.openSnapshot(other, null)).rejects.toThrow("no space left");
     expect(await store.loadSnapshot(other)).toBeNull();
     expect([...files.files.keys()].filter((f) => f.endsWith(".tmp"))).toEqual([]);
@@ -219,7 +223,7 @@ describe("FileStore", () => {
     const output = { ...compute, cutoff: "x".repeat(2_000) } as StepOutputs["compute"];
     const costs: number[] = [];
     for (let day = 1; day <= 28; day++) {
-      const key = { ...DAY, date: `2027-01-${String(day).padStart(2, "0")}` };
+      const key = { ...DAY, as_of: `2027-01-${String(day).padStart(2, "0")}T00:00:00Z` };
       await store.openSnapshot(key, null);
       const before = files.written;
       await store.saveStep(key, "compute", output);
@@ -240,12 +244,14 @@ describe("FileStore", () => {
     await expect(attempt).rejects.toBeInstanceOf(StoreChangedError);
     await expect(attempt).rejects.toMatchObject({
       code: "runs_overlapped",
-      message: expect.stringMatching(/^\Wstate\Wstore\Wsnapshots\Wwidgets_2027-01-02_r1\.json /),
+      message: expect.stringMatching(
+        /^\Wstate\Wstore\Wsnapshots\Wwidgets_2027-01-03T00%3A00%3A00Z_r1\.json /,
+      ),
     });
     expect((await mine.loadSnapshot(DAY))?.compute).toEqual(saved);
     await expect(mine.saveStep(DAY, "compute", compute)).rejects.toThrow("already saved");
     // A snapshot this process never saw, and the index.
-    const other = { ...DAY, date: "2027-01-03" };
+    const other = { ...DAY, as_of: "2027-01-04T00:00:00Z" };
     await theirs.openSnapshot(other, null);
     await expect(mine.openSnapshot(other, null)).rejects.toBeInstanceOf(StoreChangedError);
     await expect(mine.openSnapshot(other, null)).resolves.toEqual({ key: other, supersedes: null });
@@ -260,7 +266,7 @@ describe("FileStore", () => {
     const store = open(files);
     await store.openSnapshot(DAY, null);
     const [snapshot, index] = [
-      join("/state/store/snapshots/widgets_2027-01-02_r1.json"),
+      join("/state/store/snapshots/widgets_2027-01-03T00%3A00%3A00Z_r1.json"),
       join("/state/store/index.json"),
     ];
     const withFile = (name: string, text: string | null) => {
@@ -279,9 +285,9 @@ describe("FileStore", () => {
     expect(
       withFile(
         index,
-        '{"format":2,"logs":{"widgets":["widgets|2027-01-09|1"]},"archived":[],"observer_changes":{}}',
+        '{"format":2,"logs":{"widgets":["widgets|2027-01-10T00:00:00Z|1"]},"archived":[],"observer_changes":{}}',
       ),
-    ).toThrow("names snapshot widgets|2027-01-09|1, which has no file");
+    ).toThrow("names snapshot widgets|2027-01-10T00:00:00Z|1, which has no file");
     for (const member of ["logs", "archived", "observer_changes"])
       expect(
         withFile(index, textOf(files, index).replace(`"${member}"`, '"lost"')),
@@ -294,9 +300,9 @@ describe("FileStore", () => {
     const files = new CrashFiles();
     const feed = await smallFeed(open(files));
     feed.clock.set("2026-12-03T00:31:00Z");
-    await runThrough(feed.ctx, "2026-12-01");
+    await runThrough(feed.ctx, "2026-12-02T00:00:00Z");
     const before = new CrashFiles(files.files);
-    await runThrough(feed.ctx, "2026-12-02");
+    await runThrough(feed.ctx, "2026-12-03T00:00:00Z");
     // Everything after the first operation is of after the second day.
     let first = true;
     const disk = () => {
@@ -357,7 +363,9 @@ describe("FileStore", () => {
     const store = new FileStore(dir);
     await store.openSnapshot(DAY, null);
     await store.saveStep(DAY, "compute", compute);
-    expect(readdirSync(join(dir, "store", "snapshots"))).toEqual(["widgets_2027-01-02_r1.json"]);
+    expect(readdirSync(join(dir, "store", "snapshots"))).toEqual([
+      "widgets_2027-01-03T00%3A00%3A00Z_r1.json",
+    ]);
     expect(readdirSync(join(dir, "store")).sort()).toEqual(["index.json", "snapshots"]);
     expect((await new FileStore(dir).loadSnapshot(DAY))?.compute).toEqual(compute);
   });

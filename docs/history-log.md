@@ -128,7 +128,7 @@ advanced under 0.6.0. A feed on 0.5.0 starts again:
    `packageIdSelectionPreference`), so it works for a retired release while that package is still
    vetted on the publisher's participant and every observer's.
 3. Unvet the 0.5.0 package.
-4. Start the publisher on 0.6.0 with an empty store and archive, with `feedStart` after every date
+4. Start the publisher on 0.6.0 with an empty store and archive, with a first snapshot after every one
    the old release anchored or archived, including a snapshot it did not finish publishing. Its
    first declaration starts a new log, under the same feed id. Not earlier: a declaration's command
    id is `cadf-<feed_id>-<date>-r<revision>`, so a date already anchored would reuse a command id

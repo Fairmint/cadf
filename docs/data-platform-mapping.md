@@ -33,7 +33,7 @@ npx @fairmint/cadf export https://feed.example.com \
   --state cadf-state.json --out cadf-items.csv --retired cadf-retired.csv
 ```
 
-Run it once per publication period of the feed (a daily feed daily), with the same three files:
+Run it about as often as the feed publishes, with the same three files:
 
 | File | Holds |
 | --- | --- |
@@ -138,23 +138,24 @@ as `NULL`.
 | Column | Type | From |
 | --- | --- | --- |
 | `item_id` | text, primary key | `item_id`. Opaque: do not parse it, use the columns below |
-| `feed_id`, `profile` | text | `feed_id`, `profile` (for example `equity/0.1`) |
+| `feed_id`, `profile` | text | `feed_id`, `profile` (for example `equity/0.1`; `NULL` when the metric is in no profile) |
 | `asset_id_scheme`, `asset_id`, `asset_class`, `asset_name`, `asset_symbol` | text | `asset` |
 | `metric` | text | `metric` (for example `equity/holders_count`) |
 | `value` | numeric, no float | `value`, a decimal string ([Numbers](#numbers)) |
 | `unit` | text | `unit` |
 | `as_of` | timestamptz | `as_of`, the snapshot instant |
 | `revision` | integer | 1 as first published, 2 and up for a correction |
-| `period_start`, `period_end` | timestamptz | Flows only, `NULL` on a point: the period `[period_start, period_end)`, start included, end excluded, both at UTC midnight ([Points and flows](#points-and-flows)) |
+| `period_start`, `period_end` | timestamptz | Flows only, `NULL` on a point: the period `[period_start, period_end)`, start included, end excluded ([Points and flows](#points-and-flows)) |
 | `dimensions` | jsonb, or the canonical JSON text | `dimensions`, canonical JSON (`{}` for none); part of the series key, so use a type that compares |
 | `trust` | text | `declared`, `recomputed` or `proven` |
-| `release_schedule`, `value_as_of`, `released_at`, `next_release_not_before` | text, date, timestamptz, date | `release` |
-| `privacy_visibility`, `privacy_aggregation`, `privacy_suppression` | text | `privacy`; the rule applied is in `privacy_suppression` |
+| `value_as_of`, `released_at`, `next_release_not_before` | timestamptz | `release` |
+| `privacy_aggregation`, `privacy_suppression` | text | `privacy`, when the publisher states it; the rules applied are in `privacy_suppression` |
 | `methodology`, `methodology_sha256` | text | `evidence`: the methodology the item follows, by URL and hash |
 | `anchor_record_time`, `anchor_contract_id`, `anchor_merkle_root` | timestamptz, text, text | `evidence.anchor`: where the snapshot is anchored on Canton |
 | `source_provider`, `source_license` | text | `source`, when the publisher is not the origin |
 | `replaces` | text | The `item_id` a correction replaces |
 | `signature_key_id` | text | `signature.key_id` |
+| `meta` | jsonb, or text | `meta`, the publisher's own members, canonical JSON |
 
 In PostgreSQL, in the order of the CSV:
 
@@ -163,10 +164,10 @@ In PostgreSQL, in the order of the CSV:
 create table cadf_item (
   item_id text primary key,
   feed_id text not null,
-  profile text not null,
+  profile text,
   asset_id_scheme text not null,
   asset_id text not null,
-  asset_class text not null,
+  asset_class text,
   asset_name text,
   asset_symbol text,
   metric text not null,
@@ -178,13 +179,11 @@ create table cadf_item (
   period_end timestamptz,
   dimensions jsonb not null,
   trust text not null,
-  release_schedule text not null,
-  value_as_of date not null,
+  value_as_of timestamptz not null,
   released_at timestamptz not null,
-  next_release_not_before date,
-  privacy_visibility text not null,
-  privacy_aggregation text not null,
-  privacy_suppression text not null,
+  next_release_not_before timestamptz,
+  privacy_aggregation text,
+  privacy_suppression text,
   methodology text not null,
   methodology_sha256 text not null,
   anchor_record_time timestamptz,
@@ -193,7 +192,8 @@ create table cadf_item (
   source_provider text,
   source_license text,
   replaces text,
-  signature_key_id text
+  signature_key_id text,
+  meta jsonb
 );
 
 -- The rows of cadf_item that are no longer in effect: cadf-retired.csv.
@@ -227,7 +227,7 @@ select * from (
   where not exists (select 1 from cadf_retired r where r.item_id = i.item_id)
 ) ranked where revision_rank = 1;
 
--- Points: a level per day. Flows are in cadf_flow_period.
+-- Points: a level per snapshot. Flows are in cadf_flow_period.
 create view cadf_metric_value as
 select * from cadf_effective where period_start is null;
 ```
@@ -239,9 +239,9 @@ select * from cadf_effective where period_start is null;
 | `cadf_feed` | `feed_id` | Discovery (`feeds`) and each feed page (`publisher`, `network`, `spec_version`) | One row per feed followed. `network` (`mainnet`, `devnet`, ...) belongs here, not on every item, and a platform must not mix networks in one series |
 | `cadf_series` | the series key | Derived from `cadf_item` | One row per asset, metric, dimensions and unit; hold the display name and any platform entity id here |
 | `cadf_retired` | `item_id` | `cadf export --retired` | The rows no longer in effect; replace it on each load |
-| `cadf_metric_value` | series key, `as_of` | A view over `cadf_effective` | Points: the effective value per day ([its definition](#cadf_effective-the-rows-in-effect)) |
+| `cadf_metric_value` | series key, `as_of` | A view over `cadf_effective` | Points: the effective value per snapshot ([its definition](#cadf_effective-the-rows-in-effect)) |
 | `cadf_flow_period` | series key, `period_start` | A view over `cadf_effective` | Flows: one amount per distinct period, that of its item with the latest `released_at` ([Points and flows](#points-and-flows)) |
-| `cadf_snapshot` (optional) | `feed_id`, date, `revision` | The archive document (`archive_url_template`) | Only to show a snapshot's declaration (`contract_id`, `update_id`, `record_time`, `merkle_root`, `tree_size`, `supersedes`) beyond what the items' anchor columns carry. The consumer has already checked it |
+| `cadf_snapshot` (optional) | `feed_id`, `as_of`, `revision` | The archive document (`archive_url_template`) | Only to show a snapshot's declaration (`contract_id`, `update_id`, `record_time`, `merkle_root`, `tree_size`, `supersedes`) beyond what the items' anchor columns carry. The consumer has already checked it |
 
 A **series key** is the asset (`asset_id_scheme` and `asset_id`, an id is only unique within its
 scheme), `metric`, `dimensions` and `unit`: what `itemSeriesKey` returns. It does not include
@@ -254,20 +254,20 @@ Three clocks are on every item, and they answer different questions:
 
 | Column | Meaning | Use |
 | --- | --- | --- |
-| `as_of` | The instant the snapshot describes. A daily snapshot for day D is `D T23:59:59Z`: the state at the end of D | The series' time axis, one row per day |
-| `value_as_of` | The date whose data the value was taken from. Equal to the snapshot date, or earlier with a lag or when the value is held. For a flow, the last day of its period | When the number was measured |
+| `as_of` | The instant the snapshot is of: it holds what happened before it. The snapshot of all of December is `2027-01-01T00:00:00Z` | The series' time axis, one row per snapshot |
+| `value_as_of` | The instant the value is of. Equal to `as_of`, or earlier with a lag or when the value is held. For a flow, the end of its period | When the number was measured |
 | `released_at` | When the publisher released the value; for a held value, the original release | What was known, and when |
 | `anchor_record_time` | When the snapshot was recorded on Canton; later than `released_at` | Evidence, not analysis |
 
-For a point, plot the series on `as_of` for one point per day, or on `value_as_of` to show only the dates the
-value was actually released. For point-in-time analysis ("what did the feed say on 15 January"), use
+For a point, plot the series on `as_of` for one point per snapshot, or on `value_as_of` to show only what was
+actually released. For point-in-time analysis ("what did the feed say on 15 January"), use
 `value_as_of` as the valid time and `released_at` as the time the value became known, and keep
 corrections as later rows rather than overwriting.
 
-A held point **repeats** the last release unchanged on days the rule does not release, with an older
+A held point **repeats** the last release unchanged in a snapshot that releases nothing newer, with an older
 `value_as_of` ([SPEC 4.2](../spec/SPEC.md#42-held-values)); a held flow repeats its period
 ([Points and flows](#points-and-flows)). It means "not released since", never "no
-activity" or zero. A release day advances `value_as_of` even when the value is unchanged, so
+activity" or zero. A release advances `value_as_of` even when the value is unchanged, so
 `value_as_of` is the release marker, not the value. To get only the changes, keep the first row for
 each `value_as_of`:
 
@@ -277,13 +277,13 @@ select * from (
   select v.*, row_number() over (
     partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit, value_as_of
     order by as_of
-  ) as day_of_release
+  ) as snapshot_of_release
   from cadf_metric_value v
-) ranked where day_of_release = 1;
+) ranked where snapshot_of_release = 1;
 ```
 
-`next_release_not_before` is the earliest date the next scheduled release can appear (`NULL` for a frozen
-metric). A correction or a new schedule can change the value sooner. Use it to decide that a flat series is on schedule, not to flag it stale.
+`next_release_not_before` is the earliest instant the next scheduled release can appear (`NULL` for a metric
+with no schedule, or a frozen one). A correction or a new schedule can change the value sooner. Use it to decide that a flat series is on schedule, not to flag it stale.
 
 ## Points and flows
 
@@ -291,14 +291,14 @@ Every metric is a **point** or a **flow** ([SPEC 3.3](../spec/SPEC.md#33-points-
 methodology entry states which (`kind`); in the table, a flow's items have `period_start` and
 `period_end` and a point's do not.
 
-- A **point** is a level at the snapshot's cutoff, such as the holders at the end of the day. Never
-  add points: the sum of two days' holders measures nothing.
+- A **point** is a level at one instant (`value_as_of`), such as the number of holders. Never
+  add points: the sum of two snapshots' holders measures nothing.
 - A **flow** is an amount over its period `[period_start, period_end)`, such as the shares issued
-  during it. Both ends are UTC midnight, so store them as `timestamptz` and compare them as instants.
+  during it. Both ends are UTC instants: store them as `timestamptz` and compare them as instants.
   Flows are additive over distinct periods.
 
 A flow is identified by its series and its period, never by `item_id` or `as_of`
-([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). On a day its rule does not release, the snapshot
+([SPEC 9.6](../spec/SPEC.md#96-reading-flows)). A snapshot that releases no newer period
 repeats the last period unchanged under a new `item_id` (a hold), and a correction publishes a new
 revision of the period. Keep one row per period: the item with the latest `released_at`. A hold
 repeats the `released_at` of the revision it repeats and a correction is released later, so that
@@ -318,14 +318,13 @@ select * from (
 ```
 
 Then sum `value` over the periods in a range. **Never sum a flow by `as_of`**: that adds a held
-period once per day. A range that starts or ends inside a period cannot be read (periods are never
+period once per snapshot. A range that starts or ends inside a period cannot be read (periods are never
 split), and time before the first `period_start` or after the last `period_end` is no data, not
-zero. In a valid feed the periods of a series are contiguous; a gap means not yet released. The
+zero. The periods of a series never overlap; a gap is time the feed says nothing about. The
 consumer's `flowPeriods(items)` and `sumFlow(items, from, to)` apply the same rule in code, and
 `sumFlow` refuses a misaligned range or one that covers time no period covers.
 
-For a chart, draw one bar per period, as wide as the days it covers: a flow held for three days and
-then released covers those days in one period, and its bar spans them.
+For a chart, draw one bar per period, as wide as the time it covers.
 
 ## Numbers
 
@@ -337,10 +336,10 @@ values look whole: a metric may carry decimals.
 
 A published value is often **rounded down on purpose**. `privacy_suppression` lists the rules the
 publisher applied, and `round_down-S` means the value is a multiple of `S`
-([SPEC 4.3](../spec/SPEC.md#43-rule-names-in-privacysuppression)). For example, an
-`equity/holders_count` of `12000`, with `quarter_start; round_down-1000`, is a count rounded down to
-a multiple of 1,000 and released once a quarter. Do not present it as an exact count,
-do not round it again, and do not interpolate between quarters: the days between are held repeats.
+([SPEC 4.3](../spec/SPEC.md#43-release-rules)). For example, an
+`equity/holders_count` of `12000`, with `round_down-1000`, is a count rounded down to
+a multiple of 1,000. Do not present it as an exact count,
+do not round it again, and do not interpolate between releases: the snapshots between are held repeats.
 `never_decrease` and `large_change_holdout` mean the series is smoothed by rule, so a flat or rising
 line is not evidence of no change underneath. Parse `S` into a `precision` column if charts or
 tooltips should show it, and show the rule text with the methodology link.
@@ -357,7 +356,7 @@ rows with different dimensions are different series.
 
 Items are never changed. A correction is a new item with the same `as_of` and metric, a higher
 `revision` and `replaces` naming the item it corrects ([SPEC 8](../spec/SPEC.md#8-corrections)). The
-effective value of a series on a day is its highest `revision`, the one that
+effective value of a series in a snapshot is its highest `revision`, the one that
 [`cadf_effective`](#cadf_effective-the-rows-in-effect) keeps.
 
 Rank by `revision`, not by following `replaces`: a consumer that was away while two corrections were
@@ -381,7 +380,7 @@ create view cadf_latest as
 select * from (
   select e.*, row_number() over (
     partition by feed_id, asset_id_scheme, asset_id, metric, dimensions, unit
-    -- A flow's newest period at its latest release; a point's newest day.
+    -- A flow's newest period at its latest release; a point's newest snapshot.
     order by period_start desc, case when period_start is not null then released_at end desc, as_of desc
   ) as age_rank
   from cadf_effective e

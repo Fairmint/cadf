@@ -53,7 +53,7 @@ function onLedger(s: ArchiveSnapshot, log: LogDocument): LedgerDeclaration {
     observers: [],
     feedId: log.feed_id,
     asOf: s.as_of,
-    specVersion: "0.3",
+    specVersion: "0.4",
     profiles: ["equity/0.1"],
     methodologyHash: s.methodology_sha256,
     mode: "Root",
@@ -197,7 +197,7 @@ describe("validateFeed on a feed with a log", () => {
         ...real,
         feed_url: `${empty}/feed.json`,
         atom_url: `${empty}/feed.atom`,
-        archive_url_template: `${empty}/archive/{date}`,
+        archive_url_template: `${empty}/archive/{as_of}`,
         log_url: `${empty}/log`,
       };
       discovery.feeds = [elsewhere, real];
@@ -229,7 +229,7 @@ describe("validateFeed on a feed with a log", () => {
         feed_id: "other-feed",
         feed_url: `${BASE}/other/feed.json`,
         atom_url: `${BASE}/other/feed.atom`,
-        archive_url_template: `${BASE}/other/archive/{date}`,
+        archive_url_template: `${BASE}/other/archive/{as_of}`,
         log_url: `${BASE}/other/log`,
       };
       discovery.feeds = [real, other, other];
@@ -287,7 +287,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when an item whose own checks pass does not bind", async () => {
+    it("records it though an item whose own checks pass does not bind", async () => {
       const { publisher, run } = setup();
       const [first, ...rest] = publisher.model.items;
       if (!first) throw new Error("no items");
@@ -306,9 +306,11 @@ describe("validateFeed on a feed with a log", () => {
         ),
       ).toEqual([]);
       expect(findings(report, "declaration")).toContainEqual(
-        expect.stringMatching(/^fail declaration 00(ab)+ is not in the archive for 2026-12-31/),
+        expect.stringMatching(
+          /^fail declaration 00(ab)+ is not in the archive for 2027-01-01T00:00:00Z/,
+        ),
       );
-      expect(report.heads).toEqual([]);
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
     it("checks each item of a page on its own when one fails the schema", async () => {
@@ -343,7 +345,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(lacks.filter((f) => f.includes(badId))).toEqual([]);
 
       // Next to a validly signed item that does not bind, on the newest page: that item is
-      // still checked, and its binding failure withholds the head.
+      // still checked, and the head is recorded all the same.
       publisher.model.items = [elsewhere, unsigned, ...rest];
       const unbound = await run();
       expect(schemaFailures(unbound)).toContain("fail");
@@ -355,7 +357,7 @@ describe("validateFeed on a feed with a log", () => {
           message: expect.stringMatching(/^declaration 00(ab)+ is not in the archive/),
         }),
       );
-      expect(unbound.heads).toEqual([]);
+      expect(unbound.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
     it("counts an invalid item alone on a page as served, for every paging rule", async () => {
@@ -444,7 +446,7 @@ describe("validateFeed on a feed with a log", () => {
       ]);
     });
 
-    it("does not record it when a feed page cannot be read", async () => {
+    it("records it though a feed page cannot be read", async () => {
       // The newest page, or a later page of the walk.
       for (const failing of ["feed.json", "feed.json?since=i2"]) {
         const { publisher, run } = setup();
@@ -454,11 +456,11 @@ describe("validateFeed on a feed with a log", () => {
             : publisher.fetch(url, init);
         const report = await run({ http: httpOver(fetch) });
         expect(findings(report, "feed.schema")).toContainEqual("fail HTTP 500, expected 200");
-        expect(report.heads).toEqual([]);
+        expect(report.heads.map((h) => h.size)).toEqual(["2"]);
       }
     });
 
-    it("does not record it when a feed page's envelope is not discovery's", async () => {
+    it("records it though a feed page's envelope is not discovery's", async () => {
       const cases: [Record<string, string>, RegExp][] = [
         [{ network: "mainnet" }, /^fail network mainnet is not discovery's devnet$/],
         [{ spec_version: "0.1" }, /^fail schema: \$\.spec_version /],
@@ -475,7 +477,7 @@ describe("validateFeed on a feed with a log", () => {
           };
           const report = await run({ http: httpOver(fetch) });
           expect(findings(report, "feed.schema")).toContainEqual(expect.stringMatching(finding));
-          expect(report.heads).toEqual([]);
+          expect(report.heads.map((h) => h.size)).toEqual(["2"]);
         }
       }
     });
@@ -497,7 +499,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when a log entry of a date checked is not in its archive", async () => {
+    it("records it though a log entry of a date checked is not in its archive", async () => {
       const { publisher, archive, run } = setup();
       const correction = archive.snapshots.splice(1, 1)[0] as ArchiveSnapshot;
       publisher.model.items = publisher.model.items.filter(
@@ -508,19 +510,19 @@ describe("validateFeed on a feed with a log", () => {
         expect.stringMatching(/^fail log entry 1 \(00[0-9a-f]+\) is not in the archive/),
       );
       expect(report.counts.declaration.fail).toBe(0);
-      expect(report.heads).toEqual([]);
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when a snapshot fails", async () => {
+    it("records it though a snapshot fails", async () => {
       const { archive, run } = setup();
       const first = archive.snapshots[0] as unknown as { log_proof: Record<string, unknown> };
       first.log_proof = { ...first.log_proof, head_root: "33".repeat(32) };
       const report = await run();
       expect(findings(report, "log")).toContainEqual(expect.stringMatching(/^fail log_proof/));
-      expect(report.heads).toEqual([]);
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when a snapshot fails only its revision chain", async () => {
+    it("records it though a snapshot fails only its revision chain", async () => {
       const { archive, run } = setup();
       const second = archive.snapshots[1] as ArchiveSnapshot;
       second.declaration.supersedes = `00${"cd".repeat(32)}`;
@@ -530,17 +532,17 @@ describe("validateFeed on a feed with a log", () => {
       );
       expect(report.counts.declaration.fail).toBe(0);
       expect(report.counts["item.log"].fail).toBe(0);
-      expect(report.heads).toEqual([]);
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when the archive names another date or feed", async () => {
+    it("records it though the archive names another as_of or feed", async () => {
       const dated = setup();
-      dated.publisher.model.archive.date = "2026-12-30";
+      dated.publisher.model.archive.as_of = "2026-12-31T00:00:00Z";
       const datedReport = await dated.run();
       expect(findings(datedReport, "archive")).toContainEqual(
-        "fail date 2026-12-30 is not the requested 2026-12-31",
+        expect.stringMatching(/^fail as_of 2026-12-31T00:00:00Z is not /),
       );
-      expect(datedReport.heads).toEqual([]);
+      expect(datedReport.heads.map((h) => h.size)).toEqual(["2"]);
 
       const other = setup();
       other.publisher.model.archive.feed_id = "other-feed";
@@ -548,16 +550,16 @@ describe("validateFeed on a feed with a log", () => {
       expect(findings(otherReport, "archive")).toContainEqual(
         "fail feed_id other-feed is not example-equity",
       );
-      expect(otherReport.heads).toEqual([]);
+      expect(otherReport.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when an archive asked for with dates cannot be read", async () => {
+    it("records it though an archive asked for cannot be read", async () => {
       const { run } = setup();
-      const report = await run({ dates: ["2026-12-30"] });
+      const report = await run({ asOfs: ["2026-12-31T00:00:00Z"] });
       expect(findings(report, "archive")).toContainEqual(
         expect.stringMatching(/^fail HTTP 404, expected 200/),
       );
-      expect(report.heads).toEqual([]);
+      expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
     it("checks every archived copy of an item against its own snapshot", async () => {
@@ -579,10 +581,10 @@ describe("validateFeed on a feed with a log", () => {
           message: expect.stringMatching(/differs from the archived item with the same id/),
         }),
       );
-      expect(twiceReport.heads).toEqual([]);
+      expect(twiceReport.heads.map((h) => h.size)).toEqual(["2"]);
 
       // The feed serves a copy with a bad signature, the archive another whose own checks pass
-      // but whose anchor is not its declaration's: the archive's copy withholds the head.
+      // but whose anchor is not its declaration's: both fail, and the log still verifies.
       const split = setup();
       const [bad, ...rest] = split.publisher.model.items;
       if (!bad) throw new Error("no items");
@@ -606,7 +608,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(copyFindings.map((f) => `${f.check} ${f.status} ${f.message}`)).toEqual([
         "declaration fail anchor update_id, record_time or mode differs from the declaration",
       ]);
-      expect(splitReport.heads).toEqual([]);
+      expect(splitReport.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
     it("checks the feed's own copy when a feed listed before serves its item id", async () => {
@@ -629,14 +631,14 @@ describe("validateFeed on a feed with a log", () => {
           feed_id: "decoy-feed",
           feed_url: `${BASE}/decoy-feed/feed.json`,
           atom_url: `${BASE}/decoy-feed/feed.atom`,
-          archive_url_template: `${BASE}/decoy-feed/archive/{date}`,
+          archive_url_template: `${BASE}/decoy-feed/archive/{as_of}`,
           log_url: `${BASE}/decoy-feed/log`,
         };
         discovery.feeds.unshift(decoy);
         publisher.model.raw.set(
           "/decoy-feed/feed.json",
           JSON.stringify({
-            spec_version: "0.3",
+            spec_version: "0.4",
             feed_id: "decoy-feed",
             publisher: { ...log.publisher, signing_key_id: "cadf-test-vector-key-0" },
             network: "devnet",
@@ -657,7 +659,7 @@ describe("validateFeed on a feed with a log", () => {
             message: expect.stringMatching(/^declaration 00(ab)+ is not in the archive/),
           }),
         );
-        expect(report.heads).toEqual([]);
+        expect(report.heads.map((h) => h.size)).toEqual(["2"]);
       }
     });
 
@@ -687,15 +689,15 @@ describe("validateFeed on a feed with a log", () => {
       expect(report.heads.map((h) => h.size)).toEqual(["2"]);
     });
 
-    it("does not record it when the archive of a logged date cannot be read", async () => {
+    it("records it though the archive of a logged date cannot be read", async () => {
       for (const serve of [
         (p: ReturnType<typeof setup>["publisher"]) =>
-          p.model.failPaths.add("/example-equity/archive/2026-12-31"),
+          p.model.failPaths.add("/example-equity/archive/2027-01-01T00:00:00Z"),
         (p: ReturnType<typeof setup>["publisher"]) =>
-          p.model.raw.set("/example-equity/archive/2026-12-31", "{}"),
+          p.model.raw.set("/example-equity/archive/2027-01-01T00:00:00Z", "{}"),
       ]) {
         const { publisher, run } = setup();
-        // Every item fails its own checks, so none withholds the head through its binding.
+        // Every item fails its own checks, and the log still verifies.
         publisher.model.failPaths.add("/methodology/example-equity-0.1");
         serve(publisher);
         const report = await run();
@@ -703,7 +705,7 @@ describe("validateFeed on a feed with a log", () => {
         expect(findings(report, "log")).toContainEqual(
           expect.stringMatching(/^fail log entry 0 \(00[0-9a-f]+\) is not in the archive/),
         );
-        expect(report.heads).toEqual([]);
+        expect(report.heads.map((h) => h.size)).toEqual(["2"]);
       }
     });
 
@@ -711,7 +713,7 @@ describe("validateFeed on a feed with a log", () => {
       const { publisher, run } = setup();
       const [forged, ...rest] = publisher.model.items;
       if (!forged) throw new Error("no items");
-      publisher.model.items = [{ ...forged, as_of: "2026-12-30T23:59:59Z" }, ...rest];
+      publisher.model.items = [{ ...forged, as_of: "2026-12-31T00:00:00Z" }, ...rest];
       const report = await run();
       expect(findings(report, "archive")).toContainEqual(
         expect.stringMatching(/^fail HTTP 404, expected 200/),
@@ -817,7 +819,7 @@ describe("validateFeed on a feed with a log", () => {
         expect.arrayContaining([
           "pass the head of example-equity is active and holds the log's root and size",
           "pass the head is the feed's one active declaration",
-          "pass declaration for 2026-12-31 r1 is covered by the head",
+          "pass declaration for 2027-01-01T00:00:00Z r1 is covered by the head",
           "pass the head matches its snapshot",
         ]),
       );
@@ -929,13 +931,13 @@ describe("validateFeed on a feed with a log", () => {
         feed_id: "other-feed",
         feed_url: `${BASE}/other-feed/feed.json`,
         atom_url: `${BASE}/other-feed/feed.atom`,
-        archive_url_template: `${BASE}/other-feed/archive/{date}`,
+        archive_url_template: `${BASE}/other-feed/archive/{as_of}`,
         log_url: `${BASE}/other-feed/log`,
       };
       discovery.feeds.push(other);
       // The other feed serves example-equity's archive as its own.
       publisher.model.raw.set(
-        "/other-feed/archive/2026-12-31",
+        "/other-feed/archive/2027-01-01T00:00:00Z",
         JSON.stringify({ ...publisher.model.archive, feed_id: "other-feed" }),
       );
       const first = archive.snapshots[0] as ArchiveSnapshot;
@@ -950,7 +952,7 @@ describe("validateFeed on a feed with a log", () => {
       });
       const report = await run({
         ledger: { ...ledger(read, []), readsArchived: true },
-        dates: ["2026-12-31"],
+        asOfs: ["2027-01-01T00:00:00Z"],
       });
       // Its items are not its own, and example-equity's archived declaration is still
       // checked under example-equity, where it fails.
@@ -985,7 +987,7 @@ describe("validateFeed on a feed with a log", () => {
         for (const e of moved.entries) e.active = false;
         moved.entries.push({
           log_index: "2",
-          as_of: "2026-12-31T23:59:59Z",
+          as_of: "2027-01-01T00:00:00Z",
           revision: "3",
           merkle_root: newRoot,
           contract_id: newHead,
@@ -1055,7 +1057,7 @@ describe("validateFeed on a feed with a log", () => {
       const newRoot = "99".repeat(32);
       for (const e of moved.entries) e.active = false;
       const added = {
-        as_of: "2026-12-31T23:59:59Z",
+        as_of: "2027-01-01T00:00:00Z",
         revision: "3",
         merkle_root: newRoot,
       };
@@ -1158,7 +1160,7 @@ describe("validateFeed on a feed with a log", () => {
 
     describe("anchored on Canton, per snapshot", () => {
       const anchors = (r: Report) =>
-        r.snapshots.map((a) => [a.date, a.revision, a.anchored, a.via ?? null]);
+        r.snapshots.map((a) => [a.as_of, a.revision, a.anchored, a.via ?? null]);
 
       it("is unchecked without --ledger", async () => {
         const { run } = setup();
@@ -1172,14 +1174,14 @@ describe("validateFeed on a feed with a log", () => {
         const { archive, log, run } = setup();
         const report = await run({ ledger: ledger(lookups(archive, log), []) });
         expect(anchors(report)).toEqual([
-          ["2026-12-31", "1", "anchored", "log"],
-          ["2026-12-31", "2", "anchored", "declaration"],
+          ["2027-01-01T00:00:00Z", "1", "anchored", "log"],
+          ["2027-01-01T00:00:00Z", "2", "anchored", "declaration"],
         ]);
         expect(report.snapshots.map((a) => a.contract_id)).toEqual(
           archive.snapshots.map((x) => x.declaration.contract_id),
         );
         expect(formatReport(report)).toMatch(
-          /ANCHORED +example-equity 2026-12-31 r1: .*history log/,
+          /ANCHORED +example-equity 2027-01-01T00:00:00Z r1: .*history log/,
         );
       });
 
@@ -1188,8 +1190,8 @@ describe("validateFeed on a feed with a log", () => {
         misplace(archive.snapshots[0] as ArchiveSnapshot);
         const report = await run({ ledger: ledger(lookups(archive, log), []) });
         expect(anchors(report)).toEqual([
-          ["2026-12-31", "1", "not_anchored", null],
-          ["2026-12-31", "2", "anchored", "declaration"],
+          ["2027-01-01T00:00:00Z", "1", "not_anchored", null],
+          ["2027-01-01T00:00:00Z", "2", "anchored", "declaration"],
         ]);
         expect(formatReport(report)).toContain("NOT ANCHORED");
 
@@ -1226,8 +1228,8 @@ describe("validateFeed on a feed with a log", () => {
           },
         });
         expect(anchors(report)).toEqual([
-          ["2026-12-31", "1", "anchored", "log"],
-          ["2026-12-31", "2", "anchored", "declaration"],
+          ["2027-01-01T00:00:00Z", "1", "anchored", "log"],
+          ["2027-01-01T00:00:00Z", "2", "anchored", "declaration"],
         ]);
         expect(report.findings).toContainEqual(
           expect.objectContaining({
@@ -1277,7 +1279,7 @@ describe("validateFeed on a feed with a log", () => {
         expect(report.snapshots[0]).toMatchObject({ anchored: "not_anchored" });
         expect(findings(report, "ledger")).toContainEqual(
           expect.stringMatching(
-            /^fail declaration for 2026-12-31 r1 is active, but it is not the head .*; a feed has one active declaration/,
+            /^fail declaration for 2027-01-01T00:00:00Z r1 is active, but it is not the head .*; a feed has one active declaration/,
           ),
         );
       });
@@ -1287,7 +1289,7 @@ describe("validateFeed on a feed with a log", () => {
         const report = await run({ ledger: ledger(lookups(archive, log), []) });
         expect(JSON.parse(JSON.stringify(report)).snapshots[0]).toEqual({
           feed_id: "example-equity",
-          date: "2026-12-31",
+          as_of: "2027-01-01T00:00:00Z",
           revision: "1",
           contract_id: archive.snapshots[0]?.declaration.contract_id,
           anchored: "anchored",
@@ -1315,7 +1317,7 @@ describe("validateFeed on a feed with a log", () => {
       expect(findings(report, "ledger")).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/^fail the head is archived/),
-          "fail declaration for 2026-12-31 r1 is in the head's log, but the head failed its check",
+          "fail declaration for 2027-01-01T00:00:00Z r1 is in the head's log, but the head failed its check",
         ]),
       );
       expect(archive.snapshots).toHaveLength(2);
@@ -1331,7 +1333,7 @@ describe("validateFeed on a feed with a log", () => {
       const report = await run({ ledger: fetcher, verbose: true });
       const ledgerFindings = findings(report, "ledger");
       expect(ledgerFindings).toContainEqual(
-        "skip declaration for 2026-12-31 r1 is in the head's log, but the head lookup failed",
+        "skip declaration for 2027-01-01T00:00:00Z r1 is in the head's log, but the head lookup failed",
       );
       expect(ledgerFindings.filter((f) => f.includes("the head failed its check"))).toEqual([]);
       expect(report.snapshots.map((a) => a.anchored)).toEqual(["unchecked", "unchecked"]);
@@ -1358,8 +1360,8 @@ describe("validateFeed on a feed with a log", () => {
       const report = await run({ ledger: ledger(lookupsWithArchived, []), verbose: true });
       expect(findings(report, "ledger")).toEqual(
         expect.arrayContaining([
-          "warn declaration for 2026-12-31 r1: the log lists it as active, but the ledger reports it archived",
-          "pass declaration for 2026-12-31 r1 is covered by the head",
+          "warn declaration for 2027-01-01T00:00:00Z r1: the log lists it as active, but the ledger reports it archived",
+          "pass declaration for 2027-01-01T00:00:00Z r1 is covered by the head",
         ]),
       );
     });
@@ -1375,7 +1377,7 @@ describe("validateFeed on a feed with a log", () => {
       const report = await run({ ledger: ledger(lookupsWithMissing, []), verbose: true });
       const ledgerFindings = findings(report, "ledger");
       expect(ledgerFindings).toContainEqual(
-        "pass declaration for 2026-12-31 r1 is covered by the head",
+        "pass declaration for 2027-01-01T00:00:00Z r1 is covered by the head",
       );
       expect(ledgerFindings.filter((f) => f.includes("the log lists it as active"))).toEqual([]);
     });
@@ -1393,7 +1395,7 @@ describe("validateFeed on a feed with a log", () => {
       });
       const report = await run({ ledger: ledger(lookupsWithRejected, []) });
       expect(findings(report, "ledger")).toContainEqual(
-        "warn declaration for 2026-12-31 r1: the log lists it as active, but the ledger check rejected it: CONTRACT_NOT_FOUND",
+        "warn declaration for 2027-01-01T00:00:00Z r1: the log lists it as active, but the ledger check rejected it: CONTRACT_NOT_FOUND",
       );
     });
 
@@ -1402,7 +1404,7 @@ describe("validateFeed on a feed with a log", () => {
       misplace(archive.snapshots[0] as ArchiveSnapshot);
       const report = await run({ ledger: ledger(lookups(archive, log), []) });
       expect(findings(report, "ledger")).toContainEqual(
-        "fail declaration for 2026-12-31 r1 is not active and its entry is not in the head's log",
+        "fail declaration for 2027-01-01T00:00:00Z r1 is not active and its entry is not in the head's log",
       );
     });
   });

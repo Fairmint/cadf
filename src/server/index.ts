@@ -103,4 +103,4 @@ export {
   methodologyText,
   signingKeys,
 } from "./sources.js";
-export { compareUtcTimestamps, isCalendarDate, isUtcTimestamp } from "./time.js";
+export { compareUtcTimestamps, isUtcTimestamp } from "./time.js";

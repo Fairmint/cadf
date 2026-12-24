@@ -28,10 +28,10 @@ const FEED = "example-equity";
 const cid = (i: number) => `00${String(i).padStart(64, "c")}`;
 const rootOf = (i: number) => (i % 16).toString(16).repeat(64);
 
-/** Entry i: date 2027-01-(i+1), revision 1, a root of its own. */
+/** Entry i: as_of 2027-01-(i+2) at midnight, revision 1, a root of its own. */
 function entry(i: number) {
-  const day = String(i + 1).padStart(2, "0");
-  return { feedId: FEED, asOf: `2027-01-${day}T23:59:59Z`, revision: "1", merkleRoot: rootOf(i) };
+  const day = String(i + 2).padStart(2, "0");
+  return { feedId: FEED, asOf: `2027-01-${day}T00:00:00Z`, revision: "1", merkleRoot: rootOf(i) };
 }
 
 /**
@@ -77,7 +77,7 @@ function servedLog(n: number): { doc: LogDocument; snapshots: ArchiveSnapshot[] 
     }),
   );
   const doc: LogDocument = {
-    spec_version: "0.3",
+    spec_version: "0.4",
     feed_id: FEED,
     publisher: { party_id: "p::1", display_name: "P" },
     network: "devnet",
@@ -270,7 +270,7 @@ describe("itemLogErrors", () => {
 
   it("fails an item of another root or date than its entry", () => {
     const anchor = item.evidence.anchor as NonNullable<CadfItem["evidence"]["anchor"]>;
-    const moved = { ...item, as_of: "2026-12-30T23:59:59Z" };
+    const moved = { ...item, as_of: "2026-12-31T00:00:00Z" };
     const rerooted = {
       ...item,
       evidence: { ...item.evidence, anchor: { ...anchor, merkle_root: "44".repeat(32) } },
@@ -346,7 +346,7 @@ describe("prefixErrors", () => {
   it("fails a declaration whose entry has another as_of or revision", () => {
     expect(prefixErrors(log, cid(1), { ...x(1), asOf: entry(2).asOf }, "it")).toEqual([
       expect.stringMatching(
-        /has asOf 2027-01-03T23:59:59Z; its entry in the head's log has 2027-01-02/,
+        /has asOf 2027-01-04T00:00:00Z; its entry in the head's log has 2027-01-03T00:00:00Z/,
       ),
     ]);
     expect(prefixErrors(log, cid(1), { ...x(1), supersedes: cid(0) }, "it")).toEqual([
@@ -354,7 +354,7 @@ describe("prefixErrors", () => {
     ]);
     // The same instant written with a fraction is the same as_of.
     expect(
-      prefixErrors(log, cid(1), { ...x(1), asOf: "2027-01-02T23:59:59.000000Z" }, "it"),
+      prefixErrors(log, cid(1), { ...x(1), asOf: "2027-01-03T00:00:00.000000Z" }, "it"),
     ).toEqual([]);
   });
 });
@@ -364,8 +364,8 @@ function ledgerDeclaration(): LedgerDeclaration {
     publisher: "p::1",
     observers: [],
     feedId: FEED,
-    asOf: "2027-01-06T23:59:59Z",
-    specVersion: "0.3",
+    asOf: "2027-01-07T00:00:00Z",
+    specVersion: "0.4",
     profiles: [],
     methodologyHash: "",
     mode: "Root",
@@ -463,7 +463,7 @@ describe("the head against its log entry", () => {
   it("fails a head whose as_of is not its entry's", async () => {
     expect(await confirm({ asOf: entry(2).asOf })).toEqual({
       status: "failed",
-      problems: [expect.stringMatching(/^the head has asOf 2027-01-03T23:59:59Z; its entry/)],
+      problems: [expect.stringMatching(/^the head has asOf 2027-01-04T00:00:00Z; its entry/)],
     });
   });
 
@@ -502,7 +502,7 @@ describe("the head against its log entry", () => {
       status: "failed",
       problems: [
         expect.stringMatching(
-          /corrects 00c+0, whose entry is 2027-01-01T23:59:59Z revision 1, not/,
+          /corrects 00c+0, whose entry is 2027-01-02T00:00:00Z revision 1, not/,
         ),
       ],
     });
@@ -515,7 +515,7 @@ describe("the head against its log entry", () => {
   it("checks a declaration with a history against its entry too", () => {
     expect(prefixErrors(log, cid(2), x, "it")).toEqual([]);
     expect(prefixErrors(log, cid(2), { ...x, asOf: entry(0).asOf }, "it")).toEqual([
-      expect.stringMatching(/^it has asOf 2027-01-01T23:59:59Z; its entry/),
+      expect.stringMatching(/^it has asOf 2027-01-02T00:00:00Z; its entry/),
     ]);
     expect(prefixErrors(log, cid(2), { ...x, revision: "3" }, "it")).toEqual([
       "it has revision 3; its entry in the head's log has revision 2",

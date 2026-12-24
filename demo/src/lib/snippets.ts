@@ -37,7 +37,7 @@ export const quickstart = (baseUrl: string, feedId: string | null) =>
 
 export const flows = (baseUrl: string, feedId: string | null) => fill(flowsSource, baseUrl, feedId);
 
-export const dailyJob = (baseUrl: string, feedId: string | null) =>
+export const scheduledJob = (baseUrl: string, feedId: string | null) =>
   fill(consumerSource, baseUrl, feedId);
 
 export const browserSnippet = (baseUrl: string, feedId: string | null) =>

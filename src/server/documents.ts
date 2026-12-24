@@ -12,7 +12,6 @@ import {
   type DiscoveryDocument,
   type FeedDocument,
   type Network,
-  type PublicationMode,
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
@@ -21,10 +20,8 @@ import {
   DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
 } from "../internal/protocol.js";
-import { addDays, snapshotAsOf } from "../rules/dates.js";
-
-import type { feedUrls } from "./config.js";
-import { type logMembersFinder, servedBlob } from "./log.js";
+import type { feedUrls, ServingConfig } from "./config.js";
+import type { logMembersFinder } from "./log.js";
 import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
 export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
@@ -81,7 +78,7 @@ export function buildFeedPage(args: {
 
 export function buildArchive(
   feedId: string,
-  date: string,
+  asOf: string,
   snapshots: PublishedSnapshot[],
   fallbackMethodologyUrl: string,
   options: {
@@ -93,12 +90,12 @@ export function buildArchive(
   return {
     spec_version: SPEC_VERSION,
     feed_id: feedId,
-    date,
+    as_of: asOf,
     snapshots: snapshots.map((s): ArchiveSnapshot => {
       const log = options.logMembers(s);
       return {
         revision: String(s.revision),
-        as_of: snapshotAsOf(date),
+        as_of: asOf,
         methodology_url: s.items[0]?.evidence.methodology ?? fallbackMethodologyUrl,
         methodology_sha256: s.methodologySha256,
         signing_key_id: s.signingKeyId,
@@ -109,7 +106,7 @@ export function buildArchive(
           mode: s.mode,
           merkle_root: s.merkleRoot,
           tree_size: String(s.treeSize),
-          created_event_blob: servedBlob(s.mode, s.createdEventBlob, s.items),
+          created_event_blob: s.createdEventBlob,
           // Opt-in: with the blob, what a party that is not an observer needs to disclose the
           // declaration.
           ...(options.disclosureReference === true
@@ -138,7 +135,7 @@ export interface DiscoveryFeedInput {
   profiles: string[];
   urls: Urls;
   methodologyUrl: string;
-  mode: PublicationMode;
+  config: Pick<ServingConfig, "mode" | "access" | "updatePolicy" | "maxInterval" | "meta">;
 }
 
 /** The discovery document of a base URL: the publisher, and every feed it serves there. */
@@ -161,15 +158,17 @@ export function buildDiscovery(args: {
     feeds: args.feeds.map((f) => ({
       feed_id: f.feedId,
       title: f.title,
-      profiles: f.profiles,
+      ...(f.config.access ? { access: f.config.access } : {}),
+      ...(f.config.updatePolicy ? { update_policy: f.config.updatePolicy } : {}),
+      ...(f.config.maxInterval ? { max_interval: f.config.maxInterval } : {}),
+      ...(f.profiles.length > 0 ? { profiles: f.profiles } : {}),
       feed_url: f.urls.feed,
       atom_url: f.urls.atom,
       archive_url_template: f.urls.archiveTemplate,
       methodology_url: f.methodologyUrl,
-      mode: f.mode,
-      anchored: true,
-      history: "log",
+      mode: f.config.mode,
       log_url: f.urls.log,
+      ...(f.config.meta ? { meta: f.config.meta } : {}),
     })),
     signing_keys: args.signingKeys,
     observer_parties: args.observers,
@@ -194,43 +193,21 @@ function entryTitle(item: CadfItem): string {
   return `${item.metric}: ${item.value} ${item.unit}`;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** `9 Dec 2026` from `2026-12-09`. */
-function dayText(date: string): string {
-  const [y, m, d] = date.split("-");
-  return `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
+/** `2026-12-09`, or `2026-12-09 06:00` when the instant is not a midnight. All times are UTC. */
+function instantText(instant: string): string {
+  const [day, time] = instant.replace("Z", "").split("T");
+  return time === "00:00:00" ? `${day}` : `${day} ${time?.replace(/:00$/, "")}`;
 }
 
-/**
- * A flow period in words: `9 Dec 2026 (UTC)` for one day, `1 Oct – 31 Dec
- * 2026 (UTC)` for several. The end is the last day covered, `period_end`
- * minus one day.
- */
-function periodText(periodStart: string, periodEnd: string): string {
-  const first = periodStart.slice(0, 10);
-  const last = addDays(periodEnd.slice(0, 10), -1);
-  if (first === last) return `${dayText(first)} (UTC)`;
-  const from =
-    first.slice(0, 4) === last.slice(0, 4) ? dayText(first).slice(0, -5) : dayText(first);
-  return `${from} – ${dayText(last)} (UTC)`;
-}
-
-/**
- * A flow states its period only (SPEC 9.3): without the methodology the
- * server cannot tell a hold from a lagged release. A point says when its
- * value was taken if that is not the snapshot date.
- */
+/** A flow says its period, a point when its value was taken (SPEC.md 9.3). */
 function entrySummary(item: CadfItem): string {
-  const rules = ` Rules: ${item.privacy.suppression}.`;
-  if (item.period_start !== undefined && item.period_end !== undefined) {
-    return `${item.metric} = ${item.value} ${item.unit} for ${periodText(item.period_start, item.period_end)}.${rules}`;
-  }
-  const held =
-    item.release.value_as_of === item.as_of.slice(0, 10)
-      ? ""
-      : ` Value as of ${item.release.value_as_of}, released ${item.release.released_at}.`;
-  return `${item.metric} = ${item.value} ${item.unit} as of ${item.as_of}.${held}${rules}`;
+  const { metric, value, unit, period_start: from, period_end: to } = item;
+  const when =
+    from !== undefined && to !== undefined
+      ? `from ${instantText(from)} to ${instantText(to)} UTC, end excluded`
+      : `as of ${instantText(item.release.value_as_of)} UTC`;
+  const rules = item.privacy?.suppression ? ` Rules: ${item.privacy.suppression}.` : "";
+  return `${metric} = ${value} ${unit} ${when}.${rules}`;
 }
 
 /**
@@ -246,7 +223,7 @@ export function buildAtom(page: FeedDocument, urls: Urls): string {
       `    <title>${xml(entryTitle(item))}</title>`,
       `    <updated>${xml(item.as_of)}</updated>`,
       `    <summary>${xml(entrySummary(item))}</summary>`,
-      `    <category term="${xml(item.asset.asset_class)}"/>`,
+      ...(item.asset.asset_class ? [`    <category term="${xml(item.asset.asset_class)}"/>`] : []),
       `    <category term="${xml(item.metric)}"/>`,
       `    <link rel="alternate" href="${xml(item.evidence.methodology)}"/>`,
       `    <content type="application/json">${xml(canonicalize(item))}</content>`,

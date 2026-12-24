@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { followFeed } from "../../src/index.js";
 import { MemoryLedger } from "../../src/publisher/index.js";
-import { addDays } from "../../src/rules/index.js";
 import { type CorrectionQueue, MemoryFreezeStore } from "../../src/runtime/index.js";
 import { type ServiceConfig, serviceConfigFromEnv } from "../../src/service/config.js";
 import { nodeFiles } from "../../src/service/files.js";
 import { type RunningService, startService } from "../../src/service/service.js";
+import { addDays } from "../helpers/time.js";
 
 async function freePort(): Promise<number> {
   const probe = createServer();
@@ -32,7 +32,7 @@ afterEach(async () => {
 async function fixture(demo: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "cadf-service-"));
   const port = await freePort();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
   const config: ServiceConfig = {
     methodologyFile: join(EXAMPLE, "methodology.json"),
     sourcesModule: join(EXAMPLE, "sources.mjs"),
@@ -46,7 +46,7 @@ async function fixture(demo: boolean) {
     publisherParty: demo ? null : `example-publisher::1220${"ab".repeat(32)}`,
     displayName: "Example",
     feedTitle: null,
-    feedStart: addDays(today, -3),
+    schedule: { every: "P1D", from: addDays(today, -2) },
     observers: [],
     signingAlg: "ed25519",
     signingSeed: demo ? null : Uint8Array.from({ length: 32 }, (_, i) => i + 1),
@@ -88,7 +88,7 @@ describe("startService", () => {
       shipped[0]?.period_end,
       shipped[1]?.period_end,
     ]);
-    expect(shipped.at(-1)?.period_end).toBe(`${addDays(config.feedStart, 3)}T00:00:00Z`);
+    expect(shipped.at(-1)?.period_end).toBe(addDays(config.schedule.from, 2));
     expect((await fetch(`${config.baseUrl}/healthz`)).status).toBe(200);
   });
 
@@ -185,11 +185,11 @@ describe("serviceConfigFromEnv", () => {
     CADF_METHODOLOGY: "m.json",
     CADF_SOURCES: "s.mjs",
     CADF_BASE_URL: "https://feed.example.com/",
-    CADF_FEED_START: "2027-01-01",
+    CADF_FEED_START: "2027-01-02T00:00:00Z",
   };
 
   it("lists every problem at once", () => {
-    expect(() => serviceConfigFromEnv({ CADF_PORT: "x", CADF_NETWORK: "moon" })).toThrow(
+    expect(() => serviceConfigFromEnv({ CADF_PORT: "x", CADF_NETWORK: "the moon" })).toThrow(
       /CADF_METHODOLOGY is required[\s\S]*CADF_SOURCES is required[\s\S]*CADF_BASE_URL is required[\s\S]*CADF_NETWORK must be[\s\S]*CADF_PORT must be/,
     );
   });

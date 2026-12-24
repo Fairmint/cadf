@@ -54,7 +54,7 @@ beforeEach(async () => {
 describe("cadf validate", () => {
   it("exits 0 and prints PASS for a conforming feed", async () => {
     expect(await run(["validate", server.base, "--since", "start"])).toBe(0);
-    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.3\n/);
+    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.4\n/);
     expect(stdout).toMatch(/RESULT: PASS/);
     expect(stderr).toBe("");
   });
@@ -70,8 +70,15 @@ describe("cadf validate", () => {
     );
   });
 
-  it("passes its options on: --feed, --date, --verbose and --max-pages", async () => {
-    const argv = ["validate", server.base, "--feed", "example-equity", "--date", "2027-01-01"];
+  it("passes its options on: --feed, --as-of, --verbose and --max-pages", async () => {
+    const argv = [
+      "validate",
+      server.base,
+      "--feed",
+      "example-equity",
+      "--as-of",
+      "2027-01-02T00:00:00Z",
+    ];
     expect(await run([...argv, "--verbose", "--max-pages", "5", "--json"])).toBe(0);
     const report = JSON.parse(stdout) as ValidationReport;
     expect(report.findings.some((f) => f.status === "pass")).toBe(true);
@@ -232,7 +239,7 @@ describe("cadf validate", () => {
     expect(stderr).toMatch(/--state .*wrong.json is not/);
     // It holds heads too, but writing this command's over it would lose the rest.
     const other = join(dir, "export.json");
-    writeFileSync(other, JSON.stringify({ version: 2, store: {}, heads: [] }));
+    writeFileSync(other, JSON.stringify({ version: 3, store: {}, heads: [] }));
     expect(await run(["validate", server.base, "--state", other])).toBe(2);
     expect(stderr).toMatch(/is the state of cadf export/);
     expect(stdout).toBe("");
@@ -272,7 +279,7 @@ describe("cadf validate", () => {
       /--max-log/,
     ],
     ["an unknown option", ["validate", "https://x.example", "--bogus"], {}, /bogus/],
-    ["a malformed --date", ["validate", "https://x.example", "--date", "27-1-1"], {}, /--date/],
+    ["a malformed --as-of", ["validate", "https://x.example", "--as-of", "27-1-1"], {}, /--as-of/],
     ["--max-pages 0", ["validate", "https://x.example", "--max-pages", "0"], {}, /--max-pages/],
     ["--max-pages abc", ["validate", "https://x.example", "--max-pages", "abc"], {}, /--max-pages/],
     ["--disclosure alone", ["validate", "https://x.example", "--disclosure"], {}, /--ledger/],

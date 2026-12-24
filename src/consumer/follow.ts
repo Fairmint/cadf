@@ -25,7 +25,7 @@ import { observed, type SyncEvent, type SyncOptions, type SyncResult, syncFeed }
 
 /** Everything a followed feed keeps between runs, as plain JSON (`toJSON`). */
 export interface FollowState {
-  readonly version: 2;
+  readonly version: 3;
   /** The discovery URL it follows; a state is refused for another publisher. */
   readonly discoveryUrl: string;
   /** The feed it follows; null before the first sync chose one. */
@@ -201,7 +201,7 @@ class Follower implements FollowedFeed {
       return;
     }
     if (!isJsonObject(state)) throw new Error("not a follow state: not an object");
-    if (state.version !== 2)
+    if (state.version !== 3)
       throw new Error(`unknown follow state version ${String(state.version)}`);
     if (state.discoveryUrl !== this.url)
       throw new Error(`the saved state follows ${String(state.discoveryUrl)}, not ${this.url}`);
@@ -331,7 +331,7 @@ class Follower implements FollowedFeed {
 
   toJSON(): FollowState {
     return {
-      version: 2,
+      version: 3,
       discoveryUrl: this.url,
       feedId: this.feedId,
       poll: this.poll,

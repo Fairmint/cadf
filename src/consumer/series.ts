@@ -6,9 +6,10 @@
  */
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds } from "../core/item.js";
-import { type CadfItem, PERIOD_BOUNDARY_RE } from "../core/types.js";
-import { compareInstants, isCalendarDate } from "../internal/time.js";
+import type { CadfItem } from "../core/types.js";
+import { compareInstants } from "../internal/time.js";
 import { decSum } from "../rules/decimal.js";
+import { isInstant } from "../rules/schedule.js";
 import { parseRevision } from "../validate/checks.js";
 
 /**
@@ -27,8 +28,7 @@ export function itemSeriesKey(item: CadfItem): string {
 
 function byAsOf(a: CadfItem, b: CadfItem): number {
   return (
-    (compareInstants(a.as_of, b.as_of) ?? Date.parse(a.as_of) - Date.parse(b.as_of)) ||
-    compareItemIds(a.item_id, b.item_id)
+    (a.as_of < b.as_of ? -1 : a.as_of > b.as_of ? 1 : 0) || compareItemIds(a.item_id, b.item_id)
   );
 }
 
@@ -46,40 +46,34 @@ export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
 }
 
 /**
- * The newest item of each series, in `itemSeriesKey` order. Pass effective items
- * (`store.items()`), so corrections are already applied. A point's is the item
- * with the newest `as_of`. A flow's is its newest period at the latest
- * `released_at` (SPEC.md 9.6), since a hold published before a correction has a
- * newer `as_of` but the replaced value; among that release and its holds, the
- * newest snapshot.
+ * The latest value of each series, in `itemSeriesKey` order: the item with the
+ * newest `value_as_of` at its latest `released_at` (SPEC.md 9.6), from the
+ * newest snapshot that carries it. Pass effective items (`store.items()`), so
+ * corrections are already applied. A snapshot newer than the item's may have
+ * left the metric out, which says nothing about its value.
  */
 export function latestBySeries(items: readonly CadfItem[]): CadfItem[] {
   return [...seriesOf(items)]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .flatMap(([, list]) => {
-      const newest = list.at(-1);
-      if (newest?.period_start === undefined || newest.period_end === undefined) {
-        return newest ? [newest] : [];
-      }
-      const flows = list.filter((i) => i.period_start !== undefined && i.period_end !== undefined);
-      const chosen = flowPeriods(flows).at(-1)?.item ?? newest;
-      const same = flows.filter(
+      const newest = list.reduce((a, b) => (b.release.value_as_of > a.release.value_as_of ? b : a))
+        .release.value_as_of;
+      const release = list.filter((i) => i.release.value_as_of === newest).sort(releasePick)[0];
+      const same = list.filter(
         (i) =>
-          i.period_start === chosen.period_start &&
-          i.period_end === chosen.period_end &&
-          i.value === chosen.value &&
-          i.release.released_at === chosen.release.released_at &&
-          i.release.value_as_of === chosen.release.value_as_of,
+          i.release.value_as_of === newest &&
+          i.release.released_at === release?.release.released_at &&
+          i.value === release.value,
       );
-      return [same.at(-1) ?? chosen];
+      return same.at(-1) ?? [];
     });
 }
 
 /** A flow's amount over one period (SPEC.md 9.6). */
 export interface FlowPeriod {
-  /** Included, UTC midnight. */
+  /** Included. */
   readonly period_start: string;
-  /** Excluded, UTC midnight. */
+  /** Excluded. */
   readonly period_end: string;
   /** The amount over `[period_start, period_end)`. */
   readonly value: string;
@@ -88,20 +82,20 @@ export interface FlowPeriod {
 }
 
 /**
- * Orders the items of one period, the one to read first: the latest
+ * Orders the items of one `value_as_of`, the one to read first: the latest
  * `released_at`. A correction is released after the item it replaces, and a
  * hold repeats the `released_at` of its release, so this is the latest revision
  * the reader holds, directly or through a hold. Ties carry the same amount:
  * the highest revision, then the earliest snapshot (the release itself).
  */
-function periodPick(a: CadfItem, b: CadfItem): number {
+function releasePick(a: CadfItem, b: CadfItem): number {
   const x = a.release.released_at;
   const y = b.release.released_at;
   const released = compareInstants(y, x) ?? (x < y ? 1 : x > y ? -1 : 0);
   if (released !== 0) return released;
   const revision =
     (parseRevision(b.item_id)?.revision ?? 1) - (parseRevision(a.item_id)?.revision ?? 1);
-  return revision || a.as_of.slice(0, 10).localeCompare(b.as_of.slice(0, 10));
+  return revision || a.as_of.localeCompare(b.as_of);
 }
 
 /**
@@ -124,7 +118,7 @@ export function flowPeriods(items: readonly CadfItem[]): FlowPeriod[] {
     }
     const key = `${start}/${end}`;
     const held = byPeriod.get(key);
-    if (!held || periodPick(item, held) < 0) byPeriod.set(key, item);
+    if (!held || releasePick(item, held) < 0) byPeriod.set(key, item);
   }
   return [...byPeriod.values()]
     .map((item) => ({
@@ -141,19 +135,17 @@ export function flowPeriods(items: readonly CadfItem[]): FlowPeriod[] {
 
 /**
  * The amount of a flow series over `[from, to)`: the sum of the distinct
- * periods in it (SPEC.md 9.6). `from` and `to` are period boundaries,
- * `YYYY-MM-DDT00:00:00Z`.
+ * periods in it (SPEC.md 9.6). `from` and `to` are UTC instants in whole
+ * seconds, `YYYY-MM-DDTHH:MM:SSZ`.
  *
- * Throws when the range is off the grid or empty, when either end falls inside
+ * Throws when the range is empty, when either end falls inside
  * a period (periods are never split), when two periods overlap, or when no
  * period covers part of the range: that time is not yet released (or is before
  * the series starts), which is never zero.
  */
 export function sumFlow(items: readonly CadfItem[], from: string, to: string): string {
   for (const edge of [from, to]) {
-    if (!PERIOD_BOUNDARY_RE.test(edge) || !isCalendarDate(edge.slice(0, 10))) {
-      throw new Error(`${edge} is not a period boundary (YYYY-MM-DDT00:00:00Z)`);
-    }
+    if (!isInstant(edge)) throw new Error(`${edge} is not an instant (YYYY-MM-DDTHH:MM:SSZ)`);
   }
   if (from >= to) throw new Error(`range ${from}/${to} is empty or reversed`);
   const values: string[] = [];

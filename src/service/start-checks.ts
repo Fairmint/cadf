@@ -2,10 +2,9 @@
 import { errorText } from "../internal/util.js";
 import { checkMethodologyProfiles } from "../publisher/methodology.js";
 import type { Methodology } from "../publisher/types.js";
-import { addDays } from "../rules/dates.js";
+import { toInstant } from "../rules/schedule.js";
 import type { AlertLog } from "../runtime/alerts.js";
 import { type FreezeStore, unknownFreezeTargets } from "../runtime/freeze.js";
-import { lastFullDay } from "../runtime/run.js";
 import {
   bundledProfiles,
   type ProfileDefinition,
@@ -55,15 +54,14 @@ export function checkProfiles(
 
 /** Tells the operator when the first and the next items will be seen, which is later than it looks. */
 export function logTimes(
-  config: { feedStart: string; settleSeconds: number; sweepMinutes: number },
+  config: { schedule: { from: string }; settleSeconds: number; sweepMinutes: number },
   now: Date,
   log: AlertLog,
 ): void {
-  const { feedStart, settleSeconds, sweepMinutes } = config;
-  if (feedStart > lastFullDay(now))
-    log.warn("cadf nothing to publish yet: a day is published once it is over", {
-      feed_start: feedStart,
-      first_publication: `${addDays(feedStart, 1)}T00:00:00Z`,
+  const { schedule, settleSeconds, sweepMinutes } = config;
+  if (schedule.from > toInstant(now))
+    log.warn("cadf nothing to publish yet: a snapshot is published once its as_of has passed", {
+      first_as_of: schedule.from,
       sweep_minutes: sweepMinutes,
     });
   log.info("cadf feed pages list a snapshot some time after it is published", {

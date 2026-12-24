@@ -2,89 +2,89 @@
   "entries": [
     {
       "active": false,
-      "as_of": "2026-12-27T23:59:59Z",
-      "contract_id": "00cd92ba89e122847c8e7dec3b19e22782a6dab795a08a9232c5a01cfafd05057c",
+      "as_of": "2026-12-28T00:00:00Z",
+      "contract_id": "005eb42950c2781a1cabd4719cdd48684789027b424d6b1a3695d1f606b75ba80c",
       "log_index": "0",
-      "merkle_root": "108cb5eb1570e2fda597d1937a03e8b70c388de5367363bfe7b493b6a0b18e8c",
+      "merkle_root": "2f944e9d39fec50631e161f30be0463eca9ca9ab5462cc20f10f482b257934c1",
       "revision": "1"
     },
     {
       "active": false,
-      "as_of": "2026-12-28T23:59:59Z",
-      "contract_id": "009f01f05954ae396d056436482c4f17bd0bad417e402d564922bd3370ae17c595",
+      "as_of": "2026-12-29T00:00:00Z",
+      "contract_id": "0084f53163d6756d9a20f2db299fc57a981aa9f0bd171b6b2ad5d66a9d43967d49",
       "log_index": "1",
-      "merkle_root": "b491fcf8a79e1384bb9c6b5cbe0a801aa1df77917f0a86f250c715bda7d3043b",
+      "merkle_root": "c0851030734d9500a3b2162aeb4eec70a453d438492c13ee8dd330066f89ad80",
       "revision": "1"
     },
     {
       "active": false,
-      "as_of": "2026-12-29T23:59:59Z",
-      "contract_id": "007480b89195f63f5a3ca9275f9b0bdf96dc99186f75ede00c968149b8d05b4e76",
+      "as_of": "2026-12-30T00:00:00Z",
+      "contract_id": "000d556dbce29d32b7d3b97edfd20dc777860fe161cad99c56f2bd1596bc42d379",
       "log_index": "2",
-      "merkle_root": "e29da5fcd87a9429d400175c435bdda706c0b2e0d364ecc645a3ffba4030c97f",
+      "merkle_root": "e6c1a686c1709c542213eaced8fe67c64690d2abd81f9e32952c5689f8f927d2",
       "revision": "1"
     },
     {
       "active": false,
-      "as_of": "2026-12-30T23:59:59Z",
-      "contract_id": "000dcbdde0e8455658e4c7b0b7e9e74fe7ac99b4fcfc3810b13382a8b1f49bf145",
+      "as_of": "2026-12-31T00:00:00Z",
+      "contract_id": "00b0ee0b1094ae8b32b26629101c2d3dc3a9ad663a8af93905ae143de277e988d3",
       "log_index": "3",
-      "merkle_root": "58ee0facbac8b8949c9d28eb5dc6e5bec40a03de6ca9cbb0dd38afc37a50e7f3",
+      "merkle_root": "333425ff50f9a99690408e7f8b82fe260fccbe5622dcfeeb4e7832f6b0ce0b80",
       "revision": "1"
     },
     {
       "active": false,
-      "as_of": "2026-12-31T23:59:59Z",
-      "contract_id": "00ea2fc29cc715ffe275f42864a08e07ebd334af0db53ff3a43b6f016c90fe51ed",
+      "as_of": "2027-01-01T00:00:00Z",
+      "contract_id": "00fa9117c289794735ced18b2b7edde2bfc5fb8e54541c5f8b34979ac1f4448838",
       "log_index": "4",
-      "merkle_root": "d8b09b4ee6396b90ed1e02295c572b2a9dd2c9fd55388b8b820d91f421c65d9e",
+      "merkle_root": "b17c9ca6c4b8e8b34f1f5a953135108cfc3a1d18cb01910d932c39817cf57a7f",
       "revision": "1"
     },
     {
       "active": false,
-      "as_of": "2027-01-01T23:59:59Z",
-      "contract_id": "004d095798f69f8502e8f5ba67c2ad55759677482bbe5135d4f02f2144fec249f0",
+      "as_of": "2027-01-02T00:00:00Z",
+      "contract_id": "0087590d35a6bbcc62233eb68419713868f8e01c8f4d9002e8c6e29eb24ad7fc24",
       "log_index": "5",
-      "merkle_root": "cb87f0fca7cc1094dd6f88ad66215cf62d425ab776d98ac199d99987abbe6e54",
+      "merkle_root": "524345c189b3572ccc9b9dd120f5d5e5a7d3540ac23f184f5bc44eeb07fd3396",
       "revision": "1"
     },
     {
       "active": false,
-      "as_of": "2027-01-02T23:59:59Z",
-      "contract_id": "004d144e29a2a0f8985907e74e801f84d97cbadaadd7d571c432afc67a98e7ad39",
+      "as_of": "2027-01-03T00:00:00Z",
+      "contract_id": "009bcd7c7ba21f2252d0ffb2cc5206f482119581cfbcf21d739b9aaaad40b38fc7",
       "log_index": "6",
-      "merkle_root": "05fea710365e00c66912bbd4618b0264e85bb4ca8ec3f5b134b2ba1a682e84f7",
+      "merkle_root": "f223601b6e51813d7dcda82fcd4c830d1a9c933f13ae1ce2b18e238b750c78f4",
       "revision": "1"
     },
     {
       "active": true,
-      "as_of": "2026-12-30T23:59:59Z",
-      "contract_id": "00b1d576ff85df9cef1b6af8f1a2b45a587c848fcda2e044fe2e5d8a7dc6741361",
+      "as_of": "2026-12-31T00:00:00Z",
+      "contract_id": "004c46a588f1c560a7a9fdde7c2d57a39011549759e4a9439449763e80275fc44a",
       "log_index": "7",
-      "merkle_root": "a9892adfa82ceb9515dc01d3c8d07cef4f26bac3dca6b9a4948a2aa82fd65dfd",
+      "merkle_root": "fa9bc293429ee4372916ed0b8547a5061c737320ee9af0b9d2fd578cbc71951a",
       "revision": "2"
     }
   ],
   "feed_id": "example-equity",
   "generated_at": "2027-01-03T01:31:00Z",
   "head": {
-    "contract_id": "00b1d576ff85df9cef1b6af8f1a2b45a587c848fcda2e044fe2e5d8a7dc6741361",
-    "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzBUMjM6NTk6NTlaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwNGQxNDRlMjlhMmEwZjg5ODU5MDdlNzRlODAxZjg0ZDk3Y2JhZGFhZGQ3ZDU3MWM0MzJhZmM2N2E5OGU3YWQzOSIsInJvb3QiOiI5MjVkMzI0NzMzOWEwMWIwODg1NGQwODkwOWI2YjhmNzg0N2JhMDg0MTcyZjZiYzNhNzM5YzEwZGE4NWM5YzcxIiwic2l6ZSI6IjgifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6ImE5ODkyYWRmYTgyY2ViOTUxNWRjMDFkM2M4ZDA3Y2VmNGYyNmJhYzNkY2E2YjlhNDk0OGEyYWE4MmZkNjVkZmQiLCJtZXRob2RvbG9neV9zaGEyNTYiOiIyY2RlMDE2NmQ3Yzg2ZDg4NTVjNTg1YmY3MWUyMWVmMGFmMmZhNGI0N2Q3NWNjMmViN2ZmYTZlMTJiNzVmMjI2IiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHkvMC4xIl0sInJldmlzaW9uIjoiMiIsInNpZ25pbmdfa2V5X2lkIjoiZXhhbXBsZS1lcXVpdHktZWQyNTUxOS1kYmMyOTgyNTFjNTEzMjFiIiwic3BlY192ZXJzaW9uIjoiMC4zIiwic3VwZXJzZWRlcyI6IjAwMGRjYmRkZTBlODQ1NTY1OGU0YzdiMGI3ZTllNzRmZTdhYzk5YjRmY2ZjMzgxMGIxMzM4MmE4YjFmNDliZjE0NSJ9",
+    "contract_id": "004c46a588f1c560a7a9fdde7c2d57a39011549759e4a9439449763e80275fc44a",
+    "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwOWJjZDdjN2JhMjFmMjI1MmQwZmZiMmNjNTIwNmY0ODIxMTk1ODFjZmJjZjIxZDczOWI5YWFhYWQ0MGIzOGZjNyIsInJvb3QiOiI5ZTg5ZjRkY2YwYjU0Nzg3MWVhODMwNzMxMGJhZmJhYjg2ZTExMzJmMjVhM2Q5MmE0ZTFkODc5NWU2NTIwNzJiIiwic2l6ZSI6IjgifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6ImZhOWJjMjkzNDI5ZWU0MzcyOTE2ZWQwYjg1NDdhNTA2MWM3MzczMjBlZTlhZjBiOWQyZmQ1NzhjYmM3MTk1MWEiLCJtZXRob2RvbG9neV9zaGEyNTYiOiI1MzE4OGYwMmMxOWE0MjFjNGRiMzcxZGE1NGQ1OGQxZjEzZWE4YTJlYzU1OTAwMjg3N2E3YjgyODgyZGFiZmVjIiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHkvMC4xIl0sInJldmlzaW9uIjoiMiIsInNpZ25pbmdfa2V5X2lkIjoiZXhhbXBsZS1lcXVpdHktZWQyNTUxOS1kYmMyOTgyNTFjNTEzMjFiIiwic3BlY192ZXJzaW9uIjoiMC40Iiwic3VwZXJzZWRlcyI6IjAwYjBlZTBiMTA5NGFlOGIzMmIyNjYyOTEwMWMyZDNkYzNhOWFkNjYzYThhZjkzOTA1YWUxNDNkZTI3N2U5ODhkMyJ9",
     "history": {
-      "previous": "004d144e29a2a0f8985907e74e801f84d97cbadaadd7d571c432afc67a98e7ad39",
-      "root": "925d3247339a01b08854d08909b6b8f7847ba084172f6bc3a739c10da85c9c71",
+      "previous": "009bcd7c7ba21f2252d0ffb2cc5206f482119581cfbcf21d739b9aaaad40b38fc7",
+      "root": "9e89f4dcf0b547871ea8307310bafbab86e1132f25a3d92a4e1d8795e652072b",
       "size": "8"
     },
-    "merkle_root": "a9892adfa82ceb9515dc01d3c8d07cef4f26bac3dca6b9a4948a2aa82fd65dfd",
+    "merkle_root": "fa9bc293429ee4372916ed0b8547a5061c737320ee9af0b9d2fd578cbc71951a",
     "mode": "root",
     "observers": [],
     "record_time": "2027-01-03T01:31:00Z",
-    "update_id": "1220bc39887a86b0d558e79754823729bbf7502a01b1d798f096c51492990df9d9d1"
+    "update_id": "12206c2a5e92be6536ffc549581db73f31340cb1597801d27113dc8843490534d13e"
   },
   "network": "devnet",
   "publisher": {
     "display_name": "Example Registry",
     "party_id": "example-publisher::1220aaaa"
   },
-  "spec_version": "0.3"
+  "spec_version": "0.4"
 }

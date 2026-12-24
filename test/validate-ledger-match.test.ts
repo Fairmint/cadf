@@ -19,7 +19,7 @@ let found: ActiveDeclaration;
 
 beforeAll(async () => {
   model = await buildModel("https://feed.example");
-  // Revision 2 of 2027-01-02: it supersedes revision 1. The head advanced past it, so the
+  // Revision 2 of 2027-01-03T00:00:00Z: it supersedes revision 1. The head advanced past it, so the
   // ledger holds it archived, with its create arguments (route A).
   snapshot = must(model.snapshots[2]);
   const entry = must(model.ledger.get(snapshot.declaration.contract_id));
@@ -42,14 +42,14 @@ describe("declarationMatchErrors", () => {
     expect(errorsWith({})).toEqual([]);
     // The ledger may write the same instant with more fractional digits.
     expect(errorsWith({ asOf: snapshot.as_of.replace("Z", ".000000Z") })).toEqual([]);
-    expect(errorsWith({ asOf: "2027-01-03T00:59:59.000000+01:00" })).toEqual([]);
+    expect(errorsWith({ asOf: "2027-01-03T01:00:00.000000+01:00" })).toEqual([]);
   });
 
   it.each<[string, Partial<LedgerDeclaration>, RegExp]>([
     ["publisher", { publisher: "someone-else::1220" }, /publisher is not the discovery/],
     ["feed", { feedId: "other-feed" }, /feedId other-feed differs/],
     ["as_of", { asOf: "2027-01-02T00:00:00.000001Z" }, /asOf .* is not/],
-    ["as_of (offset)", { asOf: "2027-01-03T00:59:59.000001+01:00" }, /asOf .* is not/],
+    ["as_of (offset)", { asOf: "2027-01-03T01:00:00.000001+01:00" }, /asOf .* is not/],
     ["root", { merkleRoot: "0".repeat(64) }, /wrong root: ledger has 0{64}/],
     ["methodology hash", { methodologyHash: "1".repeat(64) }, /methodologyHash differs/],
     ["signing key", { signingKeyId: "other-key" }, /signingKeyId other-key is not/],

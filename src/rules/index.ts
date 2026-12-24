@@ -1,24 +1,10 @@
 /**
- * `@fairmint/cadf/rules`: the release rule engine (SPEC.md 4): calendar
- * dates, exact decimal arithmetic, and the decision whether and what a
- * metric releases on a day.
+ * `@fairmint/cadf/rules`: the release rule engine (SPEC.md 4): release
+ * schedules, exact decimal arithmetic, and the decision whether and what a
+ * metric releases in a snapshot.
  *
  * @module @fairmint/cadf/rules
  */
-export {
-  addDays,
-  dateOfCutoff,
-  dayCutoff,
-  daysBetween,
-  flowPeriod,
-  isQuarterEnd,
-  isReleaseDay,
-  lagDays,
-  nextReleaseDate,
-  nextReleaseNotBefore,
-  periodValueAsOf,
-  snapshotAsOf,
-} from "./dates.js";
 export {
   decCmp,
   decMul,
@@ -33,13 +19,29 @@ export {
   type DecisionReport,
   decideMetric,
   decisionReport,
+  flowPeriod,
   holdoutThreshold,
   isFrozen,
   previewNextRelease,
   type ReleasePreview,
   type RuleInput,
   type RuleResult,
+  ruleOf,
   seriesKey,
   suppressionString,
-  valueDate,
 } from "./engine.js";
+export {
+  addDuration,
+  addSeconds,
+  durationSeconds,
+  isInstant,
+  isScheduled,
+  latestScheduled,
+  nextReleaseAt,
+  nextScheduled,
+  type Schedule,
+  scheduledBetween,
+  secondsBetween,
+  toInstant,
+  valueInstant,
+} from "./schedule.js";

@@ -20,11 +20,10 @@ import {
 } from "@fairmint/cadf/consumer";
 import { canonicalize } from "@fairmint/cadf/core";
 import {
-  dateOf,
   describeMetric,
   dimensionsLabel,
-  formatDate,
   formatPeriod,
+  formatValueInstant,
   heldState,
   humanizeKey,
   valueDate,
@@ -73,7 +72,7 @@ function metricKey(item: CadfItem): string {
 
 /**
  * True when `a` corrects `b`: following `replaces` from `a` reaches `b`, or only
- * `a` is a correction. Item ids stay opaque (SPEC 3.1), so the order comes from
+ * `a` is a correction. Item ids stay opaque (SPEC 3.6), so the order comes from
  * `replaces`; following the chain keeps it when a link in between is unusable.
  */
 function corrects(a: CadfItem, b: CadfItem, replacesOf: ReadonlyMap<string, string>): boolean {
@@ -275,7 +274,7 @@ export function buildSeries(
 
 /**
  * The card's date line for a series' newest usable value, or null when it says
- * nothing: the value is held (or may be), or it is older than the feed's newest
+ * nothing: the value is held, or it is older than the feed's newest
  * snapshot `feedLatest` (no longer served, or another unit). A flow always
  * names its period (SPEC 9.6).
  */
@@ -283,14 +282,12 @@ export function heldLine(series: Series, feedLatest: string | undefined): string
   const latest = series.points.filter((p) => p.effective).at(-1)?.item;
   if (!latest) return null;
   const held = heldState(latest, series.snapshots).held;
-  const stale = feedLatest !== undefined && dateOf(latest.as_of) < dateOf(feedLatest);
+  const stale = feedLatest !== undefined && Date.parse(latest.as_of) < Date.parse(feedLatest);
   if (series.kind === "flow") {
-    const state = held === null ? " · held state unknown" : held ? " · held" : "";
-    return `${valueDate(latest)}${state}${stale ? ` · as of ${formatDate(dateOf(latest.as_of))}` : ""}`;
+    return `${valueDate(latest)}${held ? " · held" : ""}${stale ? ` · as of ${formatValueInstant(latest.as_of)}` : ""}`;
   }
-  if (held === null) return "Held state unknown";
-  if (held) return `Held since ${formatDate(latest.release.value_as_of)}`;
-  return stale ? `As of ${formatDate(latest.release.value_as_of)}` : null;
+  if (held) return `Held since ${valueDate(latest)}`;
+  return stale ? `As of ${valueDate(latest)}` : null;
 }
 
 /** True when the series' newest usable value repeats an earlier release. */
@@ -331,9 +328,9 @@ export function zeroBasedDomain(values: readonly number[]): [number | "auto", nu
   return negative ? ["auto", 0] : [0, "auto"];
 }
 
-/** One row of a flow chart: a day, or a whole period when days cannot be drawn. */
+/** One row of a flow chart: one step of time, or a whole period when steps cannot be drawn. */
 export interface FlowBarRow {
-  /** The x value: the day (`YYYY-MM-DD`), or `<start>/<end>` when drawn one row per period. */
+  /** The x value: the instant the step starts, or `<start>/<end>` when drawn one row per period. */
   readonly date: string;
   /** The period's value on the first row it covers, null on its other rows and where none is usable. */
   readonly value: number | null;
@@ -341,19 +338,21 @@ export interface FlowBarRow {
   readonly exact: string | null;
   /** How many rows the bar starting here spans. */
   readonly span: number;
-  /** The period this row is in, in words; null for a day no period covers. */
+  /** The period this row is in, in words; null for time no period covers. */
   readonly period: string | null;
 }
 
-const DAY_MS = 86_400_000;
-/** Beyond this many days a chart draws one row per period. */
-const MAX_DAYS = 3_660;
+/** Beyond this many steps a chart draws one row per period. */
+const MAX_STEPS = 4_000;
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 /**
  * A flow series as bars (SPEC 9.6): one bar per distinct period, as wide as the
- * days it covers, so a multi-day period is one wide bar and a day no period
- * covers is a gap. Periods that overlap (an invalid feed) or cover too many
- * days to draw are one row each instead.
+ * time it covers, so a long period is one wide bar and time no period covers is
+ * a gap. The step is the longest one that every period starts and ends on: an
+ * hour for hourly periods, a day for monthly ones. Periods that overlap (an
+ * invalid feed) or need too many steps to draw are one row each instead.
  */
 export function flowBars(
   points: readonly Point[],
@@ -378,36 +377,29 @@ export function flowBars(
   };
   const first = periods[0];
   const last = periods.at(-1);
+  if (!first || !last) return [];
   const overlap = periods.some((p, i) => i > 0 && p.from < (periods[i - 1]?.to ?? 0));
-  const days = first && last ? (last.to - first.from) / DAY_MS : 0;
-  const daily = periods.every((p) => (p.to - p.from) % DAY_MS === 0 && p.from % DAY_MS === 0);
-  if (!first || overlap || !daily || days > MAX_DAYS) {
+  const step = periods.reduce((s, p) => gcd(gcd(s, p.from - first.from), p.to - p.from), 0);
+  if (overlap || (last.to - first.from) / step > MAX_STEPS) {
     return periods.map((p) => row(`${p.start}/${p.end}`, p, true, 1));
   }
+  const instant = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
   const rows: FlowBarRow[] = [];
   let at = first.from;
   for (const p of periods) {
-    for (; at < p.from; at += DAY_MS)
-      rows.push({
-        date: new Date(at).toISOString().slice(0, 10),
-        value: null,
-        exact: null,
-        span: 1,
-        period: null,
-      });
-    const span = (p.to - p.from) / DAY_MS;
-    for (let d = 0; d < span; d++, at += DAY_MS)
-      rows.push(row(new Date(at).toISOString().slice(0, 10), p, d === 0, span));
+    for (; at < p.from; at += step)
+      rows.push({ date: instant(at), value: null, exact: null, span: 1, period: null });
+    const span = (p.to - p.from) / step;
+    for (let n = 0; n < span; n++, at += step) rows.push(row(instant(at), p, n === 0, span));
   }
   return rows;
 }
 
 /**
  * A card's sparkline, drawn like the metric's chart: a point series one value
- * per point; a flow one value per day, each period's amount on every day it
- * covers (as its bar is as wide as those days, `flowBars`), so a long period
- * is a plateau, not a spike. A value that cannot be used and a day no period
- * covers are gaps (null).
+ * per point; a flow one value per step of its chart, each period's amount on
+ * every step it covers (`flowBars`), so a long period is a plateau, not a
+ * spike. A value that cannot be used and time no period covers are gaps (null).
  */
 export function sparklineValues(series: Series): (number | null)[] {
   if (series.kind === "flow")

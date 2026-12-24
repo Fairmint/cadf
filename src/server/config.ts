@@ -11,7 +11,7 @@ import {
   type SignatureAlgorithm,
 } from "../core/algorithms.js";
 import { fromBase64 } from "../core/bytes.js";
-import type { Network, PublicationMode, SigningKey } from "../core/types.js";
+import type { Meta, Network, PublicationMode, SigningKey } from "../core/types.js";
 import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
@@ -31,6 +31,14 @@ export interface ServingConfig {
   /** `partyId` null makes the routes that need it answer 503; the methodology and key routes still answer. */
   publisher: { partyId: string | null; displayName: string; cnsName: string | null };
   feedTitle: string;
+  /** Who can read the feed (SPEC.md 9.1). Default `public`; the host itself enforces `restricted`. */
+  access?: "public" | "restricted";
+  /** When the publisher publishes, in words, for readers. */
+  updatePolicy?: string;
+  /** The longest gap between snapshots a reader should expect, for example `P1D`: what tells a quiet feed from a stopped one. */
+  maxInterval?: string;
+  /** Extra discovery members of the feed, by DNS-prefixed key. */
+  meta?: Meta;
   mode: PublicationMode;
   observers: string[];
   /**
@@ -176,8 +184,8 @@ export function feedUrls(base: string, feedId: string) {
     ...publisherUrls(base),
     feed: `${root}/feed.json`,
     atom: `${root}/feed.atom`,
-    archiveTemplate: `${root}/archive/{date}`,
-    archive: (date: string) => `${root}/archive/${date}`,
+    archiveTemplate: `${root}/archive/{as_of}`,
+    archive: (asOf: string) => `${root}/archive/${asOf}`,
     log: `${root}/log`,
   };
 }

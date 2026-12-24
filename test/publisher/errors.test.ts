@@ -43,7 +43,7 @@ describe("error codes", () => {
   it("are on the conflicts of the model stores", async () => {
     const code = (work: Promise<unknown>) => work.catch((e: unknown) => errorContext(e).code);
     const store = new MemoryStore();
-    const key = { feed_id: "f", date: "2026-06-01", revision: 1 };
+    const key = { feed_id: "f", as_of: "2026-06-02T00:00:00Z", revision: 1 };
     const cutoff = "2026-06-02T00:00:00Z";
     const compute = { methodology_sha256: "a", cutoff, values: [] };
     await store.openSnapshot(key, null);

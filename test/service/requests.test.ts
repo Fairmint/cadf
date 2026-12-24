@@ -18,7 +18,7 @@ import { smallMethodology } from "../helpers/small-feed.js";
 const PARTS = "example.com/parts";
 const by = { feedId: "small", reason: "late data", author: "ops" };
 const REQUESTS: NewOperatorRequest[] = [
-  { ...by, kind: "correct", date: "2026-12-01", series: [PARTS] },
+  { ...by, kind: "correct", asOf: "2026-12-02T00:00:00Z", series: [PARTS] },
   { ...by, kind: "freeze", targetKind: "series", target: PARTS },
   { ...by, kind: "unfreeze", targetKind: "series", target: PARTS },
   { ...by, kind: "freeze", targetKind: "series", target: "example.com/none" },
@@ -43,7 +43,7 @@ async function outcome(files: CrashFiles) {
   const { freezes } = targets(files);
   return {
     waiting: waitingRequests("/s", files),
-    corrections: readCorrections("/s/corrections.json", files).map((r) => [r.date, r.status]),
+    corrections: readCorrections("/s/corrections.json", files).map((r) => [r.asOf, r.status]),
     freezes: (await freezes.history("small")).map((r) => [r.target, r.version, r.frozen]),
     refused: refusedRequests("/s", files).map((r) => r.error.includes("example.com/none")),
   };
@@ -51,7 +51,7 @@ async function outcome(files: CrashFiles) {
 
 const EXPECTED = {
   waiting: [],
-  corrections: [["2026-12-01", "pending"]],
+  corrections: [["2026-12-02T00:00:00Z", "pending"]],
   freezes: [
     [PARTS, 1, true],
     [PARTS, 2, false],
@@ -190,19 +190,19 @@ describe("FileCorrectionQueue", () => {
   it("gives no request an id that a host already gave another", async () => {
     const { corrections } = targets(new CrashFiles());
     const request = { feedId: "small", series: [PARTS], reason: "r", requestedBy: "ops" };
-    await corrections.request({ ...request, date: "2026-12-01" }, "correction-2");
-    const next = await corrections.request({ ...request, date: "2026-12-02" });
+    await corrections.request({ ...request, asOf: "2026-12-02T00:00:00Z" }, "correction-2");
+    const next = await corrections.request({ ...request, asOf: "2026-12-03T00:00:00Z" });
     expect(next.id).toBe("correction-3");
     await corrections.cancel(next.id, "ops");
-    expect((await corrections.list()).map((r) => [r.date, r.status])).toEqual([
-      ["2026-12-01", "pending"],
-      ["2026-12-02", "cancelled"],
+    expect((await corrections.list()).map((r) => [r.asOf, r.status])).toEqual([
+      ["2026-12-02T00:00:00Z", "pending"],
+      ["2026-12-03T00:00:00Z", "cancelled"],
     ]);
   });
 
   it("keeps the revision a correction runs as across a restart, before it is used", async () => {
     const files = new CrashFiles();
-    const request = { feedId: "small", date: "2026-12-01", series: [PARTS], reason: "r" };
+    const request = { feedId: "small", asOf: "2026-12-02T00:00:00Z", series: [PARTS], reason: "r" };
     const queue = targets(files).corrections;
     const { id } = await queue.request({ ...request, requestedBy: "ops" }, "one");
     expect(id).toBe("one");

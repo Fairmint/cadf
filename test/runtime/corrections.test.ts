@@ -8,8 +8,8 @@ import { exampleMethodology } from "../helpers/feed.js";
 
 const REQUEST: NewCorrectionRequest = {
   feedId: "example-equity",
-  date: "2026-06-03",
-  series: ["example.com/companies_onboarded_count", "equity/holders_count"],
+  asOf: "2026-06-04T00:00:00Z",
+  series: ["example.com/issuers_count", "equity/holders_count"],
   reason: "source fixed",
   requestedBy: "a@example.com",
 };
@@ -24,7 +24,7 @@ describe("checkCorrectionRequest", () => {
     });
     expect(checked).toEqual({
       ...REQUEST,
-      series: ["equity/holders_count", "example.com/companies_onboarded_count"],
+      series: ["equity/holders_count", "example.com/issuers_count"],
     });
   });
 
@@ -32,14 +32,14 @@ describe("checkCorrectionRequest", () => {
     const bad = () =>
       checkCorrectionRequest(methodology, {
         feedId: "other-feed",
-        date: "2026-6-3",
+        asOf: "2026-6-3",
         series: ["no/such_series"],
         reason: " ",
         requestedBy: "",
       });
     expect(bad).toThrow(CorrectionRequestError);
     expect(bad).toThrow(
-      "requestedBy is required; a correction needs a reason; date must be YYYY-MM-DD; " +
+      "requestedBy is required; a correction needs a reason; asOf must be YYYY-MM-DDTHH:MM:SSZ; " +
         "feed other-feed is not the methodology's feed example-equity; unknown series no/such_series",
     );
     expect(() => checkCorrectionRequest(methodology, { ...REQUEST, series: [] })).toThrow(

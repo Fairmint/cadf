@@ -18,9 +18,10 @@ import { freePort, LEDGER_URL, newParty, USER } from "./sandbox.js";
 
 const DAYS = 4;
 const day = (ago: number) => new Date(Date.now() - ago * 864e5).toISOString().slice(0, 10);
-const START = day(DAYS);
+/** The first of `DAYS` snapshots; the last is today's midnight. */
+const START = day(DAYS - 1);
 
-/** The example's sources, with the stock at the first day's cutoff, the next midnight, read from `STOCK`. */
+/** The example's sources, with the first snapshot's stock read from `STOCK`. */
 const SOURCES = `
 import { sources as example } from ${JSON.stringify(join(EXAMPLE, "sources.mjs"))};
 export const sources = (env) => ({
@@ -29,7 +30,7 @@ export const sources = (env) => ({
     ...example.stock,
     async compute(request) {
       const point = await example.stock.compute(request);
-      const first = point.cutoff.startsWith(${JSON.stringify(day(DAYS - 1))});
+      const first = point.cutoff.startsWith(${JSON.stringify(START)});
       return first && request.dimensions.grade === "standard" ? { ...point, value: env.STOCK } : point;
     },
   },
@@ -117,10 +118,10 @@ describe.skipIf(!LEDGER_URL)("cadf serve on Canton", { timeout: 120_000 }, () =>
     );
     const report = JSON.parse(stdout) as ValidationReport;
     const problems = report.findings.filter((f) => f.status === "fail" || f.status === "warn");
-    return { code, problems, snapshots: report.snapshots?.map((s) => [s.date, s.anchored]) };
+    return { code, problems, snapshots: report.snapshots?.map((s) => [s.as_of, s.anchored]) };
   }
 
-  it("publishes each day once, though the reply to a command was lost", async () => {
+  it("publishes each snapshot once, though the reply to a command was lost", async () => {
     const real = globalThis.fetch;
     let submits = 0;
     vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
@@ -135,7 +136,10 @@ describe.skipIf(!LEDGER_URL)("cadf serve on Canton", { timeout: 120_000 }, () =>
 
     await serve(async (sweep) => {
       expect(sweep).toBe("ok");
-      const days = Array.from({ length: DAYS }, (_, i) => [day(DAYS - i), "anchored"]);
+      const days = Array.from({ length: DAYS }, (_, i) => [
+        `${day(DAYS - 1 - i)}T00:00:00Z`,
+        "anchored",
+      ]);
       expect(await validate()).toEqual({ code: 0, problems: [], snapshots: days });
     });
   });
@@ -170,7 +174,7 @@ describe.skipIf(!LEDGER_URL)("cadf serve on Canton", { timeout: 120_000 }, () =>
       };
       const rows = (await exported([])).map((row) => JSON.parse(row) as CadfItem);
       expect(rows).toHaveLength(3 * DAYS);
-      const corrected = rows.find((i) => i.item_id === `coffee:${series}:${START}:r2`);
+      const corrected = rows.find((i) => i.item_id === `coffee:${series}:${START}T00:00:00Z:r2`);
       expect(corrected?.value).toBe("900");
       expect(await exported(["--latest", "--disclosure"], checker)).toHaveLength(3);
     }, change);

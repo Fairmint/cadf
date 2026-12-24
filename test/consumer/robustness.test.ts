@@ -19,8 +19,8 @@ import {
 import { createTestFeed } from "../../src/testing/index.js";
 import { hideItems, hostOf, ledgerOf, logOf } from "../helpers/host.js";
 
-const METRIC = "example.com/companies_onboarded_count";
-const START = "2026-12-31";
+const METRIC = "example.com/issuers_count";
+const START = "2027-01-01T00:00:00Z";
 
 /** Sleeps that take no time and are recorded. */
 function noSleep() {
@@ -44,7 +44,7 @@ async function rejection(promise: Promise<unknown>): Promise<ConsumerError> {
 
 describe("retries", () => {
   it("tries a request again after 503, 429 and a lost connection, and only those", async () => {
-    const host = hostOf(await createTestFeed({ days: 1 }));
+    const host = hostOf(await createTestFeed({ snapshots: 1 }));
     const { slept, sleep } = noSleep();
     let failures = 0;
     host.answer = (path) => {
@@ -73,7 +73,7 @@ describe("retries", () => {
   });
 
   it("waits as long as Retry-After says, and reports one past the limit instead of waiting", async () => {
-    const host = hostOf(await createTestFeed({ days: 0 }));
+    const host = hostOf(await createTestFeed({ snapshots: 0 }));
     const { slept, sleep } = noSleep();
     let left = 1;
     let after = "7";
@@ -95,7 +95,7 @@ describe("retries", () => {
   });
 
   it("stops waiting when the signal aborts, and never retries what onEvent threw", async () => {
-    const host = hostOf(await createTestFeed({ days: 1 }));
+    const host = hostOf(await createTestFeed({ snapshots: 1 }));
     host.answer = () => new Response("", { status: 503 });
     const stop = new AbortController();
     const waiting = discover(host.baseUrl, {
@@ -217,7 +217,7 @@ describe("the base URL and the feed id", () => {
   });
 
   it("lists the feeds when the one named is not there", async () => {
-    const test = await createTestFeed({ days: 0 });
+    const test = await createTestFeed({ snapshots: 0 });
     const discovery = await discover(test.baseUrl, { fetch: test.fetch });
     expect(() => selectFeed(discovery, "other")).toThrow(
       `lists no feed other; it lists ${test.feedId}`,
@@ -227,7 +227,7 @@ describe("the base URL and the feed id", () => {
 
 describe("a snapshot published during a sync", () => {
   it("reads the log again when an archive names a newer head", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     let raced = false;
     host.answer = async (path) => {
@@ -260,9 +260,9 @@ describe("a snapshot published during a sync", () => {
   });
 
   it("reads an archive again when the log gained a snapshot of its date after it", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
-    const second = "2027-01-01";
+    const second = "2027-01-02T00:00:00Z";
     // The first date's archive comes from a moment before the correction, the second's from after:
     // the newer head shows only when the second is checked.
     const old = await (await test.fetch(`${test.baseUrl}/${test.feedId}/archive/${START}`)).text();
@@ -285,7 +285,7 @@ describe("a snapshot published during a sync", () => {
   });
 
   it("gives up on a host whose archive always names a head its log does not have", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const old = await (await test.fetch(`${test.baseUrl}/${test.feedId}/log`)).text();
     await test.correct(START, METRIC, "99");
@@ -295,7 +295,8 @@ describe("a snapshot published during a sync", () => {
         : undefined;
     const result = await followFeed(host.baseUrl, { fetch: host.fetch }).sync();
     expect(result.ok).toBe(false);
-    expect(result.heads).toEqual([]);
+    // The log it does serve verified, and later logs must extend it.
+    expect(result.heads.map((h) => h.size)).toEqual(["2"]);
     expect(result.blocked.some((b) => b.includes("a new head arrived, read both again"))).toBe(
       true,
     );
@@ -305,7 +306,7 @@ describe("a snapshot published during a sync", () => {
 
 describe("what a sync reports", () => {
   it("is ok with nothing to say on an honest feed, new items or none", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const feed = followFeed(test.baseUrl, { fetch: test.fetch });
     expect(feed.problems()).toEqual([]);
     for (const items of [12, 0]) {
@@ -327,19 +328,24 @@ describe("what a sync reports", () => {
   });
 
   it("says why items are held when an archive cannot be read, and recovers", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const host = hostOf(test);
     const { sleep } = noSleep();
     host.answer = (path) =>
-      path.endsWith("/archive/2027-01-01") ? new Response("", { status: 503 }) : undefined;
+      path.endsWith("/archive/2027-01-02T00:00:00Z")
+        ? new Response("", { status: 503 })
+        : undefined;
     const feed = followFeed(host.baseUrl, { fetch: host.fetch, sleep });
     const held = await feed.sync();
-    expect(held).toMatchObject({ ok: false, complete: true, pending: 18 });
+    expect(held).toMatchObject({ ok: false, complete: true, pending: 6 });
     expect(held.blocked[0]).toBe(
-      `archive 2027-01-01: ${host.baseUrl}/${test.feedId}/archive/2027-01-01 answered HTTP 503`,
+      `archive 2027-01-02T00:00:00Z: ${host.baseUrl}/${test.feedId}/archive/2027-01-02T00:00:00Z answered HTTP 503`,
     );
     expect(feed.problems()).toEqual(held.blocked);
-    expect(feed.latest()).toEqual([]);
+    // Only that snapshot's own items wait.
+    expect(feed.items()).toHaveLength(12);
+    expect(feed.latest()[0]?.as_of).toBe("2027-01-03T00:00:00Z");
+    expect(held.heads.map((h) => h.size)).toEqual(["3"]);
     host.answer = () => undefined;
     const again = await feed.sync();
     expect(again).toMatchObject({ ok: true, pending: 0 });
@@ -348,7 +354,7 @@ describe("what a sync reports", () => {
   });
 
   it("names a tampered snapshot; a rejected copy alone does not make a later sync fail", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const host = hostOf(test);
     const id = test.items()[0]?.item_id ?? "";
     // Only the page is altered: the archive's own copy is taken instead.
@@ -373,30 +379,59 @@ describe("what a sync reports", () => {
 });
 
 describe("a long first read", () => {
-  it("accepts the dates before the first batch that fails, and reads the rest later", async () => {
-    const test = await createTestFeed({ days: 30 });
+  it("accepts every snapshot but the one whose archive is lost", async () => {
+    const test = await createTestFeed({ snapshots: 30 });
     const host = hostOf(test);
+    const lost = "2027-01-10T00:00:00Z";
     host.answer = (path) =>
-      path.endsWith("/archive/2027-01-27") ? new Response("", { status: 404 }) : undefined;
+      path.endsWith(`/archive/${lost}`) ? new Response("", { status: 404 }) : undefined;
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
     const first = await feed.sync();
     expect(first.ok).toBe(false);
-    // 24 of 30 days are in; the six of the failed batch wait.
-    expect(first.pending).toBe(6 * 6);
-    expect(feed.items()).toHaveLength(24 * 6);
+    expect(first.pending).toBe(6);
+    expect(feed.items()).toHaveLength(29 * 6);
     expect(first.heads.map((h) => h.size)).toEqual(["30"]);
-    expect(first.items.at(-1)?.problems.at(-1)).toMatch(/^archive: log: head not recorded: /);
+    // It stays the only one left out, and new snapshots are read as they come.
+    await test.publish();
+    expect((await feed.sync()).pending).toBe(6);
+    expect(feed.latest()[0]?.as_of).toBe(test.lastAsOf);
     host.answer = () => undefined;
     host.log.length = 0;
     const saved = JSON.parse(JSON.stringify(feed.toJSON()));
     const resumed = followFeed(host.baseUrl, { fetch: host.fetch, state: saved });
     expect(await resumed.sync()).toMatchObject({ ok: true, pending: 0 });
-    expect(resumed.items()).toHaveLength(180);
-    expect(host.log.filter((p) => p.includes("/archive/"))).toHaveLength(6);
+    expect(resumed.items()).toHaveLength(31 * 6);
+    expect(host.log.filter((p) => p.includes("/archive/"))).toEqual([
+      `/${test.feedId}/archive/${lost}`,
+    ]);
+  });
+
+  it("goes on past a whole batch that cannot be read while the newest archive answers", async () => {
+    const test = await createTestFeed({ snapshots: 30 });
+    const host = hostOf(test);
+    const old = (path: string) => path.includes("/archive/") && !/2027-01-(3|2[5-9])/.test(path);
+    host.answer = (path) => (old(path) ? new Response("", { status: 404 }) : undefined);
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    const first = await feed.sync();
+    expect(first.pending).toBe(24 * 6);
+    expect(feed.items()).toHaveLength(6 * 6);
+  });
+
+  it("stops asking a host none of whose archives answer", async () => {
+    const test = await createTestFeed({ snapshots: 60 });
+    const host = hostOf(test);
+    host.answer = (path) =>
+      path.includes("/archive/") ? new Response("", { status: 404 }) : undefined;
+    const feed = followFeed(host.baseUrl, { fetch: host.fetch });
+    const first = await feed.sync();
+    expect(first.pending).toBe(60 * 6);
+    // One batch, and the newest one to tell whether the host answers.
+    expect(host.log.filter((p) => p.includes("/archive/"))).toHaveLength(25);
+    expect(first.items.at(-7)?.problems).toContain("archive: not read, the host stopped answering");
   });
 
   it("reads archives a few at a time, and reports them in date order", async () => {
-    const test = await createTestFeed({ days: 10 });
+    const test = await createTestFeed({ snapshots: 10 });
     const host = hostOf(test);
     let running = 0;
     let most = 0;
@@ -413,15 +448,15 @@ describe("a long first read", () => {
         running--;
       }
     };
-    const dates: string[] = [];
+    const asOfs: string[] = [];
     const onEvent = (e: FollowEvent) => {
-      if (e.type === "archive") dates.push(e.archive.date);
+      if (e.type === "archive") asOfs.push(e.archive.asOf);
     };
     const feed = followFeed(host.baseUrl, { fetch, concurrency: 3, onEvent });
     expect((await feed.sync()).ok).toBe(true);
     expect(most).toBe(3);
-    expect(dates).toHaveLength(10);
-    expect(dates).toEqual([...dates].sort());
+    expect(asOfs).toHaveLength(10);
+    expect(asOfs).toEqual([...asOfs].sort());
     await expect(followFeed(host.baseUrl, { fetch, concurrency: 0 }).sync()).rejects.toThrow(
       "concurrency",
     );
@@ -430,9 +465,9 @@ describe("a long first read", () => {
 
 describe("items the pages leave out", () => {
   it("takes a hidden correction from the archive the sync read", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     await test.correct(START, METRIC, "99");
-    await test.publishDay();
+    await test.publish();
     const host = hostOf(test);
     host.edit = hideItems((id) => id.endsWith(":r2"));
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
@@ -447,30 +482,30 @@ describe("items the pages leave out", () => {
   });
 
   it("reads the archive of a snapshot it was served nothing of, once the pages move past it", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const feed = followFeed(host.baseUrl, { fetch: host.fetch });
     await feed.sync();
     await test.correct(START, METRIC, "99");
     host.edit = hideItems((id) => id.endsWith(":r2"));
-    await test.publishDay();
+    await test.publish();
     const result = await feed.sync();
-    expect(result.archives.map((a) => a.date)).toEqual([START, "2027-01-02"]);
+    expect(result.archives.map((a) => a.asOf)).toEqual([START, "2027-01-03T00:00:00Z"]);
     expect(result.unserved).toContain(`${test.feedId}:${METRIC}:all:${START}:r2`);
     expect(result.ok).toBe(true);
     // Compared once: another day reads its own archive only.
-    await test.publishDay();
+    await test.publish();
     const next = await feed.sync();
-    expect(next.archives.map((a) => a.date)).toEqual(["2027-01-03"]);
+    expect(next.archives.map((a) => a.asOf)).toEqual(["2027-01-04T00:00:00Z"]);
     expect(next.unserved).toEqual([]);
   });
 
   it("does not fetch the history before the cursor a caller started from", async () => {
-    const test = await createTestFeed({ days: 4 });
+    const test = await createTestFeed({ snapshots: 4 });
     const discovery = await discover(test.baseUrl, { fetch: test.fetch });
     const feed = selectFeed(discovery);
     const poll = await pollFeed(feed, null, { discovery, fetch: test.fetch });
-    await test.publishDay();
+    await test.publish();
     const host = hostOf(test);
     const result = await syncFeed({
       discovery,
@@ -480,21 +515,21 @@ describe("items the pages leave out", () => {
       fetch: host.fetch,
     });
     expect(result).toMatchObject({ ok: true, recovered: [], unserved: [] });
-    expect(result.archives.map((a) => a.date)).toEqual(["2027-01-04"]);
+    expect(result.archives.map((a) => a.asOf)).toEqual(["2027-01-05T00:00:00Z"]);
     expect(result.state.compared).toBe("5");
   });
 
   it("heals a store that lost items, from a state saved without a comparison", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const feed = followFeed(test.baseUrl, { fetch: test.fetch });
     await feed.sync();
     const saved = JSON.parse(JSON.stringify(feed.toJSON()));
     delete saved.poll.compared;
     delete saved.publisher;
     saved.store.items = saved.store.items.filter(
-      (c: { item: { as_of: string } }) => !c.item.as_of.startsWith("2027-01-01"),
+      (c: { item: { as_of: string } }) => !c.item.as_of.startsWith("2027-01-02T00:00:00Z"),
     );
-    await test.publishDay();
+    await test.publish();
     const healed = followFeed(test.baseUrl, { fetch: test.fetch, state: saved });
     expect((await healed.sync()).ok).toBe(true);
     expect(healed.items()).toHaveLength(24);
@@ -503,7 +538,7 @@ describe("items the pages leave out", () => {
 
 describe("a host that stopped", () => {
   it("is stale once the ledger archived the head it still serves", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const ledger = ledgerOf(test);
     const feed = followFeed(host.baseUrl, { fetch: host.fetch, ledger });
@@ -520,7 +555,7 @@ describe("a host that stopped", () => {
     const paths = [...new Set(host.log), `/${test.feedId}/log`];
     for (const p of paths) frozen.set(p, await test.fetch(`${test.baseUrl}${p}`));
     host.answer = (p) => frozen.get(p)?.clone();
-    await test.publishDay();
+    await test.publish();
     const result = await feed.sync();
     expect(result.items).toEqual([]);
     expect(result.stale).toContain("Canton does not show it as active");
@@ -538,7 +573,7 @@ describe("a host that stopped", () => {
   });
 
   it("is not stale when only the feed's observers changed", async () => {
-    const test = await createTestFeed({ days: 2 });
+    const test = await createTestFeed({ snapshots: 2 });
     const host = hostOf(test);
     const ledger = ledgerOf(test);
     const feed = followFeed(host.baseUrl, { fetch: host.fetch, ledger });
@@ -564,7 +599,7 @@ describe("a host that stopped", () => {
   });
 
   it("is not looked up without archived reads, unless asked", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const { readsArchived: _, ...disclosure } = ledgerOf(test);
     const feed = followFeed(test.baseUrl, { fetch: test.fetch, ledger: disclosure });
     await feed.sync();
@@ -582,7 +617,7 @@ describe("a host that stopped", () => {
   });
 
   it("reports a failed idle lookup as a problem, not as staleness", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const ledger = ledgerOf(test);
     const feed = followFeed(test.baseUrl, { fetch: test.fetch, ledger });
     await feed.sync();
@@ -597,7 +632,7 @@ describe("a host that stopped", () => {
 
 describe("the publisher followed", () => {
   it("is pinned by the first sync, and expected when the caller knows it", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const host = hostOf(test);
     const first = followFeed(host.baseUrl, { fetch: host.fetch });
     await first.sync();
@@ -631,7 +666,7 @@ describe("the publisher followed", () => {
 
 describe("a host that never ends", () => {
   it("throws when the feed's cursors repeat, in one sync or over several", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const host = hostOf(test);
     let page = 0;
     host.edit = (path, doc) => {
@@ -662,7 +697,7 @@ describe("a host that never ends", () => {
   });
 
   it("loses none of the new items of the sync whose cursor repeats", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const host = hostOf(test);
     const all = JSON.parse(
       await (await test.fetch(`${test.baseUrl}/${test.feedId}/feed.json`)).text(),
@@ -693,7 +728,7 @@ describe("a host that never ends", () => {
   });
 
   it("stops at maxLogPages, and starts a log again whose head moves between its pages", async () => {
-    const test = await createTestFeed({ days: 3 });
+    const test = await createTestFeed({ snapshots: 3 });
     const discovery = await discover(test.baseUrl, { fetch: test.fetch });
     const feed = selectFeed(discovery);
     const full = await logOf(test);
@@ -718,7 +753,7 @@ describe("a host that never ends", () => {
     const read = await verifyLog(feed, { discovery, fetch, maxLogPages: 3 });
     expect(read.problems).toEqual([]);
 
-    await test.publishDay();
+    await test.publish();
     const newer = await logOf(test);
     let requests = 0;
     const moving: FetchLike = async (url) => {
@@ -733,11 +768,11 @@ describe("a host that never ends", () => {
 
 describe("recorded heads", () => {
   it("keep one head per feed, however many syncs", async () => {
-    const test = await createTestFeed({ days: 1 });
+    const test = await createTestFeed({ snapshots: 1 });
     const feed = followFeed(test.baseUrl, { fetch: test.fetch });
     for (let day = 0; day < 4; day++) {
       await feed.sync();
-      await test.publishDay();
+      await test.publish();
     }
     await feed.sync();
     expect(feed.toJSON().heads.map((h) => h.size)).toEqual(["5"]);

@@ -11,6 +11,61 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.19.0
+
+**Specification 0.4, with fewer restrictions.** A publisher decides how often it publishes and what a snapshot holds. A 0.3
+reader refuses a 0.4 feed, and the other way round, so a publisher starts a new feed ([Migrating](#migrating)). The
+Daml contract is unchanged.
+
+### The standard
+
+- **Publish whenever you want**: every minute, every month, or only when something changes. `as_of` is any instant in whole
+  seconds, and item ids, archive URLs and command ids name that instant. It is exclusive: a snapshot of all of
+  31 December has `as_of` `2027-01-01T00:00:00Z`.
+- **Periods and value dates are instants too.** Periods of a series don't overlap, and may leave a gap.
+- **Missing data for one metric doesn't hold up the others.** A snapshot can repeat a metric's last release or leave it out.
+- **Release rules are optional**, and a schedule is any interval: `{ "every": "P1M", "from": "2027-01-01T00:00:00Z" }`.
+  `lag_days` is `lag`, a duration. The parts that change a value are in [`spec/RULES.md`](spec/RULES.md).
+- **Any** unit, dimension value, asset id scheme and network name. A `cip0056-instrument` asset names its `admin`.
+- **New, all optional:** `meta` for members of your own; `source` in the methodology; `update_policy`, `max_interval` and
+  `access` in discovery; the profile kind `general`, in place of `restricted`.
+- **Dropped:** `release.schedule`, `privacy.visibility`, and discovery's `anchored` and `history`. Also optional now:
+  `privacy`, `profile` on an extension key, `asset_class`, `atom_url` and `next_release_not_before`.
+- **One bad archive no longer blocks a reader.** A log head is recorded once the log verifies; an archive, page or item that
+  fails holds back only its own items.
+- **[`GOVERNANCE.md`](GOVERNANCE.md) is shorter:** a change is a public pull request, open to comment until it merges, with no
+  minimum period.
+
+### Publisher service
+
+- New variables: `CADF_EVERY` (default `P1D`), `CADF_UPDATE_POLICY`, `CADF_MAX_INTERVAL` and `CADF_ACCESS`, and the same members in
+  a feeds file. `CADF_FEED_START` is a date or an instant.
+- `/status` has `snapshots_behind` in place of `days_behind`.
+- `cadf correct` takes an `as_of`; a date alone means its midnight UTC.
+
+### SDK and command line
+
+- `cadf validate --as-of <instant>` takes the place of `--date`. What a feed's points break in their release rule is now a
+  failure, not a warning. The CSV columns `release_schedule` and `privacy_visibility` are gone, and `meta` is new.
+- A source returns `null` when it has no value: that metric is held or left out, and the snapshot goes on.
+- `PublisherConfig.schedule` takes the place of `feedStart`. `runJob(deps, now)` returns `through`, an instant. Previews need
+  a `PreviewLog`, and `previewLead` (default `P7D`) takes the place of `previewDays`.
+- `Store.listSnapshots` takes the place of `incompleteDates`. Error code `date_order` is `snapshot_order`, and the server
+  answers `invalid_as_of` in place of `invalid_date`.
+- `createTestFeed` takes `snapshots`, `start` and `every`; `publish()` takes the place of `publishDay()`.
+- `examples/monthly.ts` is gone: a schedule says `P1M`.
+
+### Migrating
+
+- **Readers:** upgrade, and start with an empty state on the publisher's new feed. Read `as_of`, `value_as_of` and the
+  periods as instants, and don't assume one snapshot a day.
+- **Publishers:** a feed keeps its version. Start a new one: a new `feed_id` and an empty state directory.
+  Write the methodology in the new format (`cadf_methodology` `0.3`): leave out the parts that are off,
+  `quarter_start` is `{ "every": "P3M", "from": "2027-01-01T00:00:00Z" }`, and `daily` is no schedule. Keep serving the old
+  feed.
+
+### Also in this release
+
 - **Docs.** The guides are split into shorter pages, with an index at [`docs/README.md`](docs/README.md): new are
   [What verification proves](docs/trust.md), [Deploy a publisher](docs/deploying.md),
   [Troubleshooting](docs/troubleshooting.md) with the error codes, and

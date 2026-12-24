@@ -4,103 +4,61 @@
     "id": "example:all-registers",
     "id_scheme": "registry-scoped"
   },
-  "cadf_methodology": "0.2",
-  "description": "Illustrative methodology for an equity registry: two equity profile points released at quarter start, the equity profile flow of shares issued, released daily, and daily extension metrics about the publisher itself under its own DNS name, one of them a flow. Values and thresholds are examples.",
+  "cadf_methodology": "0.3",
+  "description": "Illustrative methodology of a registrar: two equity profile metrics released once a quarter, a flow that every snapshot releases, and the registrar's own metrics under its DNS name. Values and thresholds are examples.",
   "feed_id": "example-equity",
-  "freeze_tags": [],
   "metrics": [
     {
       "aggregation": "publisher",
-      "description": "Extension metric: companies onboarded at the cutoff.",
-      "dimensions": {},
-      "key": "example.com/companies_onboarded_count",
+      "description": "Extension metric: issuers served at the cutoff.",
+      "key": "example.com/issuers_count",
       "kind": "point",
       "profile": "equity/0.1",
       "rule": {
-        "freeze": false,
-        "lag_days": "0",
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "never_decrease": true,
-        "round_down": null,
-        "schedule": "daily"
+        "never_decrease": true
       },
       "source_key": "example.issuers",
-      "source_params": {},
-      "tags": [
-        "publisher"
-      ],
       "trust": "declared",
       "unit": "count"
     },
     {
       "aggregation": "publisher",
-      "description": "Extension metric: registers (cap tables) administered at the cutoff.",
-      "dimensions": {},
-      "key": "example.com/cap_tables_count",
+      "description": "Extension metric: registers kept at the cutoff.",
+      "key": "example.com/registers_count",
       "kind": "point",
       "profile": "equity/0.1",
       "rule": {
-        "freeze": false,
-        "lag_days": "0",
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "never_decrease": true,
-        "round_down": null,
-        "schedule": "daily"
+        "never_decrease": true
       },
       "source_key": "example.registers",
-      "source_params": {},
-      "tags": [
-        "publisher"
-      ],
       "trust": "declared",
       "unit": "count"
     },
     {
       "aggregation": "publisher",
-      "description": "Extension metric: tokenized securities administered, each counted from its public launch date.",
-      "dimensions": {},
-      "key": "example.com/tokenized_securities_count",
+      "description": "Extension metric: products offered, each counted from its launch.",
+      "key": "example.com/products_count",
       "kind": "point",
       "profile": "equity/0.1",
-      "rule": {
-        "freeze": false,
-        "lag_days": "0",
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "never_decrease": false,
-        "round_down": null,
-        "schedule": "daily"
-      },
       "source_key": "dated_list",
       "source_params": {
         "entries": [
           {
             "from": "2026-11-01",
-            "id": "example-token-a"
+            "id": "example-product-a"
           }
         ]
       },
-      "tags": [
-        "publisher"
-      ],
       "trust": "declared",
       "unit": "count"
     },
     {
       "aggregation": "publisher",
-      "description": "Sum over the companies in scope of each company's valuation at its most recent priced round, released at quarter start.",
-      "dimensions": {},
+      "description": "Sum over the companies in scope of each company's valuation at its most recent priced round, released once a quarter.",
       "key": "equity/valuation_usd",
       "kind": "point",
       "profile": "equity/0.1",
       "rule": {
-        "freeze": false,
-        "lag_days": "0",
         "large_change_holdout": {
           "exempt": [
             "public",
@@ -120,16 +78,17 @@
               "threshold": "330000000"
             }
           ],
-          "threshold_by": "example.com/cap_tables_count"
+          "threshold_by": "example.com/registers_count"
         },
         "max_share": "0.3",
-        "min_contributors": null,
         "never_decrease": true,
         "round_down": "100000000",
-        "schedule": "quarter_start"
+        "schedule": {
+          "every": "P3M",
+          "from": "2026-01-01T00:00:00Z"
+        }
       },
       "source_key": "example.valuations",
-      "source_params": {},
       "tags": [
         "customer"
       ],
@@ -138,23 +97,18 @@
     },
     {
       "aggregation": "publisher",
-      "description": "Holders of record summed across registers, released at quarter start.",
-      "dimensions": {},
+      "description": "Holders of record summed across registers, released once a quarter.",
       "key": "equity/holders_count",
       "kind": "point",
       "profile": "equity/0.1",
       "rule": {
-        "freeze": false,
-        "lag_days": "0",
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "never_decrease": false,
         "round_down": "1000",
-        "schedule": "quarter_start"
+        "schedule": {
+          "every": "P3M",
+          "from": "2026-01-01T00:00:00Z"
+        }
       },
       "source_key": "example.holders",
-      "source_params": {},
       "tags": [
         "customer"
       ],
@@ -163,24 +117,12 @@
     },
     {
       "aggregation": "publisher",
-      "description": "Shares issued across all registers, by issuance date, in the item's period: the sum of each day's issuances, so the amounts of adjacent periods add up. Released daily from its series start.",
-      "dimensions": {},
+      "description": "Shares issued across all registers in the item's period, by issuance time. The amounts of adjacent periods add up.",
       "key": "equity/shares_issued",
       "kind": "flow",
       "profile": "equity/0.1",
-      "rule": {
-        "freeze": false,
-        "lag_days": "0",
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "never_decrease": false,
-        "round_down": null,
-        "schedule": "daily"
-      },
-      "series_start": "2026-12-31",
+      "series_start": "2026-12-31T00:00:00Z",
       "source_key": "example.share_issuances",
-      "source_params": {},
       "tags": [
         "customer"
       ],
@@ -189,33 +131,20 @@
     },
     {
       "aggregation": "publisher",
-      "description": "Extension metric, a flow: ledger transactions the publisher submitted and the ledger accepted, with record time in the item's period. Each release covers the days since the previous one, up to two days before the snapshot date. Frozen: held at its last release, and absent before a first one.",
-      "dimensions": {},
-      "key": "example.com/ledger_transactions_submitted",
+      "description": "Extension metric: transactions processed in the item's period, released two days later. Frozen: left out until the freeze is lifted.",
+      "key": "example.com/transactions_count",
       "kind": "flow",
       "profile": "equity/0.1",
       "rule": {
         "freeze": true,
-        "lag_days": "2",
-        "large_change_holdout": null,
-        "max_share": null,
-        "min_contributors": null,
-        "never_decrease": false,
-        "round_down": null,
-        "schedule": "daily"
+        "lag": "P2D"
       },
-      "series_start": "2026-10-30",
-      "source_key": "example.ledger_activity",
-      "source_params": {
-        "series": "transactions"
-      },
-      "tags": [
-        "ledger_activity"
-      ],
+      "series_start": "2026-10-30T00:00:00Z",
+      "source_key": "example.transactions",
       "trust": "declared",
       "unit": "count"
     }
   ],
   "name": "example-equity-0.1",
-  "spec_version": "0.3"
+  "spec_version": "0.4"
 }

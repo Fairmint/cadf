@@ -1,6 +1,6 @@
 /**
  * The reference publisher service's configuration, read from environment
- * variables (see docs/publishing.md). Every problem is reported at once, so
+ * variables (see docs/deploying.md). Every problem is reported at once, so
  * a deployment is fixed in one pass.
  */
 import { type Env, LEDGER_ENV } from "../cli-env.js";
@@ -11,6 +11,7 @@ import {
 } from "../core/algorithms.js";
 import type { Network, PublicationMode } from "../core/types.js";
 import { isCalendarDate } from "../internal/time.js";
+import { isInstant, nextScheduled, type Schedule, secondsBetween } from "../rules/schedule.js";
 import { DEFAULT_SETTLE_SECONDS } from "../server/config.js";
 
 export const SERVICE_ENV = {
@@ -26,6 +27,10 @@ export const SERVICE_ENV = {
   displayName: "CADF_DISPLAY_NAME",
   feedTitle: "CADF_FEED_TITLE",
   feedStart: "CADF_FEED_START",
+  every: "CADF_EVERY",
+  updatePolicy: "CADF_UPDATE_POLICY",
+  maxInterval: "CADF_MAX_INTERVAL",
+  access: "CADF_ACCESS",
   observers: "CADF_OBSERVERS",
   signingAlg: "CADF_SIGNING_ALG",
   signingSeed: "CADF_SIGNING_SEED",
@@ -42,7 +47,11 @@ export const SERVICE_ENV = {
 /** What a source gets to answer in, unless configured: long for a query, short for a hung one. */
 export const DEFAULT_SOURCE_TIMEOUT_SECONDS = 300;
 
-const NETWORKS: readonly Network[] = ["mainnet", "devnet", "testnet", "localnet"];
+const NETWORK_RE = /^[a-z0-9][a-z0-9-]*$/;
+/** One snapshot a day, unless configured. */
+const DEFAULT_EVERY = "P1D";
+/** Runs are at most an hour apart, unless configured. */
+const DEFAULT_SWEEP_MINUTES = 60;
 
 export interface ServiceConfig {
   /** Path of the methodology JSON file. */
@@ -60,7 +69,12 @@ export interface ServiceConfig {
   publisherParty: string | null;
   displayName: string;
   feedTitle: string | null;
-  feedStart: string;
+  /** The snapshots the service publishes: the first `as_of`, then one every `every`. */
+  schedule: Schedule;
+  /** What discovery says of the feed (`ServingConfig`). */
+  access?: "public" | "restricted";
+  updatePolicy?: string;
+  maxInterval?: string;
   observers: string[];
   /** The algorithm of the signing key. */
   signingAlg: SignatureAlgorithm;
@@ -93,6 +107,16 @@ export const HEX_SEED = /^[0-9a-fA-F]{64}$/;
 
 /** setInterval treats a delay above 2^31 - 1 ms (about 24.8 days) as 1 ms. */
 const MAX_SWEEP_MINUTES = Math.floor(2_147_483_647 / 60_000);
+
+/** About how many minutes an interval is (a month counts as its first one), or null when it is none. */
+function intervalMinutes(every: string): number | null {
+  const from = "2000-01-01T00:00:00Z";
+  try {
+    return secondsBetween(from, nextScheduled({ every, from }, from)) / 60;
+  } catch {
+    return null;
+  }
+}
 
 function listOf(value: string | undefined): string[] {
   return (value ?? "")
@@ -139,20 +163,39 @@ export function readServiceConfig(
   const baseUrl = required(SERVICE_ENV.baseUrl).replace(/\/+$/, "");
   if (baseUrl !== "" && !/^https?:\/\/[^/\s]/.test(baseUrl))
     problems.push(`${SERVICE_ENV.baseUrl} must be an http(s) URL`);
-  const feedStart = required(SERVICE_ENV.feedStart);
-  if (feedStart !== "" && !isCalendarDate(feedStart))
-    problems.push(`${SERVICE_ENV.feedStart} must be a calendar date, YYYY-MM-DD`);
+  const start = required(SERVICE_ENV.feedStart);
+  // A date stands for the instant it begins.
+  const from = isCalendarDate(start) ? `${start}T00:00:00Z` : start;
+  const every = text(SERVICE_ENV.every) ?? DEFAULT_EVERY;
+  if (start !== "" && !isInstant(from))
+    problems.push(`${SERVICE_ENV.feedStart} must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ`);
+  const everyMinutes = intervalMinutes(every);
+  if (everyMinutes === null)
+    problems.push(`${SERVICE_ENV.every} must be an interval such as PT1H, P1D, P1W or P1M`);
+  const maxInterval = text(SERVICE_ENV.maxInterval);
+  if (maxInterval !== undefined && intervalMinutes(maxInterval) === null)
+    problems.push(`${SERVICE_ENV.maxInterval} must be an interval such as PT1H, P1D or P1M`);
+  const access = text(SERVICE_ENV.access);
+  if (access !== undefined && access !== "public" && access !== "restricted")
+    problems.push(`${SERVICE_ENV.access} must be public or restricted`);
+  const updatePolicy = text(SERVICE_ENV.updatePolicy);
 
   const network = (text(SERVICE_ENV.network) ?? "devnet") as Network;
-  if (!NETWORKS.includes(network))
-    problems.push(`${SERVICE_ENV.network} must be one of ${NETWORKS.join(", ")}`);
+  if (!NETWORK_RE.test(network))
+    problems.push(`${SERVICE_ENV.network} must be a name such as mainnet or devnet`);
   const mode = (text(SERVICE_ENV.mode) ?? "root") as PublicationMode;
   if (mode !== "root" && mode !== "full") problems.push(`${SERVICE_ENV.mode} must be root or full`);
 
   const port = Number(text(SERVICE_ENV.port) ?? "8080");
   if (!Number.isInteger(port) || port < 0 || port > 65535)
     problems.push(`${SERVICE_ENV.port} must be a port number`);
-  const sweepMinutes = Number(text(SERVICE_ENV.sweepMinutes) ?? "60");
+  const sweepMinutes = Number(
+    text(SERVICE_ENV.sweepMinutes) ??
+      Math.max(
+        1,
+        Math.min(DEFAULT_SWEEP_MINUTES, Math.floor(everyMinutes ?? DEFAULT_SWEEP_MINUTES)),
+      ),
+  );
   if (!Number.isFinite(sweepMinutes) || sweepMinutes < 1 || sweepMinutes > MAX_SWEEP_MINUTES)
     problems.push(
       `${SERVICE_ENV.sweepMinutes} must be a number of minutes from 1 to ${MAX_SWEEP_MINUTES}`,
@@ -207,7 +250,10 @@ export function readServiceConfig(
     publisherParty,
     displayName: text(SERVICE_ENV.displayName) ?? publisherParty ?? "CADF demo publisher",
     feedTitle: text(SERVICE_ENV.feedTitle) ?? null,
-    feedStart,
+    schedule: { every, from },
+    ...(access === "public" || access === "restricted" ? { access } : {}),
+    ...(updatePolicy === undefined ? {} : { updatePolicy }),
+    ...(maxInterval === undefined ? {} : { maxInterval }),
     observers,
     signingAlg: isSignatureAlgorithm(signingAlg) ? signingAlg : "ed25519",
     signingSeed: seedText === undefined ? null : Uint8Array.from(Buffer.from(seedText, "hex")),

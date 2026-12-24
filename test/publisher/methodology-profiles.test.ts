@@ -15,7 +15,7 @@ function withMetric(key: string, over: Partial<MethodologyMetric>): Methodology 
 }
 
 const VALUATION = "equity/valuation_usd";
-const ONBOARDED = "example.com/companies_onboarded_count";
+const ONBOARDED = "example.com/issuers_count";
 
 describe("checkMethodologyProfiles", () => {
   it("accepts the example methodology", () => {
@@ -24,8 +24,12 @@ describe("checkMethodologyProfiles", () => {
 
   it.each<[string, Partial<MethodologyMetric>, RegExp]>([
     ["unit", { unit: "eur" }, /unit eur is not the profile's usd/],
-    ["kind", { kind: "flow", series_start: "2026-06-01" }, /kind flow is not the profile's point/],
-    ["aggregation", { aggregation: "record" }, /below the publisher level/],
+    [
+      "kind",
+      { kind: "flow", series_start: "2026-06-01T00:00:00Z" },
+      /kind flow is not the profile's point/,
+    ],
+    ["aggregation", { aggregation: "record" }, /is not the publisher level/],
     ["dimension", { dimensions: { colour: "red" } }, /colour/],
   ])("names the series whose %s the items would fail validation for", (_what, over, message) => {
     const m = withMetric(VALUATION, over);

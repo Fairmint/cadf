@@ -55,8 +55,8 @@ export function defaultAlerts(log: AlertLog, errorDetail: boolean): AlertSink {
       sink.failed(what, error);
       hint();
     },
-    waiting(date, reason, error) {
-      sink.waiting(date, reason, error);
+    waiting(asOf, reason, error) {
+      sink.waiting(asOf, reason, error);
       hint();
     },
   };

@@ -93,10 +93,10 @@ describe("discover", () => {
     for (const [body, pattern] of [
       [text.replace('"network":"devnet"', '"network":"devnet","network":"mainnet"'), /duplicate/],
       [text.replace('"observer_parties":[]', '"observer_parties":[],"x":1'), /no numbers/],
-      [text.replace('"network":"devnet"', '"network":"elsewhere"'), /valid discovery/],
+      [text.replace('"network":"devnet"', '"network":""'), /valid discovery/],
       [
-        text.replace('"spec_version":"0.3"', '"spec_version":"0.2"'),
-        /serves spec_version 0\.2; this consumer reads 0\.3/,
+        text.replace('"spec_version":"0.4"', '"spec_version":"0.3"'),
+        /serves spec_version 0\.3; this consumer reads 0\.4/,
       ],
     ] as const) {
       publisher.model.raw.set(path, body);
@@ -306,11 +306,11 @@ describe("verifyItem", () => {
 
     const release = flow.release as JsonObject;
     const late = await verifyItem(
-      await resign({ ...flow, release: { ...release, value_as_of: "2026-12-30" } }),
+      await resign({ ...flow, release: { ...release, value_as_of: "2026-12-31T00:00:00Z" } }),
       context,
     );
     expect(late.checks.period.problems).toEqual([
-      `value_as_of 2026-12-30 is not the last day of period ${flow.period_start}/${flow.period_end}`,
+      `value_as_of 2026-12-31T00:00:00Z is not the end of period ${flow.period_start}/${flow.period_end}`,
     ]);
     expect(late.ok).toBe(false);
     expect(late.retryable).toBe(false);
@@ -387,13 +387,13 @@ describe("verifyItem", () => {
 describe("verifyArchive", () => {
   it("rebuilds every snapshot of the example archive and binds the feed items", async () => {
     const { publisher, discovery, feed } = await setup();
-    const a = await verifyArchive(feed, "2026-12-31", {
+    const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
       discovery,
       fetch: publisher.fetch,
       bind: exampleItems(),
     });
     expect(a.ok, JSON.stringify([a.problems, a.snapshots, a.bindings])).toBe(true);
-    expect(a.url).toBe(`${BASE}/example-equity/archive/2026-12-31`);
+    expect(a.url).toBe(`${BASE}/example-equity/archive/2027-01-01T00:00:00Z`);
     expect(a.snapshots.map((s) => s.revision)).toEqual(["1", "2"]);
     expect(a.bindings).toHaveLength(8);
   });
@@ -419,7 +419,10 @@ describe("verifyArchive", () => {
     ]) {
       const { publisher, discovery, feed } = await setup();
       change(snapshot(publisher, 0));
-      const a = await verifyArchive(feed, "2026-12-31", { discovery, fetch: publisher.fetch });
+      const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
+        discovery,
+        fetch: publisher.fetch,
+      });
       expect(a.ok).toBe(false);
       expect(a.snapshots[0]?.ok).toBe(false);
     }
@@ -442,7 +445,7 @@ describe("verifyArchive", () => {
       ...forged,
       evidence: { ...evidence(forged), anchor: { ...anchor(forged), merkle_root: leafRoot } },
     });
-    const a = await verifyArchive(feed, "2026-12-31", {
+    const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
       discovery,
       fetch: publisher.fetch,
       bind: [selfRooted, raw],
@@ -459,7 +462,7 @@ describe("verifyArchive", () => {
       ...archived,
       trust: "recomputed",
     });
-    const a = await verifyArchive(feed, "2026-12-31", {
+    const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
       discovery,
       fetch: publisher.fetch,
       bind: [item(exampleItems(), 0)],
@@ -469,7 +472,7 @@ describe("verifyArchive", () => {
 
   it("an unreadable archive fails every binding", async () => {
     const { publisher, discovery, feed } = await setup();
-    const a = await verifyArchive(feed, "2026-12-30", {
+    const a = await verifyArchive(feed, "2026-12-31T00:00:00Z", {
       discovery,
       fetch: publisher.fetch,
       bind: exampleItems(),
@@ -497,7 +500,7 @@ describe("syncFeed", () => {
     expect(run.items.map((i) => i.added.outcome)).toEqual(Array(8).fill("added"));
     expect(run.unconfirmedSupersessions).toEqual([]);
     const effective = store.effective().map((i) => i.itemId);
-    const replaced = "example-equity:example.com/companies_onboarded_count:all:2026-12-31";
+    const replaced = "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z";
     expect(effective).toHaveLength(7);
     expect(effective).not.toContain(replaced);
     expect(effective).toContain(`${replaced}:r2`);
@@ -526,7 +529,7 @@ describe("syncFeed", () => {
 });
 
 describe("syncFeed after a network failure", () => {
-  const archivePath = "/example-equity/archive/2026-12-31";
+  const archivePath = "/example-equity/archive/2027-01-01T00:00:00Z";
 
   it("verifies an item on a later sync when its first archive fetch failed", async () => {
     const { publisher, discovery, feed } = await setup();
@@ -914,12 +917,12 @@ describe("verifyArchive checks the document and every archived item", () => {
         x.feed_id = "other-feed";
       },
       (x: JsonObject) => {
-        x.date = "2026-12-30";
+        x.as_of = "2026-12-31T00:00:00Z";
       },
     ]) {
       const { publisher, discovery, feed } = await setup();
       change(publisher.model.archive);
-      const a = await verifyArchive(feed, "2026-12-31", {
+      const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
         discovery,
         fetch: publisher.fetch,
         bind: exampleItems(),
@@ -950,7 +953,10 @@ describe("verifyArchive checks the document and every archived item", () => {
     const { publisher, discovery, feed } = await setup();
     publisher.model.archive.feed_id = "other-feed";
     const other = { ...feed, feed_id: "other-feed" };
-    const a = await verifyArchive(other, "2026-12-31", { discovery, fetch: publisher.fetch });
+    const a = await verifyArchive(other, "2027-01-01T00:00:00Z", {
+      discovery,
+      fetch: publisher.fetch,
+    });
     expect(a.problems).toEqual([]);
     expect(a.ok).toBe(false);
     expect(a.snapshots.every((s) => !s.ok)).toBe(true);
@@ -967,7 +973,7 @@ describe("verifyArchive checks the document and every archived item", () => {
     const [entry] = log?.entries ?? [];
     if (!log || !entry) throw new Error("no log entry");
     const madeUp = Array.from({ length: 200_000 }, (_, i) => ({ ...entry, contract_id: `x${i}` }));
-    const a = await verifyArchive(feed, "2026-12-31", {
+    const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
       discovery,
       fetch: publisher.fetch,
       log: Object.create(log, { entries: { value: [...log.entries, ...madeUp] } }),
@@ -982,7 +988,10 @@ describe("verifyArchive checks the document and every archived item", () => {
       ...(publisher.model.methodology as JsonObject),
       description: "edited",
     };
-    const a = await verifyArchive(feed, "2026-12-31", { discovery, fetch: publisher.fetch });
+    const a = await verifyArchive(feed, "2027-01-01T00:00:00Z", {
+      discovery,
+      fetch: publisher.fetch,
+    });
     expect(a.ok).toBe(false);
     expect(a.snapshots[0]?.problems.join()).toMatch(/methodology/);
   });

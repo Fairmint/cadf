@@ -17,10 +17,12 @@ import {
   formatDate,
   formatDay,
   formatPeriod,
+  formatStartTick,
   formatTimestamp,
   formatValue,
+  formatValueInstant,
+  formatValueTick,
   heldState,
-  lagDaysOf,
   shorten,
   valueDate,
 } from "../src/lib/format";
@@ -53,13 +55,12 @@ function item(overrides: {
   const base = structuredClone(example("item.json")) as unknown as CadfItem;
   return {
     ...base,
-    as_of: overrides.as_of ?? "2026-12-31T23:59:59Z",
-    privacy: { ...base.privacy, suppression: overrides.suppression ?? "daily" },
+    as_of: overrides.as_of ?? "2027-01-01T00:00:00Z",
+    privacy: { ...base.privacy, suppression: overrides.suppression ?? "none" },
     release: {
-      schedule: "daily",
-      value_as_of: "2026-12-31",
+      value_as_of: "2027-01-01T00:00:00Z",
       released_at: "2027-01-01T00:31:10Z",
-      next_release_not_before: "2027-01-02",
+      next_release_not_before: "2027-01-02T00:00:00Z",
       ...overrides.release,
     },
   };
@@ -134,95 +135,27 @@ describe("format", () => {
   });
 
   it("tells a released value from a held one (SPEC 4.2)", () => {
-    expect(heldState(item({})).held).toBe(false);
-    expect(lagDaysOf("daily; lag_days-2; never_decrease")).toBe(2);
-    expect(
-      heldState(item({ suppression: "daily; lag_days-2", release: { value_as_of: "2026-12-29" } }))
-        .held,
-    ).toBe(false);
+    const released = item({});
+    expect(heldState(released)).toMatchObject({ held: false, reason: null });
+    // Older than its snapshot, but released for it: it lags, and is not held.
+    expect(heldState(item({ release: { value_as_of: "2026-12-30T00:00:00Z" } })).held).toBe(false);
+    // Released before this snapshot's instant: it repeats an earlier release.
     const held = heldState(
       item({
-        as_of: "2026-12-30T23:59:59Z",
-        suppression: "quarter_start; round_down-100",
         release: {
-          schedule: "quarter_start",
-          value_as_of: "2026-09-30",
-          next_release_not_before: "2027-01-01",
+          released_at: "2026-10-01T00:31:10Z",
+          next_release_not_before: "2027-04-01T00:00:00Z",
         },
       }),
     );
-    expect(held).toMatchObject({ held: true, nextRelease: "2027-01-01" });
-    expect(held.reason).toContain("once a quarter");
-    const frozen = heldState(
-      item({
-        suppression: "daily; freeze",
-        release: { value_as_of: "2026-11-30", next_release_not_before: null },
-      }),
-    );
-    expect(frozen.reason).toContain("Frozen");
-    expect(frozen.nextRelease).toContain("frozen");
-  });
-
-  it("names the reason a flow is held, with the date formatted (SPEC 4.4)", () => {
-    const flow = (suppression: string, value_as_of: string): CadfItem => ({
-      ...item({ as_of: "2026-12-10T23:59:59Z", suppression, release: { value_as_of } }),
-      period_start: `${value_as_of}T00:00:00Z`,
-      period_end: "2026-12-08T00:00:00Z",
-    });
-    const gated = heldState(flow("daily; min_contributors-2", "2026-12-07"));
-    expect(gated.held).toBe(true);
-    expect(gated.reason).toBe(
-      "Held by its minimum of 2 contributors: a period is released only when at least 2 have a non-zero amount in it. Not released since Dec 7, 2026",
-    );
-    expect(heldState(flow("daily; lag_days-1; freeze", "2026-12-07")).reason).toBe(
-      "Frozen by the publisher at the value as of Dec 7, 2026",
-    );
-    // A raised lag: the value date (Dec 10 - 5) is before the last period's last day.
-    const raised = heldState(flow("daily; lag_days-5", "2026-12-07"));
-    expect(raised.held).toBe(true);
-    expect(raised.reason).toContain(
-      "a lag of 5 days puts this snapshot's value date at Dec 5, 2026",
-    );
-    // Nothing the item says explains it: no schedule is blamed.
-    expect(heldState(flow("daily", "2026-12-07")).reason).toBe(
-      "Not released since Dec 7, 2026 (release rule: daily)",
-    );
-    // Released for this snapshot's value date, and no earlier snapshot carried the period.
-    const released = flow("daily; lag_days-3", "2026-12-07");
+    expect(held).toMatchObject({ held: true, nextRelease: "Not before Apr 1, 2027" });
+    expect(held.reason).toContain("Oct 1, 2026, 00:31 UTC");
+    // A run that catches up releases late: only an earlier snapshot tells.
+    const earlier = { ...released, as_of: "2026-12-31T00:00:00Z" };
+    expect(heldState(released, [earlier, released]).held).toBe(true);
     expect(heldState(released, [released]).held).toBe(false);
-  });
-
-  it("holds a flow whose lag was raised by exactly the time since its release (SPEC 4.4, E = P)", () => {
-    // Lag 0 released [Dec 9, Dec 10) on the snapshot for Dec 9. A raise to lag 1
-    // makes the snapshot for Dec 10 value Dec 9 again: E is not after P, so a hold.
-    const flow = (released_at: string): CadfItem => ({
-      ...item({
-        as_of: "2026-12-10T23:59:59Z",
-        suppression: "daily; lag_days-1",
-        release: { value_as_of: "2026-12-09", released_at },
-      }),
-      period_start: "2026-12-09T00:00:00Z",
-      period_end: "2026-12-10T00:00:00Z",
-    });
-    const held = heldState(flow("2026-12-10T00:31:10Z"));
-    expect(held.held).toBe(true);
-    expect(held.reason).toContain("a lag of 1 day puts this snapshot's value date at Dec 9, 2026");
-    // Released after the cutoff: a release on this snapshot, or a catch-up run that
-    // published the Dec 9 snapshot late. The series' earlier snapshots decide.
-    const late = flow("2026-12-11T00:31:10Z");
-    expect(heldState(late).held).toBeNull();
-    expect(heldState(late, [late]).held).toBe(false);
-    // Catch-up: the Dec 9 snapshot, published on Dec 11, already carried [Dec 9, Dec 10).
-    const dec9 = {
-      ...late,
-      as_of: "2026-12-09T23:59:59Z",
-      privacy: { ...late.privacy, suppression: "daily" },
-    };
-    const repeated = heldState(late, [dec9, late]);
-    expect(repeated.held).toBe(true);
-    expect(repeated.reason).toContain(
-      "a lag of 1 day puts this snapshot's value date at Dec 9, 2026",
-    );
+    const { next_release_not_before: _, ...release } = released.release;
+    expect(heldState({ ...released, release }).nextRelease).toBe("Not stated");
   });
 
   it("names metrics from the methodology, without repeating the name", () => {
@@ -281,7 +214,7 @@ function record(
 ): ItemRecord {
   const base = item({
     as_of: over.as_of,
-    release: { value_as_of: over.value_as_of ?? over.as_of.slice(0, 10) },
+    release: { value_as_of: over.value_as_of ?? over.as_of },
   });
   const metric = over.metric ?? "example.com/a_count";
   const dims = over.dimensions ?? {};
@@ -324,9 +257,9 @@ describe("buildSeries", () => {
 
   it("groups by metric and dimensions, in the methodology's order", () => {
     const records = [
-      record({ as_of: "2026-12-01T23:59:59Z" }),
-      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/b_count" }),
-      record({ as_of: "2026-12-01T23:59:59Z", dimensions: { class: "x" } }),
+      record({ as_of: "2026-12-02T00:00:00Z" }),
+      record({ as_of: "2026-12-02T00:00:00Z", metric: "example.com/b_count" }),
+      record({ as_of: "2026-12-02T00:00:00Z", dimensions: { class: "x" } }),
     ];
     const series = buildSeries(records, ids(records), methodologies);
     expect(series.map((s) => s.name)).toEqual([
@@ -339,22 +272,22 @@ describe("buildSeries", () => {
 
   it("gives one point per value_as_of, oldest first, the newest snapshot of a held value winning", () => {
     const records = [
-      record({ as_of: "2026-12-03T23:59:59Z", value_as_of: "2026-12-01" }),
-      record({ as_of: "2026-12-01T23:59:59Z" }),
-      record({ as_of: "2026-12-02T23:59:59Z", value_as_of: "2026-12-01" }),
-      record({ as_of: "2026-11-30T23:59:59Z" }),
+      record({ as_of: "2026-12-04T00:00:00Z", value_as_of: "2026-12-02T00:00:00Z" }),
+      record({ as_of: "2026-12-02T00:00:00Z" }),
+      record({ as_of: "2026-12-03T00:00:00Z", value_as_of: "2026-12-02T00:00:00Z" }),
+      record({ as_of: "2026-12-01T00:00:00Z" }),
     ];
     const [series] = buildSeries(records, ids(records), methodologies);
     expect(series?.points.map((p) => [p.item.release.value_as_of, p.item.as_of])).toEqual([
-      ["2026-11-30", "2026-11-30T23:59:59Z"],
-      ["2026-12-01", "2026-12-03T23:59:59Z"],
+      ["2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z"],
+      ["2026-12-02T00:00:00Z", "2026-12-04T00:00:00Z"],
     ]);
   });
 
   it("keeps a value that cannot be used as a point marked not effective, never dropping it", () => {
-    const ok = record({ as_of: "2026-12-01T23:59:59Z" });
-    const failed = record({ as_of: "2026-12-02T23:59:59Z" });
-    const conflict = record({ as_of: "2026-12-03T23:59:59Z" }, "conflict");
+    const ok = record({ as_of: "2026-12-02T00:00:00Z" });
+    const failed = record({ as_of: "2026-12-03T00:00:00Z" });
+    const conflict = record({ as_of: "2026-12-04T00:00:00Z" }, "conflict");
     const records = [ok, failed, conflict];
     // Only `ok` is effective: `failed` failed a check, `conflict` was served with other bytes.
     const [series] = buildSeries(records, ids([ok]), methodologies);
@@ -362,7 +295,7 @@ describe("buildSeries", () => {
   });
 
   it("charts a copy as usable only when that copy is the effective one, not just its id", () => {
-    const genuine = record({ as_of: "2026-12-01T23:59:59Z" });
+    const genuine = record({ as_of: "2026-12-02T00:00:00Z" });
     const item = genuine.verification.item as CadfItem;
     const forged = {
       ...genuine,
@@ -377,27 +310,27 @@ describe("buildSeries", () => {
   });
 
   it("lets a usable value stand for its date over one that is not", () => {
-    const usable = record({ as_of: "2026-12-01T23:59:59Z" });
-    const failed = record({ as_of: "2026-12-02T23:59:59Z", value_as_of: "2026-12-01" });
+    const usable = record({ as_of: "2026-12-02T00:00:00Z" });
+    const failed = record({ as_of: "2026-12-03T00:00:00Z", value_as_of: "2026-12-02T00:00:00Z" });
     const [series] = buildSeries([usable, failed], ids([usable]), methodologies);
     expect(series?.points.map((p) => [p.item.as_of, p.effective])).toEqual([
-      ["2026-12-01T23:59:59Z", true],
+      ["2026-12-02T00:00:00Z", true],
     ]);
   });
 
   it("takes a series' unit from a usable copy, not from an older failed one", () => {
-    const failed = record({ as_of: "2026-12-01T23:59:59Z" });
-    const usable = record({ as_of: "2026-12-02T23:59:59Z" });
+    const failed = record({ as_of: "2026-12-02T00:00:00Z" });
+    const usable = record({ as_of: "2026-12-03T00:00:00Z" });
     (failed.verification.item as { unit: string }).unit = "usd";
     const [series] = buildSeries([failed, usable], ids([usable]), methodologies);
     expect(series?.unit).toBe(usable.verification.item?.unit);
   });
 
   it("starts a new, named series when a metric's unit changes", () => {
-    const before = record({ as_of: "2026-12-01T23:59:59Z" });
-    const after = record({ as_of: "2026-12-02T23:59:59Z" });
+    const before = record({ as_of: "2026-12-02T00:00:00Z" });
+    const after = record({ as_of: "2026-12-03T00:00:00Z" });
     (after.verification.item as { unit: string }).unit = "shares";
-    const failed = record({ as_of: "2026-12-03T23:59:59Z" });
+    const failed = record({ as_of: "2026-12-04T00:00:00Z" });
     (failed.verification.item as { unit: string }).unit = "usd";
     const series = buildSeries([before, after, failed], ids([before, after]), methodologies);
     expect(series.map((s) => [s.unit, s.points.length])).toEqual(
@@ -413,25 +346,27 @@ describe("buildSeries", () => {
   });
 
   it("puts a failed copy of another unit in the series in use on its date", () => {
-    const early = record({ as_of: "2026-12-01T23:59:59Z" });
-    const late = record({ as_of: "2026-12-05T23:59:59Z" });
+    const early = record({ as_of: "2026-12-02T00:00:00Z" });
+    const late = record({ as_of: "2026-12-06T00:00:00Z" });
     (late.verification.item as { unit: string }).unit = "shares";
     // A newer snapshot of Dec 1 that failed, its unit tampered with.
-    const failed = record({ as_of: "2026-12-06T23:59:59Z", value_as_of: "2026-12-01" });
+    const failed = record({ as_of: "2026-12-07T00:00:00Z", value_as_of: "2026-12-02T00:00:00Z" });
     (failed.verification.item as { unit: string }).unit = "usd";
     const series = buildSeries([early, late, failed], ids([early, late]), methodologies);
     // It meets the usable Dec 1 value, which stands for the date.
     expect(
       series.map((s) => s.points.map((p) => [p.item.release.value_as_of, p.effective])),
-    ).toEqual(expect.arrayContaining([[["2026-12-01", true]], [["2026-12-05", true]]]));
+    ).toEqual(
+      expect.arrayContaining([[["2026-12-02T00:00:00Z", true]], [["2026-12-06T00:00:00Z", true]]]),
+    );
     expect(series).toHaveLength(2);
   });
 
   it("retires a value only along links a verified copy signed", () => {
     // X failed on its own. A failed copy B claims to replace X; a usable C replaces B.
-    const x = record({ as_of: "2026-12-02T23:59:59Z" });
-    const b = record({ as_of: "2026-12-01T23:59:59Z" });
-    const c = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 });
+    const x = record({ as_of: "2026-12-03T00:00:00Z" });
+    const b = record({ as_of: "2026-12-02T00:00:00Z" });
+    const c = record({ as_of: "2026-12-02T00:00:00Z", revision: 2 });
     const bItem = b.verification.item as { replaces?: string };
     bItem.replaces = x.key;
     (b.verification as { ok: boolean }).ok = false;
@@ -444,8 +379,8 @@ describe("buildSeries", () => {
   });
 
   it("never starts a series for a tampered unit when nothing is usable", () => {
-    const original = record({ as_of: "2026-12-01T23:59:59Z" });
-    const copy = record({ as_of: "2026-12-01T23:59:59Z" }, "conflict");
+    const original = record({ as_of: "2026-12-02T00:00:00Z" });
+    const copy = record({ as_of: "2026-12-02T00:00:00Z" }, "conflict");
     (copy.verification.item as { unit: string }).unit = "usd";
     const series = buildSeries([original, copy], new Set(), methodologies);
     expect(series.map((s) => [s.unit, s.points.length])).toEqual([
@@ -454,8 +389,8 @@ describe("buildSeries", () => {
   });
 
   it("lets a correction stand for its snapshot when neither copy can be used, a usable one first", () => {
-    const original = record({ as_of: "2026-12-01T23:59:59Z" });
-    const correction = record({ as_of: "2026-12-01T23:59:59Z", revision: 2 }, "conflict");
+    const original = record({ as_of: "2026-12-02T00:00:00Z" });
+    const correction = record({ as_of: "2026-12-02T00:00:00Z", revision: 2 }, "conflict");
     // The correction is in conflict, so neither it nor the original it replaced is effective.
     for (const records of [
       [original, correction],
@@ -477,30 +412,30 @@ describe("buildSeries corrections", () => {
   const methodologies = new Map<string, MethodologyFetch>();
 
   it("leaves out a value a usable correction replaced, even when the correction moved its date", () => {
-    const original = record({ as_of: "2026-12-31T23:59:59Z" });
+    const original = record({ as_of: "2027-01-01T00:00:00Z" });
     // A held correction: same snapshot, released for the previous day.
     const correction = record({
-      as_of: "2026-12-31T23:59:59Z",
-      value_as_of: "2026-12-30",
+      as_of: "2027-01-01T00:00:00Z",
+      value_as_of: "2026-12-31T00:00:00Z",
       revision: 2,
     });
     const [series] = buildSeries([original, correction], ids([correction]), methodologies);
     expect(
       series?.points.map((p) => [p.item.release.value_as_of, p.item.item_id, p.effective]),
-    ).toEqual([["2026-12-30", correction.key, true]]);
+    ).toEqual([["2026-12-31T00:00:00Z", correction.key, true]]);
   });
 
   it("leaves out every earlier revision of a usable correction, whatever its date", () => {
-    const at = "2026-12-31T23:59:59Z";
+    const at = "2027-01-01T00:00:00Z";
     const r1 = record({ as_of: at });
-    const r2 = record({ as_of: at, value_as_of: "2026-12-30", revision: 2 });
-    const r3 = record({ as_of: at, value_as_of: "2026-12-29", revision: 3 });
+    const r2 = record({ as_of: at, value_as_of: "2026-12-31T00:00:00Z", revision: 2 });
+    const r3 = record({ as_of: at, value_as_of: "2026-12-30T00:00:00Z", revision: 3 });
     const [series] = buildSeries([r1, r2, r3], ids([r3]), methodologies);
     expect(series?.points.map((p) => p.item.item_id)).toEqual([r3.key]);
   });
 
   it("lets the newest correction stand when a link between two usable ones is unusable, in any order", () => {
-    const at = "2026-12-01T23:59:59Z";
+    const at = "2026-12-02T00:00:00Z";
     const [r1, r2, r3, r4] = [1, 2, 3, 4].map((n) =>
       record({ as_of: at, ...(n > 1 ? { revision: n } : {}) }),
     );
@@ -531,14 +466,14 @@ function flowRecord(
     ...base,
     item_id: revision === 1 ? id : `${id}:r${revision}`,
     ...(revision > 1 ? { replaces: revision === 2 ? id : `${id}:r${revision - 1}` } : {}),
-    as_of: `${date}T23:59:59Z`,
+    as_of: new Date(Date.parse(date) + 86_400_000).toISOString().replace(".000Z", "Z"),
     period_start: `${start}T00:00:00Z`,
     period_end: `${end}T00:00:00Z`,
     value,
-    // SPEC 3.3: a flow's value_as_of is the last day its period covers.
+    // SPEC 3.3: a flow's value_as_of is its period's end.
     release: {
       ...base.release,
-      value_as_of: new Date(Date.parse(`${end}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10),
+      value_as_of: `${end}T00:00:00Z`,
       released_at: releasedAt,
     },
   };
@@ -565,11 +500,11 @@ describe("flows (SPEC 9.6)", () => {
     const [series] = buildSeries(records, ids(records), methodologies);
     expect(series?.kind).toBe("flow");
     expect(series?.points.map((p) => [p.item.period_start, p.item.as_of, p.item.value])).toEqual([
-      ["2026-12-01T00:00:00Z", "2026-12-01T23:59:59Z", "3"],
-      ["2026-12-02T00:00:00Z", "2026-12-06T23:59:59Z", "9"],
+      ["2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z", "3"],
+      ["2026-12-02T00:00:00Z", "2026-12-07T00:00:00Z", "9"],
     ]);
     expect(
-      buildSeries([record({ as_of: "2026-12-01T23:59:59Z" })], new Set(), methodologies)[0]?.kind,
+      buildSeries([record({ as_of: "2026-12-02T00:00:00Z" })], new Set(), methodologies)[0]?.kind,
     ).toBe("point");
   });
 
@@ -581,34 +516,31 @@ describe("flows (SPEC 9.6)", () => {
     ];
     const [series] = buildSeries(records, ids(records), methodologies);
     if (!series) throw new Error("no series");
-    expect(heldLine(series, "2026-12-06T23:59:59Z")).toBe("Dec 2 – Dec 4, 2026 · held");
-    expect(heldLine(series, "2026-12-08T23:59:59Z")).toBe(
+    expect(heldLine(series, "2026-12-07T00:00:00Z")).toBe("Dec 2 – Dec 4, 2026 · held");
+    expect(heldLine(series, "2026-12-09T00:00:00Z")).toBe(
       "Dec 2 – Dec 4, 2026 · held · as of Dec 6, 2026",
     );
     const released = buildSeries(records.slice(0, 1), ids(records), methodologies)[0];
     if (!released) throw new Error("no series");
-    expect(heldLine(released, "2026-12-04T23:59:59Z")).toBe("Dec 2 – Dec 4, 2026");
+    expect(heldLine(released, "2026-12-05T00:00:00Z")).toBe("Dec 2 – Dec 4, 2026");
   });
 
   it("hold a period a catch-up run released earlier, though the newest snapshot stands for it", () => {
-    // A catch-up run on Dec 11 publishes the Dec 9 snapshot (lag 0, releasing
-    // [Dec 9, Dec 10)) and the Dec 10 one (lag raised to 1, repeating it).
+    // One run on Dec 11 publishes the snapshot of Dec 9, with the release, and
+    // the one of Dec 10, which repeats it.
     const late = "2026-12-11T00:31:10Z";
     const records = [
       flowRecord("2026-12-09", "2026-12-09", "2026-12-10", "5", 1, late),
       flowRecord("2026-12-10", "2026-12-09", "2026-12-10", "5", 1, late),
     ];
-    const raised = records[1]?.verification.item;
-    if (!raised) throw new Error("no item");
-    raised.privacy = { ...raised.privacy, suppression: "daily; lag_days-1" };
     const [series] = buildSeries(records, ids(records), methodologies);
     if (!series) throw new Error("no series");
-    expect(series.points.map((p) => p.item.as_of)).toEqual(["2026-12-10T23:59:59Z"]);
+    expect(series.points.map((p) => p.item.as_of)).toEqual(["2026-12-11T00:00:00Z"]);
     expect(series.snapshots.map((i) => i.as_of)).toEqual([
-      "2026-12-09T23:59:59Z",
-      "2026-12-10T23:59:59Z",
+      "2026-12-10T00:00:00Z",
+      "2026-12-11T00:00:00Z",
     ]);
-    expect(heldLine(series, "2026-12-10T23:59:59Z")).toBe("Dec 9, 2026 · held");
+    expect(heldLine(series, "2026-12-11T00:00:00Z")).toBe("Dec 9, 2026 · held");
   });
 
   it("take the latest revision over a hold published before the correction", () => {
@@ -631,12 +563,12 @@ describe("flows (SPEC 9.6)", () => {
     const [series] = buildSeries(records, ids(records), methodologies);
     const rows = flowBars(series?.points ?? [], formatPeriod);
     expect(rows.map((r) => [r.date, r.value, r.span, r.period])).toEqual([
-      ["2026-12-01", 3, 1, "Dec 1, 2026"],
-      ["2026-12-02", 9, 3, "Dec 2 – Dec 4, 2026"],
-      ["2026-12-03", null, 3, "Dec 2 – Dec 4, 2026"],
-      ["2026-12-04", null, 3, "Dec 2 – Dec 4, 2026"],
-      ["2026-12-05", null, 1, null],
-      ["2026-12-06", 1, 1, "Dec 6, 2026"],
+      ["2026-12-01T00:00:00Z", 3, 1, "Dec 1, 2026"],
+      ["2026-12-02T00:00:00Z", 9, 3, "Dec 2 – Dec 4, 2026"],
+      ["2026-12-03T00:00:00Z", null, 3, "Dec 2 – Dec 4, 2026"],
+      ["2026-12-04T00:00:00Z", null, 3, "Dec 2 – Dec 4, 2026"],
+      ["2026-12-05T00:00:00Z", null, 1, null],
+      ["2026-12-06T00:00:00Z", 1, 1, "Dec 6, 2026"],
     ]);
     // Every day of a period carries its exact value, so its tooltip shows it.
     expect(rows[3]?.exact).toBe("9");
@@ -655,6 +587,44 @@ describe("flows (SPEC 9.6)", () => {
       ["2026-12-01T00:00:00Z/2026-12-03T00:00:00Z", 5, "5", 1],
       ["2026-12-02T00:00:00Z/2026-12-04T00:00:00Z", null, null, 1],
     ]);
+  });
+
+  it("draw hourly periods an hour wide", () => {
+    const hour = (n: number, value: string) => {
+      const record = flowRecord("2026-12-01", "2026-12-01", "2026-12-02", value);
+      const item = record.verification.item as CadfItem;
+      const at = (h: number) => `2026-12-01T${String(h).padStart(2, "0")}:00:00Z`;
+      const it = {
+        ...item,
+        item_id: `${n}`,
+        as_of: at(n + 1),
+        period_start: at(n),
+        period_end: at(n + 1),
+      };
+      return {
+        ...record,
+        key: `${n}`,
+        raw: it,
+        verification: { item: it, ok: true },
+      } as unknown as ItemRecord;
+    };
+    const records = [hour(9, "3"), hour(10, "4"), hour(12, "5")];
+    const [series] = buildSeries(records, ids(records), methodologies);
+    const rows = flowBars(series?.points ?? [], formatPeriod);
+    expect(rows.map((r) => [r.date, r.value, r.period])).toEqual([
+      ["2026-12-01T09:00:00Z", 3, "Dec 1, 2026, 09:00 – 10:00 UTC"],
+      ["2026-12-01T10:00:00Z", 4, "Dec 1, 2026, 10:00 – 11:00 UTC"],
+      ["2026-12-01T11:00:00Z", null, null],
+      ["2026-12-01T12:00:00Z", 5, "Dec 1, 2026, 12:00 – 13:00 UTC"],
+    ]);
+  });
+
+  it("name an instant by the day that ended there, or its time", () => {
+    expect(formatValueInstant("2027-01-01T00:00:00Z")).toBe("Dec 31, 2026");
+    expect(formatValueInstant("2027-01-01T14:00:00Z")).toBe("Jan 1, 2027, 14:00 UTC");
+    expect(formatValueTick("2027-01-01T00:00:00Z")).toBe("Dec 31");
+    expect(formatValueTick("2027-01-01T14:00:00Z")).toBe("Jan 1, 14:00");
+    expect(formatStartTick("2027-01-01T00:00:00Z")).toBe("Jan 1");
   });
 
   it("name a period by the days it covers", () => {
@@ -718,40 +688,27 @@ describe("failureAdvice", () => {
     const older = {
       ...step("discovery", 200),
       summary:
-        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.3",
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.4",
     };
     expect(failureAdvice(older, "custom")).toBe(
-      "The feed serves CADF spec version 0.2 and this page reads 0.3: a reader checks only its own version, so the publisher must upgrade first.",
+      "The feed serves CADF spec version 0.2 and this page reads 0.4: a reader checks only its own version, so the publisher must upgrade first.",
     );
     const newer = {
       ...step("discovery", 200),
       summary:
-        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.10; this consumer reads 0.3",
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.10; this consumer reads 0.4",
     };
     expect(failureAdvice(newer, "custom")).toBe(
-      "The feed serves CADF spec version 0.10 and this page reads 0.3: a reader checks only its own version, so this page must upgrade first.",
+      "The feed serves CADF spec version 0.10 and this page reads 0.4: a reader checks only its own version, so this page must upgrade first.",
     );
-    const odd = { ...older, summary: "x serves spec_version draft; this consumer reads 0.3" };
+    const odd = { ...older, summary: "x serves spec_version draft; this consumer reads 0.4" };
     expect(failureAdvice(odd, "custom")).toBe(
-      "The feed serves CADF spec version draft and this page reads 0.3: a reader checks only its own version.",
+      "The feed serves CADF spec version draft and this page reads 0.4: a reader checks only its own version.",
     );
-    const page = { ...step("poll", 200), details: ['$.spec_version must equal "0.3"'] };
+    const page = { ...step("poll", 200), details: ['$.spec_version must equal "0.4"'] };
     expect(failureAdvice(page, "example")).toContain(
-      "another CADF spec version and this page reads 0.3",
+      "another CADF spec version and this page reads 0.4",
     );
-  });
-});
-
-describe("heldState with values it cannot compute", () => {
-  it("renders an unknown held state for an extreme lag instead of throwing", () => {
-    const state = heldState(item({ suppression: "daily; lag_days-1000000000" }));
-    expect(state.held).toBeNull();
-    expect(state.reason).toContain("cannot");
-  });
-
-  it("renders an unknown held state for an invalid as_of", () => {
-    const state = heldState(item({ as_of: "2026-13-45T00:00:00Z" }));
-    expect(state.held).toBeNull();
   });
 });
 
@@ -773,8 +730,8 @@ describe("buildSeries names", () => {
       ],
     ]);
     const records = [
-      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/a_count" }),
-      record({ as_of: "2026-12-01T23:59:59Z", metric: "example.com/b_count" }),
+      record({ as_of: "2026-12-02T00:00:00Z", metric: "example.com/a_count" }),
+      record({ as_of: "2026-12-02T00:00:00Z", metric: "example.com/b_count" }),
     ];
     const ids = new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
     expect(buildSeries(records, ids, alike).map((s) => s.name)).toEqual(["A", "B"]);

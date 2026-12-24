@@ -53,9 +53,9 @@ export async function readLog(
   return log;
 }
 
-/** Times a run reads a feed's log again for snapshots published while it ran, and once more per this many archive dates read. */
+/** Times a run reads a feed's log again for snapshots published while it ran, and once more per this many archives read. */
 const MAX_REFRESHES = 3;
-const DATES_PER_REFRESH = 10;
+const ARCHIVES_PER_REFRESH = 10;
 
 /**
  * Reads the feed's log again after something showed a newer head, and puts it
@@ -67,7 +67,7 @@ export async function refreshLog(s: Session, feed: DiscoveryFeed): Promise<boole
   const log = s.logs.get(feedId);
   const refreshes = s.logRefreshes.get(feedId) ?? 0;
   const read = s.archiveReads.get(feedId)?.size ?? 0;
-  if (!log || refreshes >= MAX_REFRESHES + read / DATES_PER_REFRESH) return false;
+  if (!log || refreshes >= MAX_REFRESHES + read / ARCHIVES_PER_REFRESH) return false;
   s.logRefreshes.set(feedId, refreshes + 1);
   const again = await readLog(s, feed);
   if (!again) {
@@ -160,14 +160,11 @@ async function checkConsistencyRoute(
 
 /**
  * Records each feed's head (`--state`) whose feed passed VERIFY "Check the
- * log" step 4: its log rebuilt and is consistent with the recorded heads, the
- * ledger (if checked) confirmed the head, found no fork and passed the ledger
- * and prefix check of each declaration looked up, every feed page walked
- * could be read, every archive read serves every log entry of its date, and
- * every snapshot checked passed, as did the binding of every item whose own
- * checks passed. An item failing only its own checks (a bad signature or the
- * served-item schema) and failures in other feeds do not withhold it. The new
- * head takes the place of the feed's earlier ones, which its log extends. The
+ * log" step 4: its log rebuilt and is consistent with the recorded heads, and
+ * the ledger (if checked) confirmed the head, found no fork and passed each
+ * declaration looked up. A failing page, archive or item does not withhold it:
+ * the head says what the feed committed to, and those are failures of what was
+ * served. The new head takes the place of the feed's earlier ones, which its log extends. The
  * keys of the feed's items that passed every check are recorded with it.
  */
 export function recordVerifiedHeads(s: Session): void {

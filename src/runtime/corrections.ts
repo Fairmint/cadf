@@ -1,7 +1,7 @@
 /**
  * Correction requests. Restricted.
  *
- * A person asks for a correction of one snapshot date and names the series
+ * A person asks for a correction of one snapshot and names the series
  * to correct. That is an input only: the job claims the request through its
  * `CorrectionQueue` and runs `runCorrection`, which recomputes the series and
  * passes them through the same release rules as any other change. Whoever
@@ -14,6 +14,7 @@
 import type { CadfErrorCode } from "../publisher/errors.js";
 import type { Methodology } from "../publisher/types.js";
 import { seriesKey } from "../rules/engine.js";
+import { isInstant } from "../rules/schedule.js";
 import type { CorrectionQueue, CorrectionTask } from "./run.js";
 
 /**
@@ -26,7 +27,7 @@ export type CorrectionStatus = "pending" | "running" | "done" | "failed" | "canc
 export interface CorrectionRequest {
   id: string;
   feedId: string;
-  date: string;
+  asOf: string;
   series: string[];
   reason: string;
   requestedBy: string;
@@ -43,7 +44,7 @@ export interface CorrectionRequest {
 /** What a person asks for. */
 export interface NewCorrectionRequest {
   feedId: string;
-  date: string;
+  asOf: string;
   series: string[];
   reason: string;
   /** Who asked (the operator's email or another identity). Required. */
@@ -60,15 +61,13 @@ export class CorrectionRequestError extends Error {
   }
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
  * Checks a correction request against the methodology: an author, a reason,
- * a `YYYY-MM-DD` date, the methodology's feed, and at least one series, each
+ * a snapshot's `as_of`, the methodology's feed, and at least one series, each
  * known. Throws `CorrectionRequestError` naming every problem; otherwise
  * returns the request with its series deduplicated and sorted.
  *
- * Whether the date has a published revision to correct, and whether another
+ * Whether the snapshot has a published revision to correct, and whether another
  * request for it is open, are the store's checks.
  */
 export function checkCorrectionRequest(
@@ -78,7 +77,7 @@ export function checkCorrectionRequest(
   const problems: string[] = [];
   if (request.requestedBy.trim() === "") problems.push("requestedBy is required");
   if (request.reason.trim() === "") problems.push("a correction needs a reason");
-  if (!DATE_RE.test(request.date)) problems.push("date must be YYYY-MM-DD");
+  if (!isInstant(request.asOf)) problems.push("asOf must be YYYY-MM-DDTHH:MM:SSZ");
   if (request.feedId !== methodology.feed_id) {
     problems.push(`feed ${request.feedId} is not the methodology's feed ${methodology.feed_id}`);
   }
@@ -99,9 +98,9 @@ const JOB = "job";
  * request, `cancel` withdraws one the job has not claimed, and `list` returns
  * every request, which `records` takes back, so a host can keep it in a file.
  *
- * One feed, and at most one open request (pending or running) per date: two
- * would race for the same next revision. Whether the date has a published
- * snapshot is checked when the job runs it; a host that can read its store
+ * One feed, and at most one open request (pending or running) per snapshot: two
+ * would race for the same next revision. Whether that snapshot is
+ * published is checked when the job runs it; a host that can read its store
  * should refuse earlier.
  */
 export class MemoryCorrectionQueue implements CorrectionQueue {
@@ -115,15 +114,15 @@ export class MemoryCorrectionQueue implements CorrectionQueue {
     this.requests = records.map(copyOf);
   }
 
-  /** Files a request after `checkCorrectionRequest`. Refuses a second open one for the date. */
+  /** Files a request after `checkCorrectionRequest`. Refuses a second open one for the snapshot. */
   async request(request: NewCorrectionRequest): Promise<CorrectionRequest> {
     const checked = checkCorrectionRequest(this.methodology, request);
     const open = this.requests.find(
-      (r) => r.date === checked.date && (r.status === "pending" || r.status === "running"),
+      (r) => r.asOf === checked.asOf && (r.status === "pending" || r.status === "running"),
     );
     if (open) {
       throw new CorrectionRequestError(
-        `request ${open.id} for ${checked.date} is ${open.status}; wait until it is done, or cancel it`,
+        `request ${open.id} for ${checked.asOf} is ${open.status}; wait until it is done, or cancel it`,
       );
     }
     // `records` can hold ids of the host's own choice, also of this form.
@@ -133,7 +132,7 @@ export class MemoryCorrectionQueue implements CorrectionQueue {
     const created: CorrectionRequest = {
       id: `correction-${n}`,
       feedId: checked.feedId,
-      date: checked.date,
+      asOf: checked.asOf,
       series: checked.series,
       reason: checked.reason.trim(),
       requestedBy: checked.requestedBy.trim(),
@@ -223,7 +222,7 @@ function copyOf(request: CorrectionRequest): CorrectionRequest {
 function taskOf(request: CorrectionRequest): CorrectionTask {
   return {
     id: request.id,
-    date: request.date,
+    asOf: request.asOf,
     series: [...request.series],
     requestedAt: new Date(request.createdAt),
     ...(request.revision === null ? {} : { revision: request.revision }),

@@ -112,12 +112,13 @@ most ([all of them](../spec/SPEC.md#3-items)):
 | `unit` | The value's unit |
 | `as_of` | The instant the snapshot describes |
 | `period_start`, `period_end` | A flow only: the amount is over `[period_start, period_end)` |
-| `release.value_as_of` | The date of the data. It is earlier than `as_of` when the value has a lag or is held |
-| `release.next_release_not_before` | The earliest date of the next scheduled release, or null when it is frozen. A correction can come sooner |
+| `release.value_as_of` | The instant the value describes; for a flow, its `period_end`. It is earlier than `as_of` when the value has a lag or is held |
+| `release.next_release_not_before` | When there is a schedule: when to expect the next release, at the earliest. A correction can come sooner |
 | `replaces` | On a correction: the item it replaces |
 
 A **held** value repeats the last release, with its old `value_as_of`. It means "not released since", never "no
-activity" ([SPEC 4.2](../spec/SPEC.md#42-held-values)).
+activity" ([SPEC 4.2](../spec/SPEC.md#42-held-values)). A metric can also be missing from a snapshot: that says nothing
+about its value, and is never a zero.
 
 A **series** is one asset's metric with one set of dimensions in one unit. `seriesOf(items)` groups items by series,
 `latestBySeries(items)` keeps the newest of each, and `itemSeriesKey(item)` is a series' identity.
@@ -181,9 +182,8 @@ if (!result.ok) {
 
 Any range of whole periods works: `sumFlow(items, "2027-01-01T00:00:00Z", "2027-01-08T00:00:00Z")`.
 
-A series' periods are published with no gap from its first `period_start` to its last `period_end`. Before the first
-there is no data, not zero; after the last, the time is not yet released. A period whose only copy did not verify, or
-is in conflict, leaves a gap in what you hold, and `sumFlow` throws for a range across it
+Time that no period covers has no stated amount, which is not zero: the publisher left it out, has not released it yet,
+or the only copy did not verify. `sumFlow` throws for a range across it
 ([SPEC 9.6](../spec/SPEC.md#96-reading-flows)).
 
 </details>
@@ -237,19 +237,19 @@ in process: pass it to the consumer, and no port or network is used.
 import { followFeed } from "@fairmint/cadf";
 import { createTestFeed } from "@fairmint/cadf/testing";
 
-const testFeed = await createTestFeed({ days: 3 });
+const testFeed = await createTestFeed({ snapshots: 3 });
 const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
 await feed.sync();
 
 // A correction takes the place of the item it corrects.
-await testFeed.correct("2026-12-31", "example.com/companies_onboarded_count", "45");
+await testFeed.correct("2027-01-01T00:00:00Z", "example.com/issuers_count", "45");
 const { newlyEffective, noLongerEffective } = await feed.sync(); // one item each
 
 // An altered item is never used.
-const [altered] = await testFeed.publishDay(); // the next day's items
+const [altered] = await testFeed.publish(); // the next snapshot's items
 if (altered) testFeed.tamper(altered.item_id); // served altered from now on
 const { ok, blocked, items } = await feed.sync(); // ok is false, and blocked says why
-const failed = items.filter((i) => !i.ok); // every item of that day
+const failed = items.filter((i) => !i.ok); // every item of that snapshot
 ```
 
 <details>

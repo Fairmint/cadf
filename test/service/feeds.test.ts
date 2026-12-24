@@ -79,12 +79,12 @@ describe("two feeds in one service", () => {
   it("are published and validated under one base URL, each from its own start", async () => {
     const f = feeds();
     const service = await f.start();
-    const dates = await Promise.all(
-      both.map(async (id) => (await service.sweep(id))?.snapshots.map((s) => s.date)),
+    const asOfs = await Promise.all(
+      both.map(async (id) => (await service.sweep(id))?.snapshots.map((s) => s.asOf)),
     );
-    expect(dates).toEqual([
-      ["2026-12-01", "2026-12-02", "2026-12-03"],
-      ["2026-12-02", "2026-12-03"],
+    expect(asOfs).toEqual([
+      ["2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"],
+      ["2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"],
     ]);
     const report = await validated(service.url);
     expect(report.findings.filter((x) => /fail|warn/.test(x.status))).toEqual([]);
@@ -163,14 +163,14 @@ describe("two feeds in one service", () => {
         expect.objectContaining({
           feed_id: "coffee",
           last_run: expect.objectContaining({ result: "ok" }),
-          newest_published: "2026-12-03",
-          days_behind: 0,
+          newest_published: "2026-12-04T00:00:00Z",
+          snapshots_behind: 0,
         }),
         expect.objectContaining({
           feed_id: "tea",
           last_run: expect.objectContaining({ result: "failed" }),
           newest_published: null,
-          days_behind: 2,
+          snapshots_behind: 2,
         }),
       ],
     });
@@ -188,10 +188,12 @@ describe("two feeds in one service", () => {
     const next = await f.start({ ledger, shutdownWaitMs: 20 });
     void next.sweep("tea");
     await reached;
-    expect((await next.sweep("coffee"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-04"]);
+    expect((await next.sweep("coffee"))?.snapshots.map((s) => s.asOf)).toEqual([
+      "2026-12-05T00:00:00Z",
+    ]);
     const [coffee, tea] = (await statusAt(next.url)).feeds;
-    expect(coffee).toMatchObject({ running_since: null, days_behind: 0 });
-    expect(tea).toMatchObject({ running_since: "2026-12-05T00:30:00Z", days_behind: 3 });
+    expect(coffee).toMatchObject({ running_since: null, snapshots_behind: 0 });
+    expect(tea).toMatchObject({ running_since: "2026-12-05T00:30:00Z", snapshots_behind: 3 });
     await f.stop();
     expect(f.log.lines).toContainEqual({
       level: "warn",
@@ -244,9 +246,11 @@ describe("a restart", () => {
     f.env.CADF_STATE_DIR = disk;
 
     const next = await f.start();
-    expect((await statusAt(next.url)).feeds.map((x) => x.days_behind)).toEqual([0, 1]);
+    expect((await statusAt(next.url)).feeds.map((x) => x.snapshots_behind)).toEqual([0, 1]);
     expect((await next.sweep("coffee"))?.snapshots).toEqual([]);
-    expect((await next.sweep("tea"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-03"]);
+    expect((await next.sweep("tea"))?.snapshots.map((s) => s.asOf)).toEqual([
+      "2026-12-04T00:00:00Z",
+    ]);
     expect(f.ledger.declarations).toHaveLength(3 + 2);
     const report = await validated(next.url);
     expect(report.findings.filter((x) => x.status === "fail")).toEqual([]);
@@ -261,7 +265,7 @@ describe("the operator commands", () => {
     for (const id of both) await service.sweep(id);
     const coffee = filesIn(join(f.stateDir, "feeds", "coffee"));
     const env = { CADF_STATE_DIR: f.stateDir };
-    const correct = ["correct", "2026-12-02", "--series", STANDARD, ...person];
+    const correct = ["correct", "2026-12-03T00:00:00Z", "--series", STANDARD, ...person];
     const freeze = ["freeze", STANDARD, ...person];
     for (const argv of [correct, freeze, ["unfreeze", STANDARD, ...person], ["requests"]])
       expect(await cadf(argv, undefined, env)).toMatchObject({
@@ -273,6 +277,7 @@ describe("the operator commands", () => {
     expect(unknown).toMatchObject({ code: 2, stderr: expect.stringContaining("no feed milk") });
 
     f.set("tea-value", "41");
+    f.clock.advance(1_000);
     expect((await cadf([...correct, "--feed", "tea"], undefined, env)).code).toBe(0);
     expect((await service.sweep("coffee"))?.correction).toBeNull();
     expect((await service.sweep("tea"))?.correction).toMatchObject({ status: "done" });
@@ -289,7 +294,7 @@ describe("the operator commands", () => {
     expect((await validated(service.url)).ok).toBe(true);
 
     const shown = await cadf(["requests", "--feed", "tea"], undefined, env);
-    expect(shown.stdout).toMatch(/2026-12-02 \S+ {2}done, revision 2/);
+    expect(shown.stdout).toMatch(/2026-12-03T00:00:00Z \S+ {2}done, revision 2/);
     // A feed's own directory needs no name.
     const own = ["--state-dir", join(f.stateDir, "feeds", "coffee")];
     expect((await cadf(["requests", ...own])).stdout).toContain("Corrections: none");
@@ -305,7 +310,9 @@ describe("the operator commands", () => {
     expect(await service.sweep("tea")).toBeNull();
     const argv = ["freeze", STANDARD, ...person, "--feed", "tea", "--state-dir", f.stateDir];
     expect((await cadf(argv)).code).toBe(0);
-    expect((await service.sweep("tea"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-04"]);
+    expect((await service.sweep("tea"))?.snapshots.map((s) => s.asOf)).toEqual([
+      "2026-12-05T00:00:00Z",
+    ]);
     expect((await validated(service.url)).ok).toBe(true);
   });
 });
@@ -330,7 +337,9 @@ describe("a second feed for a service that has one", () => {
       if (name !== "service.json") expect(after.get(name), name).toBe(text);
     expect(readdirSync(join(f.stateDir, "feeds"))).toEqual(["tea"]);
     f.clock.set("2026-12-05T00:30:00Z");
-    expect((await two.sweep("coffee"))?.snapshots.map((s) => s.date)).toEqual(["2026-12-04"]);
+    expect((await two.sweep("coffee"))?.snapshots.map((s) => s.asOf)).toEqual([
+      "2026-12-05T00:00:00Z",
+    ]);
     expect((await two.sweep("tea"))?.snapshots).toHaveLength(3);
     expect((await validated(two.url)).ok).toBe(true);
     const requests = await cadf(["requests", "--feed", "coffee", "--state-dir", f.stateDir]);
@@ -729,7 +738,7 @@ describe("the feeds file", () => {
       sweepMinutes: 5,
       sourceTimeoutSeconds: 0,
       feedTitle: "Tea",
-      feedStart: "2026-12-02",
+      schedule: { every: "P1D", from: "2026-12-03T00:00:00Z" },
       signingSeed: new Uint8Array(32).fill(2),
     });
   });
@@ -752,7 +761,7 @@ describe("the feeds file", () => {
       expect.stringMatching(/^CADF_SOURCES is for a service of one feed/),
       "feed coffee: base_url is the same for every feed: set CADF_BASE_URL",
       "feed coffee: unknown member colour",
-      "feed coffee: feed_start must be a calendar date, YYYY-MM-DD",
+      "feed coffee: feed_start must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ",
       "CADF_PORT must be a port number",
       "feed tea: sources must be a text",
       expect.stringMatching(/^feed tea: signing_seed is a secret/),

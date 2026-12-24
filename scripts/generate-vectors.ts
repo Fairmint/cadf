@@ -39,10 +39,9 @@ import {
 import { DECLARATION_RELEASES } from "../src/internal/protocol.js";
 import { methodologyHash } from "../src/publisher/methodology.js";
 import type { Methodology } from "../src/publisher/types.js";
-import { flowVectors } from "./flow-vectors.js";
 import { itemVectors } from "./item-vectors.js";
-import { pointVectors } from "./point-vectors.js";
 import { ruleVectors } from "./rule-vectors.js";
+import { seriesVectors } from "./series-vectors.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const label = (s: string) => sha256Hex(utf8(`cadf-vectors/${s}`));
@@ -141,8 +140,7 @@ function merkleVectors() {
 /* Snapshot and correction ------------------------------------------- */
 
 const FEED = "example-equity";
-const DATE = "2026-12-31";
-const AS_OF = `${DATE}T23:59:59Z`;
+const AS_OF = "2027-01-01T00:00:00Z";
 const METHODOLOGY_URL = "https://feed.example.com/methodology/example-equity-0.1";
 
 function item(
@@ -156,7 +154,7 @@ function item(
   period?: { period_start: string; period_end: string },
 ): HashedItem {
   return {
-    item_id: makeItemId({ feedId: FEED, metric, date: DATE, revision }),
+    item_id: makeItemId({ feedId: FEED, metric, asOf: AS_OF, revision }),
     feed_id: FEED,
     profile: "equity/0.1",
     asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
@@ -168,7 +166,7 @@ function item(
     dimensions: {},
     trust: "declared",
     release,
-    privacy: { visibility: "public", aggregation: "publisher", suppression },
+    privacy: { aggregation: "publisher", suppression },
     evidence: { methodology: METHODOLOGY_URL, methodology_sha256: methodologySha },
   };
 }
@@ -181,66 +179,43 @@ async function snapshotVectors() {
   const signer = ed25519SeedSigner(TEST_KEY_ID, Buffer.from(TEST_KEY_SEED, "hex"));
   const pub = ed25519PublicKeyFromSeed(Buffer.from(TEST_KEY_SEED, "hex"));
   const releasedAt = "2027-01-01T00:31:10Z";
-  const daily = {
-    schedule: "daily",
-    value_as_of: DATE,
-    released_at: releasedAt,
-    next_release_not_before: "2027-01-02",
-  };
-  const quarterly = { ...daily, schedule: "quarter_start", next_release_not_before: "2027-04-01" };
+  // No schedule: every snapshot releases it.
+  const release = { value_as_of: AS_OF, released_at: releasedAt };
+  const quarterly = { ...release, next_release_not_before: "2027-04-01T00:00:00Z" };
   const items = [
-    item(
-      mSha,
-      "example.com/companies_onboarded_count",
-      "count",
-      "150",
-      daily,
-      "daily; never_decrease",
-    ),
-    item(mSha, "example.com/cap_tables_count", "count", "149", daily, "daily; never_decrease"),
-    item(mSha, "example.com/tokenized_securities_count", "count", "1", daily, "daily"),
+    item(mSha, "example.com/issuers_count", "count", "150", release, "never_decrease"),
+    item(mSha, "example.com/registers_count", "count", "149", release, "never_decrease"),
+    item(mSha, "example.com/products_count", "count", "1", release, "none"),
     item(
       mSha,
       "equity/valuation_usd",
       "usd",
       "1600000000",
       quarterly,
-      "quarter_start; round_down-100000000; never_decrease; large_change_holdout; max_share-0.3",
+      "round_down-100000000; never_decrease; large_change_holdout; max_share-0.3",
     ),
-    item(
-      mSha,
-      "equity/holders_count",
-      "count",
-      "12000",
-      quarterly,
-      "quarter_start; round_down-1000",
-    ),
-    // A flow released for the snapshot's day: its first period starts at its series_start (SPEC 4.4).
-    item(mSha, "equity/shares_issued", "shares", "25000", daily, "daily", 1, {
+    item(mSha, "equity/holders_count", "count", "12000", quarterly, "round_down-1000"),
+    // A flow's first release: its period starts at its series_start (SPEC 4.4).
+    item(mSha, "equity/shares_issued", "shares", "25000", release, "none", 1, {
       period_start: "2026-12-31T00:00:00Z",
-      period_end: "2027-01-01T00:00:00Z",
+      period_end: AS_OF,
     }),
     // A flow held by its freeze: it repeats the period, value and release of its last release,
-    // made on the snapshot for 2026-12-20 with lag_days 2 (SPEC 4.4).
+    // made in the snapshot of 2026-12-21 with a lag of two days (SPEC 4.4).
     item(
       mSha,
-      "example.com/ledger_transactions_submitted",
+      "example.com/transactions_count",
       "count",
       "37",
-      {
-        schedule: "daily",
-        value_as_of: "2026-12-18",
-        released_at: "2026-12-21T00:31:10Z",
-        next_release_not_before: null,
-      },
-      "daily; lag_days-2; freeze",
+      { value_as_of: "2026-12-19T00:00:00Z", released_at: "2026-12-21T00:31:10Z" },
+      "freeze",
       1,
       { period_start: "2026-12-18T00:00:00Z", period_end: "2026-12-19T00:00:00Z" },
     ),
   ];
   const salts = items.map((it) => label(`snapshot/${it.item_id}/salt`));
   const paddingSalts = Array.from({ length: 8 - items.length }, (_, i) =>
-    label(`snapshot/${DATE}/padding/${i}`),
+    label(`snapshot/${AS_OF}/padding/${i}`),
   );
   const commitment = commitItems(
     items.map((it, i) => ({ item: it, salt: salts[i] as string })),
@@ -258,15 +233,15 @@ async function snapshotVectors() {
     served.push(await signItem(stampAnchor(it, declaration, commitment), signer));
   }
 
-  // Correction: revision 2 of the same date restates one item.
+  // Correction: revision 2 of the same as_of restates one item.
   const original = items[0] as HashedItem;
   const corrected = item(
     mSha,
-    "example.com/companies_onboarded_count",
+    "example.com/issuers_count",
     "count",
     "151",
-    { ...daily, released_at: "2027-01-05T10:00:00Z" },
-    "daily; never_decrease",
+    { ...release, released_at: "2027-01-05T10:00:00Z" },
+    "never_decrease",
     2,
   );
   corrected.replaces = original.item_id;
@@ -289,12 +264,12 @@ async function snapshotVectors() {
   };
   const snapshot = {
     description:
-      "One root-mode snapshot of seven illustrative items (three equity profile metrics, one of them a flow released for the day, and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
+      "One root-mode snapshot of seven illustrative items (three equity profile metrics, one of them a flow, and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
     signing_domain: ITEM_SIGNATURE_DOMAIN,
     key: keyBlock,
     methodology: { file: "spec/examples/methodology.json", sha256: mSha },
     feed_id: FEED,
-    date: DATE,
+    as_of: AS_OF,
     revision: "1",
     root: commitment.root,
     tree_size: String(commitment.tree_size),
@@ -328,10 +303,10 @@ async function snapshotVectors() {
   };
   const correction = {
     description:
-      "A correction: revision 2 of the same date, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original item stays valid and served; its declaration may be archived once a log commits to it (SPEC 6, History).",
+      "A correction: revision 2 of the same as_of, as a new declaration that supersedes revision 1. The corrected item gets a new item_id (suffix :r2) and names the original in `replaces`. The original item stays valid and served; its declaration may be archived once a log commits to it (SPEC 6, History).",
     key: keyBlock,
     feed_id: FEED,
-    date: DATE,
+    as_of: AS_OF,
     revision: "2",
     supersedes: declaration.contract_id,
     replaces: original.item_id,
@@ -412,7 +387,7 @@ const HISTORY_PACKAGE_ID = (() => {
 
 /* History log ------------------------------------------------------- */
 
-/** The example log: the snapshot and its correction, then one snapshot a day. */
+/** The example log: the snapshot and its correction, then a snapshot a day. */
 function logEntries(b: Built): LogEntry[] {
   const first = [
     { feedId: FEED, asOf: AS_OF, revision: 1, merkleRoot: b.commitment.root },
@@ -420,7 +395,7 @@ function logEntries(b: Built): LogEntry[] {
   ];
   const later = Array.from({ length: 7 }, (_, i) => ({
     feedId: FEED,
-    asOf: `2027-01-0${i + 1}T23:59:59Z`,
+    asOf: `2027-01-0${i + 2}T00:00:00Z`,
     revision: 1,
     merkleRoot: label(`log/snapshot-root/${i + 1}`),
   }));
@@ -597,7 +572,7 @@ function logVectors(b: Built) {
       {
         name: "as_of without a time",
         feed_id: FEED,
-        as_of: DATE,
+        as_of: AS_OF.slice(0, 10),
         revision: "1",
         merkle_root: b.commitment.root,
       },
@@ -653,7 +628,7 @@ function examples(b: Built): void {
   writeExample("archive.json", {
     spec_version: SPEC_VERSION,
     feed_id: FEED,
-    date: DATE,
+    as_of: AS_OF,
     snapshots: [
       {
         revision: "1",
@@ -712,11 +687,11 @@ function examples(b: Built): void {
         profiles: ["equity/0.1"],
         feed_url: `${base}/${FEED}/feed.json`,
         atom_url: `${base}/${FEED}/feed.atom`,
-        archive_url_template: `${base}/${FEED}/archive/{date}`,
+        archive_url_template: `${base}/${FEED}/archive/{as_of}`,
         methodology_url: METHODOLOGY_URL,
+        update_policy: "Once a day, soon after 00:00 UTC.",
+        max_interval: "P1D",
         mode: "root",
-        anchored: true,
-        history: "log",
         log_url: `${base}/${FEED}/log`,
       },
     ],
@@ -771,8 +746,7 @@ async function main(): Promise<void> {
   write("correction.json", built.correction);
   write("ml-dsa-65.json", await mlDsaVectors(built));
   write("log.json", logVectors(built));
-  write("flows.json", flowVectors());
-  write("points.json", pointVectors());
+  write("series.json", seriesVectors());
   write("rules.json", ruleVectors());
   write("items.json", await itemVectors());
   examples(built);

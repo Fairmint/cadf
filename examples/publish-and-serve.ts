@@ -1,8 +1,8 @@
 /**
  * Publish a feed, serve it and read it back, all in one process: a
  * profile of its own (a commodity in a warehouse), a methodology with a point
- * (the stock at the end of each day, one series per grade) and a flow (what
- * was shipped during it), the `MetricSource`s behind them, a week of daily
+ * (the stock at each snapshot, one series per grade) and a flow (what was
+ * shipped since the one before), the `MetricSource`s behind them, a week of
  * snapshots over the in-memory adapters, the feed served on `node:http`, and
  * the consumer verifying every item over HTTP.
  *
@@ -30,7 +30,7 @@ import {
   requiredParam,
   runThrough,
 } from "@fairmint/cadf/publisher";
-import { addDays } from "@fairmint/cadf/rules";
+import { addSeconds } from "@fairmint/cadf/rules";
 import {
   activeKeyFor,
   bundledMethodologyFrom,
@@ -40,9 +40,11 @@ import {
 } from "@fairmint/cadf/server";
 import { parseProfile } from "@fairmint/cadf/validate";
 
-// The feed publishes the past week, through yesterday (the last full day).
-const today = new Date().toISOString().slice(0, 10);
-const feedStart = addDays(today, -7);
+// The feed publishes the past week, one snapshot a day. How often is up to you: `every` can be an
+// hour or a month, and a feed that publishes only on change opens a snapshot when there is one.
+const every = "P1D";
+const today = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+const feedStart = addSeconds(today, -7 * 86_400);
 
 // 1. The profile: the vocabulary of this asset class, with its units and dimensions. A reader needs
 // it to check the items, so publish the file beside your documentation. (For equity, use the
@@ -81,32 +83,24 @@ const common = {
   trust: "declared",
   aggregation: "publisher",
   tags: [],
-  rule: {
-    schedule: "daily",
-    lag_days: "0",
-    round_down: null,
-    never_decrease: false,
-    large_change_holdout: null,
-    max_share: null,
-    min_contributors: null,
-    freeze: false,
-  },
+  // Release rules are optional: a schedule, a lag, rounding, a minimum of contributors...
+  rule: {},
 };
 const stockOf = (grade: string) => ({
   ...common,
   key: "example-warehouse/stock",
   kind: "point",
   source_key: "stock",
-  description: `Coffee of ${grade} grade in our warehouses at the end of the day.`,
+  description: `Coffee of ${grade} grade in our warehouses at as_of.`,
   dimensions: { grade },
 });
 const methodology = parseMethodology(
   JSON.stringify({
-    cadf_methodology: "0.2",
+    cadf_methodology: "0.3",
     name: "coffee-0.1",
     feed_id: "coffee",
-    spec_version: "0.3",
-    description: "Coffee in our warehouses at the end of each day, and coffee shipped during it.",
+    spec_version: "0.4",
+    description: "Coffee in our warehouses, and coffee shipped from them since the last snapshot.",
     asset: { id_scheme: "registry-scoped", id: "example:coffee", asset_class: "commodity" },
     freeze_tags: [],
     metrics: [
@@ -161,8 +155,8 @@ const shipments: MetricSource = {
     const commodity = requiredParam(request.params, "commodity", "shipments");
     const { start, end } = request.period;
     // Your query here: departed_at >= start and departed_at < end.
-    const days = (end.getTime() - start.getTime()) / 86_400_000;
-    const shipped = { commodity, tonnes: String(40 * days) };
+    const hours = (end.getTime() - start.getTime()) / 3_600_000;
+    const shipped = { commodity, tonnes: String(Math.round((40 * hours) / 24)) };
     return {
       metric_key: request.metric_key,
       cutoff: cutoffIso(end),
@@ -180,7 +174,7 @@ await new Promise((resolve) => server.once("listening", resolve));
 const address = server.address();
 const baseUrl = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
 
-// 5. Publish every day of the past week.
+// 5. Publish every snapshot of the past week.
 const seed = crypto.getRandomValues(new Uint8Array(32)); // keep a real one secret
 const publicKey = await ed25519SeedSigner("", seed).publicKey();
 const signer = ed25519SeedSigner(signingKeyIdFor(methodology.feed_id, publicKey), seed);
@@ -196,7 +190,7 @@ await runThrough(
       mode: "root",
       padToTreeSize: 0,
       methodologyUrl: feedUrls(baseUrl, methodology.feed_id).methodology,
-      feedStart,
+      schedule: { every, from: feedStart },
     },
     adapters: {
       sources: { stock, shipments },
@@ -207,7 +201,7 @@ await runThrough(
       clock,
     },
   },
-  addDays(today, -1),
+  today,
 );
 
 // 6. Serve it: createFeedHandler answers every route of the spec.
@@ -233,9 +227,9 @@ const handle = createFeedHandler({
 });
 server.on("request", nodeListener(handle, baseUrl));
 
-// 7. Read it back as any consumer would: every item is verified, and the profile is
-// passed so its rules are checked too. By default a feed keeps a history log: each snapshot's declaration advances the one before, so one declaration stays
-// active, and its log commits to every snapshot.
+// 7. Read it back as any consumer would: every item is verified, and the profile is passed so its
+// rules are checked too. By default a feed keeps a history log: each snapshot's declaration advances
+// the one before, so one declaration stays active, and its log commits to every snapshot.
 const feed = followFeed(baseUrl, { profiles: [profile] });
 const { items, log } = await feed.sync();
 console.log(`${items.filter((i) => i.ok).length} of ${items.length} items verified`);

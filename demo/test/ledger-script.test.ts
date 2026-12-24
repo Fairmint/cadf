@@ -139,8 +139,8 @@ describe("the Canton ledger snippet", () => {
     expect(run.stderr).toBe("");
     expect(run.code).toBe(0);
     expect(run.stdout).toContain(`head ${HEAD}: on Canton, active, log of 2 entries`);
-    expect(run.stdout).toContain("2026-12-31 r1: entry 0 of the head's log");
-    expect(run.stdout).toContain("2026-12-31 r2: entry 1 of the head's log");
+    expect(run.stdout).toContain("2027-01-01T00:00:00Z r1: entry 0 of the head's log");
+    expect(run.stdout).toContain("2027-01-01T00:00:00Z r2: entry 1 of the head's log");
     // The head, then its previous (VERIFY route A step 3), which must hold a prefix of its log.
     expect(requests.filter((r) => r.contractId)).toEqual([
       { path: "/api/json-api/v2/events/events-by-contract-id", contractId: HEAD },

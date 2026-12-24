@@ -21,6 +21,7 @@ import {
   PUBLISHER,
   SYNCHRONIZER,
 } from "../helpers/fake-canton-ledger.js";
+import { addDays } from "../helpers/time.js";
 
 describe("CantonDeclarationLedger submit format", () => {
   it("asks the submit for the created-event blob, so a first create needs no recovery", async () => {
@@ -67,7 +68,7 @@ describe("CantonDeclarationLedger", () => {
       observers: [],
       feedId: "example-equity",
       asOf: "2026-12-01T00:00:00Z",
-      specVersion: "0.3",
+      specVersion: "0.4",
       profiles: ["equity/0.1"],
       methodologyHash: "a".repeat(64),
       mode: "Full",
@@ -280,7 +281,7 @@ describe("CantonDeclarationLedger history log", () => {
   };
   const nextOf = (previous: string, size: string, day: string): DeclarationArgs => ({
     ...ARGS,
-    as_of: `${day}T00:00:00Z`,
+    as_of: addDays(day, -1),
     merkle_root: "c".repeat(64),
     history: { size, root: "2".repeat(64), previous },
   });
@@ -297,7 +298,7 @@ describe("CantonDeclarationLedger history log", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    const next = nextOf(head.contract_id, "2", "2026-12-02");
+    const next = nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z");
     const ref = await ledger.advanceDeclaration(head.contract_id, next, "cmd-2");
     expect(ref.contract_id).toBe("00cid2");
     // The advance sends the snapshot alone: the contract keeps publisher, feed and observers
@@ -338,8 +339,14 @@ describe("CantonDeclarationLedger history log", () => {
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
     // A successor created without consuming the head, directly by the publisher.
-    await ledger.createDeclaration(nextOf(head.contract_id, "2", "2026-12-02"), "cmd-other");
-    const next = { ...nextOf(head.contract_id, "2", "2026-12-03"), merkle_root: "d".repeat(64) };
+    await ledger.createDeclaration(
+      nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"),
+      "cmd-other",
+    );
+    const next = {
+      ...nextOf(head.contract_id, "2", "2026-12-04T00:00:00Z"),
+      merkle_root: "d".repeat(64),
+    };
     await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
       /already follows 00cid1; command cmd-2 would fork the log/,
     );
@@ -352,15 +359,18 @@ describe("CantonDeclarationLedger history log", () => {
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
     const day2 = await ledger.advanceDeclaration(
       head.contract_id,
-      nextOf(head.contract_id, "2", "2026-12-02"),
+      nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"),
       "cmd-2",
     );
     // The successor ends before the new entry, so it looks earlier by size; it still follows day2.
     await ledger.createDeclaration(
-      { ...nextOf(day2.contract_id, "2", "2026-12-03"), merkle_root: "e".repeat(64) },
+      { ...nextOf(day2.contract_id, "2", "2026-12-04T00:00:00Z"), merkle_root: "e".repeat(64) },
       "cmd-other",
     );
-    const next = { ...nextOf(day2.contract_id, "3", "2026-12-04"), merkle_root: "d".repeat(64) };
+    const next = {
+      ...nextOf(day2.contract_id, "3", "2026-12-05T00:00:00Z"),
+      merkle_root: "d".repeat(64),
+    };
     await expect(ledger.advanceDeclaration(day2.contract_id, next, "cmd-3")).rejects.toThrow(
       /already follows 00cid2; command cmd-3 would fork the log/,
     );
@@ -372,12 +382,12 @@ describe("CantonDeclarationLedger history log", () => {
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
     const successor = await ledger.createDeclaration(
-      nextOf(head.contract_id, "2", "2026-12-02"),
+      nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"),
       "cmd-other",
     );
     // A correction of the successor, advanced from the head as if the successor were not there.
     const next = {
-      ...nextOf(head.contract_id, "2", "2026-12-02"),
+      ...nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"),
       merkle_root: "d".repeat(64),
       supersedes: successor.contract_id,
     };
@@ -391,7 +401,7 @@ describe("CantonDeclarationLedger history log", () => {
     const fake = new FakeLedger();
     const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
     const head = await ledger.createDeclaration(FIRST, "cmd-1");
-    const next = nextOf(head.contract_id, "2", "2026-12-02");
+    const next = nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z");
     fake.loseNextReply = true;
     await expect(ledger.advanceDeclaration(head.contract_id, next, "cmd-2")).rejects.toThrow(
       "socket hang up",
@@ -421,7 +431,7 @@ describe("CantonDeclarationLedger history log", () => {
     await expect(
       ledger.advanceDeclaration(
         head.contract_id,
-        nextOf(head.contract_id, "2", "2026-12-02"),
+        nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"),
         "cmd-2",
       ),
     ).rejects.toThrow(/no longer active and command cmd-2 created no declaration/);
@@ -433,7 +443,7 @@ describe("CantonDeclarationLedger history log", () => {
     // D r1 was left active under its successor (created directly, not through the advance).
     const r1 = await ledger.createDeclaration(FIRST, "cmd-d-r1");
     const day2 = await ledger.createDeclaration(
-      nextOf(r1.contract_id, "2", "2026-12-02"),
+      nextOf(r1.contract_id, "2", "2026-12-03T00:00:00Z"),
       "cmd-d2-r1",
     );
     const r2: DeclarationArgs = {
@@ -446,7 +456,7 @@ describe("CantonDeclarationLedger history log", () => {
     const day3 = await ledger.advanceDeclaration(
       r2Ref.contract_id,
       {
-        ...nextOf(r2Ref.contract_id, "4", "2026-12-03"),
+        ...nextOf(r2Ref.contract_id, "4", "2026-12-04T00:00:00Z"),
         history: { size: "4", root: "4".repeat(64), previous: r2Ref.contract_id },
       },
       "cmd-d3-r1",
@@ -474,7 +484,7 @@ describe("CantonDeclarationLedger history log", () => {
     await expect(
       ledger.advanceDeclaration(
         head.contract_id,
-        nextOf(head.contract_id, "3", "2026-12-02"),
+        nextOf(head.contract_id, "3", "2026-12-03T00:00:00Z"),
         "cmd-size",
       ),
     ).rejects.toThrow(/history size/);
@@ -483,7 +493,7 @@ describe("CantonDeclarationLedger history log", () => {
       await expect(
         ledger.advanceDeclaration(
           head.contract_id,
-          nextOf(head.contract_id, size, "2026-12-02"),
+          nextOf(head.contract_id, size, "2026-12-03T00:00:00Z"),
           `cmd-size-${size}`,
         ),
       ).rejects.toThrow(/history size/);
@@ -491,14 +501,14 @@ describe("CantonDeclarationLedger history log", () => {
     await expect(
       ledger.advanceDeclaration(
         head.contract_id,
-        { ...nextOf(head.contract_id, "2", "2026-12-02"), observers: ["obs::1220"] },
+        { ...nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"), observers: ["obs::1220"] },
         "cmd-obs",
       ),
     ).rejects.toThrow(/observers/);
     await expect(
       ledger.advanceDeclaration(
         head.contract_id,
-        { ...nextOf(head.contract_id, "2", "2026-12-02"), feed_id: "other-feed" },
+        { ...nextOf(head.contract_id, "2", "2026-12-03T00:00:00Z"), feed_id: "other-feed" },
         "cmd-feed",
       ),
     ).rejects.toThrow(/feed/);
@@ -514,7 +524,7 @@ describe("CantonDeclarationLedger history log", () => {
       publisherParty: PUBLISHER,
     });
     await expect(
-      ledger.advanceDeclaration("00a", nextOf("00b", "2", "2026-12-02"), "cmd-2"),
+      ledger.advanceDeclaration("00a", nextOf("00b", "2", "2026-12-03T00:00:00Z"), "cmd-2"),
     ).rejects.toThrow(/must name 00a as previous/);
   });
 

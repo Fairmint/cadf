@@ -18,7 +18,6 @@ import { consistencyProof, type LogEntry, logLeafHash } from "../core/log.js";
 import { inclusionPath, merkleRoot } from "../core/merkle.js";
 import type { DeclarationHistory, LogProof } from "../core/types.js";
 import { sameInstant } from "../internal/time.js";
-import { snapshotAsOf } from "../rules/dates.js";
 import { LogEntryHeldError, PublisherError } from "./errors.js";
 import { declarationArgs, type PublisherContext } from "./run.js";
 import type {
@@ -30,11 +29,11 @@ import type {
 } from "./types.js";
 
 function sameKey(a: SnapshotKey, b: SnapshotKey): boolean {
-  return a.feed_id === b.feed_id && a.date === b.date && a.revision === b.revision;
+  return a.feed_id === b.feed_id && a.as_of === b.as_of && a.revision === b.revision;
 }
 
 function describe(key: SnapshotKey): string {
-  return `${key.date} r${key.revision}`;
+  return `${key.as_of} r${key.revision}`;
 }
 
 /** The template's signatory is not an observer. Checked before anything is saved or submitted. */
@@ -50,7 +49,7 @@ function assertPublisherIsNotObserver(ctx: PublisherContext, observers: readonly
 
 /** The log entry of a snapshot (SPEC.md 5.7). */
 export function logEntryOf(key: SnapshotKey, merkleRoot: string): LogEntry {
-  return { feedId: key.feed_id, asOf: snapshotAsOf(key.date), revision: key.revision, merkleRoot };
+  return { feedId: key.feed_id, asOf: key.as_of, revision: key.revision, merkleRoot };
 }
 
 /** Leaf hashes already computed: every run rebuilds the whole log, which only grows. */
@@ -58,7 +57,7 @@ const leafCache = new Map<string, string>();
 const LEAF_CACHE_LIMIT = 100_000;
 
 function cachedLeaf(record: LogRecord): string {
-  const id = `${record.key.feed_id}|${record.key.date}|${record.key.revision}|${record.merkle_root}`;
+  const id = `${record.key.feed_id}|${record.key.as_of}|${record.key.revision}|${record.merkle_root}`;
   let leaf = leafCache.get(id);
   if (leaf === undefined) {
     if (leafCache.size >= LEAF_CACHE_LIMIT) leafCache.clear();
@@ -112,7 +111,7 @@ export function holdsEntry(declaration: ActiveDeclaration, record: LogRecord): b
     history.root === record.history.root &&
     history.previous === record.history.previous &&
     declaration.merkle_root === record.merkle_root &&
-    sameInstant(declaration.as_of, snapshotAsOf(record.key.date))
+    sameInstant(declaration.as_of, record.key.as_of)
   );
 }
 

@@ -18,6 +18,7 @@
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
 import { ed25519SeedSigner } from "../core/signing.js";
+import { SPEC_VERSION } from "../core/types.js";
 import {
   type ArchiveWriter,
   dailySumSource,
@@ -41,7 +42,7 @@ import {
   type StepOutputs,
   type Store,
 } from "../publisher/index.js";
-import { addDays } from "../rules/dates.js";
+import { addDuration } from "../rules/schedule.js";
 
 /** One case of a contract. `run` rejects, with a sentence, when the adapter breaks it. */
 export interface ContractCase {
@@ -89,42 +90,24 @@ function must<T>(value: T | null | undefined, what: string): T {
 /* ------------------------------------------------------------------ */
 
 const FEED = "contract-feed";
-const START = "2026-12-30";
+/** The feed's first `as_of`; the flow's first period starts a day before. */
+const START = "2026-12-31T00:00:00Z";
+const FLOW_START = "2026-12-30T00:00:00Z";
+const nextDay = (instant: string): string => addDuration(instant, "P1D");
 const DAILY = "example.com/active_users";
 const QUARTERLY = "example.com/assets_usd";
 const SPLIT = "example.com/supply:currency=eur";
 const FLOW = "example.com/transfers";
 
-/** One metric without its rule parts switched on; `rule` overrides them. */
-function metric(
-  key: string,
-  over: Partial<Omit<MethodologyMetric, "rule">> & { rule?: Partial<MethodologyMetric["rule"]> },
-): MethodologyMetric {
-  const { rule, ...rest } = over;
+function metric(key: string, over: Partial<MethodologyMetric>): MethodologyMetric {
   return {
     key,
     kind: "point",
     unit: "count",
-    profile: "example/0.1",
     source_key: "points",
-    source_params: {},
     description: key,
-    dimensions: {},
     trust: "declared",
-    aggregation: "publisher",
-    tags: [],
-    ...rest,
-    rule: {
-      schedule: "daily",
-      lag_days: "0",
-      round_down: null,
-      never_decrease: false,
-      large_change_holdout: null,
-      max_share: null,
-      min_contributors: null,
-      freeze: false,
-      ...rule,
-    },
+    ...over,
   };
 }
 
@@ -133,19 +116,21 @@ function contractMethodology(feedId: string): Methodology {
     cadf_methodology: METHODOLOGY_FORMAT,
     name: "contract-0.1",
     feed_id: feedId,
-    spec_version: "0.3",
+    spec_version: SPEC_VERSION,
     description: "Contract cases",
     asset: { id_scheme: "registry-scoped", id: "example:contract", asset_class: "example" },
-    freeze_tags: [],
     metrics: [
       metric(DAILY, {}),
       metric(QUARTERLY, {
         source_key: "parts",
         unit: "usd",
-        rule: { schedule: "quarter_start", max_share: "0.6" },
+        rule: {
+          schedule: { every: "P3M", from: "2027-01-01T00:00:00Z" },
+          max_share: "0.6",
+        },
       }),
       metric("example.com/supply", { dimensions: { currency: "eur" } }),
-      metric(FLOW, { kind: "flow", source_key: "days", series_start: START }),
+      metric(FLOW, { kind: "flow", source_key: "days", series_start: FLOW_START }),
     ],
   };
 }
@@ -161,11 +146,10 @@ function contractContext(store: Store, feedId: string, offset: () => number): Pu
       padToTreeSize: 8,
       methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: ["reader::1220aa"],
-      feedStart: START,
     },
     adapters: {
       sources: {
-        points: fixtureSource((_key, date) => String(100 + offset() + Number(date.slice(8)))),
+        points: fixtureSource((_key, asOf) => String(100 + offset() + Number(asOf.slice(8, 10)))),
         parts: fixtureSource(() => ({
           value: "300",
           contributions: ["a", "b", "c"].map((contributor_id) => ({
@@ -186,21 +170,24 @@ function contractContext(store: Store, feedId: string, offset: () => number): Pu
   };
 }
 
-/** What `publishFeed` publishes, in log order: three days, then a correction of the first. */
-const DAYS = [START, addDays(START, 1), addDays(START, 2)] as const;
+/** What `publishFeed` publishes, in log order: three snapshots, then a correction of the first. */
+const DAYS = [START, nextDay(START), nextDay(nextDay(START))] as const;
 const LAST = DAYS[2];
-const CORRECTION: SnapshotKey = { feed_id: FEED, date: START, revision: 2 };
+const CORRECTION: SnapshotKey = { feed_id: FEED, as_of: START, revision: 2 };
 
-function dayKey(date: string): SnapshotKey {
-  return { feed_id: FEED, date, revision: 1 };
+function dayKey(asOf: string): SnapshotKey {
+  return { feed_id: FEED, as_of: asOf, revision: 1 };
 }
 
-/** Publishes the contract feed over `store`: the days, then the correction. */
+/** Publishes the contract feed over `store`: the snapshots, then the correction. */
 async function publishFeed(store: Store, feedId = FEED): Promise<void> {
   let offset = 0;
   const ctx = contractContext(store, feedId, () => offset);
-  for (const date of DAYS) await runSnapshot(ctx, date);
+  const later = (ms: number) => (ctx.adapters.clock as ManualClock).advance(ms);
+  for (const asOf of DAYS) await runSnapshot(ctx, asOf);
   offset = 1;
+  // An item is corrected only after its release.
+  later(1_000);
   await runCorrection(ctx, START, [DAILY]);
 }
 
@@ -212,7 +199,7 @@ async function reference(): Promise<MemoryStore> {
 }
 
 async function finished(from: Store, key: SnapshotKey): Promise<SnapshotState> {
-  return must(await from.loadSnapshot(key), `snapshot ${key.date} r${key.revision}`);
+  return must(await from.loadSnapshot(key), `snapshot ${key.as_of} r${key.revision}`);
 }
 
 /**
@@ -308,15 +295,15 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
     }),
 
     withFeed("returns every step exactly as saved", async (store, feed) => {
-      for (const date of DAYS) await replay(store, await finished(feed, dayKey(date)), "publish");
+      for (const asOf of DAYS) await replay(store, await finished(feed, dayKey(asOf)), "publish");
       await replay(store, await finished(feed, CORRECTION), "publish");
       for (const key of [...DAYS.map(dayKey), CORRECTION]) {
         const saved = await store.loadSnapshot(key);
         const expected = await finished(feed, key);
         for (const step of STEPS) {
-          equal(saved?.[step], expected[step], `${step} of ${key.date} r${key.revision}`);
+          equal(saved?.[step], expected[step], `${step} of ${key.as_of} r${key.revision}`);
         }
-        equal(saved, expected, `snapshot ${key.date} r${key.revision}`);
+        equal(saved, expected, `snapshot ${key.as_of} r${key.revision}`);
       }
     }),
 
@@ -390,45 +377,45 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       equal((await store.loadSnapshot(state.key))?.compute, again, "a decided snapshot's compute");
     }),
 
-    withFeed("names the latest decided date", async (store, feed) => {
-      equal(await store.latestDecidedDate(FEED), null, "an empty store");
+    withFeed("names the latest decided snapshot", async (store, feed) => {
+      equal(await store.latestDecided(FEED), null, "an empty store");
       await replay(store, await finished(feed, dayKey(DAYS[0])), "publish");
       await replay(store, await finished(feed, dayKey(DAYS[1])), "compute");
-      equal(await store.latestDecidedDate(FEED), DAYS[0], "with a later day only computed");
+      equal(await store.latestDecided(FEED), DAYS[0], "with a later day only computed");
       const next = must((await finished(feed, dayKey(DAYS[1]))).decide, "decide");
       await store.saveStep(dayKey(DAYS[1]), "decide", next);
-      equal(await store.latestDecidedDate(FEED), DAYS[1], "once that day is decided");
+      equal(await store.latestDecided(FEED), DAYS[1], "once that day is decided");
     }),
 
-    withFeed("finds the latest release before a date", async (store, feed) => {
-      const before = (series: string, date: string) =>
-        store.loadPreviousRelease(FEED, series, date);
+    withFeed("finds the latest release before a snapshot", async (store, feed) => {
+      const before = (series: string, asOf: string) =>
+        store.loadPreviousRelease(FEED, series, asOf);
       equal(await before(DAILY, LAST), null, "with nothing released");
       await replay(store, await finished(feed, dayKey(DAYS[0])), "publish");
       // Decided is enough: a saved decision never changes.
       await replay(store, await finished(feed, dayKey(DAYS[1])), "decide");
       equal(await before(DAILY, DAYS[0]), null, "before the first release");
-      equal((await before(DAILY, DAYS[1]))?.date, DAYS[0], "the date asked for is excluded");
-      equal((await before(DAILY, LAST))?.date, DAYS[1], "a day decided and not published");
+      equal((await before(DAILY, DAYS[1]))?.as_of, DAYS[0], "the date asked for is excluded");
+      equal((await before(DAILY, LAST))?.as_of, DAYS[1], "a day decided and not published");
       equal(await before("example.com/unknown", LAST), null, "an unknown series");
       for (const series of [DAILY, QUARTERLY, SPLIT, FLOW]) {
-        for (const date of [DAYS[1], LAST]) {
+        for (const asOf of [DAYS[1], LAST]) {
           equal(
-            await before(series, date),
-            await releaseBefore(feed, series, date),
-            `the release of ${series} before ${date}`,
+            await before(series, asOf),
+            await releaseBefore(feed, series, asOf),
+            `the release of ${series} before ${asOf}`,
           );
         }
       }
       const flow = await before(FLOW, LAST);
-      equal(flow?.first_period_start, `${START}T00:00:00Z`, "a flow's first period start");
+      equal([flow?.period_start, flow?.period_end], [DAYS[0], DAYS[1]], "a flow's released period");
       truthy((await before(QUARTERLY, LAST))?.counted?.length, "a release's counted contributions");
     }),
 
-    withFeed("passes over a day that only repeats a release", async (store, feed) => {
-      for (const date of DAYS) await replay(store, await finished(feed, dayKey(date)), "publish");
-      const held = await store.loadPreviousRelease(FEED, QUARTERLY, addDays(LAST, 1));
-      equal(held?.date, DAYS[1], "the quarter end, not the day after that held it");
+    withFeed("passes over a snapshot that only repeats a release", async (store, feed) => {
+      for (const asOf of DAYS) await replay(store, await finished(feed, dayKey(asOf)), "publish");
+      const held = await store.loadPreviousRelease(FEED, QUARTERLY, nextDay(LAST));
+      equal(held?.as_of, DAYS[1], "the release, not the snapshot after that held it");
     }),
 
     withFeed("counts a correction only once it is anchored", async (store, feed) => {
@@ -438,21 +425,20 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
         (await finished(feed, key)).decide?.decisions.find((d) => d.metric_key === DAILY)
           ?.published_value;
       const correction = await finished(feed, CORRECTION);
-      for (const date of DAYS) await replay(store, await finished(feed, dayKey(date)), "publish");
+      for (const asOf of DAYS) await replay(store, await finished(feed, dayKey(asOf)), "publish");
       await replay(store, correction, "log");
       equal(await value(), await published(dayKey(START)), "with the correction not anchored");
       await store.saveStep(CORRECTION, "anchor", must(correction.anchor, "anchor"));
       equal(await value(), await published(CORRECTION), "with the correction anchored");
       // A series the correction does not hold keeps its release.
       const other = await store.loadPreviousRelease(FEED, SPLIT, DAYS[1]);
-      equal(other?.date, START, "a series the correction leaves alone");
+      equal(other?.as_of, START, "a series the correction leaves alone");
     }),
 
-    withFeed("lists the incomplete dates, if it lists them", async (store, feed) => {
-      if (!store.incompleteDates) return;
+    withFeed("lists the snapshots opened, and which are complete", async (store, feed) => {
       const [first, second, third] = DAYS;
-      const list = () => store.incompleteDates?.(FEED, first, addDays(third, 1));
-      equal(await list(), [first, second, third, addDays(third, 1)], "an empty store");
+      const list = (from: string, through: string) => store.listSnapshots(FEED, from, through);
+      equal(await list(first, third), [], "an empty store");
       await replay(store, await finished(feed, dayKey(first)), "publish");
       await replay(store, await finished(feed, dayKey(second)), "archive");
       // Decided with nothing to publish: complete.
@@ -460,24 +446,18 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       await store.openSnapshot(empty.key, null);
       await store.saveStep(empty.key, "compute", must(empty.compute, "compute"));
       await store.saveStep(empty.key, "decide", { decisions: [], items: [] });
-      truthy(isSnapshotComplete(await store.loadSnapshot(empty.key)), "an empty day is complete");
-      equal(await list(), [second, addDays(third, 1)], "with one day done and one empty");
-      equal(await store.incompleteDates(FEED, first, first), [], "a range that is done");
-    }),
-
-    withFeed("returns a metric's stored true value for a date", async (store, feed) => {
-      equal(await store.loadMetricValue(FEED, DAILY, START), null, "an empty store");
-      await replay(store, await finished(feed, dayKey(START)), "compute");
-      for (const series of [DAILY, QUARTERLY, SPLIT]) {
-        equal(
-          await store.loadMetricValue(FEED, series, START),
-          (await finished(feed, dayKey(START))).compute?.values.find(
-            (v) => v.metric_key === series,
-          ),
-          `the value of ${series}`,
-        );
-      }
-      equal(await store.loadMetricValue(FEED, DAILY, DAYS[1]), null, "a date with no value");
+      truthy(
+        isSnapshotComplete(await store.loadSnapshot(empty.key)),
+        "an empty snapshot is complete",
+      );
+      const all = [
+        { as_of: first, complete: true },
+        { as_of: second, complete: false },
+        { as_of: third, complete: true },
+      ];
+      equal(await list(first, nextDay(third)), all, "with one published, one not and one empty");
+      equal(await list(second, second), [all[1]], "a range of one instant");
+      equal(await list(nextDay(third), nextDay(third)), [], "a range with none");
     }),
 
     withFeed("appends to the log at its end only", async (store, feed) => {
@@ -495,8 +475,8 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       await refused(store.appendLog(FEED, 1, [a]), "a second position for a snapshot");
       await store.appendLog(FEED, 1, [b, c]);
       equal(
-        (await store.loadLog(FEED)).map((r) => [r.log_index, r.key.date]),
-        [a, b, c].map((k, i) => [i, k.date]),
+        (await store.loadLog(FEED)).map((r) => [r.log_index, r.key.as_of]),
+        [a, b, c].map((k, i) => [i, k.as_of]),
         "the log's entries, in order",
       );
       equal((await store.loadSnapshot(c))?.log_index, 2, "a snapshot's position");
@@ -512,8 +492,8 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       equal(results.filter((r) => r.status === "fulfilled").length, 1, "writers that succeeded");
       const log = await store.loadLog(FEED);
       equal(
-        log.map((r) => r.key.date),
-        [results[0]?.status === "fulfilled" ? a.date : b.date],
+        log.map((r) => r.key.as_of),
+        [results[0]?.status === "fulfilled" ? a.as_of : b.as_of],
         "the log",
       );
     }),
@@ -586,7 +566,7 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
         equal(
           await store.loadSnapshot(key),
           await expected.loadSnapshot(key),
-          `snapshot ${key.date} r${key.revision}`,
+          `snapshot ${key.as_of} r${key.revision}`,
         );
       }
       equal(await store.loadLog(FEED), await expected.loadLog(FEED), "the log");
@@ -596,7 +576,7 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       const other = `${FEED}-2`;
       await publishFeed(store);
       equal(await store.loadLog(other), [], "another feed's log");
-      equal(await store.latestDecidedDate(other), null, "another feed's latest date");
+      equal(await store.latestDecided(other), null, "another feed's latest snapshot");
       equal(
         await store.loadPreviousRelease(other, DAILY, LAST),
         null,
@@ -611,10 +591,10 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
 }
 
 /** The reference store's answer with the correction left out, as before it was anchored. */
-async function releaseBefore(feed: MemoryStore, series: string, date: string) {
+async function releaseBefore(feed: MemoryStore, series: string, asOf: string) {
   const days = new MemoryStore();
   for (const d of DAYS) await replay(days, await finished(feed, dayKey(d)), "decide");
-  return days.loadPreviousRelease(FEED, series, date);
+  return days.loadPreviousRelease(FEED, series, asOf);
 }
 
 /* ------------------------------------------------------------------ */
@@ -665,7 +645,7 @@ export function archiveContract(factory: Factory<ArchiveWriter>): ContractCase[]
       await reads(archive, winner, "the object");
     }),
     it("keeps keys apart", async (archive) => {
-      const other = `${FEED}/archive/2026-12-30/r1.json`;
+      const other = `${FEED}/archive/2026-12-31T00:00:00Z/r1.json`;
       await put(archive, '{"a":"1"}');
       await put(archive, '{"a":"2"}', other);
       await reads(archive, '{"a":"1"}', "the first object");

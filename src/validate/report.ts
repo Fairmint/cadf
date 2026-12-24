@@ -54,7 +54,7 @@ export type AnchorStatus = "anchored" | "not_anchored" | "unchecked";
 export interface SnapshotAnchor {
   feed_id: string;
   /** The archive date the snapshot was served under (YYYY-MM-DD). */
-  date: string;
+  as_of: string;
   revision: string;
   /** The snapshot's own declaration. */
   contract_id: string;
@@ -81,7 +81,7 @@ export interface ValidationReport {
     items: number;
     snapshots: number;
     declarations: number;
-    archive_dates: number;
+    archives: number;
   };
   /**
    * The heads to keep: `ValidateOptions.recordedHeads`, with the head this run
@@ -236,14 +236,14 @@ export function formatReport(report: ValidationReport): string {
     lines.push("", "snapshots on Canton");
     for (const a of report.snapshots) {
       lines.push(
-        `${ANCHOR_LABEL[a.anchored].padEnd(18)}${a.feed_id} ${a.date} r${a.revision}: ${a.detail}`,
+        `${ANCHOR_LABEL[a.anchored].padEnd(18)}${a.feed_id} ${a.as_of} r${a.revision}: ${a.detail}`,
       );
     }
   }
   const s = report.stats;
   lines.push(
     "",
-    `${s.pages} feed page(s), ${s.items} item(s), ${s.snapshots} snapshot(s), ${s.declarations} declaration(s), ${s.archive_dates} archive date(s)`,
+    `${s.pages} feed page(s), ${s.items} item(s), ${s.snapshots} snapshot(s), ${s.declarations} declaration(s), ${s.archives} archive(s)`,
     resultLine(report),
   );
   return lines.map(printable).join("\n");

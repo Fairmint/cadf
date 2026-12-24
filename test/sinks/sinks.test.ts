@@ -68,11 +68,11 @@ describe("formats", () => {
     const cells = itemCsvRow(item).trimEnd().split(",");
     const cell = (name: string) => cells[ITEM_CSV_COLUMNS.indexOf(name)];
     expect(cells).toHaveLength(ITEM_CSV_COLUMNS.length);
-    expect(cell("item_id")).toBe("example-equity:equity/holders_count:all:2026-12-31");
+    expect(cell("item_id")).toBe("example-equity:equity/holders_count:all:2027-01-01T00:00:00Z");
     expect(cell("value")).toBe("12000");
     expect(cell("dimensions")).toBe("{}");
-    expect(cell("value_as_of")).toBe("2026-12-31");
-    expect(cell("next_release_not_before")).toBe("2027-04-01");
+    expect(cell("value_as_of")).toBe("2027-01-01T00:00:00Z");
+    expect(cell("next_release_not_before")).toBe("2027-04-01T00:00:00Z");
     expect(cell("period_start")).toBe("");
     expect(cell("revision")).toBe("1");
     expect(cell("replaces")).toBe("");
