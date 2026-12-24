@@ -26,10 +26,7 @@
  *   from `effective()` once a verified copy of the correction, carrying that
  *   signed `replaces`, is held (SPEC.md 8). A verified later revision of the
  *   same metric and `as_of` retires every earlier one too, so one series never
- *   has two effective values in a snapshot. A page's `supersessions` are outside
- *   every signature, so they retire nothing on their own: one that no
- *   verified, signed `replaces` confirms is listed by
- *   `unconfirmedSupersessions()`.
+ *   has two effective values in a snapshot.
  * - The store holds its own deep-frozen snapshot of each item, taken when it
  *   is added: changing the caller's object afterwards changes nothing held,
  *   and every read returns frozen copies or fresh containers. Input JSON
@@ -43,7 +40,7 @@
  */
 import { HASH_HEX_RE, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, type JsonValue } from "../core/canonical-json.js";
-import type { CadfItem, SigningKey, Supersession } from "../core/types.js";
+import type { CadfItem, SigningKey } from "../core/types.js";
 import { addSeconds, secondsBetween } from "../rules/schedule.js";
 import { parseRevision } from "../validate/checks.js";
 import {
@@ -112,7 +109,7 @@ export interface AddResult {
 
 /** The serialized state of an `ItemStore` (`toJSON`). */
 export interface ItemStoreState {
-  readonly version: 3;
+  readonly version: 4;
   readonly items: readonly {
     readonly item: JsonObject;
     readonly status: CopyStatus;
@@ -121,7 +118,6 @@ export interface ItemStoreState {
     /** Unverified copies only (`UnverifiedCopy.signed`); missing reads as false. */
     readonly signed?: boolean;
   }[];
-  readonly supersessions: readonly Supersession[];
   /** Verified items kept by id and hash only (`ItemStore.compact`); absent when there are none. */
   readonly compacted?: readonly CompactedItem[];
   /** The snapshots those items came in (`ItemStore.verifiedAnchors`), each once. */
@@ -176,8 +172,6 @@ const MAX_UNVERIFIED_COPIES = 8;
 const MAX_UNSIGNED_TOTAL = 1000;
 /** The first instant there is: nothing is older. */
 const EARLIEST = "0000-01-01T00:00:00Z";
-/** Supersessions no verified correction confirms, kept in the whole store: nothing signs them either. */
-const MAX_UNCONFIRMED_SUPERSESSIONS = 1000;
 
 /** The verified items held of these feeds that have no recorded key, by feed and key id. For `syncFeed`. */
 export const itemsWithoutKey: unique symbol = Symbol("itemsWithoutKey");
@@ -328,10 +322,6 @@ function link(map: Map<string, Set<string>>, replaced: string, by: string): void
   else map.set(replaced, new Set([by]));
 }
 
-function supersessionKey(replaced: string, by: string): string {
-  return JSON.stringify([replaced, by]);
-}
-
 /** The index of the copy to drop first (`dropRank`, oldest first), or -1 when none is unverified. */
 function firstToDrop(list: readonly StoredItem[]): number {
   let best = -1;
@@ -367,8 +357,6 @@ export class ItemStore {
   private readonly copies = new Map<string, StoredItem[]>();
   /** Replaced id to the ids of held items whose `replaces` names it. */
   private readonly replacedBy = new Map<string, Set<string>>();
-  /** The pages' supersessions by both ids, oldest first (unsigned: informational only). */
-  private readonly listed = new Map<string, Supersession>();
   /** The held copies `MAX_UNSIGNED_TOTAL` counts (`isDroppable`). */
   private readonly droppable = new Set<UnverifiedCopy>();
   /** What is left of the verified items `compact` dropped, by id. */
@@ -485,36 +473,6 @@ export class ItemStore {
       this.drop(list, list.indexOf(pick));
       if (list.length === 0) this.copies.delete(pick.itemId);
     }
-  }
-
-  /**
-   * Records a page's supersessions (SPEC.md 9.2). They are not signed, so
-   * they never retire an item: only a verified correction's own `replaces`
-   * does. One no such correction confirms is listed by
-   * `unconfirmedSupersessions()`; past 1,000 of those the oldest are dropped.
-   */
-  addSupersessions(supersessions: readonly Supersession[]): void {
-    for (const { item_id, replaced_by } of supersessions) {
-      const key = supersessionKey(item_id, replaced_by);
-      if (!this.listed.has(key)) this.listed.set(key, { item_id, replaced_by });
-    }
-    for (const s of this.unconfirmedSupersessions().slice(0, -MAX_UNCONFIRMED_SUPERSESSIONS))
-      this.listed.delete(supersessionKey(s.item_id, s.replaced_by));
-  }
-
-  /**
-   * The pages' supersessions that no verified copy of `replaced_by` confirms
-   * with a signed `replaces` naming `item_id`: a page that lists a
-   * replacement the publisher did not sign (or one whose correction is not
-   * held or not verified yet). Worth a warning; they retire nothing.
-   */
-  unconfirmedSupersessions(): Supersession[] {
-    return this.supersessions().filter((s) => !this.confirms(s.replaced_by, s.item_id));
-  }
-
-  /** Fresh copies of the supersessions held. */
-  private supersessions(): Supersession[] {
-    return [...this.listed.values()].map((s) => ({ ...s }));
   }
 
   /** True when a verified copy of `by` carries a signed `replaces` naming `replaced`. */
@@ -778,7 +736,6 @@ export class ItemStore {
     };
     refill(this.copies, back.copies);
     refill(this.replacedBy, back.replacedBy);
-    refill(this.listed, back.listed);
     refill(this.compacted, back.compacted);
     refill(this.compactedAnchors, back.compactedAnchors);
     this.recordedKeys = back.recordedKeys;
@@ -788,7 +745,7 @@ export class ItemStore {
 
   toJSON(): ItemStoreState {
     return {
-      version: 3,
+      version: 4,
       items: [...this.copies.values()]
         .flat()
         .map((c) =>
@@ -796,7 +753,6 @@ export class ItemStore {
             ? { item: c.raw, status: c.status }
             : { item: c.raw, status: c.status, since: c.since, signed: c.signed },
         ),
-      supersessions: this.supersessions(),
       ...(this.compacted.size > 0
         ? {
             compacted: [...this.compacted.values()].map((c) => ({ ...c })),
@@ -808,8 +764,7 @@ export class ItemStore {
   }
 
   /**
-   * A store from `toJSON` output: the same copies, statuses and
-   * supersessions. Copies are not checked again: the state is trusted as the
+   * A store from `toJSON` output: the same copies and statuses. Copies are not checked again: the state is trusted as the
    * store wrote it.
    */
   static fromJSON(state: ItemStoreState): ItemStore {
@@ -818,9 +773,8 @@ export class ItemStore {
     };
     if (!isJsonObject(state)) return fail("not an object");
     const { version } = state;
-    if (version !== 3) throw new Error(`unknown item store state version ${String(version)}`);
+    if (version !== 4) throw new Error(`unknown item store state version ${String(version)}`);
     if (!Array.isArray(state.items)) return fail("items is not a list");
-    if (!Array.isArray(state.supersessions)) return fail("supersessions is not a list");
     const store = new ItemStore();
     // Before the items: a copy held under a compacted id is told apart by it.
     store.loadCompacted(state.compacted, fail);
@@ -850,13 +804,6 @@ export class ItemStore {
       if (store.addCopy(entry.item, status, entry.signed === true, since).outcome === "invalid")
         return fail("an item entry holds no item");
     }
-    const supersessions: Supersession[] = [];
-    for (const s of state.supersessions as readonly unknown[]) {
-      if (!isJsonObject(s) || typeof s.item_id !== "string" || typeof s.replaced_by !== "string")
-        return fail("a supersession is not { item_id, replaced_by }");
-      supersessions.push({ item_id: s.item_id, replaced_by: s.replaced_by });
-    }
-    store.addSupersessions(supersessions);
     return store;
   }
 

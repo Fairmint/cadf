@@ -22,7 +22,8 @@ import { createTestFeed } from "../../src/testing/index.js";
 import { snapshotCorrectionErrors } from "../../src/validate/checks.js";
 import { BASE, copy, exampleItems, fakePublisher } from "./publisher.js";
 
-const CORRECTED = "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z";
+const CORRECTED =
+  "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z";
 
 describe("followFeed", () => {
   it("is the whole consumer: sync, latest values, one state to save", async () => {
@@ -31,9 +32,9 @@ describe("followFeed", () => {
     const first = await feed.sync();
     expect(first.newlyEffective).toHaveLength(7);
     expect(feed.latest().map((i) => [i.metric, i.value])).toEqual([
-      ["equity/holders_count", "12000"],
-      ["equity/shares_issued", "25000"],
-      ["equity/valuation_usd", "1600000000"],
+      ["equity-aggregate/holders_count", "12000"],
+      ["equity-aggregate/shares_issued", "25000"],
+      ["equity-aggregate/valuation_usd", "1600000000"],
       ["example.com/issuers_count", "151"],
       ["example.com/products_count", "1"],
       ["example.com/registers_count", "149"],
@@ -209,7 +210,7 @@ describe("series", () => {
     return { ...base, ...over };
   };
 
-  it("a series is asset (scheme and id), metric, dimensions and unit", () => {
+  it("a series is asset (scheme, id and admin), metric, dimensions and unit", () => {
     const a = item({});
     expect(itemSeriesKey(a)).toBe(
       itemSeriesKey(item({ value: "9", as_of: "2027-01-02T00:00:00Z" })),
@@ -219,6 +220,9 @@ describe("series", () => {
     expect(itemSeriesKey(a)).not.toBe(itemSeriesKey(item({ asset: { ...a.asset, id: "other" } })));
     expect(itemSeriesKey(a)).not.toBe(
       itemSeriesKey(item({ asset: { ...a.asset, id_scheme: "isin" } })),
+    );
+    expect(itemSeriesKey(a)).not.toBe(
+      itemSeriesKey(item({ asset: { ...a.asset, admin: "admin::1220aa" } })),
     );
   });
 
@@ -276,8 +280,8 @@ describe("the correction chain (SPEC.md 8)", () => {
       `${CORRECTED}:r3 replaces ${CORRECTED}; the latest earlier revision is ${CORRECTED}:r2`,
     ]);
     expect(
-      snapshotCorrectionErrors(r2, [snapshot(1, { item_id: "f:m:all:2027-01-01T00:00:00Z" })]),
-    ).toEqual([`${CORRECTED}:r2 corrects an item that no earlier revision holds`]);
+      snapshotCorrectionErrors(r2, [snapshot(1, { item_id: "f:m:s/a:all:2027-01-01T00:00:00Z" })]),
+    ).toEqual([`${CORRECTED}:r2 replaces ${CORRECTED}, which no earlier revision holds`]);
   });
 
   it("the store keeps only the latest verified revision of a metric and date effective", () => {

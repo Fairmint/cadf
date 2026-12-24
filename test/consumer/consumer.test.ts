@@ -95,8 +95,8 @@ describe("discover", () => {
       [text.replace('"observer_parties":[]', '"observer_parties":[],"x":1'), /no numbers/],
       [text.replace('"network":"devnet"', '"network":""'), /valid discovery/],
       [
-        text.replace('"spec_version":"0.4"', '"spec_version":"0.3"'),
-        /serves spec_version 0\.3; this consumer reads 0\.4/,
+        text.replace('"spec_version":"0.5"', '"spec_version":"1.0"'),
+        /serves spec_version 1\.0; this consumer reads 0\.5/,
       ],
     ] as const) {
       publisher.model.raw.set(path, body);
@@ -140,7 +140,6 @@ describe("pollFeed", () => {
     );
     expect(first.pages).toBe(4);
     expect(first.state).toEqual({ cursor: "i8", etag: null });
-    expect(first.supersessions).toHaveLength(1);
     expect(publisher.log.filter((l) => l.startsWith("/example-equity/"))).toEqual([
       "/example-equity/feed.json?since=start",
       "/example-equity/feed.json?since=i2",
@@ -191,7 +190,6 @@ describe("pollFeed", () => {
       ...example("feed.json"),
       next: "start",
       has_more: true,
-      supersessions: [],
       items: [exampleItems()[0]],
     });
     publisher.model.raw.set("/example-equity/feed.json", page);
@@ -370,16 +368,27 @@ describe("verifyItem", () => {
     expect(checks).toBe(3 * once);
   });
 
-  it("fails the schema for a __proto__ member, an unknown member and a JSON number", async () => {
+  it("fails the schema for a JSON number and a wrong member, and the leaf for an unknown one", async () => {
     const { context } = await setup();
     const raw = item(exampleItems(), 0);
     const proto = JSON.parse(JSON.stringify(raw).replace(/^\{/, '{"__proto__":{"value":"9"},'));
-    for (const bad of [proto, { ...raw, note: "x" }, { ...raw, value: 1 }]) {
+    for (const bad of [
+      { ...raw, value: 1 },
+      { ...raw, value: "1e9" },
+    ]) {
       const v = await verifyItem(bad, context);
       expect(v.ok).toBe(false);
       expect(v.item).toBeNull();
       expect(v.checks.schema.status).toBe("fail");
       expect(v.checks.signature.problems.join()).toMatch(/not checked/);
+    }
+    // A member this version does not know is no error; one the publisher did not commit to is.
+    for (const added of [proto, { ...raw, note: "x" }]) {
+      const v = await verifyItem(added, context);
+      expect(v.ok).toBe(false);
+      expect(v.checks.schema.status).toBe("pass");
+      expect(v.checks.inclusion.status).toBe("fail");
+      expect(v.checks.signature.status).toBe("fail");
     }
   });
 });
@@ -498,9 +507,9 @@ describe("syncFeed", () => {
     });
     expect(run.items.every((i) => i.verification.ok && i.archiveProblems.length === 0)).toBe(true);
     expect(run.items.map((i) => i.added.outcome)).toEqual(Array(8).fill("added"));
-    expect(run.unconfirmedSupersessions).toEqual([]);
     const effective = store.effective().map((i) => i.itemId);
-    const replaced = "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z";
+    const replaced =
+      "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z";
     expect(effective).toHaveLength(7);
     expect(effective).not.toContain(replaced);
     expect(effective).toContain(`${replaced}:r2`);
@@ -602,12 +611,11 @@ describe("ItemStore unverified corrections", () => {
     expect(store.effective().map((i) => i.itemId)).toEqual([original().item_id]);
   });
 
-  it("a supersession naming an unverified held item retires nothing, until it verifies", () => {
+  it("an unverified correction retires nothing, until it verifies", () => {
     const store = new ItemStore();
     const id = original().item_id as string;
     store.add(original(), { status: "verified" });
     store.add(correction(), { status: "pending" });
-    store.addSupersessions([{ item_id: id, replaced_by: `${id}:r2` }]);
     expect(store.effective().map((i) => i.itemId)).toEqual([id]);
     expect(store.add(correction(), { status: "verified" }).upgraded).toBe(true);
     expect(store.effective().map((i) => i.itemId)).toEqual([`${id}:r2`]);
@@ -750,7 +758,6 @@ describe("ItemStore holds its own frozen snapshot", () => {
     const id = first().item_id as string;
     store.add({ ...first(), n: 1.5, zero: -0, list: [1, "a", null, true] }, { status: "pending" });
     store.add({ item_id: "numbers", n: 1e21, list: [[], {}] }, { status: "pending" });
-    store.addSupersessions([{ item_id: id, replaced_by: "numbers" }]);
     const text = JSON.stringify(store.toJSON());
     const restored = ItemStore.fromJSON(JSON.parse(text) as ItemStoreState);
     expect(JSON.stringify(restored.toJSON())).toBe(text);
@@ -837,76 +844,6 @@ describe("ItemStore limits on unverified copies", () => {
     expect(restored.rejected()).toHaveLength(999);
     restored.add(variant("last", 1), { status: "rejected" });
     expect(restored.rejected()).toHaveLength(1000);
-  });
-});
-
-describe("ItemStore page supersessions", () => {
-  const a = () => item(exampleItems(), 0);
-  const b = () => item(exampleItems(), 1);
-
-  it("a supersession naming a verified item that does not replace the retired one retires nothing", () => {
-    const store = new ItemStore();
-    store.add(a(), { status: "verified" });
-    store.add(b(), { status: "verified" });
-    const unsigned = { item_id: a().item_id as string, replaced_by: b().item_id as string };
-    store.addSupersessions([unsigned]);
-    expect(store.replacementsOf(a().item_id as string)).toEqual([]);
-    expect(store.effective().map((i) => i.itemId)).toContain(a().item_id);
-    expect(store.unconfirmedSupersessions()).toEqual([unsigned]);
-    const restored = ItemStore.fromJSON(JSON.parse(JSON.stringify(store.toJSON())));
-    expect(restored.effective().map((i) => i.itemId)).toContain(a().item_id);
-    expect(restored.unconfirmedSupersessions()).toEqual([unsigned]);
-  });
-
-  it("a supersession naming a verified correction of another item retires nothing", () => {
-    const items = exampleItems();
-    const correction = items.find((i) => typeof i.replaces === "string");
-    if (!correction) throw new Error("no correction");
-    const store = new ItemStore();
-    for (const i of items) store.add(i, { status: "verified" });
-    const other = items.find((i) => i !== correction && i.item_id !== correction.replaces);
-    if (!other) throw new Error("no other item");
-    store.addSupersessions([
-      { item_id: other.item_id as string, replaced_by: correction.item_id as string },
-    ]);
-    expect(store.effective().map((i) => i.itemId)).toContain(other.item_id);
-    expect(store.effective().map((i) => i.itemId)).not.toContain(correction.replaces);
-    expect(store.unconfirmedSupersessions()).toHaveLength(1);
-  });
-
-  it("a supersession the signed correction confirms is not reported", () => {
-    const store = new ItemStore();
-    for (const i of exampleItems()) store.add(i, { status: "verified" });
-    const correction = exampleItems().find((i) => typeof i.replaces === "string");
-    if (!correction) throw new Error("no correction");
-    store.addSupersessions([
-      { item_id: correction.replaces as string, replaced_by: correction.item_id as string },
-    ]);
-    expect(store.unconfirmedSupersessions()).toEqual([]);
-  });
-
-  it("keeps the newest 1000 that no correction confirms, and every confirmed one", () => {
-    const store = new ItemStore();
-    for (const i of exampleItems()) store.add(i, { status: "verified" });
-    const correction = exampleItems().find((i) => typeof i.replaces === "string");
-    const confirmed = {
-      item_id: correction?.replaces as string,
-      replaced_by: correction?.item_id as string,
-    };
-    // Any number of replacements of one real id too.
-    const batch = (n: number) =>
-      Array.from({ length: 700 }, (_, i) => ({
-        item_id: confirmed.item_id,
-        replaced_by: `made-up:${n}:${i}`,
-      }));
-    store.addSupersessions([confirmed]);
-    for (let n = 0; n < 4; n++) store.addSupersessions(batch(n));
-    const newest = [...batch(2), ...batch(3)].slice(-1000);
-    expect(store.unconfirmedSupersessions()).toEqual(newest);
-    expect(store.toJSON().supersessions).toEqual([confirmed, ...newest]);
-    // A state saved with more than that is cut when it is loaded.
-    const grown = { ...store.toJSON(), supersessions: [0, 1, 2, 3].flatMap(batch) };
-    expect(ItemStore.fromJSON(grown).unconfirmedSupersessions()).toEqual(newest);
   });
 });
 

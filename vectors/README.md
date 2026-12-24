@@ -65,7 +65,7 @@ Item ids and leaf order with dimensions, full mode, and items to refuse
 
 | Member | Input | Expected |
 | --- | --- | --- |
-| `item_ids` | `feed_id`, `metric`, `dimensions`, `as_of`, `revision` | `item_id` |
+| `item_ids` | `feed_id`, `metric`, `asset`, `dimensions`, `as_of`, `revision` | `item_id` |
 | `key` | `public_key`, with the file's `feed_id` | `key_id` |
 | `snapshot` | `entries`, the declaration's items in full mode | `leaf_hashes`, `root`, `tree_size` |
 | `snapshot.served_items` | `item`, with `key` and `methodology` | It passes Check an item, steps 1 to 8, 10 and 11 |

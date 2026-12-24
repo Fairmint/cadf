@@ -21,12 +21,12 @@ import {
   runJob,
   unknownFreezeTargets,
 } from "../../src/runtime/index.js";
-import { exampleMethodology, feedEnv } from "../helpers/feed.js";
+import { EXAMPLE_ASSET, exampleMethodology, feedEnv } from "../helpers/feed.js";
 import { addDays } from "../helpers/time.js";
 
 const FEED = "example-equity";
 const ONBOARDED = "example.com/issuers_count";
-const VALUATION = "equity/valuation_usd";
+const VALUATION = "equity-aggregate/valuation_usd";
 const LEDGER = "example.com/transactions_count";
 
 function rec(
@@ -68,15 +68,15 @@ function change(over: Partial<FreezeChange> = {}): FreezeChange {
 const REPLAY = {
   tag_customer: {
     name: "example-equity-0.1.freeze-d33c407faa49",
-    hash: "38ef929763feb01e2d207e278be7755c35694b467e6000748c489bc03018f97b",
+    hash: "d2b0f8426fc601d88d5fa11067ff4a999e66a5377c1b1edca58f3049184cda57",
   },
   series_onboarded: {
-    name: "example-equity-0.1.freeze-163560801df1",
-    hash: "6f28961e00cf3df7dabc2cf91ff5d8229d5d784d8cd69a304d75921353b61850",
+    name: "example-equity-0.1.freeze-002958ff493a",
+    hash: "c8923e11082c109e04af1b12d4e58fd02d7c514654655b65d47140560870daa0",
   },
   both: {
-    name: "example-equity-0.1.freeze-b20e3a437128",
-    hash: "0912e8cbe8222eb95c93849dbefa8e3b6381c1faed60034ba3510927889c3685",
+    name: "example-equity-0.1.freeze-0a96a6232c97",
+    hash: "4f157e21581e004a2353633cb9f97c351de1946851a67875c6080000888a767f",
   },
 };
 
@@ -130,11 +130,11 @@ describe("effectiveMethodology", () => {
   });
 
   it("ignores and reports a freeze of an unknown series or tag", () => {
-    const stale = [rec("series", "equity/nope"), rec("tag", "nope")];
+    const stale = [rec("series", "equity-aggregate/nope"), rec("tag", "nope")];
     expect(effectiveMethodology(base, stale)).toBe(base);
     expect(unknownFreezeTargets(base, stale)).toEqual(stale);
-    expect(checkFreezeTarget(base, { kind: "series", target: "equity/nope" })[0]).toMatch(
-      /^unknown series equity\/nope; known: /,
+    expect(checkFreezeTarget(base, { kind: "series", target: "equity-aggregate/nope" })[0]).toMatch(
+      /^unknown series equity-aggregate\/nope; known: /,
     );
     expect(checkFreezeTarget(base, { kind: "tag", target: "nope" })[0]).toMatch(
       /^no metric carries tag nope; tags: /,
@@ -144,10 +144,10 @@ describe("effectiveMethodology", () => {
 
   it("reports what freezes each series", () => {
     const status = freezeStatus(base, [rec("tag", "customer")]);
-    expect(status.find((s) => s.series === VALUATION)?.frozenBy).toEqual([
+    expect(status.find((s) => s.series === `${VALUATION}:${EXAMPLE_ASSET}`)?.frozenBy).toEqual([
       "operator tag customer (a@example.com)",
     ]);
-    expect(status.find((s) => s.series === ONBOARDED)?.frozenBy).toEqual([]);
+    expect(status.find((s) => s.series === `${ONBOARDED}:${EXAMPLE_ASSET}`)?.frozenBy).toEqual([]);
   });
 });
 
@@ -411,7 +411,7 @@ describe("job replay under a freeze", () => {
     expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-16T00:00:00Z-r1");
     expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-04T00:00:00Z-r2");
     expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
-      "4d956bdeb126710d9ab1966cffa5b774ed719d5bed098c14556ddc9fdec5cef6",
+      "1ed35e273335128e37eda85c6cf1bf4980e62571c8b92000d83679fe8292a7e3",
     );
   }, 60_000);
 });

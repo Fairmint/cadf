@@ -27,7 +27,7 @@ function declaration(overrides: Partial<DeclarationArgs> = {}): DeclarationArgs 
     feed_id: "stock",
     as_of: "2026-12-02T00:00:00Z",
     observers: [],
-    spec_version: "0.4",
+    spec_version: "0.5",
     profiles: ["example/0.1"],
     methodology_sha256: hash("a"),
     mode: "root",

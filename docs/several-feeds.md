@@ -57,11 +57,13 @@ Each member of `feeds` is a feed id, as its methodology has it. A member of a fe
 | `feed_start` | Required, here or in `CADF_FEED_START` |
 | `profiles` | A list of files |
 | `every`, `update_policy`, `max_interval`, `access`, `feed_title`, `mode`, `signing_alg`, `retired_keys`, `sweep_minutes`, `settle_seconds`, `source_timeout_seconds` | As the variables |
+| `replaces` | The feed this one continues, as in `CADF_REPLACES`, but an object and not text |
 | `signing_seed_env` | The **name** of the variable that holds this feed's seed, for a key of its own. A seed is never written in the file |
 | `state_dir` | Where this feed keeps its state, taken from `CADF_STATE_DIR`. Default `feeds/<feed_id>` |
 
 What a feed leaves out comes from the variable, so one `CADF_SIGNING_SEED` can sign for every feed,
-each under a key id of its own. `CADF_METHODOLOGY`, `CADF_SOURCES` and `CADF_FEED_TITLE` are refused.
+each under a key id of its own. `CADF_METHODOLOGY`, `CADF_SOURCES`, `CADF_FEED_TITLE` and
+`CADF_REPLACES` are refused.
 The base URL, the ledger, the publisher party, the network and the observers are the publisher's, so
 they are the same for every feed. The other paths in the file are relative to the file.
 
@@ -93,8 +95,8 @@ feed that was left out would be gone from discovery for its readers.
 
 ## Add a feed to a running service
 
-Write the file, with the feed you have as one entry, remove `CADF_METHODOLOGY`, `CADF_SOURCES` and
-`CADF_FEED_TITLE`, and leave `CADF_STATE_DIR` as it is. `cadf check --feeds` checks the file, but
+Write the file, with the feed you have as one entry, remove `CADF_METHODOLOGY`, `CADF_SOURCES`, `CADF_FEED_TITLE`
+and `CADF_REPLACES`, and leave `CADF_STATE_DIR` as it is. `cadf check --feeds` checks the file, but
 it reads no key list (`retired_keys`) and no state directory, and does not compare the keys of the feeds;
 the start does, before it publishes anything.
 At the next start the first feed's state stays in `CADF_STATE_DIR` itself, and the new feed's goes to

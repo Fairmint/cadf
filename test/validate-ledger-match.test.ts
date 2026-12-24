@@ -51,6 +51,15 @@ describe("declarationMatchErrors", () => {
     expect(errorsWith({ asOf: "2027-01-03T01:00:00.000000+01:00" })).toEqual([]);
   });
 
+  it("needs the version of the snapshot's methodology, when that is known", () => {
+    const against = (spec_version: string) =>
+      declarationMatchErrors(found, snapshot, model.discovery, { spec_version });
+    expect(against(found.declaration.specVersion)).toEqual([]);
+    expect(against("0.6")).toEqual([
+      `specVersion ${found.declaration.specVersion} is not 0.6, that of the snapshot's methodology`,
+    ]);
+  });
+
   it.each<[string, Partial<LedgerDeclaration>, RegExp]>([
     ["publisher", { publisher: "someone-else::1220" }, /publisher is not the discovery/],
     ["feed", { feedId: "other-feed" }, /feedId other-feed differs/],
@@ -59,7 +68,7 @@ describe("declarationMatchErrors", () => {
     ["root", { merkleRoot: "0".repeat(64) }, /wrong root: ledger has 0{64}/],
     ["methodology hash", { methodologyHash: "1".repeat(64) }, /methodologyHash differs/],
     ["signing key", { signingKeyId: "other-key" }, /signingKeyId other-key is not/],
-    ["specification version", { specVersion: "0.3" }, /specVersion 0.3 is not 0.4/],
+    ["specification version", { specVersion: "0.3" }, /specVersion 0.3; this validator reads 0.5/],
     ["mode", { mode: "Full" }, /mode Full is not root/],
     ["revision", { revision: "3" }, /revision 3 is not 2/],
     ["missing revision", { revision: null }, /has no revision; every declaration carries one/],

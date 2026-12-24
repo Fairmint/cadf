@@ -36,19 +36,20 @@ import {
   TIMESTAMP_RE,
 } from "../core/types.js";
 import { isoSeconds } from "../internal/time.js";
-import { normalizeDecimal } from "../rules/decimal.js";
 import {
   type DecisionReport,
   decideMetric,
   decisionReport,
+  findSeries,
   flowPeriod,
   isFrozen,
   previewNextRelease,
   type ReleasePreview,
   ruleOf,
   seriesKey,
+  seriesKeyOf,
 } from "../rules/engine.js";
-import { isInstant, nextReleaseAt, valueInstant } from "../rules/schedule.js";
+import { addSeconds, isInstant, nextReleaseAt, valueInstant } from "../rules/schedule.js";
 import {
   attachErrorContext,
   errorContext,
@@ -78,7 +79,7 @@ import {
   assertHoldsReleased,
   assertReleasedLater,
   type HeldItem,
-  itemSeries,
+  releaseAheadWarning,
   releaseTime,
 } from "./release-times.js";
 import { askSource, sourceTimeout, type Wanted } from "./source-call.js";
@@ -119,11 +120,17 @@ export interface PublisherContext {
   signal?: AbortSignal;
 }
 
-/** What a run of one snapshot did. */
+/**
+ * What a run of one snapshot did: `published` it, all of it or what an earlier
+ * run left; found nothing to release in it (`empty`); or did nothing, since it
+ * was complete already (`exists`): what changed since is not in it.
+ */
+export type SnapshotStatus = "published" | "empty" | "exists";
+
+/** The result of a run of one snapshot. */
 export interface SnapshotResult {
   key: SnapshotKey;
-  /** `empty`: no metric has been released yet, so there is nothing to commit. */
-  status: "published" | "empty";
+  status: SnapshotStatus;
   state: SnapshotState;
   /** Problems the run found and published all the same; absent when there are none. */
   warnings?: SnapshotWarning[];
@@ -189,7 +196,7 @@ async function earlierItems(
   for (let rev = 1; rev < key.revision; rev++) {
     const state = await ctx.adapters.store.loadSnapshot({ ...key, revision: rev });
     for (const item of state?.decide?.items ?? []) {
-      const series = itemSeries(item);
+      const series = seriesKeyOf(item);
       const decision = state?.decide?.decisions.find((d) => d.metric_key === series);
       out.set(series, { item, released: decision?.action === "release" });
     }
@@ -199,9 +206,10 @@ async function earlierItems(
 
 /**
  * What to compute for `metric` in this snapshot, or null for nothing: frozen,
- * no newer value due, or before `series_start`. A correction asks again for
- * what the item it replaces released, never for something new (SPEC.md 8).
- * `needed`: another metric's rule reads the value, due or not.
+ * no newer value due, or before `series_start`. A correction of a released
+ * item asks again for the same; one of an item that was held, or of a metric
+ * that was left out, asks for what was missing (SPEC.md 8).
+ * `needed`: only another metric's rule reads the value, due or not.
  */
 async function wantedValue(
   ctx: PublisherContext,
@@ -219,13 +227,13 @@ async function wantedValue(
   const frozen = isFrozen(ctx.methodology, metric);
   if (metric.kind === "point" && needed) return latest;
   if (frozen) return null;
-  if (earlier) {
-    const replaced = earlier.get(series);
-    if (!replaced?.released) return null;
+  const replaced = earlier?.get(series);
+  if (replaced?.released) {
     const { release, period_start } = replaced.item;
     return {
       cutoff: release.value_as_of,
       ...(period_start === undefined ? {} : { period_start }),
+      exact: true,
     };
   }
   const previous = await ctx.adapters.store.loadPreviousRelease(key.feed_id, series, key.as_of);
@@ -253,8 +261,9 @@ async function valuesStand(
     const value = saved.get(seriesKey(metric));
     if (metric.kind !== "flow" || value === undefined) continue;
     const wanted = await wantedValue(ctx, key, metric, null, false);
-    if (wanted?.period_start !== value.period_start || wanted?.cutoff !== value.cutoff)
-      return false;
+    // A source may have answered for a part of the period.
+    if (!wanted || (value.period_start ?? "") < (wanted.period_start ?? "")) return false;
+    if (value.cutoff > wanted.cutoff) return false;
   }
   return true;
 }
@@ -266,12 +275,13 @@ async function valuesStand(
  * whatever its value, so its source is not asked, unless another metric's
  * holdout reads it (`threshold_by`, always a point). A source that answers
  * `null` leaves its metric without a value: it is held, and the others go on.
- * `preview` asks for every point's level at `as_of` instead, due or not.
+ * `preview` asks for every point's level at `as_of` instead, due or not; with
+ * `only`, no other series is computed.
  */
 async function stepCompute(
   ctx: PublisherContext,
   key: SnapshotKey,
-  options: { preview?: boolean } = {},
+  options: { preview?: boolean; only?: ReadonlySet<string> | undefined } = {},
 ): Promise<ComputeOutput> {
   const { methodology: m, adapters } = ctx;
   const problems = checkSources(m, adapters.sources);
@@ -285,14 +295,15 @@ async function stepCompute(
   for (const metric of m.metrics) {
     const series = seriesKey(metric);
     if (options.preview && metric.kind === "flow") continue;
+    const corrected = options.only?.has(series) ?? false;
+    if (options.only && !corrected && !needed.has(metric.key)) continue;
     const wanted = options.preview
       ? { cutoff: key.as_of }
-      : await wantedValue(ctx, key, metric, earlier, needed.has(series));
+      : await wantedValue(ctx, key, metric, earlier, needed.has(metric.key) && !corrected);
     if (!wanted) continue;
-    const asset = metric.asset ?? m.asset;
     const about = {
       dimensions: Object.freeze({ ...metric.dimensions }),
-      ...(asset ? { asset: Object.freeze({ ...asset }) } : {}),
+      asset: Object.freeze({ ...metric.asset }),
       params: metric.source_params ?? {},
       metric_key: metric.key,
     };
@@ -305,21 +316,7 @@ async function stepCompute(
     const source = adapters.sources[metric.source_key ?? ""] as MetricSourceRegistry[string];
     const value = await askSource(source, metric, request, wanted, wait);
     if (value === null) continue;
-    const { period_start: _echoed, ...rest } = value;
-    values.push({
-      ...rest,
-      metric_key: series,
-      ...wanted,
-      value: normalizeDecimal(value.value),
-      ...(value.contributions
-        ? {
-            contributions: value.contributions.map((c) => ({
-              ...c,
-              value: normalizeDecimal(c.value),
-            })),
-          }
-        : {}),
-    });
+    values.push({ ...value, metric_key: series });
   }
   const frozen = {
     series: m.metrics.filter((metric) => ruleOf(metric).freeze).map(seriesKey),
@@ -331,6 +328,59 @@ async function stepCompute(
     cutoff: key.as_of,
     values,
   };
+}
+
+/**
+ * The true value of the metric's `threshold_by`, a metric key that one series
+ * alone has (`holdoutErrors`), or null when the source had none for the instant
+ * asked for: `asOf`'s, or `asOf` itself for a `preview`. An older level could
+ * choose a looser threshold than today's, so it is not used.
+ */
+function thresholdValue(
+  m: Methodology,
+  metric: MethodologyMetric,
+  values: ReadonlyMap<string, MetricValue>,
+  asOf: string,
+  preview = false,
+): string | null {
+  const by = ruleOf(metric).large_change_holdout?.threshold_by;
+  const entry = by === undefined ? undefined : m.metrics.find((x) => x.key === by);
+  const value = entry && values.get(seriesKey(entry));
+  if (!value) return null;
+  return value.cutoff === (preview ? asOf : valueInstant(ruleOf(entry), asOf)) ? value.value : null;
+}
+
+/**
+ * Refuses to release in a past snapshot what a later one released already: a
+ * point's level at that instant, or at an earlier one, or all or a part of a
+ * flow's period, whose amount would count twice.
+ */
+async function assertNotReleasedSince(
+  ctx: PublisherContext,
+  series: string,
+  { feed_id: feedId, as_of: asOf, period_end: end, release }: HashedItem,
+): Promise<void> {
+  const { store } = ctx.adapters;
+  const latest = await store.latestDecided(feedId);
+  let before = latest === null ? null : addSeconds(latest, 1);
+  while (before !== null) {
+    const later = await store.loadPreviousRelease(feedId, series, before);
+    if (!later || later.as_of <= asOf) return;
+    const covered =
+      end === undefined
+        ? later.value_as_of <= release.value_as_of
+        : (later.period_start ?? "") < end;
+    if (covered) {
+      const what = later.period_start
+        ? `${later.period_start}/${later.period_end}, which covers a part of it`
+        : `the value as of ${later.value_as_of}, not after ${release.value_as_of}`;
+      throw new PublisherError(
+        `correction of ${series}: the snapshot of ${later.as_of} already released ${what}; correct that one`,
+        { code: "correction_refused" },
+      );
+    }
+    before = later.as_of;
+  }
 }
 
 async function stepDecide(
@@ -349,14 +399,13 @@ async function stepDecide(
   const held: HeldItem[] = [];
   for (const metric of metricsOf(m, only)) {
     const series = seriesKey(metric);
-    const thresholdBy = ruleOf(metric).large_change_holdout?.threshold_by;
     const previous = await adapters.store.loadPreviousRelease(key.feed_id, series, key.as_of);
     const result = decideMetric({
       metric,
       frozen: isFrozen(m, metric),
       asOf: key.as_of,
       value: byKey.get(series) ?? null,
-      thresholdByValue: thresholdBy === undefined ? null : (byKey.get(thresholdBy)?.value ?? null),
+      thresholdByValue: thresholdValue(m, metric, byKey, key.as_of),
       previous,
       releasedAt,
     });
@@ -372,22 +421,18 @@ async function stepDecide(
     if (!result.release || result.decision.published_value === null) continue;
     if (previous && result.decision.action === "hold") held.push({ series, previous });
     const { period_start, period_end } = result.decision;
-    const asset = metric.asset ?? m.asset;
-    if (!asset)
-      throw new PublisherError(`${series} names no asset, and the methodology has no default`, {
-        code: "methodology_invalid",
-      });
     const item: HashedItem = {
       item_id: makeItemId({
         feedId: m.feed_id,
         metric: metric.key,
+        asset: metric.asset,
         dimensions: metric.dimensions ?? {},
         asOf: key.as_of,
         revision: key.revision,
       }),
       feed_id: m.feed_id,
       ...(metric.profile === undefined ? {} : { profile: metric.profile }),
-      asset,
+      asset: { ...metric.asset },
       metric: metric.key,
       value: result.decision.published_value,
       unit: metric.unit,
@@ -396,7 +441,6 @@ async function stepDecide(
         ? { period_start, period_end }
         : {}),
       dimensions: { ...metric.dimensions },
-      trust: metric.trust,
       release: result.release,
       privacy: {
         ...(metric.aggregation === undefined ? {} : { aggregation: metric.aggregation }),
@@ -408,24 +452,23 @@ async function stepDecide(
     };
     if (key.revision > 1) {
       const replaced = replaces.get(series);
-      if (!replaced)
-        throw new PublisherError(`correction of ${series}: no earlier item to replace`, {
-          code: "correction_refused",
-        });
-      const { item: was } = replaced;
+      const was = replaced?.item;
       // Also when the methodology changed since: another lag, or a flow that became a point.
       if (
-        !replaced.released ||
-        was.release.value_as_of !== item.release.value_as_of ||
-        was.period_start !== item.period_start
+        replaced?.released &&
+        (was?.release.value_as_of !== item.release.value_as_of ||
+          was.period_start !== item.period_start)
       ) {
         throw new PublisherError(
           `correction of ${series}: a correction keeps the value_as_of and the period its item released`,
           { code: "correction_refused" },
         );
       }
-      await assertReleasedLater(adapters.store, [was], releasedAt);
-      item.replaces = was.item_id;
+      if (!replaced?.released) await assertNotReleasedSince(ctx, series, item);
+      if (was) {
+        await assertReleasedLater(adapters.store, [was], releasedAt);
+        item.replaces = was.item_id;
+      }
     }
     items.push(item);
   }
@@ -434,9 +477,21 @@ async function stepDecide(
       code: "correction_refused",
     });
   }
-  await assertHoldsReleased(ctx, held);
-  assertItemsReadable(m, items);
-  return { decisions, items };
+  const leftOut = await assertHoldsReleased(ctx, held);
+  const kept = items.filter((item) => !leftOut.has(seriesKeyOf(item)));
+  assertItemsReadable(m, kept);
+  return {
+    decisions: decisions.map((d) =>
+      leftOut.has(d.metric_key)
+        ? {
+            ...d,
+            published_value: null,
+            outcomes: [...(d.outcomes ?? []), "release_time_ahead" as const],
+          }
+        : d,
+    ),
+    items: kept,
+  };
 }
 
 function stepCommit(ctx: PublisherContext, decide: DecideOutput): CommitOutput {
@@ -628,7 +683,9 @@ export function archiveSnapshot(
     },
     log_proof: log.log_proof,
     consistency_proof: log.consistency_proof,
-    padding_leaves: commit.padding.map((p) => p.leaf_hash),
+    ...(commit.padding.length > 0
+      ? { padding_leaves: commit.padding.map((p) => p.leaf_hash) }
+      : {}),
     items: sign.items,
   };
 }
@@ -683,6 +740,8 @@ async function runKey(
       await assertEarlierLogged(ctx, key);
   } else if (!before?.decide) assertMethodologyReadable(ctx);
   if (!before?.decide) await assertSeriesKept(store, ctx.methodology);
+  if (before && isSnapshotComplete(before))
+    return { key, status: before.publish ? "exists" : "empty", state: before };
   let state = await store.openSnapshot(key, supersedes);
   /** Runs part of a step unless the run was asked to stop, and says which step an error came from. */
   const within = async <T>(step: StepName, work: () => Promise<T>): Promise<T> => {
@@ -740,7 +799,7 @@ async function runKey(
         // A ledger that is down does not stop a snapshot from being computed and decided.
         if (error instanceof StoreBehindLedgerError) throw error;
       }
-      return stepCompute(ctx, key);
+      return stepCompute(ctx, key, { only });
     });
   }
   const compute = state.compute;
@@ -783,7 +842,10 @@ async function runKey(
       { code: "runs_overlapped" },
     );
   }
-  if (decide.items.length === 0) return { key, status: "empty", state };
+  if (decide.items.length === 0) {
+    const warning = releaseAheadWarning(state);
+    return { key, status: "empty", state, ...(warning ? { warnings: [warning] } : {}) };
+  }
   if (!state.commit) await run("commit", async () => stepCommit(ctx, decide));
   if (before?.decide && !state.anchor) {
     // Decided by an earlier run, so by another reading of the clock.
@@ -802,7 +864,7 @@ async function runKey(
   if (!state.sign) await run("sign", () => stepSign(ctx, state));
   if (!state.archive) await run("archive", () => stepArchive(ctx, state));
   if (state.publish) return { key, status: "published", state };
-  const warnings = [releasedAfterRecord(state)];
+  const warnings = [releasedAfterRecord(state), releaseAheadWarning(state)];
   await run("publish", async () => {
     const { published_at, warning } = await publicationTime(ctx, key);
     warnings.push(warning);
@@ -815,7 +877,8 @@ async function runKey(
 /**
  * Runs (or resumes) revision 1 of the snapshot at `asOf`, a UTC instant in
  * whole seconds that has passed: publish on a schedule, or whenever something
- * changed. Refused once a later one is decided. Throws `LogEntryHeldError`,
+ * changed, as of the first whole second after the change. A second call for one
+ * instant publishes nothing (`exists`). Refused once a later one is decided. Throws `LogEntryHeldError`,
  * and goes no further, while an earlier snapshot is decided with items and not
  * in the log, or another one holds a log entry it has not anchored.
  */
@@ -884,9 +947,10 @@ export interface CorrectionOptions {
 
 /**
  * Starts (or resumes) a correction of the snapshot at `asOf`: a new revision holding only
- * the given series (see `seriesKey`), recomputed from the sources and passed
+ * the given series (as `findSeries` reads them), recomputed from the sources and passed
  * through the same release rules, whose declaration supersedes the latest
- * earlier one. A person starts it; nothing calls it automatically. Throws
+ * earlier one. It corrects what the snapshot released, and releases what came
+ * too late for it: a metric it held or left out. A person starts it; nothing calls it automatically. Throws
  * `CorrectionTooEarlyError`, with no revision opened, while the clock does not
  * read later than the `released_at` of an item it replaces (a refusal for good
  * when that time is wrong and more than a day off).
@@ -894,13 +958,15 @@ export interface CorrectionOptions {
 export async function runCorrection(
   ctx: PublisherContext,
   asOf: string,
-  series: readonly string[],
+  names: readonly string[],
   options: CorrectionOptions = {},
 ): Promise<SnapshotResult> {
-  if (series.length === 0)
+  if (names.length === 0)
     throw new PublisherError("a correction names at least one series", {
       code: "correction_refused",
     });
+  // A name nothing fits is refused below, unless the correction is finished already.
+  const series = names.map((name) => findSeries(ctx.methodology.metrics, name) ?? name);
   const feedId = ctx.methodology.feed_id;
   const { store } = ctx.adapters;
   const checkDecided = (state: SnapshotState): void => {
@@ -908,7 +974,7 @@ export async function runCorrection(
     // fixed: refuse a different list rather than silently publishing (or
     // reporting) other series than the caller asked for.
     if (!state.decide) return;
-    const decided = new Set(state.decide.items.map(itemSeries));
+    const decided = new Set(state.decide.items.map(seriesKeyOf));
     if (decided.size !== new Set(series).size || series.some((s) => !decided.has(s))) {
       throw new PublisherError(
         `revision ${state.key.revision} of ${asOf} is ${state.publish ? "a" : "an unfinished"} correction of ${[...decided].join(", ")}; resume it with those series`,
@@ -934,7 +1000,7 @@ export async function runCorrection(
     // checks below: a freeze or a methodology file made since says nothing
     // about what is already published.
     checkDecided(latest);
-    return { key: latest.key, status: latest.publish ? "published" : "empty", state: latest };
+    return { key: latest.key, status: "exists", state: latest };
   }
   const known = new Map(ctx.methodology.metrics.map((m) => [seriesKey(m), m]));
   for (const s of series) {
@@ -983,17 +1049,16 @@ export async function runCorrection(
   // unfinished revision behind.
   const earlier = await earlierItems(ctx, { ...latest.key, revision: latest.key.revision + 1 });
   for (const s of series) {
-    const replaced = earlier.get(s);
-    if (!replaced)
-      throw new PublisherError(`correction of ${s}: no earlier item to replace`, {
-        code: "correction_refused",
-      });
-    if (!replaced.released) {
+    if (earlier.get(s)?.released) continue;
+    const metric = known.get(s) as MethodologyMetric;
+    const missing = await wantedValue(ctx, latest.key, metric, earlier, false);
+    if (missing === null)
       throw new PublisherError(
-        `correction of ${s}: its item at ${asOf} repeats an earlier release; correct the snapshot that released it`,
+        earlier.has(s)
+          ? `correction of ${s}: its item at ${asOf} repeats an earlier release, and no newer value was due then; correct the snapshot that released it`
+          : `correction of ${s}: the snapshot of ${asOf} left it out, and no value was due then`,
         { code: "correction_refused" },
       );
-    }
   }
   await assertLater(earlier);
   return runKey(
@@ -1031,13 +1096,12 @@ export async function previewNextReleases(
     const releaseAt = nextReleaseAt(ruleOf(metric), asOf);
     if (metric.kind === "flow" || releaseAt === null) continue;
     const series = seriesKey(metric);
-    const thresholdBy = ruleOf(metric).large_change_holdout?.threshold_by;
     const preview = previewNextRelease({
       metric,
       frozen: isFrozen(m, metric),
       asOf,
       value: byKey.get(series) ?? null,
-      thresholdByValue: thresholdBy === undefined ? null : (byKey.get(thresholdBy)?.value ?? null),
+      thresholdByValue: thresholdValue(m, metric, byKey, asOf, true),
       previous: await adapters.store.loadPreviousRelease(m.feed_id, series, releaseAt),
       releasedAt: now,
     });

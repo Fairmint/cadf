@@ -21,7 +21,7 @@ flowchart LR
 | You bring | What it is | Example |
 | --- | --- | --- |
 | Methodology | A JSON file: the metrics, each a [point or a flow](concepts.md#two-kinds-of-number), and when and how each may be released ([SPEC 10](../spec/SPEC.md#10-methodology)) | [`methodology.json`](../examples/publisher-service/methodology.json) |
-| Profile | A JSON file: the vocabulary of your kind of asset ([SPEC 11](../spec/SPEC.md#11-profiles)). The package ships [`equity`](../spec/profiles/equity/README.md); for anything else [write your own](#publish-your-own-asset-class) | [`profile.json`](../examples/publisher-service/profile.json) |
+| Profile | A JSON file: the vocabulary of your kind of asset ([SPEC 11](../spec/SPEC.md#11-profiles)). The package ships [`equity-aggregate`](../spec/profiles/equity-aggregate/README.md); for anything else [write your own](#publish-your-own-asset-class) | [`profile.json`](../examples/publisher-service/profile.json) |
 | Sources module | JavaScript that computes each value from your database, an API or Canton ([how to write one](library.md#write-a-metric-source)) | [`sources.mjs`](../examples/publisher-service/sources.mjs) |
 | For a real feed | A signing key, and a Canton participant with a party of yours ([Deploy a publisher](deploying.md)) | |
 
@@ -136,14 +136,15 @@ Give one key several methodology entries, each with its `dimensions` (`{ "grade"
 Each is a series of its own, with its own release rule. The source is asked for one series at a time
 and reads which from `request.dimensions`, as `stock` does in
 [`sources.mjs`](../examples/publisher-service/sources.mjs). A series is written
-`example-warehouse/stock:grade=premium` in logs, freezes and corrections.
+`example-warehouse/stock:grade=premium` in freezes and corrections, and with its asset when the feed has several under one
+key (`example-warehouse/stock:registry-scoped/example%3Acoffee:grade=premium`), as logs always write it.
 
 ## Several assets or feeds
 
 | You have | Use |
 | --- | --- |
 | Parts of one whole (grades, regions) | One feed, and a [dimension](#split-a-metric-by-a-dimension) |
-| Several assets in one feed | An `asset` on each methodology entry. An item id holds the metric and its dimensions, not the asset, so two assets under one key also need a dimension |
+| Several assets in one feed | An entry for each, with its own `asset`: the asset is part of the series, so they can share a metric key. The source reads which from `request.asset` |
 | Assets that stand alone | One feed each, from [one service](several-feeds.md) |
 | Feeds of different publishers or networks, or that must not share a process | One `cadf serve` each, with its own `CADF_STATE_DIR`, port and base URL (a path is allowed: `https://feeds.example.com/coffee`) |
 
@@ -159,6 +160,8 @@ Two things are yours to choose, and separate:
 A metric with no `schedule` gets a new value in every snapshot. Between two releases, an item repeats the last value, with
 its `value_as_of` and, for a flow, its period.
 
+- **Data that comes late?** The source returns `null` until it is there. Then the next snapshot releases it, or
+  [a correction](operating.md#corrections) puts it in the snapshot it belongs to.
 - **Only when something changes?** Call `runSnapshot` [from your own code](library.md#run-the-feed-job) when it does. A reader then can't tell a
   quiet feed from a stopped one, so say how you publish in `CADF_UPDATE_POLICY`. If you can promise a longest silence,
   put it in `CADF_MAX_INTERVAL`.
@@ -166,6 +169,22 @@ its `value_as_of` and, for a flow, its period.
   or is left out when it has none. A source that throws stops the snapshot, and the service tries again.
 - **Do not date an old value as new.** A source that has only Friday's valuation on Sunday returns `null`: the item then
   repeats Friday's value with Friday's `value_as_of`.
+
+<details>
+<summary>What frequency costs on Canton</summary>
+
+Each snapshot is one transaction, of about 4 kB however many items it has in `root` mode. A participant pays for traffic
+by the byte. At $60 per MB, a price the network sets and can change, that is roughly:
+
+| A snapshot every | A year |
+| --- | --- |
+| Day | $90 |
+| Hour | $2,200 |
+| Minute | $130,000 |
+
+CADF is not a price oracle: it is for readers off the ledger, not for contracts that need a price in a transaction.
+
+</details>
 
 **Next:** [deploy it](deploying.md), then [operate it](operating.md). To build the parts into your own service, see
 [Publish from your own code](library.md).

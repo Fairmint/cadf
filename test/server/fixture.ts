@@ -115,6 +115,7 @@ export async function publishedFeed(feedId?: string, keyId?: string): Promise<Fe
     network: "devnet",
     publisher: { partyId: PUBLISHER_PARTY, displayName: "Example Registry", cnsName: null },
     feedTitle: "Example Registry equity aggregates",
+    maxInterval: "P1D",
     mode: "root",
     observers: [],
     configuredKeys: [],

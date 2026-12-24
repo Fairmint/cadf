@@ -72,7 +72,7 @@ describe("the quickstart", () => {
       // One row per metric; the corrected one shows the correction's value, 151, not 150.
       expect(out.stdout.match(/issuers_count/g)).toHaveLength(1);
       expect(out.stdout).toMatch(/issuers_count.*'151'/);
-      expect(out.stdout).toMatch(/equity\/valuation_usd.*'1600000000'.*'usd'/);
+      expect(out.stdout).toMatch(/equity-aggregate\/valuation_usd.*'1600000000'.*'usd'/);
       // A flow prints its period, so a held one is never read as today's amount.
       expect(out.stdout).toMatch(
         /transactions_count.*'37'.*'2026-12-18T00:00:00Z\/2026-12-19T00:00:00Z'/,
@@ -88,8 +88,8 @@ describe("the flows example", () => {
     expect(out.stderr).toBe("");
     expect(out.code).toBe(0);
     expect(out.stdout.trim().split("\n")).toEqual([
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z total 37",
     ]);
@@ -103,7 +103,7 @@ describe("the flows example", () => {
     if (!project) throw new Error("no project");
     const items = exampleItems();
     const ledger = items.find((i) => i.metric === "example.com/transactions_count");
-    const shares = items.find((i) => i.metric === "equity/shares_issued");
+    const shares = items.find((i) => i.metric === "equity-aggregate/shares_issued");
     if (!ledger || !shares) throw new Error("the example feed has no flows");
     const later = {
       ...ledger,
@@ -142,8 +142,8 @@ export const followFeed = () => ({ sync: async () => ({ complete: true, ok: true
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-19T00:00:00Z 37",
       "example.com/transactions_count 2026-12-20T00:00:00Z/2026-12-21T00:00:00Z 5",
       "example.com/transactions_count 2026-12-18T00:00:00Z/2026-12-21T00:00:00Z total unavailable: 2026-12-19T00:00:00Z/2026-12-20T00:00:00Z has no released period",
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
-      "equity/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z 25000",
+      "equity-aggregate/shares_issued 2026-12-31T00:00:00Z/2027-01-01T00:00:00Z total 25000",
     ]);
   });
 });
@@ -215,18 +215,6 @@ describe("the scheduled job", () => {
 
     expect((await run()).code).toBe(0);
     expect(await written()).toHaveLength(7);
-  });
-
-  it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
-    const { pub, run } = await scenario("unconfirmed");
-    const target = String(pub.model.items[0]?.item_id);
-    pub.model.extraSupersessions = [{ item_id: target, replaced_by: `${target}:r9` }];
-    const out = await run();
-    expect(out.code).toBe(0);
-    expect(out.stderr).toContain(`UNCONFIRMED SUPERSESSION ${target} -> ${target}:r9`);
-    // The signed correction's supersession is confirmed, so it is not reported.
-    expect(out.stderr.match(/UNCONFIRMED SUPERSESSION/g)).toHaveLength(1);
-    expect(out.stdout).toContain("7 in use");
   });
 
   it("exits 1 while a copy is not verified, and writes it once it verifies", async () => {

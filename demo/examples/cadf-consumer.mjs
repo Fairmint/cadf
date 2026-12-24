@@ -52,11 +52,9 @@ async function main() {
     );
   for (const id of result.newlyConflicted)
     console.error(`CONFLICT ${id}: served with two different signed contents; neither is used`);
-  // Page supersessions are not signed: only a verified correction retires an item.
-  for (const s of feed.store.unconfirmedSupersessions())
-    console.error(
-      `UNCONFIRMED SUPERSESSION ${s.item_id} -> ${s.replaced_by}: ${s.item_id} stays in use`,
-    );
+  // Both items are signed and in use: only the publisher can say which is right.
+  for (const text of result.seriesProblems)
+    console.error(`CHANGED with no correction, ask the publisher: ${text}`);
 
   // Items first, then the state: after a crash in between, the next run appends the
   // same items again, so readers of items.jsonl dedupe on item_id.

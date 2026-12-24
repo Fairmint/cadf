@@ -1,6 +1,6 @@
 # Release rule parts
 
-Status: **draft**, for CADF 0.4. This page defines the optional rule parts of
+Status: **draft**, for CADF 0.5. This page defines the optional rule parts of
 [SPEC section 4.3](SPEC.md#43-release-rules) that change a value. Read it
 when you publish with one of them, or when you review a publisher that does.
 A publisher that uses none of them, and every reader, can skip it.
@@ -42,7 +42,7 @@ to the published total. These are restricted data and are never published.
    - otherwise let W be the true value of the metric `threshold_by` names, in
      the same snapshot. T is the `threshold` of the last step whose
      `at_least` is not more than W, and of the first step when there is none;
-   - when W is not known: the smallest `threshold` of any step.
+   - when W is not known, or only an older one is: the smallest `threshold` of any step.
 
    For each contributor that is not exempt, when `v[i] - c[i] > T`, set
    `n[i] = c[i]`: the contributor is **held out**. The change is signed and

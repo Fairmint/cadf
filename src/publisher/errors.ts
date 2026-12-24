@@ -83,6 +83,8 @@ export const CADF_ERROR_CODES = [
   "run_stopped",
   /** Warning: an item's `released_at` is after its declaration's record time. */
   "released_after_record",
+  /** Warning: a metric was left out, since its last release states a `released_at` far ahead. */
+  "release_time_ahead",
   /** Warning: the local clock is well behind the feed's newest `published_at`. */
   "published_at_moved",
 ] as const;

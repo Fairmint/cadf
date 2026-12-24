@@ -192,10 +192,11 @@ export function buildLogConsistency(served: ServedLog, from: number): LogConsist
   };
 }
 
-type LogMembers = Pick<ArchiveSnapshot, "log_proof" | "consistency_proof"> & {
-  log_index: string;
-  history: DeclarationHistory;
-};
+type LogMembers = Required<Pick<ArchiveSnapshot, "log_proof">> &
+  Pick<ArchiveSnapshot, "consistency_proof"> & {
+    log_index: string;
+    history: DeclarationHistory;
+  };
 
 /**
  * Finds archive snapshots in the log by `as_of` and revision. Every published

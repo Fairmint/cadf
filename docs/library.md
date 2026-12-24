@@ -106,7 +106,8 @@ export const issuedDaily = dailySumSource(async (_metricKey, date) => {
 The example has a complete point source and flow source.
 
 A source with no value returns `null`: that metric repeats its last release or is left out, and the rest of the snapshot
-goes on.
+goes on. A source may also answer with what it has: a level of an earlier instant (its `cutoff`), or a flow that starts later
+than asked, which leaves a gap that a correction can fill.
 
 A source is asked for one series at a time. The request names its `dimensions` and `asset`, so one source can serve a
 metric split by currency or venue.
@@ -146,9 +147,18 @@ that runs ahead stops a snapshot before it is decided ([Clocks](troubleshooting.
 publishes every snapshot of `config.schedule` that is due, oldest first, stops at one whose inputs are not ready, sends
 the preview of a coming release, and runs at most one queued correction.
 
-To publish when something changes, leave `config.schedule` out and call `runSnapshot(context, asOf)`
-(`@fairmint/cadf/publisher`) with the instant of the change. Still run `runJob` on a timer: it finishes a snapshot that was
-interrupted, and runs corrections.
+**Only when something changes?** Leave `config.schedule` out and call `runSnapshot(context, asOf)`
+(`@fairmint/cadf/publisher`). A snapshot holds what happened *before* its `as_of`, so a change at 09:30:12.4 is in the one
+of 09:30:13: use the first whole second after the change, once it has passed. Still run `runJob` on a timer: it finishes a
+snapshot that was interrupted, and runs corrections.
+
+The result's `status` says what the call did:
+
+| `status` | Means |
+| --- | --- |
+| `published` | The snapshot is out |
+| `empty` | No metric had anything to release, so there is no snapshot |
+| `exists` | A snapshot of that `as_of` was out already, and your change is **not** in it. Call it again with a later second |
 
 <!-- prelude
 import type { Methodology, PublisherContext } from "@fairmint/cadf/publisher";

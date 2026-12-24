@@ -174,7 +174,7 @@ describe("format", () => {
       description: "Synchronizer traffic, in bytes.",
     });
     // Without a methodology entry, the key in words, a trailing "count" dropped.
-    expect(describeMetric("equity/holders_count", null)).toEqual({
+    expect(describeMetric("equity-aggregate/holders_count", null)).toEqual({
       name: "Holders",
       description: null,
     });
@@ -461,7 +461,7 @@ function flowRecord(
   releasedAt = `${end}T00:31:00Z`,
 ): ItemRecord {
   const base = structuredClone(example("item-flow.json")) as unknown as CadfItem;
-  const id = `example-equity:equity/shares_issued:all:${date}`;
+  const id = `example-equity:equity-aggregate/shares_issued:all:${date}`;
   const it: CadfItem = {
     ...base,
     item_id: revision === 1 ? id : `${id}:r${revision}`,
@@ -688,27 +688,29 @@ describe("failureAdvice", () => {
     const older = {
       ...step("discovery", 200),
       summary:
-        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.4",
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.5 and the later versions of the same major",
     };
     expect(failureAdvice(older, "custom")).toBe(
-      "The feed serves CADF spec version 0.2 and this page reads 0.4: a reader checks only its own version, so the publisher must upgrade first.",
+      "The feed serves CADF spec version 0.2 and this page reads 0.5 and the later versions of the same major, so the publisher must upgrade first.",
     );
     const newer = {
       ...step("discovery", 200),
       summary:
-        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.10; this consumer reads 0.4",
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 1.0; this consumer reads 0.5 and the later versions of the same major",
     };
     expect(failureAdvice(newer, "custom")).toBe(
-      "The feed serves CADF spec version 0.10 and this page reads 0.4: a reader checks only its own version, so this page must upgrade first.",
+      "The feed serves CADF spec version 1.0 and this page reads 0.5 and the later versions of the same major, so this page must upgrade first.",
     );
-    const odd = { ...older, summary: "x serves spec_version draft; this consumer reads 0.4" };
+    const odd = {
+      ...older,
+      summary:
+        "x serves spec_version draft; this consumer reads 0.5 and the later versions of the same major",
+    };
     expect(failureAdvice(odd, "custom")).toBe(
-      "The feed serves CADF spec version draft and this page reads 0.4: a reader checks only its own version.",
+      "The feed serves CADF spec version draft and this page reads 0.5 and the later versions of the same major.",
     );
-    const page = { ...step("poll", 200), details: ['$.spec_version must equal "0.4"'] };
-    expect(failureAdvice(page, "example")).toContain(
-      "another CADF spec version and this page reads 0.4",
-    );
+    const page = { ...step("poll", 200), details: ["$.spec_version does not match ^0"] };
+    expect(failureAdvice(page, "example")).toContain("this page cannot read");
   });
 });
 

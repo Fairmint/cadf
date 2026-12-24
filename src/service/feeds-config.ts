@@ -42,6 +42,7 @@ const MEMBERS: Readonly<Record<string, string>> = {
   update_policy: SERVICE_ENV.updatePolicy,
   max_interval: SERVICE_ENV.maxInterval,
   access: SERVICE_ENV.access,
+  replaces: SERVICE_ENV.replaces,
   feed_title: SERVICE_ENV.feedTitle,
   state_dir: SERVICE_ENV.stateDir,
   mode: SERVICE_ENV.mode,
@@ -55,9 +56,9 @@ const MEMBERS: Readonly<Record<string, string>> = {
 /** Members that every feed needs, so that a missing one is that feed's problem. */
 const REQUIRED = new Set(["methodology", "sources", "feed_start"]);
 /** Variables that cannot hold for several feeds; every other one is the default of its member. */
-const ONE_FEED_ONLY = ["methodology", "sources", "feed_title"] as const;
+const ONE_FEED_ONLY = ["methodology", "sources", "feed_title", "replaces"] as const;
 
-type Entry = Record<string, string | number | string[]>;
+type Entry = Record<string, string | number | string[] | object>;
 
 /** Why `value` cannot be `member`, or null. Never quotes a value that could be a secret. */
 function memberProblem(member: string, value: unknown): string | null {
@@ -72,6 +73,7 @@ function memberProblem(member: string, value: unknown): string | null {
     return Array.isArray(value) && value.every((v) => typeof v === "string" && v.trim() !== "")
       ? null
       : "profiles must be a list of file names";
+  if (member === "replaces") return isRecord(value) ? null : "replaces must be an object";
   if (/_(minutes|seconds)$/.test(member))
     return typeof value === "number" ? null : `${member} must be a number`;
   if (typeof value !== "string" || value.trim() === "") return `${member} must be a text`;
@@ -93,7 +95,7 @@ function envOf(env: Env, entry: Entry, resolved: (path: string) => string): Env 
     if (member === "signing_seed_env") out[variable] = env[String(value)];
     else if (["methodology", "sources", "retired_keys"].includes(member))
       out[variable] = resolved(String(value));
-    else out[variable] = String(value);
+    else out[variable] = member === "replaces" ? JSON.stringify(value) : String(value);
   }
   return out;
 }

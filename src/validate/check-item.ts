@@ -43,7 +43,7 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   const binding = decl
     ? {
         declaration: itemDeclarationErrors(item, seen.canonical, decl.snapshot, decl.asOf),
-        log: itemLogErrors(item, decl.snapshot),
+        log: itemLogErrors(item, decl.snapshot, s.logs.get(feed.feed_id)),
       }
     : {
         declaration: [`declaration ${anchor.contract_id} is not in the archive for ${asOf}`],

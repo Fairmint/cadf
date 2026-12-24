@@ -18,6 +18,7 @@ import {
   decSub,
   decSum,
   durationSeconds,
+  findSeries,
   holdoutThreshold,
   isDecimal,
   isInstant,
@@ -60,12 +61,12 @@ const metric = (rule: ReleaseRule, over: Partial<MethodologyMetric> = {}): Metho
   key: "test/total_usd",
   kind: "point",
   unit: "usd",
-  profile: "equity/0.1",
+  profile: "equity-aggregate/0.1",
   source_key: "fixture",
   source_params: {},
   description: "",
   dimensions: {},
-  trust: "declared",
+  asset: { id_scheme: "registry-scoped", id: "example:one" },
   aggregation: "publisher",
   tags: [],
   rule,
@@ -483,7 +484,17 @@ describe("held values and absence", () => {
       lag: "P2D",
     });
     const r = decideMetric(
-      input(undefined, { metric: m, previous: null, asOf: "2026-11-28T00:00:00Z" }),
+      input(undefined, {
+        metric: m,
+        previous: null,
+        asOf: "2026-11-28T00:00:00Z",
+        value: {
+          metric_key: "test/total_usd",
+          cutoff: "2026-11-26T00:00:00Z",
+          value: "100",
+          input_hashes: [],
+        },
+      }),
     );
     expect(r.release?.value_as_of).toBe("2026-11-26T00:00:00Z");
     expect(r.release?.next_release_not_before).toBe("2026-11-29T00:00:00Z");
@@ -514,8 +525,20 @@ describe("preview and report", () => {
     expect(report.summary.join("\n")).not.toContain("secret-co");
     expect(report.summary[0]).toContain("1 held out");
   });
-  it("series keys include sorted dimensions", () => {
-    expect(seriesKey({ key: "a/b", dimensions: {} })).toBe("a/b");
-    expect(seriesKey({ key: "a/b", dimensions: { z: "1", a: "2" } })).toBe("a/b:a=2,z=1");
+  it("series keys hold the asset, and sorted dimensions when there are any", () => {
+    const asset = { id_scheme: "registry-scoped", id: "x:1", name: "not identity" };
+    const total = { key: "a/b", asset, dimensions: {} };
+    const split = { key: "a/b", asset, dimensions: { z: "1", a: "2" } };
+    expect(seriesKey(total)).toBe("a/b:registry-scoped/x%3A1");
+    expect(seriesKey(split)).toBe("a/b:registry-scoped/x%3A1:a=2,z=1");
+    const token = { id_scheme: "cip0056-instrument", id: "T", admin: "p::1220" };
+    expect(seriesKey({ key: "a/b", asset: token })).toBe("a/b:cip0056-instrument/T/p%3A%3A1220");
+    // A person may leave the asset out while one series fits.
+    expect(findSeries([total, split], "a/b")).toBe(seriesKey(total));
+    expect(findSeries([total, split], "a/b:a=2,z=1")).toBe(seriesKey(split));
+    expect(findSeries([total, split], seriesKey(split))).toBe(seriesKey(split));
+    const two = [total, { ...total, asset: token }];
+    expect(findSeries(two, "a/b")).toBeNull();
+    expect(findSeries(two, "a/c")).toBeNull();
   });
 });

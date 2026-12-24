@@ -747,6 +747,7 @@ describe("the feeds file", () => {
     const f = feeds();
     f.env.CADF_PORT = "x";
     f.env.CADF_SOURCES = "sources.mjs";
+    f.env.CADF_REPLACES = '{"feed_id":"old"}';
     const seed = "ab".repeat(32);
     const message = problems(f, {
       feeds: {
@@ -755,10 +756,12 @@ describe("the feeds file", () => {
         milk: { ...f.feeds.tea, signing_seed_env: seed, profiles: "profile.json" },
         keys: f.feeds.tea,
         "No Id": [],
+        milk2: { ...f.feeds.tea, replaces: "tea" },
       },
     });
     expect(message.split("\n- ").slice(1)).toEqual([
       expect.stringMatching(/^CADF_SOURCES is for a service of one feed/),
+      expect.stringMatching(/^CADF_REPLACES is for a service of one feed/),
       "feed coffee: base_url is the same for every feed: set CADF_BASE_URL",
       "feed coffee: unknown member colour",
       "feed coffee: feed_start must be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ",
@@ -774,6 +777,7 @@ describe("the feeds file", () => {
       "feed keys: this feed id is reserved by the routes",
       "feed No Id: is not a feed id (SPEC 3)",
       "feed No Id: must be an object",
+      "feed milk2: replaces must be an object",
     ]);
     expect(message).not.toContain(seed);
   });

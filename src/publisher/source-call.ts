@@ -2,9 +2,11 @@
  * Asking a metric source for one value: the bounded wait, the check of its
  * answer, and where a failure came from (`errorContext`).
  */
+import { isoSeconds } from "../internal/time.js";
 import { isRecord } from "../internal/util.js";
-import { isDecimal } from "../rules/decimal.js";
-import { seriesKey } from "../rules/engine.js";
+import { normalizeDecimal } from "../rules/decimal.js";
+import { ruleOf, seriesKey } from "../rules/engine.js";
+import { isScheduled } from "../rules/schedule.js";
 import {
   attachErrorContext,
   errorContext,
@@ -21,11 +23,16 @@ import type {
   PublisherConfig,
 } from "./types.js";
 
-/** What a source is asked for, and echoes: a cutoff, and a flow's period start. */
+/** What a source is asked for: a cutoff, and a flow's period start. */
 export interface Wanted {
   cutoff: string;
   period_start?: string;
+  /** For a correction of a released value: an answer of another time is refused. */
+  exact?: boolean;
 }
+
+/** What a source's answer is of: what was asked, or an earlier level or a part of the period. */
+export type Answered = Pick<MetricValue, "cutoff" | "period_start">;
 
 /** How long to wait for a source, and what ends the wait early. */
 export interface SourceWait {
@@ -92,8 +99,36 @@ function boundedCompute(
   });
 }
 
-function sameInstant(a: unknown, b: string): boolean {
-  return typeof a === "string" && Date.parse(a) === Date.parse(b);
+/** `value` as an instant in whole seconds, whatever its text, or null. */
+function instantOf(value: unknown): string | null {
+  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(ms) || ms % 1000 !== 0 ? null : isoSeconds(new Date(ms));
+}
+
+/** A decimal as a source may write it: zeros at either end change nothing. */
+function isPlainDecimal(value: unknown): value is string {
+  return typeof value === "string" && /^-?[0-9]+(\.[0-9]+)?$/.test(value);
+}
+
+/**
+ * What is wrong with the time of an answer, in words, or null. A source may
+ * have less than it was asked for: an earlier level, or a part of the period.
+ */
+function timeProblem(metric: MethodologyMetric, expected: Wanted, value: Answered) {
+  const { cutoff, period_start: start, exact = false } = expected;
+  const [end, from] = [instantOf(value.cutoff), instantOf(value.period_start)];
+  if (end === null || end > cutoff || (exact && end !== cutoff))
+    return `returned cutoff ${String(value.cutoff)}, ${exact ? "not" : "not at or before"} ${cutoff}`;
+  const { schedule } = ruleOf(metric);
+  if (end !== cutoff && schedule && !isScheduled(schedule, end))
+    return `returned cutoff ${end}, which is not on the metric's schedule`;
+  if (start === undefined && end !== cutoff && end < (metric.series_start ?? end))
+    return `returned cutoff ${end}, before the metric's series_start; return null for no value`;
+  if (start === undefined)
+    return value.period_start === undefined ? null : "returned a period_start for a point";
+  if (from === null || from < start || (exact && from !== start))
+    return `returned period_start ${String(value.period_start)}, ${exact ? "not" : "not at or after"} ${start}`;
+  return from < end ? null : `returned an empty period, ${from}/${end}; return null for no value`;
 }
 
 /** What is wrong with a source's answer, in words, or null. */
@@ -106,20 +141,14 @@ function answerProblem(metric: MethodologyMetric, expected: Wanted, value: unkno
     const dimensioned = value.metric_key === seriesKey(metric);
     return `returned metric ${String(value.metric_key)}${dimensioned ? `: echo the bare key ${metric.key}, without dimensions` : ""}`;
   }
-  if (!sameInstant(value.cutoff, expected.cutoff)) {
-    return `returned cutoff ${String(value.cutoff)}, not ${expected.cutoff}`;
-  }
-  if (expected.period_start === undefined) {
-    if (value.period_start !== undefined) return "returned a period_start for a point";
-  } else if (!sameInstant(value.period_start, expected.period_start)) {
-    return `returned period_start ${String(value.period_start)}, not ${expected.period_start}`;
-  }
-  if (!isDecimal(value.value)) return "returned a non-decimal value";
+  const time = timeProblem(metric, expected, value as unknown as Answered);
+  if (time !== null) return time;
+  if (!isPlainDecimal(value.value)) return "returned a non-decimal value";
   const contributions = value.contributions ?? [];
   if (!Array.isArray(contributions)) return "returned contributions that are not a list";
   for (const c of contributions) {
     if (!isRecord(c)) return "returned a contribution that is not an object";
-    if (!isDecimal(c.value)) return "returned a non-decimal contribution";
+    if (!isPlainDecimal(c.value)) return "returned a non-decimal contribution";
   }
   if (!Array.isArray(value.input_hashes)) {
     return "returned no input_hashes list (hash what was read with hashInput; [] for nothing)";
@@ -172,5 +201,20 @@ export async function askSource(
     attachErrorContext(error, at);
     throw error;
   }
-  return value;
+  const { period_start: start } = value;
+  return {
+    ...value,
+    // As this package writes them, whatever form the source gave.
+    cutoff: instantOf(value.cutoff) as string,
+    ...(start === undefined ? {} : { period_start: instantOf(start) as string }),
+    value: normalizeDecimal(value.value),
+    ...(value.contributions
+      ? {
+          contributions: value.contributions.map((c) => ({
+            ...c,
+            value: normalizeDecimal(c.value),
+          })),
+        }
+      : {}),
+  };
 }

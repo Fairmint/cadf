@@ -20,6 +20,7 @@ const VARIABLES: Readonly<Record<string, string>> = {
   [SERVICE_ENV.maxInterval]:
     "the longest silence readers should expect, such as P1D, for discovery",
   [SERVICE_ENV.access]: "public or restricted: who can read the feed, for discovery",
+  [SERVICE_ENV.replaces]: 'the feed this one continues, for discovery: {"feed_id": "..."}',
   [SERVICE_ENV.stateDir]: "where the store and the archive live (default ./cadf-state)",
   [SERVICE_ENV.host]: "the address to listen on (default 0.0.0.0)",
   [SERVICE_ENV.port]: "the port to listen on (default 8080)",

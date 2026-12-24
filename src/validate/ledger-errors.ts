@@ -44,6 +44,11 @@ const CONTRACT_REFUSAL_CODES: ReadonlySet<string> = new Set([
  */
 const BLOB_REFUSAL =
   /^The submitted request has invalid arguments: (Mismatch between DisclosedContract\.|Unable to decode disclosed contract event payload\b)/;
+/**
+ * The declaration is held by a transaction in flight: the publisher is advancing it. It says
+ * nothing of the declaration, so the check is worth another try.
+ */
+export const LOCKED_CODE = "LOCAL_VERDICT_LOCKED_CONTRACTS";
 /** Raised after submission, normally only when vetting changes while the check is in flight. */
 export const UNVETTED_CODE = "PACKAGE_NOT_VETTED_BY_RECIPIENTS";
 /**

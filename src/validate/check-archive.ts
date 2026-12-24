@@ -12,7 +12,6 @@ import {
   snapshotLogErrors,
   unservedEntryErrors,
 } from "./log.js";
-import { parseDocument } from "./schemas.js";
 import type { Session } from "./session.js";
 
 /** Times one archive is read again for snapshots published while the run read it. */
@@ -35,7 +34,7 @@ async function readArchive(
     const size = s.logs.get(feed.feed_id)?.size ?? 0;
     reads.set(asOf, size);
     const got = await s.getJson("archive", url);
-    const a = got && s.parsed("archive", url, parseDocument("archive", got.value));
+    const a = got && s.parsed("archive", url, "archive", got.value);
     let log = s.logs.get(feed.feed_id);
     if (!a || !log) return a;
     const isNewer = (x: FeedLog) => a.snapshots.some((y) => servedWithNewerHead(y, x));

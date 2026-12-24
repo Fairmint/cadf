@@ -5,7 +5,7 @@ import { addDays, at } from "../helpers/time.js";
 import { example } from "./publisher.js";
 
 const BASE = example("item-flow.json") as unknown as CadfItem;
-const ID = "example-equity:equity/shares_issued:all";
+const ID = "example-equity:equity-aggregate/shares_issued:all";
 
 /**
  * A flow item of the example series on `date` for `[start, end)`. Released by

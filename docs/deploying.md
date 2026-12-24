@@ -73,7 +73,7 @@ import it.
 ```sh
 docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
   -e CADF_METHODOLOGY=feed/methodology.json -e CADF_PROFILES=feed/profile.json \
-  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.20.0
+  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.21.0
 docker exec cadf cadf requests
 ```
 
@@ -81,7 +81,7 @@ On SIGTERM the service asks the run in progress to end, waits up to 8 seconds fo
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
 During its start the service exits at once.
 
-`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.20.0 --format '{{ json .Provenance }}'` shows which
+`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.21.0 --format '{{ json .Provenance }}'` shows which
 commit an image was built from, and how.
 
 ## Monitoring
@@ -255,14 +255,15 @@ name. The validator's ANS API only creates and lists entries.
 | `CADF_BASE_URL` | The feed's public root, which items name (required). A path is allowed (`https://example.com/cadf`) |
 | `CADF_FEED_START` | The first snapshot's `as_of` (required): an instant such as `2027-01-01T06:00:00Z`, or a date, which means its midnight UTC |
 | `CADF_EVERY` | The time between snapshots: `PT1H`, `P1D` (default), `P1W`, `P1M` and so on, counted from `CADF_FEED_START` |
-| `CADF_UPDATE_POLICY`, `CADF_MAX_INTERVAL` | What readers should expect, in discovery: when the feed publishes, in words, and the longest silence, such as `P1D` |
+| `CADF_UPDATE_POLICY`, `CADF_MAX_INTERVAL` | What readers should expect, in discovery: when the feed publishes, in words, and the longest silence, such as `P1D`. The first defaults to a sentence made of `CADF_EVERY` and `CADF_FEED_START` |
 | `CADF_ACCESS` | `public` or `restricted`: who can read the feed, stated in discovery. The service itself restricts nobody |
+| `CADF_REPLACES` | The feed this one continues, as JSON: `{"feed_id": "old-feed"}`, with `discovery_url`, `log_size` and `log_root` when known ([SPEC 9.1](../spec/SPEC.md#91-discovery)) |
 | `CADF_NETWORK` | `devnet` (default), `testnet`, `mainnet` or `localnet` |
 | `CADF_MODE` | The publication mode, `root` or `full` ([SPEC 5.6](../spec/SPEC.md#56-modes)). Unset, this service publishes in `root` mode; the standard names no default |
 | `CADF_LEDGER_JSON_API_URL` | Ledger JSON API v2 of the participant. Absent: demo |
 | `CADF_PUBLISHER_PARTY` | The publisher party, sole signatory of each declaration (required with a ledger) |
 | `CADF_LEDGER_TOKEN`, or `CADF_LEDGER_OAUTH_TOKEN_URL` with `_CLIENT_ID` and `_CLIENT_SECRET` (optional `_AUDIENCE`, `_SCOPE`) | The credentials, as for [`cadf validate --ledger`](cli.md#on-canton); neither for an open local ledger, which needs `CADF_LEDGER_USER_ID` instead (any name) |
-| `CADF_SIGNING_ALG` | `ed25519` (default) or `ml-dsa-65` ([SPEC 7](../spec/SPEC.md#7-signatures) recommends it for a new feed). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
+| `CADF_SIGNING_ALG` | `ed25519` (default) or `ml-dsa-65` ([SPEC 7](../spec/SPEC.md#7-signatures)). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
 | `CADF_SIGNING_SEED` | Seed of the signing key, 64 hex characters (required with a ledger). On a live feed, changing it is [a key rotation](#rotate-the-signing-key) |
 | `CADF_RETIRED_KEYS` | File with a JSON array of the keys that signed earlier items ([Rotate the signing key](#rotate-the-signing-key)) |
 | `CADF_OBSERVERS` | Observer parties of each declaration, comma-separated; no party twice, never the publisher |

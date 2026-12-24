@@ -1,23 +1,21 @@
 {
-  "cadf_methodology": "0.3",
   "name": "example-equity-0.1",
   "feed_id": "example-equity",
-  "spec_version": "0.4",
-  "description": "Illustrative methodology of a registrar: two equity profile metrics released once a quarter, a flow that every snapshot releases, and the registrar's own metrics under its DNS name. Values and thresholds are examples.",
-  "asset": {
-    "id_scheme": "registry-scoped",
-    "id": "example:all-registers",
-    "asset_class": "equity"
-  },
+  "spec_version": "0.5",
+  "description": "Illustrative methodology of a registrar: two metrics of the equity-aggregate profile released once a quarter, a flow that every snapshot releases, and the registrar's own metrics under its DNS name. Values and thresholds are examples.",
   "metrics": [
     {
       "key": "example.com/issuers_count",
       "kind": "point",
       "unit": "count",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "example.issuers",
       "description": "Extension metric: issuers served at the cutoff.",
-      "trust": "declared",
       "aggregation": "publisher",
       "rule": { "never_decrease": true }
     },
@@ -25,10 +23,14 @@
       "key": "example.com/registers_count",
       "kind": "point",
       "unit": "count",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "example.registers",
       "description": "Extension metric: registers kept at the cutoff.",
-      "trust": "declared",
       "aggregation": "publisher",
       "rule": { "never_decrease": true }
     },
@@ -36,23 +38,31 @@
       "key": "example.com/products_count",
       "kind": "point",
       "unit": "count",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "dated_list",
       "source_params": {
         "entries": [{ "id": "example-product-a", "from": "2026-11-01" }]
       },
       "description": "Extension metric: products offered, each counted from its launch.",
-      "trust": "declared",
       "aggregation": "publisher"
     },
     {
-      "key": "equity/valuation_usd",
+      "key": "equity-aggregate/valuation_usd",
       "kind": "point",
       "unit": "usd",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "example.valuations",
       "description": "Sum over the companies in scope of each company's valuation at its most recent priced round, released once a quarter.",
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": ["customer"],
       "rule": {
@@ -72,13 +82,17 @@
       }
     },
     {
-      "key": "equity/holders_count",
+      "key": "equity-aggregate/holders_count",
       "kind": "point",
       "unit": "count",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "example.holders",
       "description": "Holders of record summed across registers, released once a quarter.",
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": ["customer"],
       "rule": {
@@ -87,13 +101,17 @@
       }
     },
     {
-      "key": "equity/shares_issued",
+      "key": "equity-aggregate/shares_issued",
       "kind": "flow",
       "unit": "shares",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "example.share_issuances",
       "description": "Shares issued across all registers in the item's period, by issuance time. The amounts of adjacent periods add up.",
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": ["customer"],
       "series_start": "2026-12-31T00:00:00Z"
@@ -102,10 +120,14 @@
       "key": "example.com/transactions_count",
       "kind": "flow",
       "unit": "count",
-      "profile": "equity/0.1",
+      "asset": {
+        "id_scheme": "registry-scoped",
+        "id": "example:all-registers",
+        "asset_class": "equity"
+      },
+      "profile": "equity-aggregate/0.1",
       "source_key": "example.transactions",
       "description": "Extension metric: transactions processed in the item's period, released two days later. Frozen: left out until the freeze is lifted.",
-      "trust": "declared",
       "aggregation": "publisher",
       "series_start": "2026-10-30T00:00:00Z",
       "rule": { "lag": "P2D", "freeze": true }

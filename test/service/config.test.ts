@@ -68,8 +68,10 @@ describe("serviceConfigFromEnv", () => {
         CADF_UPDATE_POLICY: "On every change.",
         CADF_MAX_INTERVAL: "P7D",
         CADF_ACCESS: "restricted",
+        CADF_REPLACES: `{"feed_id":"tea-1","log_size":"9","log_root":"${"a".repeat(64)}"}`,
       }),
     ).toMatchObject({
+      replaces: { feed_id: "tea-1", log_size: "9", log_root: "a".repeat(64) },
       updatePolicy: "On every change.",
       maxInterval: "P7D",
       access: "restricted",
@@ -79,6 +81,13 @@ describe("serviceConfigFromEnv", () => {
     ).toThrow(
       /CADF_ACCESS must be[\s\S]*CADF_MAX_INTERVAL must be|CADF_MAX_INTERVAL must be[\s\S]*CADF_ACCESS must be/,
     );
+  });
+
+  it("refuses a feed to replace that discovery could not name", () => {
+    for (const text of ["tea-1", "{}", '{"feed_id":"tea-1","log_size":"9"}'])
+      expect(() => serviceConfigFromEnv({ ...base, CADF_REPLACES: text })).toThrow(
+        "CADF_REPLACES must be",
+      );
   });
 
   it("does not ask for the variables of parts the host gives", () => {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.4/discovery.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.5/discovery.schema.json",
   "title": "CADF discovery document (/.well-known/canton-asset-feed.json)",
   "type": "object",
   "required": [
@@ -12,10 +12,9 @@
     "observer_parties",
     "declaration_template"
   ],
-  "additionalProperties": false,
   "properties": {
     "spec_version": {
-      "const": "0.4"
+      "$ref": "common.schema.json#/$defs/specVersion"
     },
     "publisher": {
       "type": "object",
@@ -23,7 +22,6 @@
         "party_id",
         "display_name"
       ],
-      "additionalProperties": false,
       "properties": {
         "party_id": {
           "$ref": "common.schema.json#/$defs/nonEmpty"
@@ -53,7 +51,6 @@
           "log_url",
           "mode"
         ],
-        "additionalProperties": false,
         "properties": {
           "feed_id": {
             "$ref": "common.schema.json#/$defs/feedId"
@@ -73,7 +70,7 @@
             "description": "When the publisher publishes, in words."
           },
           "max_interval": {
-            "$ref": "common.schema.json#/$defs/duration",
+            "$ref": "common.schema.json#/$defs/interval",
             "description": "The publisher expects no longer gap between snapshots. Absent when it promises none, as a feed that publishes only on a change does."
           },
           "profiles": {
@@ -101,6 +98,14 @@
           "mode": {
             "$ref": "common.schema.json#/$defs/mode"
           },
+          "replaces": {
+            "$ref": "common.schema.json#/$defs/feedRef",
+            "description": "The feed this one continues, with the size and root of its log when it ended (SPEC.md section 9.1)."
+          },
+          "replaced_by": {
+            "$ref": "common.schema.json#/$defs/feedRef",
+            "description": "The feed that continues this one, which has ended (SPEC.md section 9.1)."
+          },
           "meta": {
             "$ref": "common.schema.json#/$defs/meta"
           }
@@ -127,7 +132,6 @@
         "template",
         "package_id"
       ],
-      "additionalProperties": false,
       "properties": {
         "package_name": {
           "$ref": "common.schema.json#/$defs/nonEmpty"

@@ -123,7 +123,7 @@ cadf requests
 - **`cadf correct`** asks for a correction of one snapshot, by its `as_of`. Put the source right first: the service
   computes the named series again, under the same release rule, and publishes them as a new revision
   ([below](#corrections)). Nobody types a value. A request is refused
-  when that snapshot was never published, has no item of the series, or has another request open.
+  when that snapshot was never published, or has another request open.
 - **`cadf freeze`** holds a series, or every series with a `--tag`, at its last released value, from
   the next snapshot decided on. A frozen series is not asked of its source, so a freeze also gets a feed
   going whose snapshot is stuck on a broken source. The freeze is public: items under it name a
@@ -157,14 +157,17 @@ flowchart LR
   r2 -->|"supersedes<br/>(on Canton)"| r1
 ```
 
-- It holds only the corrected items. Each has a new id ending in `:r<revision>` and names the item it corrects in `replaces`.
+- It holds only what it changes or adds. Each item has a new id ending in `:r<revision>`, and one that changes an item names it
+  in `replaces`.
+- **It can release data that came late**: a metric the snapshot held or left out, when its value was due then. Once a later
+  snapshot has released that value, correct the later one.
 - The original stays in the archive and keeps verifying.
 - Nobody types a value: the job computes the series again from the sources, under the same release rule.
 - A corrected flow keeps the period of the item it replaces.
 
 **A correction is refused when the rule would hold the series** instead of releasing it: a frozen series, a snapshot in which its
-schedule releases nothing, or inputs the rule holds. A held value is the previous release, so publishing it would replace the value with older data. A
-held flow item is never corrected: correct the release of its period instead.
+schedule releases nothing, or inputs the rule holds. A held value is the previous release, so publishing it would replace the
+value with older data. To correct a value that later snapshots repeat, correct the snapshot that released it.
 
 <details>
 <summary>Holds around a corrected flow, retries, and the library's queue</summary>

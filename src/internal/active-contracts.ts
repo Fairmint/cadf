@@ -19,17 +19,26 @@ export interface ActiveContractsStreamOptions {
   token: string | null;
   /** The body of the HTTP request: `eventFormat` and `activeAtOffset`. */
   request: unknown;
+  /** Lists only the contracts this party signed. The others are dropped as they arrive. */
+  signatory?: string | undefined;
   signal: AbortSignal;
   /** Default: `globalThis.WebSocket`. */
   webSocket?: typeof WebSocket | undefined;
 }
 
+/** Whether an entry names its signatories and `party` is not one of them. */
+function signedByOthers(entry: Record<string, unknown>, party: string): boolean {
+  const js = isRecord(entry.contractEntry) ? entry.contractEntry.JsActiveContract : undefined;
+  const event = isRecord(js) ? js.createdEvent : undefined;
+  return isRecord(event) && Array.isArray(event.signatories) && !event.signatories.includes(party);
+}
+
 /**
- * Every entry of the stream, as the HTTP request would list them. It resolves
+ * Every entry of the stream (with `signatory`, less those only others signed), as the HTTP request would list them. It resolves
  * only once the participant ended the stream itself, so never with a cut list.
  */
 export function streamActiveContracts(options: ActiveContractsStreamOptions): Promise<unknown[]> {
-  const { base, token, request, signal } = options;
+  const { base, token, request, signatory, signal } = options;
   const Socket = options.webSocket ?? globalThis.WebSocket;
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
@@ -57,8 +66,9 @@ export function streamActiveContracts(options: ActiveContractsStreamOptions): Pr
         return fail(`held a message that is no JSON: ${errorText(e)}`);
       }
       // An error arrives as a message of its own, before a normal close.
-      if (isRecord(entry) && "contractEntry" in entry) entries.push(entry);
-      else fail(`failed${isRecord(entry) && entry.code ? ` (${String(entry.code)})` : ""}`);
+      if (isRecord(entry) && "contractEntry" in entry) {
+        if (signatory === undefined || !signedByOthers(entry, signatory)) entries.push(entry);
+      } else fail(`failed${isRecord(entry) && entry.code ? ` (${String(entry.code)})` : ""}`);
     };
     socket.onclose = ({ code }) =>
       code === NORMAL_CLOSURE

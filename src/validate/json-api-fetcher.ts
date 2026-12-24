@@ -144,13 +144,18 @@ export function jsonApiDeclarationFetcher(
     }
     return JSON.parse(text);
   };
-  const stream = async (body: unknown, signal: AbortSignal | undefined): Promise<unknown[]> => {
+  const stream = async (
+    body: unknown,
+    signatory: string,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown[]> => {
     const limit = requestSignal(opts.timeoutMs ?? 30_000, opts.signal, signal);
     try {
       return await streamActiveContracts({
         base,
         token: opts.token ? await opts.token() : null,
         request: body,
+        signatory,
         signal: limit,
         webSocket: opts.webSocketImpl,
       });
@@ -202,7 +207,7 @@ export function jsonApiDeclarationFetcher(
       const res = await request("/v2/state/active-contracts", context.signal, body);
       const listed =
         res.status === 413 && ledgerErrorCode(await res.clone().text()) === LIST_LIMIT_CODE
-          ? await stream(body, context.signal)
+          ? await stream(body, context.publisher_party, context.signal)
           : await json(res, "the active declarations");
       return listedDeclarations(listed, context.publisher_party, context.feed_id);
     },

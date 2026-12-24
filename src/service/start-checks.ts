@@ -11,6 +11,7 @@ import {
   parseProfile,
   profileRef,
 } from "../validate/profiles.js";
+import { unknownMembers } from "../validate/schemas.js";
 import type { FileOps } from "./files.js";
 
 /**
@@ -31,6 +32,10 @@ export function profilesWith(
     } catch (e) {
       throw new Error(`${file}: ${errorText(e)}`);
     }
+    // A reader ignores a member it does not know, so here, in the publisher's own file, it is a mistake.
+    const unknown = unknownMembers("profile", profile);
+    if (unknown.length > 0)
+      throw new Error(`${file}: ${unknown.join(", ")}: not a member of a profile`);
     const ref = profileRef(profile);
     if (profiles.has(ref)) throw new Error(`${file}: profile ${ref} is already defined`);
     profiles.set(ref, profile);

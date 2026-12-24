@@ -1,13 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.4/common.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.5/common.schema.json",
   "title": "CADF 0.x shared definitions",
   "$comment": "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
   "$defs": {
+    "specVersion": {
+      "type": "string",
+      "pattern": "^0\\.(?:[5-9]|[1-9][0-9]+)$",
+      "description": "The version a document was written under. Later versions with the same number before the dot only add to this one (SPEC.md section 1)."
+    },
     "decimal": {
       "type": "string",
-      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
-      "description": "Decimal string: no exponent, no plus sign, no leading zeros, no trailing fractional zeros."
+      "pattern": "^(?:0|-?(?:0\\.[0-9]*[1-9]|[1-9][0-9]*(?:\\.[0-9]*[1-9])?))$",
+      "description": "Decimal string: no exponent, no plus sign, no leading zeros, no trailing fractional zeros, no negative zero."
     },
     "uint": {
       "type": "string",
@@ -81,7 +86,7 @@
     "profileRef": {
       "type": "string",
       "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?/(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-      "description": "Profile name and version, for example equity/0.1."
+      "description": "Profile name and version, for example equity-aggregate/0.1."
     },
     "dimensions": {
       "type": "object",
@@ -103,13 +108,6 @@
         "full"
       ]
     },
-    "trust": {
-      "enum": [
-        "declared",
-        "recomputed",
-        "proven"
-      ]
-    },
     "aggregation": {
       "enum": [
         "publisher",
@@ -123,7 +121,6 @@
         "id_scheme",
         "id"
       ],
-      "additionalProperties": false,
       "properties": {
         "id_scheme": {
           "type": "string",
@@ -165,7 +162,6 @@
         "hash",
         "side"
       ],
-      "additionalProperties": false,
       "properties": {
         "hash": {
           "$ref": "#/$defs/hash"
@@ -194,7 +190,6 @@
         "root",
         "previous"
       ],
-      "additionalProperties": false,
       "description": "A declaration's history (SPEC.md section 5.7): the size and root of the feed's log as of the declaration, its own entry last, and the declaration it was created from.",
       "properties": {
         "size": {
@@ -229,7 +224,6 @@
         "alg",
         "sig"
       ],
-      "additionalProperties": false,
       "properties": {
         "key_id": {
           "$ref": "#/$defs/nonEmpty"
@@ -277,7 +271,6 @@
         "valid_from",
         "valid_until"
       ],
-      "additionalProperties": false,
       "properties": {
         "key_id": {
           "$ref": "#/$defs/nonEmpty"
@@ -350,7 +343,6 @@
         "provider",
         "license"
       ],
-      "additionalProperties": false,
       "properties": {
         "provider": {
           "$ref": "#/$defs/nonEmpty"
@@ -364,6 +356,35 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 64
+    },
+    "feedRef": {
+      "type": "object",
+      "required": [
+        "feed_id"
+      ],
+      "properties": {
+        "feed_id": {
+          "$ref": "#/$defs/feedId"
+        },
+        "discovery_url": {
+          "$ref": "#/$defs/url"
+        },
+        "log_size": {
+          "$ref": "#/$defs/positiveUint"
+        },
+        "log_root": {
+          "$ref": "#/$defs/hash"
+        }
+      },
+      "dependentRequired": {
+        "log_size": [
+          "log_root"
+        ],
+        "log_root": [
+          "log_size"
+        ]
+      },
+      "description": "Another feed: under the same base URL, or at discovery_url."
     }
   }
 }

@@ -62,13 +62,15 @@ afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe("formats", () => {
   it("writes the header and a row for the example item, an absent member as an empty cell", async () => {
-    const item = (await verifiedItems()).find((i) => i.metric === "equity/holders_count");
+    const item = (await verifiedItems()).find((i) => i.metric === "equity-aggregate/holders_count");
     if (!item) throw new Error("no holders_count item");
     expect(itemCsvHeader()).toBe(`${ITEM_CSV_COLUMNS.join(",")}\r\n`);
     const cells = itemCsvRow(item).trimEnd().split(",");
     const cell = (name: string) => cells[ITEM_CSV_COLUMNS.indexOf(name)];
     expect(cells).toHaveLength(ITEM_CSV_COLUMNS.length);
-    expect(cell("item_id")).toBe("example-equity:equity/holders_count:all:2027-01-01T00:00:00Z");
+    expect(cell("item_id")).toBe(
+      "example-equity:equity-aggregate/holders_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z",
+    );
     expect(cell("value")).toBe("12000");
     expect(cell("dimensions")).toBe("{}");
     expect(cell("value_as_of")).toBe("2027-01-01T00:00:00Z");

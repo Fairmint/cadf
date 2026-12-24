@@ -3,7 +3,7 @@
  * and keeps the recorded log heads and keys of `--state` between runs.
  */
 import { existsSync } from "node:fs";
-import { type Env, LEDGER_ENV_HELP } from "../cli-env.js";
+import { type Env, FEED_TOKEN_HELP, LEDGER_ENV_HELP } from "../cli-env.js";
 import { SPEC_VERSION } from "../core/types.js";
 import { errorText, isRecord } from "../internal/util.js";
 import { isRecordedKey, type RecordedKey } from "../validate/keys.js";
@@ -16,6 +16,7 @@ import {
   countOf,
   DOCS_URL,
   expectedOf,
+  feedFetchOf,
   feedSourceOf,
   instantOf,
   ledgerOf,
@@ -84,6 +85,8 @@ Output:
   --verbose              list passed checks too
   -h, --help             print this
 
+${FEED_TOKEN_HELP}
+
 --ledger reads these environment variables:
 ${LEDGER_ENV_HELP}
 
@@ -114,6 +117,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   const signal = timeoutOf(values.timeout);
   const options: ValidateOptions = {
     ...source,
+    ...feedFetchOf(source, env),
     ...(ledger ? { ledger } : {}),
     ...(profiles ? { profiles } : {}),
     ...(expect ? { expect } : {}),

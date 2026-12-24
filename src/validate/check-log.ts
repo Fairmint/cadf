@@ -16,7 +16,6 @@ import {
   recordedHeadErrors,
   verifyLogDocument,
 } from "./log.js";
-import { parseDocument } from "./schemas.js";
 import type { Session } from "./session.js";
 
 /**
@@ -38,7 +37,7 @@ export async function readLog(
       ...(onNotFound && first ? { onNotFound } : {}),
     });
     first = false;
-    return got ? s.parsed("log", page, parseDocument("log", got.value)) : null;
+    return got ? s.parsed("log", page, "log", got.value) : null;
   };
   const { maxLogPages } = s.opts;
   const { doc, errors } = await readLogPages(
@@ -98,6 +97,13 @@ export async function checkLog(s: Session, feed: DiscoveryFeed): Promise<boolean
   if (!log) return notFound;
   const url = feed.log_url;
   s.logs.set(feed.feed_id, log);
+  let newest = "";
+  const late = log.entries.find((e) => {
+    if (e.as_of < newest) return e.revision === "1";
+    newest = e.as_of;
+    return false;
+  });
+  if (late) s.r.warn("log", url, `the snapshot of ${late.as_of} was published after a later one`);
   let consistent = true;
   if (recorded.length === 0)
     s.r.skip("log", url, "no head of this feed was recorded before (--state)");
@@ -146,7 +152,7 @@ async function checkConsistencyRoute(
   if (!Number.isSafeInteger(m) || m < 1 || m > log.size) return true;
   const url = logConsistencyUrl(feed.log_url, m);
   const got = await s.getJson("log", url);
-  const doc = got && s.parsed("log", url, parseDocument("logConsistency", got.value));
+  const doc = got && s.parsed("log", url, "logConsistency", got.value);
   if (!doc) return false;
   if (Number(doc.to) > log.size && (await refreshLog(s, feed)))
     return checkConsistencyRoute(s, feed, s.logs.get(feed.feed_id) ?? log, from);

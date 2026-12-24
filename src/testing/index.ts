@@ -280,6 +280,7 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
         cnsName: null,
       },
       feedTitle: "Test feed (synthetic data)",
+      maxInterval: schedule.every,
       mode: "root",
       observers: [],
       configuredKeys: [],

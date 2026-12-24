@@ -17,8 +17,8 @@ import {
 } from "../core/types.js";
 import {
   DECLARATION_PACKAGE_NAME,
-  DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
+  FEED_DECLARATION_PACKAGE_ID,
 } from "../internal/protocol.js";
 import type { feedUrls, ServingConfig } from "./config.js";
 import type { logMembersFinder } from "./log.js";
@@ -26,10 +26,8 @@ import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
 export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
 
-/** The newest `cadf-declaration` release: discovery's default `declaration_template.package_id`. */
-export const DECLARATION_PACKAGE_ID = (
-  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as { packageId: string }
-).packageId;
+/** The `cadf-declaration` release a feed uses: discovery's default `declaration_template.package_id`. */
+export const DECLARATION_PACKAGE_ID: string = FEED_DECLARATION_PACKAGE_ID;
 
 /** `generated_at` of a feed with nothing published yet (a fixed value keeps its `ETag` stable). */
 export const EMPTY_FEED_GENERATED_AT = "1970-01-01T00:00:00Z";
@@ -69,9 +67,6 @@ export function buildFeedPage(args: {
     generated_at: args.generatedAt,
     next: args.next,
     has_more: args.hasMore,
-    supersessions: args.items
-      .filter((i) => i.replaces !== null)
-      .map((i) => ({ item_id: i.replaces ?? "", replaced_by: i.item.item_id })),
     items: args.items.map((i) => i.item),
   };
 }
@@ -135,7 +130,10 @@ export interface DiscoveryFeedInput {
   profiles: string[];
   urls: Urls;
   methodologyUrl: string;
-  config: Pick<ServingConfig, "mode" | "access" | "updatePolicy" | "maxInterval" | "meta">;
+  config: Pick<
+    ServingConfig,
+    "mode" | "access" | "updatePolicy" | "maxInterval" | "replaces" | "replacedBy" | "meta"
+  >;
 }
 
 /** The discovery document of a base URL: the publisher, and every feed it serves there. */
@@ -168,6 +166,8 @@ export function buildDiscovery(args: {
       methodology_url: f.methodologyUrl,
       mode: f.config.mode,
       log_url: f.urls.log,
+      ...(f.config.replaces ? { replaces: f.config.replaces } : {}),
+      ...(f.config.replacedBy ? { replaced_by: f.config.replacedBy } : {}),
       ...(f.config.meta ? { meta: f.config.meta } : {}),
     })),
     signing_keys: args.signingKeys,

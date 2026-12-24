@@ -158,6 +158,66 @@ export class SchemaRegistry {
     return errors;
   }
 
+  /**
+   * The members of `value`, at any depth, that the schema registered as `id`
+   * does not name: a later version's, or a typing error. Never an error by
+   * itself. Give it a value `validate` accepts.
+   */
+  unknownMembers(id: string, value: unknown): string[] {
+    const found: string[] = [];
+    this.collectUnknown([this.resolve(id, id)], value, "$", found);
+    return found;
+  }
+
+  private collectUnknown(
+    schemas: readonly { schema: Schema; baseId: string }[],
+    value: unknown,
+    path: string,
+    found: string[],
+  ): void {
+    if (typeof value !== "object" || value === null) return;
+    // Every schema that says something of this value, through references and combinations.
+    const all: { schema: Exclude<Schema, boolean>; baseId: string }[] = [];
+    const queue = [...schemas];
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      const { schema, baseId } = next;
+      if (typeof schema === "boolean") continue;
+      all.push({ schema, baseId });
+      if (typeof schema.$ref === "string") queue.push(this.resolve(schema.$ref, baseId));
+      for (const k of ["allOf", "anyOf", "oneOf"] as const)
+        for (const s of (schema[k] ?? []) as Schema[]) queue.push({ schema: s, baseId });
+      for (const k of ["then", "else"] as const)
+        if (schema[k] !== undefined) queue.push({ schema: schema[k] as Schema, baseId });
+    }
+    if (Array.isArray(value)) {
+      const items = all.flatMap(({ schema, baseId }) =>
+        schema.items === undefined ? [] : [{ schema: schema.items as Schema, baseId }],
+      );
+      for (const [i, v] of value.entries()) this.collectUnknown(items, v, `${path}[${i}]`, found);
+      return;
+    }
+    // A schema that names no member leaves them all open.
+    const naming = all.filter(
+      ({ schema: s }) => s.properties ?? s.patternProperties ?? s.additionalProperties,
+    );
+    if (naming.length === 0) return;
+    for (const [k, v] of Object.entries(value)) {
+      const children = naming.flatMap(({ schema: s, baseId }) => {
+        const props = (s.properties ?? {}) as Record<string, Schema>;
+        const own = [
+          ...(Object.hasOwn(props, k) ? [props[k] as Schema] : []),
+          ...Object.entries((s.patternProperties ?? {}) as Record<string, Schema>)
+            .filter(([pattern]) => new RegExp(pattern, "u").test(k))
+            .map(([, child]) => child),
+        ];
+        if (own.length === 0 && s.additionalProperties) own.push(s.additionalProperties as Schema);
+        return own.map((schema) => ({ schema, baseId }));
+      });
+      if (children.length === 0) found.push(`${path}.${k}`);
+      else this.collectUnknown(children, v, `${path}.${k}`, found);
+    }
+  }
+
   private run(
     schema: Schema,
     value: unknown,

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.4/profile.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.5/profile.schema.json",
   "title": "CADF profile (machine-readable part)",
   "type": "object",
   "required": [
@@ -10,7 +10,6 @@
     "kind",
     "metrics"
   ],
-  "additionalProperties": false,
   "properties": {
     "profile": {
       "$ref": "common.schema.json#/$defs/profileName"
@@ -48,7 +47,6 @@
           "kind",
           "description"
         ],
-        "additionalProperties": false,
         "properties": {
           "key": {
             "$ref": "common.schema.json#/$defs/metricKey"

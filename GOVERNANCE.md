@@ -60,7 +60,7 @@ A key's kind is `point` (a level at an instant) or `flow` (an amount over the it
 the methodology entry that publishes the key states the same kind (SPEC section 3.3). A flow's name
 SHOULD be a past-participle event (`shares_issued`); a measurement unit (`bytes`, `cc`, `usd`) goes
 only in the unit, never in a new key's name, and a point that counts things MAY end in `_count`;
-keys registered before this rule (such as `equity/valuation_usd`) keep their names. A published key never changes meaning: a wrong definition is fixed by a new key and the
+keys registered before this rule (such as `equity-aggregate/valuation_usd`) keep their names. A published key never changes meaning: a wrong definition is fixed by a new key and the
 retirement of the old one.
 
 Before 1.0 a key MAY be retired at any time. From 1.0 a key is first deprecated, with a sunset date

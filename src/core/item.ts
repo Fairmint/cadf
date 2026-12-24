@@ -13,6 +13,7 @@ import {
 import { type Signer, verifySignature } from "./signing.js";
 import {
   type Anchor,
+  type Asset,
   type CadfItem,
   DIMENSION_TOKEN_RE,
   FEED_ID_RE,
@@ -72,12 +73,23 @@ export function dimensionsText(dimensions: Readonly<Record<string, string>> = {}
 }
 
 /**
- * Item id: `<feed_id>:<metric>:<dims>:<as_of>` with `:r<n>` appended for
+ * What identifies an asset, as text: `<id_scheme>/<id>`, then `/<admin>` when it
+ * has one, each part encoded as a dimension value is (SPEC.md 3.6).
+ */
+export function assetText(asset: Pick<Asset, "id_scheme" | "id" | "admin">): string {
+  const parts = [asset.id_scheme, asset.id, ...(asset.admin === undefined ? [] : [asset.admin])];
+  if (parts.some((p) => typeof p !== "string" || p === "")) throw new Error("invalid asset");
+  return parts.map(encodeDimension).join("/");
+}
+
+/**
+ * Item id: `<feed_id>:<metric>:<asset>:<dims>:<as_of>` with `:r<n>` appended for
  * revision n >= 2 (a correction).
  */
 export function makeItemId(args: {
   feedId: string;
   metric: string;
+  asset: Pick<Asset, "id_scheme" | "id" | "admin">;
   dimensions?: Readonly<Record<string, string>>;
   asOf: string;
   revision?: number;
@@ -87,7 +99,7 @@ export function makeItemId(args: {
   if (!INSTANT_RE.test(args.asOf)) throw new Error(`invalid as_of ${args.asOf}`);
   const revision = args.revision ?? 1;
   if (!Number.isInteger(revision) || revision < 1) throw new Error("revision must be >= 1");
-  const base = `${args.feedId}:${args.metric}:${dimensionsText(args.dimensions)}:${args.asOf}`;
+  const base = `${args.feedId}:${args.metric}:${assetText(args.asset)}:${dimensionsText(args.dimensions)}:${args.asOf}`;
   return revision === 1 ? base : `${base}:r${revision}`;
 }
 

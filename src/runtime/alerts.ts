@@ -18,6 +18,7 @@
  * `p.decision.published_value` of each preview or the error it was given.
  */
 import { type ErrorContext, errorContext, type SnapshotWarning } from "../publisher/errors.js";
+import type { SnapshotStatus } from "../publisher/run.js";
 import type { DecisionReport, ReleasePreview, Schedule } from "../rules/index.js";
 
 /** A structured logger, as most logging libraries offer it. */
@@ -40,7 +41,7 @@ export interface AlertSink {
    */
   snapshot(
     report: DecisionReport,
-    status: "published" | "empty",
+    status: SnapshotStatus,
     schedules: ReadonlyMap<string, Schedule>,
   ): void;
   /**

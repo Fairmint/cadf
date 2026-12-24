@@ -4,25 +4,30 @@
  *
  * - S1: items with the same `value_as_of` and `released_at` are one release
  *   and carry the same value and period.
- * - S2: `value_as_of` never goes back from one snapshot to the next.
+ * - S2: `value_as_of` never goes back from one snapshot to the next, among
+ *   the items of their first revisions: a correction may add a later release
+ *   to a snapshot when the ones after it are published.
  * - S3: the periods of a flow do not overlap. A gap says nothing.
  * - S4: a released value changes only through a correction: an item with an
- *   earlier item's `value_as_of` has its `released_at`, or a correction's.
+ *   earlier item's `value_as_of` has its `released_at`, or a correction's. A
+ *   correction with another `value_as_of` than the item it replaces replaces
+ *   one that repeated an earlier release.
  * - S5: a series keeps its kind and its unit.
  * - S6: a new release keeps its methodology's rule: `value_as_of` is on the
  *   `schedule`, at least `lag` before `as_of` and not before `series_start`,
  *   and nothing is released while frozen.
  * - S7: a new release is a multiple of `round_down`, or an earlier value; under
- *   `never_decrease` it is not below the release before it.
+ *   `never_decrease` it is not below the release before it, as it stood when
+ *   the item was released.
  *
  * What a reader has not read breaks no rule: S4, S6 and S7 are left out for
  * an item whose release could be in a snapshot that was not read.
  */
-import { canonicalize } from "../core/canonical-json.js";
 import type { ArchiveSnapshot, HashedItem } from "../core/types.js";
+import { compareInstants } from "../internal/time.js";
 import type { Methodology } from "../publisher/types.js";
 import { decCmp, decRoundDown } from "../rules/decimal.js";
-import { isFrozen, ruleOf } from "../rules/engine.js";
+import { isFrozen, ruleOf, seriesKeyOf } from "../rules/engine.js";
 import { durationSeconds, isInstant, isScheduled, secondsBetween } from "../rules/schedule.js";
 import { methodologyEntry, parseRevision } from "./checks.js";
 
@@ -56,13 +61,6 @@ export interface SeriesProblems {
   readonly compared: number;
 }
 
-/** How findings name a series: its metric, then its dimensions when it has any. */
-export function seriesName(item: Pick<HashedItem, "metric" | "dimensions">): string {
-  return Object.keys(item.dimensions).length === 0
-    ? item.metric
-    : `${item.metric} ${canonicalize(item.dimensions)}`;
-}
-
 function isCorrection(item: HashedItem): boolean {
   return (parseRevision(item.item_id)?.revision ?? 1) > 1;
 }
@@ -92,9 +90,10 @@ export function seriesProblems(input: SeriesInput): SeriesProblems {
   for (const [, snapshots] of read)
     for (const item of snapshots.flatMap((s) => s.items)) {
       if (!readable(item)) continue;
-      const items = bySeries.get(seriesName(item)) ?? [];
+      const key = seriesKeyOf(item);
+      const items = bySeries.get(key) ?? [];
       items.push(item);
-      bySeries.set(seriesName(item), items);
+      bySeries.set(key, items);
     }
   const unread = input.asOfs?.filter((asOf) => !input.archives.get(asOf)?.length).sort();
   let compared = 0;
@@ -121,9 +120,9 @@ function checkSeries(
 
   const releases = new Map<string, ReleaseItems>();
   const values: string[] = [];
+  const byId = new Map(items.map((i) => [i.item_id, i]));
   let last: HashedItem | undefined;
-  /** The release with the latest `value_as_of` so far. */
-  let newest: ReleaseItems | undefined;
+  let lastFirstRevision: HashedItem | undefined;
   for (const item of items) {
     const { value_as_of: valueAsOf, released_at: releasedAt } = item.release;
     const correction = isCorrection(item);
@@ -131,25 +130,42 @@ function checkSeries(
       if (kindOf(item) !== kindOf(last))
         fail(item, `is a ${kindOf(item)}, and the series is a ${kindOf(last)}`);
       if (item.unit !== last.unit) fail(item, `has unit ${item.unit}, and the series ${last.unit}`);
-      if (!correction && valueAsOf < last.release.value_as_of)
-        fail(
-          item,
-          `value_as_of ${valueAsOf} goes back from ${last.release.value_as_of} in ${last.item_id}`,
-        );
     }
     last = item;
+    if (!correction) {
+      const before = lastFirstRevision;
+      if (before !== undefined && valueAsOf < before.release.value_as_of)
+        fail(
+          item,
+          `value_as_of ${valueAsOf} goes back from ${before.release.value_as_of} in ${before.item_id}`,
+        );
+      lastFirstRevision = item;
+    }
+    const replaced = item.replaces === undefined ? undefined : byId.get(item.replaces);
+    if (
+      replaced !== undefined &&
+      replaced.release.value_as_of !== valueAsOf &&
+      !originUnread(replaced) &&
+      releases.get(replaced.release.value_as_of)?.byReleasedAt.get(replaced.release.released_at) ===
+        replaced
+    )
+      fail(
+        item,
+        `replaces the release of ${replaced.release.value_as_of} in ${replaced.item_id} with one of ${valueAsOf}`,
+      );
 
     const known = releases.get(valueAsOf);
     if (known === undefined) {
-      if (!correction && !originUnread(item))
-        for (const message of ruleErrors(item, newest, values, unread, methodology))
+      if (!originUnread(item))
+        for (const message of ruleErrors(
+          item,
+          () => releaseBefore(item, releases),
+          values,
+          unread,
+          methodology,
+        ))
           fail(item, message);
-      const release = {
-        first: item,
-        byReleasedAt: new Map([[releasedAt, item]]),
-      };
-      releases.set(valueAsOf, release);
-      newest = release;
+      releases.set(valueAsOf, { first: item, byReleasedAt: new Map([[releasedAt, item]]) });
     } else {
       const same = known.byReleasedAt.get(releasedAt);
       if (same === undefined) {
@@ -169,6 +185,25 @@ function checkSeries(
     values.push(item.value);
   }
   return [...errors, ...overlapErrors([...releases.values()])];
+}
+
+/** The release before `item`'s: the latest `value_as_of` before its own, in the versions released by then. */
+function releaseBefore(
+  item: HashedItem,
+  releases: ReadonlyMap<string, ReleaseItems>,
+): ReleaseItems | undefined {
+  let found: ReleaseItems | undefined;
+  for (const [valueAsOf, { first, byReleasedAt }] of releases) {
+    if (valueAsOf >= item.release.value_as_of) continue;
+    if (found && valueAsOf < found.first.release.value_as_of) continue;
+    // A correction of the same second may have come after `item`.
+    const then = [...byReleasedAt].filter(([at, i]) => {
+      const order = compareInstants(at, item.release.released_at) ?? 1;
+      return order < 0 || (order === 0 && !isCorrection(i));
+    });
+    if (then.length > 0) found = { first, byReleasedAt: new Map(then) };
+  }
+  return found;
 }
 
 /** S3, over the distinct periods of the series. */
@@ -193,7 +228,8 @@ function overlapErrors(releases: readonly ReleaseItems[]): SeriesFinding[] {
 /** S6 and S7, for an item known to be a new release. */
 function ruleErrors(
   item: HashedItem,
-  before: ReleaseItems | undefined,
+  /** The release before it. Asked for only when a rule needs it: finding it reads them all. */
+  releaseBeforeIt: () => ReleaseItems | undefined,
   values: readonly string[],
   unread: readonly string[] | undefined,
   methodology: SeriesInput["methodology"],
@@ -214,7 +250,9 @@ function ruleErrors(
   const start = item.period_start ?? valueAsOf;
   if (entry.series_start !== undefined && start < entry.series_start)
     errors.push(`describes ${start}, before series_start ${entry.series_start}`);
+  if (rule.round_down === undefined && rule.never_decrease !== true) return errors;
   // The release before it is known only when every snapshot since was read.
+  const before = releaseBeforeIt();
   const from = before?.first.as_of ?? "";
   if (unread?.some((asOf) => asOf > from && asOf < item.as_of)) return errors;
   if (

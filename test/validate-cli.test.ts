@@ -54,7 +54,7 @@ beforeEach(async () => {
 describe("cadf validate", () => {
   it("exits 0 and prints PASS for a conforming feed", async () => {
     expect(await run(["validate", server.base, "--since", "start"])).toBe(0);
-    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.4\n/);
+    expect(stdout).toMatch(/^cadf [0-9.]+, CADF specification 0\.5\n/);
     expect(stdout).toMatch(/RESULT: PASS/);
     expect(stderr).toBe("");
   });
@@ -83,6 +83,35 @@ describe("cadf validate", () => {
     const report = JSON.parse(stdout) as ValidationReport;
     expect(report.findings.some((f) => f.status === "pass")).toBe(true);
     expect(await run(["validate", server.base, "--feed", "no-such-feed"])).toBe(1);
+  });
+
+  it("shows the token of a restricted feed to the feed's host alone", async () => {
+    const seen = new Map<string, string | null>();
+    const real = globalThis.fetch;
+    const elsewhere = "https://atom.example.com";
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const { origin } = new URL(url);
+      seen.set(origin, new Headers(init.headers).get("authorization"));
+      if (origin === elsewhere) return new Response(null, { status: 404 });
+      const response = await real(url, init);
+      if (!url.endsWith("/canton-asset-feed.json")) return response;
+      const document = (await response.json()) as { feeds: Record<string, unknown>[] };
+      must(document.feeds[0]).atom_url = `${elsewhere}/atom.xml`;
+      return Response.json(document);
+    });
+    const token = { CADF_FEED_TOKEN: "s3cret" };
+    await main(["validate", server.base, "--since", "start"], token, out);
+    expect(Object.fromEntries(seen)).toEqual({
+      [new URL(server.base).origin]: "Bearer s3cret",
+      [elsewhere]: null,
+    });
+    vi.unstubAllGlobals();
+    // A name could lead anywhere, and a broken token is not repeated.
+    const cns = ["validate", "--cns", "a.unverified.cns", "--scan-url", "https://scan.example.com"];
+    expect(await run(cns, token)).toBe(2);
+    expect(await run(["validate", server.base], { CADF_FEED_TOKEN: "s3cret two" })).toBe(2);
+    expect(stderr).toContain("CADF_FEED_TOKEN is not a bearer token");
+    expect(stdout + stderr).not.toContain("s3cret");
   });
 
   it("reads extra profiles from --profile files", async () => {

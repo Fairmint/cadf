@@ -77,7 +77,7 @@ function servedLog(n: number): { doc: LogDocument; snapshots: ArchiveSnapshot[] 
     }),
   );
   const doc: LogDocument = {
-    spec_version: "0.4",
+    spec_version: "0.5",
     feed_id: FEED,
     publisher: { party_id: "p::1", display_name: "P" },
     network: "devnet",
@@ -365,7 +365,7 @@ function ledgerDeclaration(): LedgerDeclaration {
     observers: [],
     feedId: FEED,
     asOf: "2027-01-07T00:00:00Z",
-    specVersion: "0.4",
+    specVersion: "0.5",
     profiles: [],
     methodologyHash: "",
     mode: "Root",
@@ -421,8 +421,10 @@ describe("the ledger's history", () => {
     expect(headMatchErrors(found, doc.head, FEED, d)).toEqual([]);
     const older = { ...found, declaration: { ...found.declaration, specVersion: "0.1" } };
     expect(headMatchErrors(older, doc.head, FEED, d)).toEqual([
-      `specVersion 0.1 is not ${d.spec_version}`,
+      expect.stringMatching(/^specVersion 0\.1; this validator reads 0\.5/),
     ]);
+    const later = { ...found, declaration: { ...found.declaration, specVersion: "0.6" } };
+    expect(headMatchErrors(later, doc.head, FEED, d)).toEqual([]);
     const stale = { ...found, declaration: { ...found.declaration, history: null } };
     expect(headMatchErrors(stale, doc.head, FEED, d)).toEqual([
       "the declaration has no history; every declaration carries one",

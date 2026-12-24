@@ -5,7 +5,13 @@
  * Also the two HTTP checks every document fetch goes through.
  */
 import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
-import type { ArchiveSnapshot, CadfItem, DiscoveryDocument, SigningKey } from "../core/types.js";
+import {
+  type ArchiveSnapshot,
+  type CadfItem,
+  type DiscoveryDocument,
+  type SigningKey,
+  SPEC_VERSION,
+} from "../core/types.js";
 import {
   BodyTooLargeError,
   htmlHint,
@@ -20,7 +26,13 @@ import type { RecordedKey } from "./keys.js";
 import type { FeedLog, RecordedHead } from "./log.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
 import { type AnchorStatus, type CheckId, Reporter, type SnapshotAnchor } from "./report.js";
-import { type Parsed, parseDocument } from "./schemas.js";
+import {
+  type DocumentKind,
+  type DocumentTypes,
+  type ParsedKind,
+  parseDocument,
+  unknownMembers,
+} from "./schemas.js";
 import type { ValidateOptions } from "./validator.js";
 
 export interface SeenItem {
@@ -99,6 +111,8 @@ export class Session {
   readonly logRefreshes = new Map<string, number>();
   /** The log's size when each archive was last asked for, by feed id, then `as_of`. */
   readonly archiveReads = new Map<string, Map<string, number>>();
+  /** The unknown members already warned of (`warnUnknown`). */
+  private readonly unknownSeen = new Set<string>();
   /** The copies `checkItem` already reported on. */
   readonly checkedItems = new Set<SeenItem>();
 
@@ -281,14 +295,39 @@ export class Session {
     }
   }
 
-  /** Reports a document's schema check as `check` on `subject`; returns the typed document, or null. */
-  parsed<T>(check: CheckId, subject: string, p: Parsed<T>): T | null {
+  /** Reports `value`'s schema check as `check` on `subject`; returns the typed document, or null. */
+  parsed<K extends ParsedKind>(
+    check: CheckId,
+    subject: string,
+    kind: K,
+    value: unknown,
+  ): DocumentTypes[K] | null {
+    const p = parseDocument(kind, value);
     if (p.ok) {
       this.r.pass(check, subject, "schema valid");
+      this.warnUnknown(check, subject, kind, value);
       return p.value;
     }
     for (const problem of p.problems) this.r.fail(check, subject, `schema: ${problem}`);
     return null;
+  }
+
+  /**
+   * Warns of members this version's schemas do not name, once for each kind of
+   * document and member. An archive's items are left to the check of the items.
+   */
+  warnUnknown(check: CheckId, subject: string, kind: DocumentKind, value: unknown): void {
+    const fresh = unknownMembers(kind, value)
+      .filter((path) => kind !== "archive" || !path.includes(".items["))
+      .map((path) => path.replace(/\[[0-9]+\]/g, "[]"))
+      .filter((path) => !this.unknownSeen.has(`${kind} ${path}`));
+    if (fresh.length === 0) return;
+    for (const path of fresh) this.unknownSeen.add(`${kind} ${path}`);
+    this.r.warn(
+      check,
+      subject,
+      `${[...new Set(fresh)].join(", ")}: not in spec_version ${SPEC_VERSION}, and ignored; a later version's, or a mistake`,
+    );
   }
 
   /**
@@ -315,7 +354,7 @@ export class Session {
         `two different items share this id (${first.sources[0]} and ${source})`,
       );
     const subject = first ? `${id} (the copy at ${source})` : id;
-    const item = this.parsed("item.schema", subject, parseDocument("servedItem", raw));
+    const item = this.parsed("item.schema", subject, "servedItem", raw);
     if (!item) return;
     this.items.set(itemKey(feedId, id), [
       ...copies,

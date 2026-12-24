@@ -48,7 +48,7 @@ const feedStart = addSeconds(today, -7 * 86_400);
 
 // 1. The profile: the vocabulary of this asset class, with its units and dimensions. A reader needs
 // it to check the items, so publish the file beside your documentation. (For equity, use the
-// profile the package ships, equity/0.1.)
+// profile the package ships, equity-aggregate/0.1.)
 const profile = parseProfile(
   JSON.stringify({
     profile: "example-warehouse",
@@ -78,9 +78,9 @@ const profile = parseProfile(
 // 2. The methodology: which metrics the feed publishes, and their release rules.
 const common = {
   unit: "tonnes",
+  asset: { id_scheme: "registry-scoped", id: "example:coffee", asset_class: "commodity" },
   profile: "example-warehouse/0.1",
   source_params: { commodity: "coffee" },
-  trust: "declared",
   aggregation: "publisher",
   tags: [],
   // Release rules are optional: a schedule, a lag, rounding, a minimum of contributors...
@@ -96,12 +96,10 @@ const stockOf = (grade: string) => ({
 });
 const methodology = parseMethodology(
   JSON.stringify({
-    cadf_methodology: "0.3",
     name: "coffee-0.1",
     feed_id: "coffee",
-    spec_version: "0.4",
+    spec_version: "0.5",
     description: "Coffee in our warehouses, and coffee shipped from them since the last snapshot.",
-    asset: { id_scheme: "registry-scoped", id: "example:coffee", asset_class: "commodity" },
     freeze_tags: [],
     metrics: [
       stockOf("standard"),
@@ -210,6 +208,7 @@ const handle = createFeedHandler({
     network: "devnet",
     publisher: { partyId: "example-publisher::1220abcd", displayName: "Example", cnsName: null },
     feedTitle: "Coffee",
+    updatePolicy: "Once a day, after midnight UTC.",
     mode: "root",
     observers: [],
     configuredKeys: [],

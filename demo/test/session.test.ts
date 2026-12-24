@@ -1,11 +1,21 @@
 import type { JsonObject } from "@fairmint/cadf/consumer";
+import { canonicalize } from "@fairmint/cadf/core";
 import { describe, expect, it } from "vitest";
 import { BASE, example, fakePublisher } from "../../test/consumer/publisher";
+import {
+  buildSnapshot,
+  discoveryFor,
+  fixtureMethodology,
+  keyA,
+  logOver,
+  startFixtureServer,
+} from "../../test/fixtures/feed-server";
 import { buildSeries, pointProblems } from "../src/lib/series";
 import { ConsumerSession, checkCoverage, cursorKey, passSummary } from "../src/lib/session";
-import { storeStatus } from "../src/lib/status";
+import { storeStatus, syncNotice } from "../src/lib/status";
 
-const CORRECTION = "example-equity:example.com/issuers_count:all:2027-01-01T00:00:00Z:r2";
+const CORRECTION =
+  "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z:r2";
 
 describe("ConsumerSession", () => {
   it("runs every step of a first poll from start and verifies every item", async () => {
@@ -60,30 +70,40 @@ describe("ConsumerSession", () => {
     expect(cursor?.details[0]).toContain(cursorKey(BASE, "example-equity"));
   });
 
-  it("warns about a page supersession no signed correction backs, and retires nothing", async () => {
-    const pub = fakePublisher();
-    const target = pub.model.items[0]?.item_id as string;
-    const unsigned = `${target}:r9`;
-    pub.model.extraSupersessions = [{ item_id: target, replaced_by: unsigned }];
-    const session = new ConsumerSession(BASE, null, pub.fetch);
+  it("warns of signed values that disagree with no correction, and keeps both", async () => {
+    const server = await startFixtureServer();
+    const methodology = fixtureMethodology();
+    const metric = "example.com/registers_count";
+    const released = { valueAsOf: "2027-01-02T00:00:00Z", releasedAt: "2027-01-02T00:31:00Z" };
+    const snapshots = await Promise.all([
+      buildSnapshot(server.base, methodology, {
+        asOf: "2027-01-02T00:00:00Z",
+        values: [{ metric, value: "100" }],
+      }),
+      buildSnapshot(server.base, methodology, {
+        asOf: "2027-01-03T00:00:00Z",
+        recordTime: "2027-01-03T00:31:10Z",
+        values: [{ metric, value: "120", ...released }],
+      }),
+    ]);
+    server.model = {
+      discovery: await discoveryFor(server.base, methodology, [keyA]),
+      methodologies: new Map([[`/methodology/${methodology.name}`, canonicalize(methodology)]]),
+      ...logOver(snapshots),
+      pageSize: 10,
+    };
+    const session = new ConsumerSession(server.base, null, fetch);
     const run = await session.run("first");
     expect(run.outcome).toBe("warn");
-    const store = run.steps.find((s) => s.id === "store");
-    expect(store?.status).toBe("warn");
-    expect(store?.summary).toContain("1 unconfirmed supersession");
-    expect(
-      store?.details.some((d) => d.startsWith(`UNCONFIRMED supersession: the page says ${target}`)),
-    ).toBe(true);
-    // The signed correction's own supersession is confirmed.
-    expect(
-      store?.details.some((d) => d.includes("confirmed by the correction's signed replaces")),
-    ).toBe(true);
-    // The unsigned entry retires nothing.
-    expect(session.effectiveIds().has(target)).toBe(true);
-    expect(session.store.unconfirmedSupersessions()).toEqual([
-      { item_id: target, replaced_by: unsigned },
-    ]);
+    expect(run.steps.find((s) => s.id === "store")?.summary).toContain("1 contradiction");
+    expect(session.effectiveIds().size).toBe(2);
+    // The sync names it once, and the page keeps saying it.
+    await session.run("again");
     expect(storeStatus(session)).toEqual({ tone: "warn" });
+    expect(syncNotice(session)?.reasons).toEqual([
+      expect.stringContaining("with another value or period"),
+    ]);
+    await server.close();
   });
 
   it("checks the history log with the archive and keeps its head for the next run", async () => {

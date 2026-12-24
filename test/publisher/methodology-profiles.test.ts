@@ -14,7 +14,7 @@ function withMetric(key: string, over: Partial<MethodologyMetric>): Methodology 
   return { ...m, metrics: m.metrics.map((x) => (x.key === key ? { ...x, ...over } : x)) };
 }
 
-const VALUATION = "equity/valuation_usd";
+const VALUATION = "equity-aggregate/valuation_usd";
 const ONBOARDED = "example.com/issuers_count";
 
 describe("checkMethodologyProfiles", () => {

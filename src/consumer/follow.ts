@@ -25,7 +25,7 @@ import { observed, type SyncEvent, type SyncOptions, type SyncResult, syncFeed }
 
 /** Everything a followed feed keeps between runs, as plain JSON (`toJSON`). */
 export interface FollowState {
-  readonly version: 3;
+  readonly version: 4;
   /** The discovery URL it follows; a state is refused for another publisher. */
   readonly discoveryUrl: string;
   /** The feed it follows; null before the first sync chose one. */
@@ -97,8 +97,9 @@ export interface FollowedFeed {
    */
   sync(options?: { signal?: AbortSignal }): Promise<SyncResult>;
   /**
-   * Why the last sync that finished held items back, or found the host stale
-   * (`SyncResult.blocked` and `stale`); empty when all is well or none ran.
+   * What the last sync that finished found wrong: why it held items back
+   * (`SyncResult.blocked`), the host is stale (`stale`), or released values
+   * changed with no correction (`seriesProblems`); empty when all is well or none ran.
    */
   problems(): readonly string[];
   /**
@@ -201,7 +202,7 @@ class Follower implements FollowedFeed {
       return;
     }
     if (!isJsonObject(state)) throw new Error("not a follow state: not an object");
-    if (state.version !== 3)
+    if (state.version !== 4)
       throw new Error(`unknown follow state version ${String(state.version)}`);
     if (state.discoveryUrl !== this.url)
       throw new Error(`the saved state follows ${String(state.discoveryUrl)}, not ${this.url}`);
@@ -317,8 +318,12 @@ class Follower implements FollowedFeed {
   }
 
   problems(): readonly string[] {
-    const { blocked = [], stale = null } = this.last ?? {};
-    return stale === null ? blocked : [...blocked, `stale: ${stale}`];
+    const { blocked = [], stale = null, seriesProblems = [] } = this.last ?? {};
+    return [
+      ...blocked,
+      ...(stale === null ? [] : [`stale: ${stale}`]),
+      ...seriesProblems.map((p) => `series: ${p}`),
+    ];
   }
 
   latest(): CadfItem[] {
@@ -331,7 +336,7 @@ class Follower implements FollowedFeed {
 
   toJSON(): FollowState {
     return {
-      version: 3,
+      version: 4,
       discoveryUrl: this.url,
       feedId: this.feedId,
       poll: this.poll,

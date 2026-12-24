@@ -52,6 +52,7 @@ import {
   buildSnapshot,
   discoveryFor,
   type FeedModel,
+  FIXTURE_ASSET,
   type FixtureServer,
   fixtureMethodology,
   keyA,
@@ -179,7 +180,7 @@ describe("cadf validate against a fixture feed", () => {
     const methodology = fixtureMethodology([
       {
         ...must(fixtureMethodology().metrics[0]),
-        key: "equity/valuation_usd",
+        key: "equity-aggregate/valuation_usd",
         unit: "usd",
         source_key: "fixture.valuation",
         dimensions: { company: "acme" },
@@ -188,7 +189,11 @@ describe("cadf validate against a fixture feed", () => {
     const model = await buildModel(server.base, {
       methodology,
       extraFromDay2: [
-        { metric: "equity/valuation_usd", value: "250000000", dimensions: { company: "acme" } },
+        {
+          metric: "equity-aggregate/valuation_usd",
+          value: "250000000",
+          dimensions: { company: "acme" },
+        },
       ],
     });
     const r = await validate(model);
@@ -312,7 +317,7 @@ describe("cadf validate against a fixture feed", () => {
     const original = must(model.snapshots[1]);
     original.items = original.items.filter((i) => i.metric !== "example.com/registers_count");
     const r = await validate(model);
-    expectFailure(r, "correction", /corrects an item that no earlier revision holds/);
+    expectFailure(r, "correction", /which no earlier revision holds/);
   });
 
   it("counts the leaves of a snapshot with very many padding leaves", async () => {
@@ -394,7 +399,7 @@ describe("profile rules", () => {
       ),
     ).toMatchObject({ errors: [], warnings: [expect.stringMatching(/may identify a holder/)] });
     expect(
-      checkItemProfile({ ...item, metric: "equity/share_price" }, profiles).errors.join(),
+      checkItemProfile({ ...item, metric: "equity-aggregate/share_price" }, profiles).errors.join(),
     ).toMatch(/not a key of profile/);
   });
 
@@ -411,7 +416,7 @@ describe("profile rules", () => {
 
   it("parse profiles strictly: no duplicate members, no JSON numbers", () => {
     const text = readFileSync(
-      new URL("../spec/profiles/equity/profile.json", import.meta.url),
+      new URL("../spec/profiles/equity-aggregate/profile.json", import.meta.url),
       "utf8",
     );
     expect(() => parseProfile(text)).not.toThrow();
@@ -422,14 +427,15 @@ describe("profile rules", () => {
   it("compare a profile key's kind with the item's period", async () => {
     const item = await base();
     const period = { period_start: "2026-12-31T00:00:00Z", period_end: "2027-01-01T00:00:00Z" };
-    const issued = { ...item, metric: "equity/shares_issued", unit: "shares" };
+    const issued = { ...item, metric: "equity-aggregate/shares_issued", unit: "shares" };
     expect(checkItemProfile({ ...issued, ...period }, profiles).errors).toEqual([]);
     expect(checkItemProfile(issued, profiles).errors).toEqual([
-      "equity/shares_issued is a flow and needs period_start and period_end",
+      "equity-aggregate/shares_issued is a flow and needs period_start and period_end",
     ]);
     expect(
-      checkItemProfile({ ...item, metric: "equity/holders_count", ...period }, profiles).errors,
-    ).toEqual(["equity/holders_count is a point and must not carry a period"]);
+      checkItemProfile({ ...item, metric: "equity-aggregate/holders_count", ...period }, profiles)
+        .errors,
+    ).toEqual(["equity-aggregate/holders_count is a point and must not carry a period"]);
   });
 
   it("accept extension keys outside the profile vocabulary", async () => {
@@ -495,7 +501,7 @@ describe("profile rules", () => {
     const item = await base();
     const outstanding = {
       ...item,
-      metric: "equity/shares_outstanding",
+      metric: "equity-aggregate/shares_outstanding",
       unit: "shares",
       dimensions: { class_type: "preferred" },
     };
@@ -514,15 +520,14 @@ describe("profile rules", () => {
     );
     expect(
       checkItemProfile(
-        { ...item, metric: "equity/shares_issued", unit: "shares" },
+        { ...item, metric: "equity-aggregate/shares_issued", unit: "shares" },
         profiles,
       ).errors.join(),
     ).toMatch(/is a flow/);
-    // The removed working keys are not profile keys.
     for (const metric of [
-      "equity/issuers_count",
-      "equity/registers_count",
-      "equity/products_count",
+      "equity-aggregate/issuers_count",
+      "equity-aggregate/registers_count",
+      "equity-aggregate/products_count",
     ]) {
       expect(checkItemProfile({ ...item, metric }, profiles).errors.join()).toMatch(
         /not a key of profile/,
@@ -532,7 +537,10 @@ describe("profile rules", () => {
 
   it("refuse a profile that lists an extension key", () => {
     const p = JSON.parse(
-      readFileSync(new URL("../spec/profiles/equity/profile.json", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../spec/profiles/equity-aggregate/profile.json", import.meta.url),
+        "utf8",
+      ),
     );
     p.metrics.push({ ...p.metrics[0], key: "example.com/x" });
     expect(() => parseProfile(JSON.stringify(p))).toThrow(/extension keys live outside profiles/);
@@ -880,8 +888,8 @@ describe("ledger JSON API fetcher", () => {
     observers: [],
     feedId: "example-equity",
     asOf: "2027-01-02T00:00:00Z",
-    specVersion: "0.4",
-    profiles: ["equity/0.1"],
+    specVersion: "0.5",
+    profiles: ["equity-aggregate/0.1"],
     methodologyHash: "a".repeat(64),
     mode: "Root",
     merkleRoot: "b".repeat(64),
@@ -1012,11 +1020,11 @@ describe("flows", () => {
         key: SHIPPED,
         kind: "flow",
         unit: "count",
-        profile: "equity/0.1",
+        profile: "equity-aggregate/0.1",
         source_key: "fixture.widgets",
         description: "Widgets shipped in the period, for the fixture.",
         dimensions: {},
-        trust: "declared",
+        asset: FIXTURE_ASSET,
         aggregation: "publisher",
         tags: ["publisher"],
         series_start: seriesStart,
@@ -1069,7 +1077,13 @@ describe("flows", () => {
   const findings = (r: ValidationReport, status: Finding["status"], check: Finding["check"]) =>
     r.findings.filter((f) => f.status === status && f.check === check).map((f) => f.message);
   const id = (asOf: string, revision = 1) =>
-    makeItemId({ feedId: "example-equity", metric: SHIPPED, asOf, revision });
+    makeItemId({
+      feedId: "example-equity",
+      metric: SHIPPED,
+      asset: FIXTURE_ASSET,
+      asOf,
+      revision,
+    });
 
   /** The series findings of `series()` with the values of its last snapshot replaced. */
   async function lastShipped(value: SnapshotSpec["values"][number], m?: Methodology) {

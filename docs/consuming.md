@@ -69,7 +69,8 @@ A sync that cannot read the feed throws `ConsumerError` and changes nothing, so 
 
 - A page or the discovery document cannot be read, or names [another publisher](trust.md#know-whose-feed-it-is), or lists
   [another key under a known key id](consuming-advanced.md#the-keys-a-reader-remembers).
-- The publisher serves another specification version. The message names both.
+- The publisher serves another major version of the specification. The message names both. A later version of the same major
+  is read, and members this reader does not know are ignored.
 - Overlapping `sync()` calls on one follower run one after another.
 - Discovery is read again on every sync, because a publisher adds a key when it rotates. If you call
   [the parts](consuming-advanced.md#the-parts) yourself, call `discover()` at the start of every sync too.
@@ -120,7 +121,7 @@ A **held** value repeats the last release, with its old `value_as_of`. It means 
 activity" ([SPEC 4.2](../spec/SPEC.md#42-held-values)). A metric can also be missing from a snapshot: that says nothing
 about its value, and is never a zero.
 
-A **series** is one asset's metric with one set of dimensions in one unit. `seriesOf(items)` groups items by series,
+A **series** is one metric of one asset with one set of dimensions, in one unit. `seriesOf(items)` groups items by series,
 `latestBySeries(items)` keeps the newest of each, and `itemSeriesKey(item)` is a series' identity.
 
 ### Points and flows
@@ -198,6 +199,7 @@ A sync that finds nothing to show does not throw. Its result says which of these
 | `ok` false | Items arrived and are held back (`pending`), or the archive does not give one the pages left out or altered; `blocked` says why, each reason once | Usually sync again: what is held or missing is checked again on every sync |
 | `rejected` above 0 | A copy's own bytes failed a check (`store.rejected()`). It is never used, and `ok` does not count it | Look at `items[].problems`: the publisher, or something between you and it, altered it |
 | `conflicted` above 0 | The publisher signed two items under one id, and neither is used | Tell the publisher |
+| `seriesProblems` not empty | The publisher signed values that contradict each other, such as another value for the same instant with no correction. Both stay usable, and `ok` does not count it | Show a warning, and ask the publisher which is right |
 | `stale` not null | The pages are behind the feed's log, or the host is behind Canton ([Detecting a stale feed](trust.md#detect-a-stale-feed)) | Alert when it stays for more than a few minutes |
 | `complete` false | `maxPages` stopped the poll | Sync again |
 

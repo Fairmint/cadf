@@ -44,6 +44,9 @@ import { addDays, at } from "../helpers/time.js";
 const FLOW = "example.com/widgets_shipped";
 const POINT = "example.com/widgets_count";
 const FEED = "widgets";
+/** The asset as a series key has it. */
+const ASSET_KEY = "registry-scoped/example%3Awidgets";
+const ASSET = { id_scheme: "registry-scoped", id: "example:widgets", asset_class: "equity" };
 
 type Rule = ReleaseRule;
 
@@ -55,24 +58,22 @@ function widgets(
   opts: { name?: string; seriesStart?: string } = {},
 ): Record<string, unknown> {
   return {
-    cadf_methodology: "0.3",
     name: opts.name ?? "widgets-0.1",
     feed_id: FEED,
-    spec_version: "0.4",
+    spec_version: "0.5",
     description: "Widgets in stock and widgets shipped.",
-    asset: { id_scheme: "registry-scoped", id: "example:widgets", asset_class: "equity" },
     freeze_tags: [],
     metrics: [
       {
         key: POINT,
         kind: "point",
         unit: "count",
-        profile: "equity/0.1",
+        profile: "equity-aggregate/0.1",
         source_key: "stock",
         source_params: {},
         description: "Widgets in stock at the cutoff.",
         dimensions: {},
-        trust: "declared",
+        asset: ASSET,
         aggregation: "publisher",
         tags: [],
         rule: OFF,
@@ -81,12 +82,12 @@ function widgets(
         key: FLOW,
         kind: "flow",
         unit: "count",
-        profile: "equity/0.1",
+        profile: "equity-aggregate/0.1",
         source_key: "shipments",
         source_params: {},
         description: "Widgets shipped in the item's period.",
         dimensions: {},
-        trust: "declared",
+        asset: ASSET,
         aggregation: "publisher",
         tags: [],
         series_start: opts.seriesStart ?? "2027-03-01T00:00:00Z",
@@ -175,6 +176,7 @@ async function runDays(env: Env, from: string, through: string): Promise<void> {
 describe("flow periods (flowPeriod)", () => {
   const flow = (rule: Rule = {}, series_start = "2027-03-01T00:00:00Z") => ({
     key: FLOW,
+    asset: ASSET,
     series_start,
     rule,
   });
@@ -215,7 +217,7 @@ describe("flow periods (flowPeriod)", () => {
 
   it("refuses a previous release with no period, and a flow without series_start", () => {
     expect(() => flowPeriod(flow(), "2027-03-05T00:00:00Z", {})).toThrow(/no period_end/);
-    expect(() => flowPeriod({ key: FLOW }, "2027-03-05T00:00:00Z", null)).toThrow(
+    expect(() => flowPeriod({ key: FLOW, asset: ASSET }, "2027-03-05T00:00:00Z", null)).toThrow(
       /no series_start/,
     );
   });
@@ -225,6 +227,7 @@ describe("dailySumSource", () => {
   const request = (start: string, end: string) => ({
     kind: "flow" as const,
     metric_key: FLOW,
+    asset: ASSET,
     period: { start: new Date(addDays(start, -1)), end: new Date(addDays(end, -1)) },
     params: {},
   });
@@ -253,7 +256,7 @@ describe("dailySumSource", () => {
       period_start: "2027-03-01T00:00:00Z",
     });
     expect(union?.input_hashes.map((h) => h.input)).toEqual([
-      `${FLOW}@2027-03-01T00:00:00Z/2027-03-06T00:00:00Z`,
+      `${FLOW}:${ASSET_KEY}@2027-03-01T00:00:00Z/2027-03-06T00:00:00Z`,
     ]);
   });
 
@@ -261,13 +264,21 @@ describe("dailySumSource", () => {
     const source = dailySumSource((_k, date) => (date === "2027-03-02" ? undefined : "1"));
     expect(source.kinds).toEqual(["flow"]);
     await expect(
-      source.compute({ kind: "point", metric_key: FLOW, cutoff: new Date(), params: {} }),
+      source.compute({
+        kind: "point",
+        metric_key: FLOW,
+        asset: ASSET,
+        cutoff: new Date(),
+        params: {},
+      }),
     ).rejects.toThrow(
       "daily sum: example.com/widgets_shipped is a point, which it does not compute",
     );
     await expect(
       source.compute(request("2027-03-02T00:00:00Z", "2027-03-04T00:00:00Z")),
-    ).rejects.toThrow("no amount for example.com/widgets_shipped on 2027-03-02");
+    ).rejects.toThrow(
+      "no amount for example.com/widgets_shipped:registry-scoped/example%3Awidgets on 2027-03-02",
+    );
     await expect(
       source.compute({
         ...request("2027-03-04T00:00:00Z", "2027-03-05T00:00:00Z"),
@@ -312,7 +323,9 @@ describe("publishing a flow", () => {
     expect(point?.period_start).toBeUndefined();
     expect(point?.period_end).toBeUndefined();
     // The stored true value keeps the period: cutoff is its end.
-    const computed = env.store.list(FEED)[1]?.compute?.values.find((v) => v.metric_key === FLOW);
+    const computed = env.store
+      .list(FEED)[1]
+      ?.compute?.values.find((v) => v.metric_key === `${FLOW}:${ASSET_KEY}`);
     expect(computed).toMatchObject({
       period_start: "2027-03-02T00:00:00Z",
       cutoff: "2027-03-03T00:00:00Z",
@@ -332,7 +345,9 @@ describe("publishing a flow", () => {
     const env = makeEnv(methodologyOf({}, { seriesStart: "2027-03-03T00:00:00Z" }));
     await runDays(env, "2027-03-02T00:00:00Z", "2027-03-04T00:00:00Z");
     expect(flowItems(env).map(periodOf)).toEqual(["2027-03-03/2027-03-04"]);
-    const first = env.store.list(FEED)[0]?.decide?.decisions.find((d) => d.metric_key === FLOW);
+    const first = env.store
+      .list(FEED)[0]
+      ?.decide?.decisions.find((d) => d.metric_key === `${FLOW}:${ASSET_KEY}`);
     expect(first?.outcomes).toEqual(["no_value", "absent"]);
   });
 
@@ -390,7 +405,9 @@ describe("publishing a flow", () => {
     expect(items.map((i) => i.value)).toEqual(["10", "10", "10", "15"]);
     expect(items[1]?.release.released_at).toBe(items[0]?.release.released_at);
     expect(items[2]?.release.value_as_of).toBe("2027-03-02T00:00:00Z");
-    const held = env.store.list(FEED)[1]?.decide?.decisions.find((d) => d.metric_key === FLOW);
+    const held = env.store
+      .list(FEED)[1]
+      ?.decide?.decisions.find((d) => d.metric_key === `${FLOW}:${ASSET_KEY}`);
     expect(held?.outcomes).toEqual(["min_contributors_not_met"]);
     expect(env.requests.slice(1)).toEqual([
       "2027-03-02T00:00:00Z/2027-03-03T00:00:00Z",
@@ -440,7 +457,9 @@ describe("publishing a flow", () => {
       "2027-03-02/2027-03-03",
       "2027-03-03/2027-03-04",
     ]);
-    const held = env.store.list(FEED)[2]?.decide?.decisions.find((d) => d.metric_key === FLOW);
+    const held = env.store
+      .list(FEED)[2]
+      ?.decide?.decisions.find((d) => d.metric_key === `${FLOW}:${ASSET_KEY}`);
     expect(held?.outcomes).toEqual(["not_due"]);
     expect(items[2]?.release.value_as_of).toBe("2027-03-03T00:00:00Z");
   });
@@ -460,7 +479,7 @@ describe("publishing a flow", () => {
     const fixed = corrected.state.sign?.items[0];
     expect(periodOf(fixed)).toBe("2027-01-01/2027-04-01");
     expect(fixed?.value).toBe(String(10 * 90 + 100));
-    expect(fixed?.replaces).toBe(`${FEED}:${FLOW}:all:2027-04-01T00:00:00Z`);
+    expect(fixed?.replaces).toBe(`${FEED}:${FLOW}:${ASSET_KEY}:all:2027-04-01T00:00:00Z`);
     expect(fixed?.release.released_at).toBe("2027-04-02T09:00:00Z");
     expect(env.requests.at(-1)).toBe("2027-01-01T00:00:00Z/2027-04-01T00:00:00Z");
     await runDays(env, "2027-04-03T00:00:00Z", "2027-04-03T00:00:00Z");
@@ -754,7 +773,7 @@ describe("publishing a flow", () => {
       "2027-03-01/2027-03-02",
     ]);
     await expect(runCorrection(env.ctx, "2027-03-03T00:00:00Z", [FLOW])).rejects.toThrow(
-      `correction of ${FLOW}: its item at 2027-03-03T00:00:00Z repeats an earlier release; correct the snapshot that released it`,
+      `correction of ${FLOW}:${ASSET_KEY}: the rule holds it (min_contributors-1: 0 contributed); nothing to correct`,
     );
   });
 
@@ -764,7 +783,7 @@ describe("publishing a flow", () => {
     if (point) point.rule = { schedule: { every: "P1M", from: "2027-03-01T00:00:00Z" } };
     const env = makeEnv(parseMethodology(JSON.stringify(file)));
     const previews = await previewNextReleases(env.ctx, "2027-03-06T00:00:00Z");
-    expect(previews.map((p) => p.metricKey)).toEqual([POINT]);
+    expect(previews.map((p) => p.metricKey)).toEqual([`${POINT}:${ASSET_KEY}`]);
     expect(env.requests).toEqual([]);
   });
 });
@@ -788,7 +807,7 @@ describe("sources a flow refuses", () => {
     const env = makeEnv(methodologyOf());
     wrong(env, () => ({ period_start: "2027-02-28T00:00:00Z" }));
     await expect(runSnapshot(env.ctx, "2027-03-02T00:00:00Z")).rejects.toThrow(
-      `source shipments for ${FLOW} returned period_start 2027-02-28T00:00:00Z, not 2027-03-01T00:00:00Z`,
+      `source shipments for ${FLOW}:${ASSET_KEY} returned period_start 2027-02-28T00:00:00Z, not at or after 2027-03-01T00:00:00Z`,
     );
     const noStart = makeEnv(methodologyOf());
     wrong(noStart, () => ({ period_start: undefined }));
@@ -798,7 +817,7 @@ describe("sources a flow refuses", () => {
     const cutoff = makeEnv(methodologyOf());
     wrong(cutoff, () => ({ cutoff: "2027-03-03T00:00:00Z" }));
     await expect(runSnapshot(cutoff.ctx, "2027-03-02T00:00:00Z")).rejects.toThrow(
-      `source shipments for ${FLOW} returned cutoff 2027-03-03T00:00:00Z, not 2027-03-02T00:00:00Z`,
+      `source shipments for ${FLOW}:${ASSET_KEY} returned cutoff 2027-03-03T00:00:00Z, not at or before 2027-03-02T00:00:00Z`,
     );
   });
 
@@ -816,7 +835,7 @@ describe("sources a flow refuses", () => {
       },
     };
     await expect(runSnapshot(env.ctx, "2027-03-02T00:00:00Z")).rejects.toThrow(
-      `source stock for ${POINT} returned a period_start for a point`,
+      `source stock for ${POINT}:${ASSET_KEY} returned a period_start for a point`,
     );
   });
 
@@ -824,10 +843,10 @@ describe("sources a flow refuses", () => {
     const env = makeEnv(methodologyOf());
     env.ctx.adapters.sources = { ...env.ctx.adapters.sources, shipments: fixtureSource(() => "1") };
     expect(checkSources(env.ctx.methodology, env.ctx.adapters.sources)).toEqual([
-      `${FLOW} is a flow, and source shipments computes point`,
+      `${FLOW}:${ASSET_KEY} is a flow, and source shipments computes point`,
     ]);
     await expect(runSnapshot(env.ctx, "2027-03-02T00:00:00Z")).rejects.toThrow(
-      `${FLOW} is a flow, and source shipments computes point`,
+      `${FLOW}:${ASSET_KEY} is a flow, and source shipments computes point`,
     );
     expect(env.store.list(FEED)[0]?.compute).toBeUndefined();
     const { shipments: _gone, ...rest } = env.ctx.adapters.sources;
@@ -856,7 +875,7 @@ describe("the flow rules in the engine", () => {
       released_at: "2027-03-05T00:31:00Z",
     };
     expect(() => decideMetric({ ...base, value: null, previous })).toThrow(
-      `${FLOW} is a flow, but its previous release has no period`,
+      `${FLOW}:${ASSET_KEY} is a flow, but its previous release has no period`,
     );
     const point = methodologyOf().metrics[0] as Methodology["metrics"][number];
     expect(() =>
@@ -870,14 +889,14 @@ describe("the flow rules in the engine", () => {
           period_end: "2027-03-05T00:00:00Z",
         },
       }),
-    ).toThrow(`${POINT} is a point, but its previous release has a period`);
+    ).toThrow(`${POINT}:${ASSET_KEY} is a point, but its previous release has a period`);
     expect(() =>
       decideMetric({
         ...base,
         value: { metric_key: FLOW, cutoff: "2027-03-06T00:00:00Z", value: "1", input_hashes: [] },
         previous: null,
       }),
-    ).toThrow(`the true value of flow ${FLOW} has no period_start`);
+    ).toThrow(`the true value of flow ${FLOW}:${ASSET_KEY} has no period_start`);
   });
 
   it("holds a gated flow whose source gave no contributions", () => {
@@ -963,13 +982,13 @@ describe("checkMethodology refuses flow rules that only points have", () => {
   it("refuses a profile key whose kind or unit differs from the profile", () => {
     const m = exampleMethodology();
     const issued = m.metrics.map((x) =>
-      x.key === "equity/shares_issued" ? { ...x, unit: "count" } : x,
+      x.key === "equity-aggregate/shares_issued" ? { ...x, unit: "count" } : x,
     );
     expect(checkMethodology({ ...m, metrics: issued })).toEqual([
-      "equity/shares_issued: unit count is not the profile's shares (equity/0.1)",
+      "equity-aggregate/shares_issued: unit count is not the profile's shares (equity-aggregate/0.1)",
     ]);
     const holders = m.metrics.map((x) =>
-      x.key === "equity/holders_count"
+      x.key === "equity-aggregate/holders_count"
         ? {
             ...x,
             kind: "flow",
@@ -979,7 +998,7 @@ describe("checkMethodology refuses flow rules that only points have", () => {
         : x,
     );
     expect(checkMethodology({ ...m, metrics: holders })).toEqual([
-      "equity/holders_count: kind flow is not the profile's point (equity/0.1)",
+      "equity-aggregate/holders_count: kind flow is not the profile's point (equity-aggregate/0.1)",
     ]);
   });
 });

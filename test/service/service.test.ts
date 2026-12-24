@@ -176,7 +176,9 @@ describe("startService", () => {
     );
     await expect(
       startService({ ...config, sourcesModule: file }, { env: {}, log: quiet, autoSweep: false }),
-    ).rejects.toThrow("example-warehouse/shipped is a flow, and source shipments computes point");
+    ).rejects.toThrow(
+      "example-warehouse/shipped:registry-scoped/example%3Acoffee is a flow, and source shipments computes point",
+    );
   });
 });
 

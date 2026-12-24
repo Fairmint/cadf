@@ -135,7 +135,7 @@ export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerA
         transactionFormat,
       }),
 
-    async getActiveContracts({ parties, templateIds, includeCreatedEventBlob }) {
+    async getActiveContracts({ parties, templateIds, includeCreatedEventBlob, signatory }) {
       const filter = {
         cumulative: templateIds.map((templateId) => ({
           identifierFilter: { TemplateFilter: { value: { templateId, includeCreatedEventBlob } } },
@@ -170,6 +170,7 @@ export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerA
           base,
           token,
           request: body,
+          signatory,
           signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
           webSocket: options.webSocketImpl,
         }),

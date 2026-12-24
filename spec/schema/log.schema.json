@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.4/log.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.5/log.schema.json",
   "title": "CADF log document (/<feed_id>/log)",
   "description": "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
   "type": "object",
@@ -13,10 +13,9 @@
     "head",
     "entries"
   ],
-  "additionalProperties": false,
   "properties": {
     "spec_version": {
-      "const": "0.4"
+      "$ref": "common.schema.json#/$defs/specVersion"
     },
     "feed_id": {
       "$ref": "common.schema.json#/$defs/feedId"
@@ -27,7 +26,6 @@
         "party_id",
         "display_name"
       ],
-      "additionalProperties": false,
       "properties": {
         "party_id": {
           "$ref": "common.schema.json#/$defs/nonEmpty"
@@ -57,7 +55,6 @@
         "history",
         "created_event_blob"
       ],
-      "additionalProperties": false,
       "properties": {
         "contract_id": {
           "$ref": "common.schema.json#/$defs/nonEmpty"
@@ -115,7 +112,6 @@
           "contract_id",
           "active"
         ],
-        "additionalProperties": false,
         "properties": {
           "log_index": {
             "$ref": "common.schema.json#/$defs/uint"
@@ -161,7 +157,6 @@
         "head_root",
         "proof"
       ],
-      "additionalProperties": false,
       "properties": {
         "from": {
           "$ref": "common.schema.json#/$defs/positiveUint"

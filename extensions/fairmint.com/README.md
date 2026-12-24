@@ -1,6 +1,6 @@
 # fairmint.com
 
-Extension metrics of Fairmint's feed (`fairmint`, published in the `equity/0.1` profile). Each is a
+Extension metrics of Fairmint's feed (`fairmint`, published in the `equity-aggregate/0.1` profile). Each is a
 figure about Fairmint itself, from Fairmint's own records, and contains no customer data. See the
 [registry rules](../README.md).
 

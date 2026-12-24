@@ -134,18 +134,19 @@ describe("Merkle tree", () => {
   });
 });
 
+const ASSET = { id_scheme: "registry-scoped", id: "t:all", asset_class: "equity" };
+
 function sampleItem(metric: string, value: string): HashedItem {
   return {
-    item_id: makeItemId({ feedId: "t", metric, asOf: "2027-01-01T00:00:00Z" }),
+    item_id: makeItemId({ feedId: "t", metric, asset: ASSET, asOf: "2027-01-01T00:00:00Z" }),
     feed_id: "t",
-    profile: "equity/0.1",
-    asset: { id_scheme: "registry-scoped", id: "t:all", asset_class: "equity" },
+    profile: "equity-aggregate/0.1",
+    asset: ASSET,
     metric,
     value,
     unit: "count",
     as_of: "2027-01-01T00:00:00Z",
     dimensions: {},
-    trust: "declared",
     release: {
       value_as_of: "2027-01-01T00:00:00Z",
       released_at: "2027-01-01T00:30:00Z",
@@ -158,19 +159,22 @@ function sampleItem(metric: string, value: string): HashedItem {
 
 describe("items", () => {
   it("builds item ids", () => {
-    expect(makeItemId({ feedId: "f", metric: "equity/a", asOf: "2026-01-02T00:00:00Z" })).toBe(
-      "f:equity/a:all:2026-01-02T00:00:00Z",
-    );
+    expect(
+      makeItemId({ feedId: "f", metric: "equity/a", asset: ASSET, asOf: "2026-01-02T00:00:00Z" }),
+    ).toBe("f:equity/a:registry-scoped/t%3Aall:all:2026-01-02T00:00:00Z");
     expect(
       makeItemId({
         feedId: "f",
         metric: "equity/a",
+        asset: ASSET,
         asOf: "2026-01-02T00:00:00Z",
         dimensions: { z: "1", a: "b" },
         revision: 3,
       }),
-    ).toBe("f:equity/a:a=b,z=1:2026-01-02T00:00:00Z:r3");
-    expect(() => makeItemId({ feedId: "F:", metric: "equity/a", asOf: "x" })).toThrow();
+    ).toBe("f:equity/a:registry-scoped/t%3Aall:a=b,z=1:2026-01-02T00:00:00Z:r3");
+    expect(() =>
+      makeItemId({ feedId: "F:", metric: "equity/a", asset: ASSET, asOf: "x" }),
+    ).toThrow();
   });
 
   it("commits, stamps, signs and verifies; the anchor and signature are outside the leaf", async () => {

@@ -133,6 +133,7 @@ async function historyFeed(args: {
       network: "devnet",
       publisher: { partyId: PARTY, displayName: "Example Registry", cnsName: null },
       feedTitle: "Example Registry equity aggregates",
+      maxInterval: "P1D",
       mode: args.mode ?? "root",
       observers: [],
       configuredKeys: [],

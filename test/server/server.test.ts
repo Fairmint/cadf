@@ -154,7 +154,11 @@ describe("methodology versions", () => {
   const current = bundledMethodologyFrom({
     feed_id: "example-equity",
     name: "example-v2",
-    metrics: [{ profile: "equity/0.1" }, { profile: "credit/0.1" }, { profile: "equity/0.1" }],
+    metrics: [
+      { profile: "equity-aggregate/0.1" },
+      { profile: "credit/0.1" },
+      { profile: "equity-aggregate/0.1" },
+    ],
   });
   const archived = '{"name":"example-v1"}';
   const archive = {
@@ -171,9 +175,9 @@ describe("methodology versions", () => {
     });
 
   it("bundle the methodology's sorted profiles and canonical text", () => {
-    expect(current.profiles).toEqual(["credit/0.1", "equity/0.1"]);
+    expect(current.profiles).toEqual(["credit/0.1", "equity-aggregate/0.1"]);
     expect(current.text).toBe(
-      '{"feed_id":"example-equity","metrics":[{"profile":"equity/0.1"},{"profile":"credit/0.1"},{"profile":"equity/0.1"}],"name":"example-v2"}',
+      '{"feed_id":"example-equity","metrics":[{"profile":"equity-aggregate/0.1"},{"profile":"credit/0.1"},{"profile":"equity-aggregate/0.1"}],"name":"example-v2"}',
     );
   });
 
@@ -376,7 +380,7 @@ describe("documents", () => {
     const day = entry({});
     expect(day.updated).toBe(flow.as_of);
     expect(day.summary).toBe(
-      `equity/shares_issued = ${flow.value} shares from 2026-12-31 to 2027-01-01 UTC, end excluded. Rules: none.`,
+      `equity-aggregate/shares_issued = ${flow.value} shares from 2026-12-31 to 2027-01-01 UTC, end excluded. Rules: none.`,
     );
     const quarter = entry({
       as_of: "2027-01-03T00:00:00Z",

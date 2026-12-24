@@ -143,6 +143,12 @@ const FEED = "example-equity";
 const AS_OF = "2027-01-01T00:00:00Z";
 const METHODOLOGY_URL = "https://feed.example.com/methodology/example-equity-0.1";
 
+const ASSET = {
+  id_scheme: "registry-scoped",
+  id: "example:all-registers",
+  asset_class: "equity",
+};
+
 function item(
   methodologySha: string,
   metric: string,
@@ -154,17 +160,16 @@ function item(
   period?: { period_start: string; period_end: string },
 ): HashedItem {
   return {
-    item_id: makeItemId({ feedId: FEED, metric, asOf: AS_OF, revision }),
+    item_id: makeItemId({ feedId: FEED, metric, asset: ASSET, asOf: AS_OF, revision }),
     feed_id: FEED,
-    profile: "equity/0.1",
-    asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
+    profile: "equity-aggregate/0.1",
+    asset: ASSET,
     metric,
     value,
     unit,
     as_of: AS_OF,
     ...period,
     dimensions: {},
-    trust: "declared",
     release,
     privacy: { aggregation: "publisher", suppression },
     evidence: { methodology: METHODOLOGY_URL, methodology_sha256: methodologySha },
@@ -188,15 +193,15 @@ async function snapshotVectors() {
     item(mSha, "example.com/products_count", "count", "1", release, "none"),
     item(
       mSha,
-      "equity/valuation_usd",
+      "equity-aggregate/valuation_usd",
       "usd",
       "1600000000",
       quarterly,
       "round_down-100000000; never_decrease; large_change_holdout; max_share-0.3",
     ),
-    item(mSha, "equity/holders_count", "count", "12000", quarterly, "round_down-1000"),
+    item(mSha, "equity-aggregate/holders_count", "count", "12000", quarterly, "round_down-1000"),
     // A flow's first release: its period starts at its series_start (SPEC 4.4).
-    item(mSha, "equity/shares_issued", "shares", "25000", release, "none", 1, {
+    item(mSha, "equity-aggregate/shares_issued", "shares", "25000", release, "none", 1, {
       period_start: "2026-12-31T00:00:00Z",
       period_end: AS_OF,
     }),
@@ -264,7 +269,7 @@ async function snapshotVectors() {
   };
   const snapshot = {
     description:
-      "One root-mode snapshot of seven illustrative items (three equity profile metrics, one of them a flow, and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
+      "One root-mode snapshot of seven illustrative items (three equity-aggregate metrics, one of them a flow, and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
     signing_domain: ITEM_SIGNATURE_DOMAIN,
     key: keyBlock,
     methodology: { file: "spec/examples/methodology.json", sha256: mSha },
@@ -605,7 +610,6 @@ function examples(b: Built): void {
     generated_at: "2027-01-05T10:01:00Z",
     next: "c2VxOjc",
     has_more: false,
-    supersessions: [{ item_id: b.cServed.replaces, replaced_by: b.cServed.item_id }],
     items: [...b.served, b.cServed],
   });
   // The declaration runs on cadf-declaration 0.6.0; the synchronizer id is illustrative.
@@ -684,7 +688,7 @@ function examples(b: Built): void {
       {
         feed_id: FEED,
         title: "Example Registry equity aggregates",
-        profiles: ["equity/0.1"],
+        profiles: ["equity-aggregate/0.1"],
         feed_url: `${base}/${FEED}/feed.json`,
         atom_url: `${base}/${FEED}/feed.atom`,
         archive_url_template: `${base}/${FEED}/archive/{as_of}`,

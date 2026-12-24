@@ -19,6 +19,7 @@ export {
   type DecisionReport,
   decideMetric,
   decisionReport,
+  findSeries,
   flowPeriod,
   holdoutThreshold,
   isFrozen,
@@ -27,7 +28,9 @@ export {
   type RuleInput,
   type RuleResult,
   ruleOf,
+  type SeriesRef,
   seriesKey,
+  seriesKeyOf,
   suppressionString,
 } from "./engine.js";
 export {

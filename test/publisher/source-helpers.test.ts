@@ -81,6 +81,7 @@ describe("source helpers", () => {
     const request = {
       kind: "point" as const,
       metric_key: "k",
+      asset: { id_scheme: "registry-scoped", id: "example:one" },
       cutoff: new Date("2026-06-02T00:00:00Z"),
       params: {},
     };
@@ -105,6 +106,7 @@ describe("source helpers", () => {
     const request = {
       kind: "point" as const,
       metric_key: "k",
+      asset: { id_scheme: "registry-scoped", id: "example:one" },
       cutoff: new Date("2026-06-02T00:00:00Z"),
       params: {},
     };

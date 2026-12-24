@@ -8,6 +8,7 @@ import { canonicalize, ed25519SeedSigner, sha256Hex, utf8 } from "../src/core/in
 import type { CadfItem } from "../src/core/types.js";
 import {
   cutoffIso,
+  errorContext,
   type FixtureValue,
   fixtureSource,
   ManualClock,
@@ -21,7 +22,7 @@ import {
   runCorrection,
   runSnapshot,
 } from "../src/publisher/index.js";
-import { addDuration, addSeconds } from "../src/rules/index.js";
+import { addDuration, addSeconds, valueInstant } from "../src/rules/index.js";
 import {
   bundledProfiles,
   checkItemProfile,
@@ -93,12 +94,10 @@ function anyRule(c: Chooser, kind: "point" | "flow"): Rule {
 function anyMethodology(c: Chooser, version: number): Methodology {
   return parseMethodology(
     JSON.stringify({
-      cadf_methodology: "0.3",
       name: `series-0.${version}`,
       feed_id: FEED,
-      spec_version: "0.4",
+      spec_version: "0.5",
       description: "Metrics with any rule.",
-      asset: { id_scheme: "registry-scoped", id: "example:all", asset_class: "equity" },
       freeze_tags: [],
       metrics: KEYS.map((key) => ({
         key,
@@ -108,7 +107,7 @@ function anyMethodology(c: Chooser, version: number): Methodology {
         source_params: {},
         description: key,
         dimensions: {},
-        trust: "declared",
+        asset: { id_scheme: "registry-scoped", id: "example:all", asset_class: "equity" },
         aggregation: "publisher",
         tags: [],
         ...(key === FLOW ? { series_start: START } : {}),
@@ -118,12 +117,13 @@ function anyMethodology(c: Chooser, version: number): Methodology {
   );
 }
 
-/** A flow source whose sums are the hours of the period, so every period has one value. */
-function sumsSource(corrected: ReadonlySet<string>): MetricSource {
+/** A flow source whose sums are the hours of the period, so every period has one value, or none yet. */
+function sumsSource(corrected: ReadonlySet<string>, missing: ReadonlySet<string>): MetricSource {
   return {
     kinds: ["flow"],
     async compute(request) {
       if (request.kind !== "flow") throw new Error("not a flow");
+      if (missing.has(cutoffIso(request.period.end))) return null;
       const [start, end] = [request.period.start, request.period.end].map((d) => d.toISOString());
       const hours = (request.period.end.getTime() - request.period.start.getTime()) / 3_600_000;
       return {
@@ -173,11 +173,12 @@ async function honestFeed(seed: number) {
     return m;
   };
   const corrected = new Set<string>();
+  const missing = new Set<string>();
   const ctx: PublisherContext = {
     methodology: useNext(),
     config: { network: "devnet", mode: "root", padToTreeSize: 0, methodologyUrl: url },
     adapters: {
-      sources: { values: fixtureSource(lookup), sums: sumsSource(corrected) },
+      sources: { values: fixtureSource(lookup), sums: sumsSource(corrected, missing) },
       store,
       ledger: new MemoryLedger(clock),
       signer: ed25519SeedSigner("test-key-1", new Uint8Array(32).fill(7)),
@@ -198,11 +199,23 @@ async function honestFeed(seed: number) {
       .filter((s) => s.key.as_of === asOf)
       .flatMap((s) => s.decide?.items ?? [])
       .find((i) => i.metric === key);
-    if (!item) return;
-    values.delete(`${key}@${item.release.value_as_of}`);
-    corrected.add(new Date(item.release.value_as_of).toISOString());
-    // A frozen or held item has nothing to correct: the publisher refuses it.
-    await runCorrection(ctx, asOf, [key]).catch(() => undefined);
+    // One with no value then, held or left out, may have it now.
+    const entry = ctx.methodology.metrics.find((m) => m.key === key);
+    const due = entry && valueInstant(entry.rule ?? {}, asOf);
+    for (const instant of [item?.release.value_as_of, due])
+      if (instant) {
+        values.delete(`${key}@${instant}`);
+        missing.delete(instant);
+      }
+    if (item) corrected.add(new Date(item.release.value_as_of).toISOString());
+    // A metric with no newer value has nothing to correct: the publisher refuses it.
+    await runCorrection(ctx, asOf, [key]).then(
+      () => undefined,
+      (error) => {
+        const { code } = errorContext(error);
+        if (code !== "correction_refused" && code !== "correction_too_early") throw error;
+      },
+    );
   };
   let asOf = START;
   for (let i = 0; i < 24; i++) {
@@ -210,6 +223,9 @@ async function honestFeed(seed: number) {
     // A publisher may skip any snapshot.
     if (c.chance(0.15)) continue;
     if (c.chance(0.2)) ctx.methodology = useNext();
+    const sums = ctx.methodology.metrics.find((m) => m.key === FLOW)?.rule ?? {};
+    const end = valueInstant(sums, asOf);
+    if (end && c.chance(0.2)) missing.add(end);
     // A snapshot is sometimes made late, in the same second as the next.
     const due = addSeconds(asOf, 1800);
     if (clock.now().toISOString() < due) clock.set(due);
@@ -235,11 +251,17 @@ describe("series checks on what the publisher makes", () => {
     let corrections = 0;
     let versions = 0;
     let flows = 0;
+    let late = 0;
     for (let seed = 1; seed <= 24; seed++) {
       const feed = await honestFeed(seed);
       const items = [...feed.archives.values()].flat().flatMap((s) => s.items);
       corrections += [...feed.archives.values()].filter((s) => s.length > 1).length;
       flows += items.filter((i) => i.metric === FLOW).length;
+      const instants = new Map(items.map((i) => [i.item_id, i.release.value_as_of]));
+      late += items.filter(
+        (i) =>
+          i.item_id.endsWith(":r2") && instants.get(i.replaces ?? "") !== i.release.value_as_of,
+      ).length;
       versions += feed.methodology("https://feed.example.test/methodology/series-0.1") ? 1 : 0;
       expect({ seed, found: seriesProblems(feed).errors }).toEqual({ seed, found: [] });
       // A reader that starts later, or that could not read some snapshots, is not misled either.
@@ -254,6 +276,7 @@ describe("series checks on what the publisher makes", () => {
     expect(corrections).toBeGreaterThan(10);
     expect(versions).toBeGreaterThan(10);
     expect(flows).toBeGreaterThan(100);
+    expect(late).toBeGreaterThan(10);
   });
 
   it("find a value changed in such a feed", async () => {
@@ -336,7 +359,7 @@ describe("series checks in a report", () => {
     expect(r.findings.filter((f) => f.check === "series")).toEqual([
       expect.objectContaining({
         status: "fail",
-        subject: `example-equity:${METRIC}:all:2027-01-01T00:00:00Z`,
+        subject: `example-equity:${METRIC}:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z`,
         message: "value 3 is below 100 before it, under never_decrease",
       }),
     ]);

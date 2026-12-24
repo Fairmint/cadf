@@ -12,6 +12,7 @@ import type {
   ReleaseRule,
 } from "../src/publisher/types.js";
 import { decideMetric, type RuleInput } from "../src/rules/engine.js";
+import { valueInstant } from "../src/rules/schedule.js";
 
 const AS_OF = "2027-04-01T00:00:00Z";
 const RELEASED_AT = "2027-04-01T00:31:00Z";
@@ -417,7 +418,7 @@ const METRIC: Omit<MethodologyMetric, "rule"> = {
   kind: "point",
   unit: "count",
   description: "The point of the rule vectors.",
-  trust: "declared",
+  asset: { id_scheme: "registry-scoped", id: "example:warehouse" },
 };
 
 /** A case as the reference engine's input. */
@@ -432,7 +433,7 @@ function engineInput(c: RuleCase): RuleInput {
         ? null
         : {
             metric_key: METRIC.key,
-            cutoff: c.as_of,
+            cutoff: valueInstant(c.rule, c.as_of) ?? c.as_of,
             value: c.true_value,
             ...(c.contributors ? { contributions: c.contributors } : {}),
             input_hashes: [],

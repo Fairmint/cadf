@@ -5,10 +5,22 @@
 import type { SignatureAlgorithm } from "./algorithms.js";
 import type { PathStep } from "./merkle.js";
 
-export const SPEC_VERSION = "0.4";
+/** The specification version this library writes. */
+export const SPEC_VERSION = "0.5";
 
-/** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign. */
-export const DECIMAL_RE = /^-?(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$/;
+/**
+ * Whether this library reads documents of `version`: its own and every later one with the same
+ * number before the dot, which only adds to it (SPEC.md section 13).
+ */
+export function readsSpecVersion(version: string): boolean {
+  const [major, minor] = SPEC_VERSION.split(".").map(Number);
+  const m = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(version);
+  // 0.5 is the first version this holds for.
+  return m !== null && Number(m[1]) === major && Number(m[2]) >= Math.min(minor ?? 0, 5);
+}
+
+/** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign, no `-0`. */
+export const DECIMAL_RE = /^(?:0|-?(?:0\.[0-9]*[1-9]|[1-9][0-9]*(?:\.[0-9]*[1-9])?))$/;
 /** A non-negative integer as a decimal string. */
 export const UINT_RE = /^(0|[1-9][0-9]*)$/;
 /** `YYYY-MM-DD`. */
@@ -61,7 +73,6 @@ export const DIMENSION_TOKEN_RE = /^[a-z0-9][a-z0-9_.-]*$/;
  */
 export type MetricKind = "point" | "flow";
 
-export type Trust = "declared" | "recomputed" | "proven";
 export type Aggregation = "publisher" | "asset" | "record";
 export type PublicationMode = "root" | "full";
 /** `mainnet`, `testnet`, `devnet`, `localnet`, or the name of another Canton network. */
@@ -113,10 +124,6 @@ export interface Anchor {
 export interface Evidence {
   methodology: string;
   methodology_sha256: string;
-  record_time?: string;
-  migration_id?: string;
-  update_id?: string;
-  package_ids?: string[];
   /** Absent from the hashed form; present on every served, anchored item. */
   anchor?: Anchor;
 }
@@ -148,7 +155,6 @@ export interface CadfItem {
   /** Flows only: the end of the period the value covers, excluded. */
   period_end?: string;
   dimensions: Record<string, string>;
-  trust: Trust;
   release: Release;
   privacy?: Privacy;
   evidence: Evidence;
@@ -170,11 +176,6 @@ export interface PublisherInfo {
   signing_key_id: string;
 }
 
-export interface Supersession {
-  item_id: string;
-  replaced_by: string;
-}
-
 export interface FeedDocument {
   spec_version: string;
   feed_id: string;
@@ -184,7 +185,6 @@ export interface FeedDocument {
   /** Cursor to poll with `?since=`; always present. */
   next: string;
   has_more: boolean;
-  supersessions: Supersession[];
   items: CadfItem[];
 }
 
@@ -216,7 +216,19 @@ export interface DiscoveryFeed {
   log_url: string;
   methodology_url: string;
   mode: PublicationMode;
+  /** The feed this one continues, with the size and root of its log when it ended. */
+  replaces?: FeedReference;
+  /** The feed that continues this one, which has ended. */
+  replaced_by?: FeedReference;
   meta?: Meta;
+}
+
+/** Another feed (SPEC.md 9.1): under the same base URL, or at `discovery_url`. */
+export interface FeedReference {
+  feed_id: string;
+  discovery_url?: string;
+  log_size?: string;
+  log_root?: string;
 }
 
 export interface DiscoveryDocument {
@@ -268,15 +280,15 @@ export interface ArchiveSnapshot {
   methodology_sha256: string;
   signing_key_id: string;
   declaration: ArchiveDeclaration;
-  /** Inclusion of this snapshot's entry in the head's log. */
-  log_proof: LogProof;
+  /** Inclusion of this snapshot's entry in the head's log. The log document says the same. */
+  log_proof?: LogProof;
   /**
    * Consistency proof from the log of `history.previous` to this declaration's
    * log; `null` only for the feed's first declaration (`log_index` 0).
    */
   consistency_proof: string[] | null;
-  /** Leaf hashes of padding leaves, in leaf order after the items. */
-  padding_leaves: string[];
+  /** Leaf hashes of padding leaves, in leaf order after the items; absent when there are none. */
+  padding_leaves?: string[];
   items: CadfItem[];
 }
 

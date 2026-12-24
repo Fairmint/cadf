@@ -5,7 +5,7 @@
  * lets `followFeed` keep both.
  */
 import type { JsonValue } from "../core/canonical-json.js";
-import type { CadfItem, DiscoveryFeed, SigningKey, Supersession } from "../core/types.js";
+import type { CadfItem, DiscoveryFeed, SigningKey } from "../core/types.js";
 import { errorText } from "../internal/util.js";
 import { changedKeyErrors } from "../validate/keys.js";
 import type { DeclarationFetcher } from "../validate/ledger.js";
@@ -28,6 +28,7 @@ import {
 } from "./http.js";
 import { checkIdleHead, type LogVerification } from "./log.js";
 import { type FeedPoll, type PollState, pollFeed } from "./poll.js";
+import { newSeriesProblems } from "./series-check.js";
 import {
   type AddResult,
   type CopyStatus,
@@ -284,12 +285,15 @@ export interface SyncResult {
   /** Ids of held copies that were not verified and passed in this sync. */
   readonly upgraded: readonly string[];
   /**
-   * This poll's page supersessions that no verified correction in the store
-   * confirms with a signed `replaces` (`ItemStore.unconfirmedSupersessions`).
-   * They retire nothing; one that stays here is worth a warning. All of this
-   * poll's pages: `store.unconfirmedSupersessions()` lists the newest 1,000 held.
+   * What the items verified in this sync say against the others of their
+   * series (VERIFY "Check the series", S1 to S5): above all, a released value
+   * that changed with no correction. Each is listed once, and is worth a
+   * warning. Both items stay in effect and `ok` does not count them: each is
+   * the publisher's own, and only the publisher can say which is right. Empty
+   * too when it was not checked: without `checkArchive`, and for a
+   * reader that did not start at the feed's first item.
    */
-  readonly unconfirmedSupersessions: readonly Supersession[];
+  readonly seriesProblems: readonly string[];
 }
 
 function statusOf(
@@ -711,8 +715,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     keep(raw, verification, [], true),
   );
   store[recordCheckedKeys](feed.feed_id, toRecord);
-  // After the items: the store limits only those no correction it holds confirms.
-  store.addSupersessions(poll.supersessions);
   if (undo) {
     try {
       for (const [i, item] of synced.entries())
@@ -726,6 +728,11 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const after = store.effective();
   const afterIds = store.effectiveIds();
+  const verifiedNow = [...synced, ...fromArchive].flatMap(({ ok, added }) =>
+    ok && added.itemId !== null && (added.outcome !== "replay" || added.upgraded)
+      ? [added.itemId]
+      : [],
+  );
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
   const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
@@ -772,9 +779,17 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     heads,
     newlyConflicted,
     upgraded,
-    unconfirmedSupersessions: poll.supersessions.filter(
-      (s) => !store.replacementsOf(s.item_id).includes(s.replaced_by),
-    ),
+    seriesProblems:
+      checked?.comparison && comparedOf(options.state) !== null
+        ? newSeriesProblems(
+            store,
+            feed.feed_id,
+            checked.comparison.log,
+            state.unresolved ?? [],
+            checked.accepted,
+            new Set(verifiedNow),
+          )
+        : [],
   };
 }
 

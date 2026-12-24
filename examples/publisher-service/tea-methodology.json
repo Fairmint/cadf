@@ -1,20 +1,15 @@
 {
-  "cadf_methodology": "0.3",
   "name": "tea-0.1",
   "feed_id": "tea",
-  "spec_version": "0.4",
+  "spec_version": "0.5",
   "description": "Tea in our warehouses at `as_of`.",
-  "asset": {
-    "id_scheme": "registry-scoped",
-    "id": "example:tea",
-    "asset_class": "commodity"
-  },
   "freeze_tags": [],
   "metrics": [
     {
       "key": "example-warehouse/stock",
       "kind": "point",
       "unit": "tonnes",
+      "asset": { "id_scheme": "registry-scoped", "id": "example:tea", "asset_class": "commodity" },
       "profile": "example-warehouse/0.1",
       "source_key": "stock",
       "source_params": {
@@ -24,7 +19,6 @@
       "dimensions": {
         "grade": "standard"
       },
-      "trust": "declared",
       "aggregation": "publisher",
       "tags": [],
       "rule": {}

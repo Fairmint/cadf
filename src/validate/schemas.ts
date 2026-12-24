@@ -14,7 +14,7 @@ import { SCHEMAS } from "./spec.generated.js";
  * Base URI of the 0.x schemas. The demo site serves a copy of each schema at its id, but the
  * validator never fetches them: it uses the copies bundled with the package.
  */
-export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.4/";
+export const SCHEMA_BASE = "https://fairmint.github.io/cadf/schema/0.5/";
 
 export const SCHEMA_FILES = {
   common: "common.schema.json",
@@ -50,13 +50,27 @@ export function schemaRegistry(): SchemaRegistry {
   return r;
 }
 
-/** Validates a parsed CADF document against its JSON Schema. */
+function schemaId(kind: DocumentKind): string {
+  return kind === "servedItem" || kind === "logConsistency"
+    ? `${SCHEMA_BASE}${SUB_SCHEMAS[kind]}`
+    : `${SCHEMA_BASE}${SCHEMA_FILES[kind]}`;
+}
+
+/**
+ * Validates a parsed CADF document against its JSON Schema. A member the
+ * schema does not name is no error (SPEC.md 13): see `unknownMembers`.
+ */
 export function validateDocument(kind: DocumentKind, value: unknown): SchemaError[] {
-  const id =
-    kind === "servedItem" || kind === "logConsistency"
-      ? `${SCHEMA_BASE}${SUB_SCHEMAS[kind]}`
-      : `${SCHEMA_BASE}${SCHEMA_FILES[kind]}`;
-  return schemaRegistry().validate(id, value);
+  return schemaRegistry().validate(schemaId(kind), value);
+}
+
+/**
+ * The members of a valid document that this version's schema does not name, as
+ * paths: a later 0.x version's, or a typing error of the publisher's. A reader
+ * ignores them (SPEC.md 13).
+ */
+export function unknownMembers(kind: DocumentKind, value: unknown): string[] {
+  return schemaRegistry().unknownMembers(schemaId(kind), value);
 }
 
 /** One schema error as text: the JSON pointer of the value (`/` for the root), then the message. */
@@ -64,7 +78,8 @@ export function schemaProblem(e: SchemaError): string {
   return `${e.path || "/"} ${e.message}`;
 }
 
-interface DocumentTypes {
+/** The type of each kind of document `parseDocument` reads. */
+export interface DocumentTypes {
   discovery: DiscoveryDocument;
   feed: FeedDocument;
   archive: ArchiveDocument;
@@ -74,12 +89,14 @@ interface DocumentTypes {
   servedItem: CadfItem;
 }
 
+export type ParsedKind = keyof DocumentTypes;
+
 export type Parsed<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problems: readonly string[] };
 
 /** `value` typed as a document of `kind` when its JSON Schema accepts it, or the problems. */
-export function parseDocument<K extends keyof DocumentTypes>(
+export function parseDocument<K extends ParsedKind>(
   kind: K,
   value: unknown,
 ): Parsed<DocumentTypes[K]> {

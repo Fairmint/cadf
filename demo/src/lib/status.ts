@@ -13,9 +13,9 @@ export type StoreStatus =
   /** Some items cannot be used: they failed a check, failed their archive, conflict, or have no item_id. */
   | { readonly tone: "fail"; readonly count: number }
   /**
-   * Every item passed, but a check did not run on some, a supersession is
-   * unsigned, the feed's pages left items out, or an archive failed on a
-   * snapshot no stored item binds to.
+   * Every item passed, but a check did not run on some, two of
+   * them contradict each other, the feed's pages left items out, or an archive
+   * failed on a snapshot no stored item binds to.
    */
   | { readonly tone: "warn" }
   /** Every item passed every check; `count` values can be used. */
@@ -43,8 +43,8 @@ export function storeStatus(session: ConsumerSession): StoreStatus {
   const archiveFailed = [...session.archives.values()].some((a) => !a.ok);
   if (
     notRun.length > 0 ||
-    store.unconfirmedSupersessions().length > 0 ||
     session.unserved.size > 0 ||
+    session.seriesProblems.size > 0 ||
     archiveFailed
   )
     return { tone: "warn" };
@@ -64,7 +64,7 @@ export interface Notice {
 }
 
 export function syncNotice(session: ConsumerSession): Notice | null {
-  const { sync, unserved } = session;
+  const { sync, unserved, seriesProblems } = session;
   if (sync && !sync.ok)
     return {
       title: sync.pending > 0 ? "Some values are held back" : "Part of this feed failed a check",
@@ -73,6 +73,12 @@ export function syncNotice(session: ConsumerSession): Notice | null {
           ? `${plural(sync.pending, "item")} could not be checked in full yet, so ${sync.pending === 1 ? "its value is" : "their values are"} not used. A new check may settle it. If it does not, only the publisher can.`
           : "The values shown passed their checks earlier. What failed now is not used.",
       reasons: sync.blocked,
+    };
+  if (seriesProblems.size > 0)
+    return {
+      title: "The publisher's own values disagree",
+      text: "It signed a value again with another number, and no correction said why at the time. Unless one has since, only the publisher can say which is right.",
+      reasons: [...seriesProblems],
     };
   if (unserved.size > 0)
     return {
@@ -90,7 +96,7 @@ export function syncNotice(session: ConsumerSession): Notice | null {
 }
 
 const SERVED_VERSION = /serves spec_version (\S+); this consumer reads (\S+)/;
-const PINNED_VERSION = /\$\.spec_version must equal "([^"]+)"/;
+const OTHER_VERSION = /\$\.spec_version does not match/;
 
 /** Dotted numeric versions compared part by part; null when either is not one. */
 function compareVersions(a: string, b: string): number | null {
@@ -117,11 +123,10 @@ export function versionMismatch(step: Step): string | null {
         : order < 0
           ? ", so the publisher must upgrade first"
           : ", so this page must upgrade first";
-    return `The feed serves CADF spec version ${feed} and this page reads ${reader}: a reader checks only its own version${who}.`;
+    return `The feed serves CADF spec version ${feed} and this page reads ${reader} and the later versions of the same major${who}.`;
   }
-  const pinned = PINNED_VERSION.exec(text);
-  return pinned
-    ? `The feed serves a document of another CADF spec version and this page reads ${pinned[1]}.`
+  return OTHER_VERSION.test(text)
+    ? "The feed serves a document of a CADF spec version this page cannot read."
     : null;
 }
 

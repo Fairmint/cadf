@@ -81,6 +81,7 @@ import {
   type Schedule,
   secondsBetween,
   seriesKey,
+  seriesKeyOf,
   toInstant,
 } from "../rules/index.js";
 import type { AlertSink } from "./alerts.js";
@@ -474,13 +475,7 @@ async function resumeCorrection(
     const state = await contextFor(deps, deps.methodology).adapters.store.loadSnapshot(key);
     const methodology = await methodologyOf(deps, task?.requestedAt ?? now, state, held);
     const ctx = contextFor(deps, methodology);
-    const series = [
-      ...new Set(
-        (state?.decide?.items ?? []).map((i) =>
-          seriesKey({ key: i.metric, dimensions: i.dimensions }),
-        ),
-      ),
-    ];
+    const series = [...new Set((state?.decide?.items ?? []).map((i) => seriesKeyOf(i)))];
     const done = await runCorrection(ctx, key.as_of, series, { revision: key.revision });
     if (task && queue) await queue.complete(task.id, done.key.revision);
     result.correction = { id: task?.id ?? held, status: "done", revision: done.key.revision };

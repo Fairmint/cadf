@@ -25,6 +25,7 @@ export {
 } from "./canonical-json.js";
 export {
   type AnchorCheck,
+  assetText,
   type Commitment,
   type CommittedLeaf,
   commitItems,
@@ -108,11 +109,10 @@ export {
   type PublicationMode,
   type PublisherInfo,
   type Release,
+  readsSpecVersion,
   type SigningKey,
   type Source,
   SPEC_VERSION,
-  type Supersession,
   TIMESTAMP_RE,
-  type Trust,
   UINT_RE,
 } from "./types.js";

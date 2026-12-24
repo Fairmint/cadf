@@ -50,12 +50,8 @@ export function hostOf(feed: TestFeed): Host {
 export function hideItems(hidden: (itemId: string) => boolean): Host["edit"] {
   return (path, doc) => {
     if (!path.includes("/feed.json")) return;
-    const page = doc as {
-      items: { item_id: string }[];
-      supersessions: { item_id: string; replaced_by: string }[];
-    };
+    const page = doc as { items: { item_id: string }[] };
     page.items = page.items.filter((i) => !hidden(i.item_id));
-    page.supersessions = page.supersessions.filter((x) => !hidden(x.replaced_by));
   };
 }
 
@@ -124,8 +120,8 @@ export function ledgerOf(feed: TestFeed): DeclarationFetcher & { asked: string[]
           observers: [],
           feedId: log.feed_id,
           asOf: snapshot?.as_of ?? "",
-          specVersion: "0.4",
-          profiles: ["equity/0.1"],
+          specVersion: "0.5",
+          profiles: ["equity-aggregate/0.1"],
           methodologyHash: snapshot?.methodology_sha256 ?? "",
           mode: "Root",
           merkleRoot: head.merkle_root,

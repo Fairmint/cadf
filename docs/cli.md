@@ -76,6 +76,11 @@ after three tries, the JSON report has `"reachable": false` and the result line 
 be an outage, not an invalid feed". Alert the people who run the host then, and the publisher
 otherwise.
 
+### A restricted feed
+
+`CADF_FEED_TOKEN` is the bearer token for a feed that is not public, for `cadf validate` and `cadf export`. It is sent to the
+origin of `<base-url>` alone, so it is refused with `--cns`.
+
 ### The state file of validate
 
 `--state` names a JSON file of the log heads (size and root) seen on earlier runs, and of the signing keys that
@@ -154,7 +159,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.20 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.21 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -172,7 +177,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.20 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.21 because a minor version may change the checks.
 
 ## cadf export
 
@@ -222,7 +227,7 @@ line with the number of rows.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Every item read is verified and written |
-| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused or withdrew an item, the pages are behind the feed's log, or (with `--ledger`) the host is behind Canton. stderr says which |
+| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused or withdrew an item, the publisher signed values that contradict each other, the pages are behind the feed's log, or (with `--ledger`) the host is behind Canton. stderr says which |
 | 2 | A usage error, or a file or stdout could not be written |
 | 3 | The feed could not be read: no answer, not a CADF feed, `--timeout`, or another publisher than the one asked for. Rows written before it stay; run again |
 | 141 | The program reading stdout closed it (`cadf export ... \| head`). The state is not saved for rows it may not have read |

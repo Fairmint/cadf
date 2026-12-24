@@ -1,4 +1,4 @@
-/** The feed pages (schema, paging, order, supersessions) and the Atom feed. */
+/** The feed pages (schema, paging, order) and the Atom feed. */
 import type { CadfItem, DiscoveryFeed, FeedDocument } from "../core/types.js";
 import { START_CURSOR } from "../internal/protocol.js";
 import { requestErrorText } from "../internal/request.js";
@@ -32,6 +32,7 @@ function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed)
   for (const problem of e.schema) s.r.fail("feed.schema", url, problem);
   if (!e.page || !e.served) return null;
   s.r.pass("feed.schema", url, "schema valid");
+  s.warnUnknown("feed.schema", url, "feed", { ...(value as object), items: [] });
   const served = [...e.served];
   const items: CadfItem[] = [];
   for (const [i, raw] of served.entries()) {
@@ -93,42 +94,6 @@ function checkOrder(s: Session, items: readonly CadfItem[], subject: string): st
   return order;
 }
 
-/** Every correction on the page is listed in its supersessions, and every supersession agrees. */
-function checkSupersessions(s: Session, p: FeedDocument, url: string): void {
-  const ids = new Set(p.items.map((i) => i.item_id));
-  const listed = new Set(p.supersessions.map((x) => `${x.item_id}\u0000${x.replaced_by}`));
-  let ok = true;
-  for (const item of p.items) {
-    if (item.replaces !== undefined && !listed.has(`${item.replaces}\u0000${item.item_id}`)) {
-      ok = false;
-      s.r.fail(
-        "correction",
-        url,
-        `${item.item_id} replaces ${item.replaces} but the page's supersessions do not list it`,
-      );
-    }
-  }
-  for (const x of p.supersessions) {
-    if (!ids.has(x.item_id) && !ids.has(x.replaced_by)) {
-      s.r.warn(
-        "correction",
-        url,
-        `supersession ${x.item_id} -> ${x.replaced_by} names no item of the page`,
-      );
-    }
-    const by = p.items.find((i) => i.item_id === x.replaced_by);
-    if (by && by.replaces !== x.item_id) {
-      ok = false;
-      s.r.fail(
-        "correction",
-        url,
-        `supersession says ${x.replaced_by} replaces ${x.item_id}, the item says ${by.replaces ?? "nothing"}`,
-      );
-    }
-  }
-  if (ok) s.r.pass("correction", url, "supersessions");
-}
-
 /**
  * Whether the page at `url`, which said `has_more` false with `served` items,
  * now says otherwise: a snapshot was published during the walk, and the page
@@ -188,7 +153,6 @@ async function walkFrom(
         `${promisedEnd.url} said has_more false, but polling its next returned ${page.served.length} item(s)`,
       );
     }
-    checkSupersessions(s, p, pageUrl);
     for (const [i, raw] of page.served.entries()) {
       const id = itemIdOf(raw);
       if (id !== null && ids.has(id)) {
@@ -253,7 +217,6 @@ export async function walkFeed(s: Session, feed: DiscoveryFeed): Promise<Walked>
   const newest = page ? page.doc : null;
   const newestIds = new Set<string>();
   if (page) {
-    checkSupersessions(s, page.doc, url);
     checkOrder(s, page.doc.items, url);
     for (const [i, raw] of page.served.entries()) {
       const id = itemIdOf(raw);

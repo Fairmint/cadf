@@ -23,6 +23,9 @@ import { daysBetween } from "./time.js";
 
 export { exampleMethodology };
 
+/** What follows the metric key in a series key of the example methodology. */
+export const EXAMPLE_ASSET = "registry-scoped/example%3Aall-registers";
+
 export const FEED_START = "2026-06-02T00:00:00Z";
 
 const day = (asOf: string) => daysBetween(FEED_START, asOf);

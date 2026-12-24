@@ -20,6 +20,7 @@ import {
 import { compareInstants, compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
 import { errorText } from "../internal/util.js";
 import type { Methodology, MethodologyMetric } from "../publisher/types.js";
+import { seriesKey, seriesKeyOf } from "../rules/engine.js";
 import { isInstant } from "../rules/schedule.js";
 import { bundledProfiles, type ProfileDefinition } from "./profiles.js";
 
@@ -49,6 +50,7 @@ export function itemIdErrors(item: CadfItem, feedId: string): string[] {
     const expected = makeItemId({
       feedId: item.feed_id,
       metric: item.metric,
+      asset: item.asset,
       dimensions: item.dimensions,
       asOf: item.as_of,
       revision: Math.max(1, rev.revision),
@@ -61,16 +63,16 @@ export function itemIdErrors(item: CadfItem, feedId: string): string[] {
 }
 
 /**
- * SPEC 8: a revision 2 or later item names the earlier revision it replaces,
- * and a revision 1 item replaces nothing. Null when the item is neither a
- * correction nor claims to replace anything (nothing to check).
+ * SPEC 8: an item that replaces another names an earlier revision of the same
+ * series and `as_of`, and a revision 1 item replaces nothing. A later revision
+ * that replaces nothing adds what the earlier ones left out: whether they did
+ * takes the archive (`snapshotCorrectionErrors`). Null when the item is neither
+ * a correction nor claims to replace anything (nothing to check).
  */
 export function correctionErrors(item: CadfItem): string[] | null {
   const rev = parseRevision(item.item_id);
   if (!rev || (item.replaces === undefined && rev.revision < 2)) return null;
   const errors: string[] = [];
-  if (rev.revision >= 2 && item.replaces === undefined)
-    errors.push(`a revision ${rev.revision} item must name the item it replaces`);
   if (rev.revision === 1 && item.replaces !== undefined)
     errors.push("a revision 1 item replaces nothing");
   if (item.replaces !== undefined) {
@@ -79,7 +81,7 @@ export function correctionErrors(item: CadfItem): string[] | null {
     const written = r && (r.revision < 2 ? null : String(r.revision)) === r.suffix;
     if (!written || r.base !== rev.base || r.revision >= rev.revision) {
       errors.push(
-        `replaces ${item.replaces}, which is not an earlier revision of the same metric and as_of`,
+        `replaces ${item.replaces}, which is not an earlier revision of the same series and as_of`,
       );
     }
   }
@@ -162,10 +164,6 @@ export function releaseErrors(item: CadfItem): string[] {
   return errors;
 }
 
-function sameDims(a: Record<string, string>, b: Record<string, string>): boolean {
-  return canonicalize(a) === canonicalize(b);
-}
-
 /** What `methodologyDocumentErrors` checks a methodology against. */
 export interface MethodologyDocumentOptions {
   /** The feed whose items cite it; its `feed_id` must be this. Unchecked when absent. */
@@ -176,9 +174,9 @@ export interface MethodologyDocumentOptions {
 
 /**
  * A methodology document names the feed (when `options.feedId` is given),
- * lists each series, a metric key with its dimensions, once (an item could
+ * lists each series, a metric key with its asset and dimensions, once (an item could
  * not say which entry it follows otherwise), and its entries pass VERIFY
- * "Check an item" step 7's checks M1 to M4 (`methodologyRuleErrors`).
+ * "Check an item" step 7's checks M1 to M3 (`methodologyRuleErrors`).
  */
 export function methodologyDocumentErrors(
   m: Methodology,
@@ -189,9 +187,8 @@ export function methodologyDocumentErrors(
     errors.push(`methodology feed_id ${m.feed_id} is not ${options.feedId}`);
   const series = new Set<string>();
   for (const metric of m.metrics) {
-    const key = `${metric.key} ${canonicalize(metric.dimensions ?? {})}`;
-    if (series.has(key))
-      errors.push(`metric ${metric.key} is listed twice with the same dimensions`);
+    const key = seriesKey(metric);
+    if (series.has(key)) errors.push(`series ${key} is listed twice`);
     series.add(key);
   }
   return [...errors, ...methodologyRuleErrors(m, options.profiles)];
@@ -202,7 +199,7 @@ function isRecord(value: unknown): value is { readonly [key: string]: unknown } 
 }
 
 /**
- * VERIFY "Check an item" step 7, M1 to M4, on each methodology entry:
+ * VERIFY "Check an item" step 7, M1 to M3, on each methodology entry:
  *
  * - M1: `kind` is `point` or `flow`; for a profile key, `kind` and `unit`
  *   equal the profile's (a profile `profiles` does not hold is not checked).
@@ -210,7 +207,6 @@ function isRecord(value: unknown): value is { readonly [key: string]: unknown } 
  *   `never_decrease`, `large_change_holdout`, `max_share`).
  * - M3: a holdout's `threshold_by`, when set, names a point of the same
  *   methodology.
- * - M4: the entry has an asset, its own or the methodology's.
  *
  * It reads the document defensively, so a publisher can name these rules in
  * words for a document that also fails its schema.
@@ -245,8 +241,6 @@ export function methodologyRuleErrors(
         if (rule[part] !== undefined && rule[part] !== false)
           errors.push(`${key}: ${part} is for points and must be left out on a flow`);
     }
-    if (metric.asset === undefined && isRecord(value) && value.asset === undefined)
-      errors.push(`${key}: names no asset, and the methodology has no default`);
     const holdout = rule.large_change_holdout;
     const by = isRecord(holdout) ? holdout.threshold_by : null;
     if (typeof by === "string") {
@@ -271,40 +265,40 @@ export function methodologyHashErrors(item: CadfItem, sha256: string): string[] 
       ];
 }
 
+const ASSET_MEMBERS = ["id_scheme", "id", "admin", "asset_class", "name", "symbol"] as const;
+const SOURCE_MEMBERS = ["provider", "license"] as const;
+
 /**
  * VERIFY "Check an item" step 7, second half: the methodology (already
- * checked against the item's hash) lists the item's metric and dimensions
- * with its unit, profile, trust, aggregation, asset and source.
+ * checked against the item's hash) lists the item's series with its
+ * unit, profile, aggregation, asset and source.
  */
 export function methodologyErrors(item: CadfItem, m: Methodology): string[] {
   const metric = methodologyEntry(item, m);
-  if (!metric)
-    return [`${item.metric} with these dimensions is not a metric of methodology ${m.name}`];
+  if (!metric) return [`${seriesKeyOf(item)} is not a series of methodology ${m.name}`];
   const errors: string[] = [];
-  const asset = metric.asset ?? m.asset;
   for (const [name, stated, expected] of [
     ["unit", item.unit, metric.unit],
     ["profile", item.profile, metric.profile],
-    ["trust", item.trust, metric.trust],
     ["aggregation", item.privacy?.aggregation, metric.aggregation],
   ])
     if (stated !== expected)
       errors.push(`${name} ${stated ?? "(none)"} is not the methodology's ${expected ?? "(none)"}`);
-  if (canonicalize(asset ?? {}) !== canonicalize(item.asset))
+  // The members this version has: one that a later version adds is ignored (SPEC.md 13).
+  if (ASSET_MEMBERS.some((k) => metric.asset[k] !== item.asset[k]))
     errors.push("asset differs from the methodology's");
-  if (canonicalize(metric.source ?? {}) !== canonicalize(item.source ?? {}))
+  if (SOURCE_MEMBERS.some((k) => metric.source?.[k] !== item.source?.[k]))
     errors.push("source differs from the methodology's");
   return errors;
 }
 
-/** The methodology entry an item follows: its metric key and dimensions. */
+/** The methodology entry an item follows: the one of its series. */
 export function methodologyEntry(
-  item: Pick<CadfItem, "metric" | "dimensions">,
+  item: Pick<CadfItem, "metric" | "asset" | "dimensions">,
   m: Methodology,
 ): MethodologyMetric | undefined {
-  return m.metrics.find(
-    (x) => x.key === item.metric && sameDims(x.dimensions ?? {}, item.dimensions),
-  );
+  const series = seriesKeyOf(item);
+  return m.metrics.find((x) => x.key === item.metric && seriesKey(x) === series);
 }
 
 /**
@@ -321,7 +315,10 @@ export function methodologyEntry(
  * `correctionKeepErrors`.
  */
 export function itemPeriodErrors(
-  item: Pick<CadfItem, "metric" | "dimensions" | "period_start" | "period_end" | "release">,
+  item: Pick<
+    CadfItem,
+    "metric" | "asset" | "dimensions" | "period_start" | "period_end" | "release"
+  >,
   m: Methodology,
 ): string[] {
   const metric = methodologyEntry(item, m);
@@ -343,9 +340,11 @@ export function itemPeriodErrors(
 }
 
 /**
- * VERIFY "Check an item" step 8, I4 (SPEC 8): a correction keeps the
- * `value_as_of` and the period of the item it replaces, and is released after
- * it, so that the latest `released_at` is the latest revision.
+ * VERIFY "Check an item" step 8, I4 (SPEC 8): a correction is released after
+ * the item it replaces, so that the latest `released_at` is the latest
+ * revision, and keeps its `value_as_of` and period. One with a later
+ * `value_as_of` releases what was missing when the item it replaces repeated an
+ * earlier release; that it did takes the series (`seriesProblems`, S4).
  */
 export function correctionKeepErrors(
   item: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
@@ -353,9 +352,10 @@ export function correctionKeepErrors(
 ): string[] {
   const errors: string[] = [];
   if (
-    item.release.value_as_of !== replaced.release.value_as_of ||
-    item.period_start !== replaced.period_start ||
-    item.period_end !== replaced.period_end
+    item.release.value_as_of <= replaced.release.value_as_of &&
+    (item.release.value_as_of !== replaced.release.value_as_of ||
+      item.period_start !== replaced.period_start ||
+      item.period_end !== replaced.period_end)
   )
     errors.push(
       `correction ${item.item_id} changed the value_as_of or period of ${replaced.item_id}`,
@@ -412,7 +412,7 @@ export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
     }
   }
   // Not spread into one call: a tree can have more padding than a call takes arguments.
-  for (const leaf of s.padding_leaves) leaves.push(leaf);
+  for (const leaf of s.padding_leaves ?? []) leaves.push(leaf);
   if (String(leaves.length) !== s.declaration.tree_size) {
     errors.push(
       `items and padding make ${leaves.length} leaves; the declaration says tree_size ${s.declaration.tree_size}`,
@@ -459,12 +459,11 @@ export function snapshotChainErrors(
 
 /**
  * VERIFY "Check a snapshot" step 4, the correction chain (SPEC 8): each item
- * of a revision 2 or later snapshot `replaces` the latest earlier revision's
- * id for the same metric and dimensions, an id that one of `previous` (the
- * earlier revisions, in order) holds. Without this, a
- * correction that skips a revision leaves two revisions of one value
- * effective at once. A correction also keeps the `value_as_of` and
- * period of the item it replaces (VERIFY "Check an item" step 8, I4; SPEC 8).
+ * of a revision 2 or later snapshot `replaces` the latest of `previous` (the
+ * earlier revisions, in order) for the same series, and nothing when none has
+ * the series. Without this, a correction that skips a revision leaves two
+ * revisions of one value effective at once. Also the replaced item's own check
+ * (VERIFY "Check an item" step 8, I4; SPEC 8).
  */
 export function snapshotCorrectionErrors(
   s: ArchiveSnapshot,
@@ -483,7 +482,8 @@ export function snapshotCorrectionErrors(
     if (!rev) continue;
     const expected = latest.get(rev.base);
     if (expected === undefined) {
-      errors.push(`${item.item_id} corrects an item that no earlier revision holds`);
+      if (item.replaces !== undefined)
+        errors.push(`${item.item_id} replaces ${item.replaces}, which no earlier revision holds`);
       continue;
     }
     if (item.replaces !== expected.item_id)

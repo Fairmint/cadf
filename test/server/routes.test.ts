@@ -223,14 +223,6 @@ describe("paging", () => {
     for (const p of pages.slice(0, -2)) expect(p.has_more).toBe(true);
   });
 
-  it("lists the correction's supersession on the page that serves it", async () => {
-    const pages = await walk(500);
-    const sup = pages.flatMap((p) => p.supersessions);
-    expect(sup).toHaveLength(1);
-    expect(sup[0]?.item_id).toMatch(/example\.com\/issuers_count:all:2026-12-31T00:00:00Z$/);
-    expect(sup[0]?.replaced_by).toBe(`${sup[0]?.item_id}:r2`);
-  });
-
   it("serves the newest snapshot and the correction after it, and nothing after its cursor", async () => {
     const newest = await feedPage();
     const asOfs = new Set(newest.items.map((i) => asOfOf(i.item_id)));

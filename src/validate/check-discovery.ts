@@ -4,7 +4,7 @@ import { archiveUrl, discoveryUrl } from "../consumer/discovery.js";
 import { ALGORITHM_SIZES, isSignatureAlgorithm } from "../core/algorithms.js";
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
-import { type DiscoveryDocument, SPEC_VERSION } from "../core/types.js";
+import { type DiscoveryDocument, readsSpecVersion, SPEC_VERSION } from "../core/types.js";
 import {
   type CnsEntry,
   cnsBindingProblems,
@@ -15,18 +15,12 @@ import {
 import { DISCOVERY_PATH } from "../internal/protocol.js";
 import { withMissingScheme } from "../internal/request.js";
 import { compareUtcTimestamps } from "../internal/time.js";
-import { errorText } from "../internal/util.js";
+import { errorText, isRecord } from "../internal/util.js";
 import { methodologyDocumentErrors } from "./checks.js";
 import { type ExpectedPublisher, expectedPublisherErrors } from "./expect.js";
 import { changedKeyErrors } from "./keys.js";
 import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
-import {
-  parseDocument,
-  SCHEMA_BASE,
-  SCHEMA_FILES,
-  schemaProblem,
-  schemaRegistry,
-} from "./schemas.js";
+import { SCHEMA_BASE, SCHEMA_FILES, schemaProblem, schemaRegistry } from "./schemas.js";
 import type { MethodologyEntry, Session } from "./session.js";
 import { withoutTrailingSlash } from "./text-scan.js";
 
@@ -108,15 +102,17 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   s.keysBase = keysBaseOf(url);
   const got = await s.getJson("discovery", url);
   if (!got) return null;
-  const d = s.parsed("discovery", url, parseDocument("discovery", got.value));
-  if (!d) return null;
-  if (d.spec_version !== SPEC_VERSION) {
-    s.r.warn(
+  const served = isRecord(got.value) ? got.value.spec_version : undefined;
+  if (typeof served === "string" && !readsSpecVersion(served)) {
+    s.r.fail(
       "discovery",
       url,
-      `spec_version ${d.spec_version}; this validator implements ${SPEC_VERSION}`,
+      `spec_version ${served}; this validator reads ${SPEC_VERSION} and the later versions of the same major`,
     );
+    return null;
   }
+  const d = s.parsed("discovery", url, "discovery", got.value);
+  if (!d) return null;
   const t = d.declaration_template;
   const known = KNOWN_DECLARATION_PACKAGES.filter(
     (p) => p.package_name === t.package_name && p.template === t.template,
@@ -154,6 +150,12 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
       continue;
     }
     feedIds.add(f.feed_id);
+    if (f.update_policy === undefined && f.max_interval === undefined)
+      s.r.warn(
+        "discovery",
+        f.feed_id,
+        "says neither when it publishes (update_policy) nor the longest silence to expect (max_interval)",
+      );
     const urls = [f.feed_url, f.methodology_url, archiveUrl(f, "2000-01-01T00:00:00Z"), f.log_url];
     if (f.atom_url !== undefined) urls.push(f.atom_url);
     for (const u of urls) {
@@ -246,7 +248,7 @@ export async function loadMethodology(
   s.methodologies.set(url, entry);
   const got = await s.getJson("methodology", url);
   if (!got) return entry;
-  const m = s.parsed("methodology", url, parseDocument("methodology", got.value));
+  const m = s.parsed("methodology", url, "methodology", got.value);
   if (!m) return entry;
   const canonical = canonicalize(m);
   entry.methodology = m;

@@ -100,7 +100,7 @@ function publishedSnapshots(model: FeedModel): PublishedSnapshot[] {
       methodologySha256: s.methodology_sha256,
       merkleRoot: s.declaration.merkle_root,
       treeSize: Number(s.declaration.tree_size),
-      paddingLeafHashes: s.padding_leaves,
+      paddingLeafHashes: s.padding_leaves ?? [],
       contractId: s.declaration.contract_id,
       updateId: s.declaration.update_id,
       recordTime: s.declaration.record_time,
@@ -154,6 +154,7 @@ export function contextFor(model: FeedModel, base: string): FeedServerContext {
         cnsName: d.publisher.cns_name ?? null,
       },
       feedTitle: feed.title,
+      maxInterval: "P1D",
       mode: feed.mode,
       observers: d.observer_parties,
       ...(d.declaration_template.package_id
@@ -236,29 +237,33 @@ export async function startFixtureServer(): Promise<FixtureServer> {
 /* Building snapshots by hand                                          */
 /* ------------------------------------------------------------------ */
 
+export const FIXTURE_ASSET = {
+  id_scheme: "registry-scoped",
+  id: "example:all-registers",
+  asset_class: "equity",
+};
+
 export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodology {
   const rule = { never_decrease: true };
   const metric = (key: string, source: string) => ({
     key,
     kind: "point" as const,
     unit: "count",
-    profile: "equity/0.1",
+    asset: FIXTURE_ASSET,
+    profile: "equity-aggregate/0.1",
     source_key: source,
     source_params: {},
     description: `${key} for the fixture.`,
     dimensions: {},
-    trust: "declared" as const,
     aggregation: "publisher" as const,
     tags: ["publisher"],
     rule,
   });
   return {
-    cadf_methodology: "0.3",
     name: "fixture-equity-0.1",
     feed_id: FEED_ID,
-    spec_version: "0.4",
+    spec_version: "0.5",
     description: "Validator fixture methodology.",
-    asset: { id_scheme: "registry-scoped", id: "example:all-registers", asset_class: "equity" },
     freeze_tags: [],
     metrics: [
       metric("example.com/issuers_count", "fixture.issuers"),
@@ -283,6 +288,8 @@ export interface SnapshotSpec {
     valueAsOf?: string;
     /** Default: `asOf`'s day at 00:31:00Z; an hour later for a correction. */
     releasedAt?: string;
+    /** Members this version does not know, hashed and signed with the rest. */
+    more?: Record<string, unknown>;
   }[];
   padding?: number;
   signer?: Signer;
@@ -305,20 +312,20 @@ export async function buildSnapshot(
       item_id: makeItemId({
         feedId: FEED_ID,
         metric: v.metric,
+        asset: metric.asset,
         dimensions: v.dimensions ?? {},
         asOf: spec.asOf,
         revision,
       }),
       feed_id: FEED_ID,
       profile: must(metric.profile),
-      asset: must(metric.asset ?? methodology.asset),
+      asset: metric.asset,
       metric: v.metric,
       value: v.value,
       unit: metric.unit,
       as_of: spec.asOf,
       ...(v.period ? { period_start: v.period[0], period_end: v.period[1] } : {}),
       dimensions: v.dimensions ?? {},
-      trust: metric.trust,
       release: {
         value_as_of: v.valueAsOf ?? v.period?.[1] ?? spec.asOf,
         released_at: v.releasedAt ?? at(spec.asOf, revision > 1 ? "01:31:00" : "00:31:00"),
@@ -329,6 +336,7 @@ export async function buildSnapshot(
       },
       evidence: { methodology: mUrl, methodology_sha256: mHash },
       ...(v.replaces ? { replaces: v.replaces } : {}),
+      ...v.more,
     };
   });
   const salt = (i: number) => sha256Hex(utf8(`salt:${spec.asOf}:${revision}:${i}`));
@@ -377,8 +385,8 @@ export async function buildSnapshot(
       observers: [],
       feedId: FEED_ID,
       asOf: spec.asOf,
-      specVersion: "0.4",
-      profiles: ["equity/0.1"],
+      specVersion: "0.5",
+      profiles: ["equity-aggregate/0.1"],
       methodologyHash: mHash,
       mode: "Root",
       merkleRoot: commitment.root,
@@ -398,14 +406,14 @@ export async function discoveryFor(
   keys: Signer[],
 ): Promise<DiscoveryDocument> {
   return {
-    spec_version: "0.4",
+    spec_version: "0.5",
     publisher: { party_id: PARTY, display_name: "Example Registry" },
     network: "devnet",
     feeds: [
       {
         feed_id: FEED_ID,
         title: "Example Registry equity aggregates",
-        profiles: ["equity/0.1"],
+        profiles: ["equity-aggregate/0.1"],
         feed_url: `${base}/${FEED_ID}/feed.json`,
         atom_url: `${base}/${FEED_ID}/feed.atom`,
         archive_url_template: `${base}/${FEED_ID}/archive/{as_of}`,
@@ -479,6 +487,7 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
         replaces: makeItemId({
           feedId: FEED_ID,
           metric: "example.com/registers_count",
+          asset: FIXTURE_ASSET,
           asOf: "2027-01-03T00:00:00Z",
         }),
       },

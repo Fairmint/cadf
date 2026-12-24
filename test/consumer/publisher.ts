@@ -76,8 +76,6 @@ export interface FakePublisher {
     failPaths: Set<string>;
     /** When false, no response carries an ETag (what a browser sees when the server does not expose it). */
     exposeEtag: boolean;
-    /** Unsigned supersessions added to the first page, beyond those the items' `replaces` imply. */
-    extraSupersessions: { item_id: string; replaced_by: string }[];
   };
 }
 
@@ -133,7 +131,6 @@ export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublish
     raw: new Map(),
     failPaths: new Set(),
     exposeEtag: true,
-    extraSupersessions: [],
   };
   const log: string[] = [];
   const fetch: FetchLike = async (url, init) => {
@@ -166,21 +163,13 @@ export function fakePublisher(items: JsonObject[] = exampleItems()): FakePublish
         const page = model.items.slice(from, from + model.pageSize);
         const to = from + page.length;
         const body = canonicalize({
-          spec_version: "0.4",
+          spec_version: "0.5",
           feed_id: "example-equity",
           publisher: example("feed.json").publisher as JsonValue,
           network: "devnet",
           generated_at: "2027-01-01T00:32:00Z",
           next: page.length === 0 ? since : `i${to}`,
           has_more: to < model.items.length,
-          supersessions: [
-            ...(from === 0 ? model.extraSupersessions : []),
-            ...page.flatMap((i) =>
-              typeof i.replaces === "string"
-                ? [{ item_id: i.replaces, replaced_by: i.item_id }]
-                : [],
-            ),
-          ],
           items: page,
         });
         return serve(body);
