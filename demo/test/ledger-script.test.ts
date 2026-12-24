@@ -38,12 +38,13 @@ function contractsOf(pub: FakePublisher): Map<string, JsonObject> {
     const d = s.declaration as JsonObject;
     out.set(String(d.contract_id), {
       templateId: d.template_id ?? null,
+      signatories: [publisher ?? null],
       createArgument: {
         publisher,
         observers: [],
         feedId: archive.feed_id ?? null,
         asOf: s.as_of ?? null,
-        specVersion: "0.3",
+        specVersion: discovery.spec_version ?? null,
         profiles: [],
         methodologyHash: s.methodology_sha256 ?? null,
         mode: "Root",
