@@ -25,6 +25,12 @@ export const LEDGER_ENV = {
   userId: "CADF_LEDGER_USER_ID",
 } as const;
 
+/** Bearer token of a restricted feed, for the commands that read one. */
+export const FEED_TOKEN_ENV = "CADF_FEED_TOKEN";
+
+/** What `FEED_TOKEN_ENV` does, for a command's `--help`. */
+export const FEED_TOKEN_HELP = `A restricted feed is read with the bearer token in ${FEED_TOKEN_ENV}, sent to <base-url>'s host alone.`;
+
 /** The variables `--ledger` reads, one per line, for a command's `--help`. */
 export const LEDGER_ENV_HELP = `  ${LEDGER_ENV.url}         Ledger JSON API v2 base URL (required)
   ${LEDGER_ENV.token}                a bearer token; or, instead, OAuth 2.0 client credentials:

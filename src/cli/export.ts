@@ -15,7 +15,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { type Env, LEDGER_ENV_HELP } from "../cli-env.js";
+import { type Env, FEED_TOKEN_HELP, LEDGER_ENV_HELP } from "../cli-env.js";
 import {
   ConsumerError,
   discoverByCns,
@@ -40,6 +40,7 @@ import {
   DOCS_URL,
   expectedOf,
   type FeedSource,
+  feedFetchOf,
   feedSourceOf,
   ledgerOf,
   parseOptions,
@@ -108,6 +109,8 @@ Limits:
   --max-log-pages <n>    log pages read (default 1000)
 
   -h, --help             print this
+
+${FEED_TOKEN_HELP}
 
 --ledger reads these environment variables:
 ${LEDGER_ENV_HELP}
@@ -468,6 +471,7 @@ async function run(argv: readonly string[], env: Env, out: CliOutput): Promise<n
   let notes: Notes | null = null;
   try {
     const feed = await followerOf(source, state, stateFile, {
+      ...feedFetchOf(source, env),
       ...(values.feed !== undefined ? { feedId: values.feed } : {}),
       ...(maxPages !== undefined ? { maxPages } : {}),
       ...(maxLogPages !== undefined ? { maxLogPages } : {}),

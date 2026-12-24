@@ -11,7 +11,7 @@ import {
   type SignatureAlgorithm,
 } from "../core/algorithms.js";
 import { fromBase64 } from "../core/bytes.js";
-import type { Meta, Network, PublicationMode, SigningKey } from "../core/types.js";
+import type { FeedReference, Meta, Network, PublicationMode, SigningKey } from "../core/types.js";
 import { compareUtcTimestamps, isUtcTimestamp } from "../internal/time.js";
 
 export const DEFAULT_PAGE_SIZE = 500;
@@ -37,6 +37,10 @@ export interface ServingConfig {
   updatePolicy?: string;
   /** The longest gap between snapshots a reader should expect, for example `P1D`: what tells a quiet feed from a stopped one. */
   maxInterval?: string;
+  /** The feed this one continues, in discovery (SPEC.md 9.1). */
+  replaces?: FeedReference;
+  /** The feed that continues this one, which has ended. */
+  replacedBy?: FeedReference;
   /** Extra discovery members of the feed, by DNS-prefixed key. */
   meta?: Meta;
   mode: PublicationMode;

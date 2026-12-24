@@ -1,7 +1,12 @@
 /** Reading the options the commands share, with errors that name the option. */
 import { readFileSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { declarationFetcherFromEnv, disclosureFetcherFromEnv, type Env } from "../cli-env.js";
+import {
+  declarationFetcherFromEnv,
+  disclosureFetcherFromEnv,
+  type Env,
+  FEED_TOKEN_ENV,
+} from "../cli-env.js";
 import { DATE_RE } from "../core/types.js";
 import { withMissingScheme } from "../internal/request.js";
 import { errorText } from "../internal/util.js";
@@ -70,6 +75,34 @@ export function feedSourceOf(
   if (rest.length > 0)
     throw new UsageError(`cadf ${command} takes one base URL, and got also: ${rest.join(" ")}`);
   return { baseUrl: httpUrl(baseUrl, "the base URL") };
+}
+
+type FeedFetch = (
+  url: string,
+  init: Omit<RequestInit, "headers"> & { headers: Record<string, string> },
+) => Promise<Response>;
+
+/** The `fetch` that shows the token of a restricted feed to its own host, and to no other. */
+export function feedFetchOf(source: FeedSource, env: Env): { fetch?: FeedFetch } {
+  const token = env[FEED_TOKEN_ENV]?.trim();
+  if (!token) return {};
+  if (!("baseUrl" in source))
+    throw new UsageError(
+      `${FEED_TOKEN_ENV} needs <base-url>: a CNS entry could name any host, and the token would go to it`,
+    );
+  // Named, not quoted: the platform's own error would show the token.
+  if (!/^[\x21-\x7e]+$/.test(token))
+    throw new UsageError(`${FEED_TOKEN_ENV} is not a bearer token`);
+  const { origin } = new URL(source.baseUrl);
+  return {
+    fetch: (url, init) =>
+      fetch(
+        url,
+        new URL(url).origin === origin
+          ? { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } }
+          : init,
+      ),
+  };
 }
 
 /** A whole-second UTC instant; a date alone is its midnight. */

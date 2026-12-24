@@ -132,7 +132,10 @@ export interface DiscoveryFeedInput {
   profiles: string[];
   urls: Urls;
   methodologyUrl: string;
-  config: Pick<ServingConfig, "mode" | "access" | "updatePolicy" | "maxInterval" | "meta">;
+  config: Pick<
+    ServingConfig,
+    "mode" | "access" | "updatePolicy" | "maxInterval" | "replaces" | "replacedBy" | "meta"
+  >;
 }
 
 /** The discovery document of a base URL: the publisher, and every feed it serves there. */
@@ -165,6 +168,8 @@ export function buildDiscovery(args: {
       methodology_url: f.methodologyUrl,
       mode: f.config.mode,
       log_url: f.urls.log,
+      ...(f.config.replaces ? { replaces: f.config.replaces } : {}),
+      ...(f.config.replacedBy ? { replaced_by: f.config.replacedBy } : {}),
       ...(f.config.meta ? { meta: f.config.meta } : {}),
     })),
     signing_keys: args.signingKeys,

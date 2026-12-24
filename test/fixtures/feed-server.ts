@@ -154,6 +154,7 @@ export function contextFor(model: FeedModel, base: string): FeedServerContext {
         cnsName: d.publisher.cns_name ?? null,
       },
       feedTitle: feed.title,
+      maxInterval: "P1D",
       mode: feed.mode,
       observers: d.observer_parties,
       ...(d.declaration_template.package_id
@@ -287,6 +288,8 @@ export interface SnapshotSpec {
     valueAsOf?: string;
     /** Default: `asOf`'s day at 00:31:00Z; an hour later for a correction. */
     releasedAt?: string;
+    /** Members this version does not know, hashed and signed with the rest. */
+    more?: Record<string, unknown>;
   }[];
   padding?: number;
   signer?: Signer;
@@ -333,6 +336,7 @@ export async function buildSnapshot(
       },
       evidence: { methodology: mUrl, methodology_sha256: mHash },
       ...(v.replaces ? { replaces: v.replaces } : {}),
+      ...v.more,
     };
   });
   const salt = (i: number) => sha256Hex(utf8(`salt:${spec.asOf}:${revision}:${i}`));

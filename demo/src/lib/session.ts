@@ -239,6 +239,8 @@ export class ConsumerSession {
   sync: Pick<SyncResult, "ok" | "blocked" | "pending" | "stale"> | null = null;
   /** Ids the feed's pages left out although its log lists them, kept across polls. */
   readonly unserved = new Set<string>();
+  /** Signed items that contradict each other with no correction, kept across polls: the sync names each once. */
+  readonly seriesProblems = new Set<string>();
   private readonly methodologies: ShownMethodologies;
   private readonly fetchImpl: FetchLike;
   private requests: RequestLog[] = [];
@@ -434,9 +436,10 @@ export class ConsumerSession {
     this.heads = result.heads;
     this.sync = result;
     for (const id of result.unserved) this.unserved.add(id);
+    for (const text of result.seriesProblems) this.seriesProblems.add(text);
 
     const counts = this.keep(log, result, pendingBefore, runNumber);
-    const store = storeStep(log, result, counts, this.store);
+    const store = storeStep(result, counts, this.store);
     end("store", store);
 
     // 7. The cursor.
@@ -603,7 +606,7 @@ function pollStep(poll: FeedPoll, from: PollState | null): StepResult {
   const fromCursor = from?.cursor ?? START_CURSOR;
   const details = [
     `since=${fromCursor === START_CURSOR ? START_CURSOR : shorten(fromCursor, 12)}${from?.etag ? " with If-None-Match" : ""}`,
-    `${plural(poll.pages, "page")}, ${plural(poll.items.length, "item")}, ${plural(poll.supersessions.length, "supersession")}; followed next while has_more was true`,
+    `${plural(poll.pages, "page")}, ${plural(poll.items.length, "item")}; followed next while has_more was true`,
     `next cursor ${shorten(poll.state.cursor, 12)}`,
   ];
   if (poll.notModified) details.push("304 Not Modified: nothing new, one request.");
@@ -699,20 +702,10 @@ function logLine(check: LogVerification): string {
   return `History log: ok, ${rebuilt}`;
 }
 
-function storeStep(
-  log: SyncLog,
-  result: SyncResult,
-  counts: RunCounts,
-  store: ItemStore,
-): StepResult {
+function storeStep(result: SyncResult, counts: RunCounts, store: ItemStore): StepResult {
   const { added, replays, conflicts, invalid, failed, rechecked, upgraded } = counts;
   const stillUnverified = rechecked - upgraded;
-  const supersessions = log.poll?.supersessions ?? [];
-  const isUnconfirmed = (s: { item_id: string; replaced_by: string }) =>
-    result.unconfirmedSupersessions.some(
-      (u) => u.item_id === s.item_id && u.replaced_by === s.replaced_by,
-    );
-  const unconfirmed = result.unconfirmedSupersessions.length;
+  const changed = result.seriesProblems.length;
   const details = [
     `added ${added}, replays skipped ${replays}, conflicts ${conflicts}${invalid ? `, unreadable ${invalid}` : ""}`,
     ...(rechecked > 0
@@ -729,25 +722,20 @@ function storeStep(
     ...result.blocked.map((reason) => `Held back: ${reason}`),
     `${plural(store.size, "id")} held, ${store.effective().length} effective (verified, not conflicted, not replaced by a correction)`,
     "Same item_id and same canonical JSON: a replay, skipped. Same item_id with other bytes: a conflict, kept beside the first copy and never effective (SPEC 3.6).",
-    // Page supersessions are not signed: they retire nothing on their own. Only a
-    // verified correction whose signed `replaces` names the item does (SPEC 8).
-    ...supersessions.map((s) =>
-      isUnconfirmed(s)
-        ? `UNCONFIRMED supersession: the page says ${s.item_id} is replaced by ${s.replaced_by}, but no verified copy of ${s.replaced_by} signs replaces = ${s.item_id}; ${s.item_id} is not retired`
-        : `Supersession: ${s.item_id} is replaced by ${s.replaced_by} (confirmed by the correction's signed replaces)`,
-    ),
+    // Both are signed, so the reader cannot tell which is right: both stay in use.
+    ...result.seriesProblems.map((text) => `CHANGED with no correction: ${text}`),
     ...result.newlyConflicted.map((id) => `CONFLICT: ${id} was served with other bytes`),
   ];
   const warn =
     conflicts > 0 ||
     failed > 0 ||
-    unconfirmed > 0 ||
+    changed > 0 ||
     stillUnverified > 0 ||
     result.unserved.length > 0 ||
     !result.ok;
   return {
     status: warn ? "warn" : "ok",
-    summary: `${added} added, ${replays} replays skipped, ${conflicts} conflicts${rechecked > 0 ? `; re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified` : ""}${unconfirmed > 0 ? `, ${plural(unconfirmed, "unconfirmed supersession")}` : ""}`,
+    summary: `${added} added, ${replays} replays skipped, ${conflicts} conflicts${rechecked > 0 ? `; re-checked ${plural(rechecked, "held copy", "held copies")}, ${upgraded} now verified` : ""}${changed > 0 ? `, ${plural(changed, "contradiction")} between signed items` : ""}`,
     details,
   };
 }

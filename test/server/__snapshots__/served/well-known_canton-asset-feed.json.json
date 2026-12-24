@@ -11,6 +11,7 @@
       "feed_id": "example-equity",
       "feed_url": "https://feed.example/cadf/example-equity/feed.json",
       "log_url": "https://feed.example/cadf/example-equity/log",
+      "max_interval": "P1D",
       "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
       "mode": "root",
       "profiles": [

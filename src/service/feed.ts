@@ -168,6 +168,10 @@ export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
   };
 }
 
+/** What the service does, in words, for a publisher that says nothing else. */
+const policyOf = ({ every, from }: ServiceConfig["schedule"]) =>
+  `One snapshot every ${every}, from ${from}.`;
+
 /** What the public routes of the feed answer from. */
 export function serverContextOf(feed: Feed): FeedServerContext {
   const { config, clock, methodology, state, active, configuredKeys, publisherParty } = feed;
@@ -177,8 +181,9 @@ export function serverContextOf(feed: Feed): FeedServerContext {
       publisher: { partyId: publisherParty, displayName: config.displayName, cnsName: null },
       feedTitle: config.feedTitle ?? methodology.name,
       ...(config.access ? { access: config.access } : {}),
-      ...(config.updatePolicy ? { updatePolicy: config.updatePolicy } : {}),
+      updatePolicy: config.updatePolicy ?? policyOf(config.schedule),
       ...(config.maxInterval ? { maxInterval: config.maxInterval } : {}),
+      ...(config.replaces ? { replaces: config.replaces } : {}),
       mode: config.mode,
       observers: config.observers,
       configuredKeys,

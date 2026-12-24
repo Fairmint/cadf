@@ -688,27 +688,29 @@ describe("failureAdvice", () => {
     const older = {
       ...step("discovery", 200),
       summary:
-        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.4",
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.2; this consumer reads 0.5 and the later versions of the same major",
     };
     expect(failureAdvice(older, "custom")).toBe(
-      "The feed serves CADF spec version 0.2 and this page reads 0.4: a reader checks only its own version, so the publisher must upgrade first.",
+      "The feed serves CADF spec version 0.2 and this page reads 0.5 and the later versions of the same major, so the publisher must upgrade first.",
     );
     const newer = {
       ...step("discovery", 200),
       summary:
-        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 0.10; this consumer reads 0.4",
+        "https://feed.example.com/.well-known/canton-asset-feed.json serves spec_version 1.0; this consumer reads 0.5 and the later versions of the same major",
     };
     expect(failureAdvice(newer, "custom")).toBe(
-      "The feed serves CADF spec version 0.10 and this page reads 0.4: a reader checks only its own version, so this page must upgrade first.",
+      "The feed serves CADF spec version 1.0 and this page reads 0.5 and the later versions of the same major, so this page must upgrade first.",
     );
-    const odd = { ...older, summary: "x serves spec_version draft; this consumer reads 0.4" };
+    const odd = {
+      ...older,
+      summary:
+        "x serves spec_version draft; this consumer reads 0.5 and the later versions of the same major",
+    };
     expect(failureAdvice(odd, "custom")).toBe(
-      "The feed serves CADF spec version draft and this page reads 0.4: a reader checks only its own version.",
+      "The feed serves CADF spec version draft and this page reads 0.5 and the later versions of the same major.",
     );
-    const page = { ...step("poll", 200), details: ['$.spec_version must equal "0.4"'] };
-    expect(failureAdvice(page, "example")).toContain(
-      "another CADF spec version and this page reads 0.4",
-    );
+    const page = { ...step("poll", 200), details: ["$.spec_version does not match ^0"] };
+    expect(failureAdvice(page, "example")).toContain("this page cannot read");
   });
 });
 

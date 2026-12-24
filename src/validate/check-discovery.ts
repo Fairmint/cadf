@@ -15,7 +15,7 @@ import {
 import { DISCOVERY_PATH } from "../internal/protocol.js";
 import { withMissingScheme } from "../internal/request.js";
 import { compareUtcTimestamps } from "../internal/time.js";
-import { errorText } from "../internal/util.js";
+import { errorText, isRecord } from "../internal/util.js";
 import { methodologyDocumentErrors } from "./checks.js";
 import { type ExpectedPublisher, expectedPublisherErrors } from "./expect.js";
 import { changedKeyErrors } from "./keys.js";
@@ -102,15 +102,17 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   s.keysBase = keysBaseOf(url);
   const got = await s.getJson("discovery", url);
   if (!got) return null;
-  const d = s.parsed("discovery", url, "discovery", got.value);
-  if (!d) return null;
-  if (!readsSpecVersion(d.spec_version)) {
-    s.r.warn(
+  const served = isRecord(got.value) ? got.value.spec_version : undefined;
+  if (typeof served === "string" && !readsSpecVersion(served)) {
+    s.r.fail(
       "discovery",
       url,
-      `spec_version ${d.spec_version}; this validator implements ${SPEC_VERSION}`,
+      `spec_version ${served}; this validator reads ${SPEC_VERSION} and the later versions of the same major`,
     );
+    return null;
   }
+  const d = s.parsed("discovery", url, "discovery", got.value);
+  if (!d) return null;
   const t = d.declaration_template;
   const known = KNOWN_DECLARATION_PACKAGES.filter(
     (p) => p.package_name === t.package_name && p.template === t.template,
@@ -148,6 +150,12 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
       continue;
     }
     feedIds.add(f.feed_id);
+    if (f.update_policy === undefined && f.max_interval === undefined)
+      s.r.warn(
+        "discovery",
+        f.feed_id,
+        "says neither when it publishes (update_policy) nor the longest silence to expect (max_interval)",
+      );
     const urls = [f.feed_url, f.methodology_url, archiveUrl(f, "2000-01-01T00:00:00Z"), f.log_url];
     if (f.atom_url !== undefined) urls.push(f.atom_url);
     for (const u of urls) {

@@ -97,6 +97,13 @@ export async function checkLog(s: Session, feed: DiscoveryFeed): Promise<boolean
   if (!log) return notFound;
   const url = feed.log_url;
   s.logs.set(feed.feed_id, log);
+  let newest = "";
+  const late = log.entries.find((e) => {
+    if (e.as_of < newest) return e.revision === "1";
+    newest = e.as_of;
+    return false;
+  });
+  if (late) s.r.warn("log", url, `the snapshot of ${late.as_of} was published after a later one`);
   let consistent = true;
   if (recorded.length === 0)
     s.r.skip("log", url, "no head of this feed was recorded before (--state)");

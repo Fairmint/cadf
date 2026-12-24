@@ -9,10 +9,11 @@ import {
   SIGNATURE_ALGORITHMS,
   type SignatureAlgorithm,
 } from "../core/algorithms.js";
-import type { Network, PublicationMode } from "../core/types.js";
+import type { FeedReference, Network, PublicationMode } from "../core/types.js";
 import { isCalendarDate } from "../internal/time.js";
 import { isInstant, nextScheduled, type Schedule, secondsBetween } from "../rules/schedule.js";
 import { DEFAULT_SETTLE_SECONDS } from "../server/config.js";
+import { SCHEMA_BASE, SCHEMA_FILES, schemaRegistry } from "../validate/schemas.js";
 
 export const SERVICE_ENV = {
   methodology: "CADF_METHODOLOGY",
@@ -31,6 +32,7 @@ export const SERVICE_ENV = {
   updatePolicy: "CADF_UPDATE_POLICY",
   maxInterval: "CADF_MAX_INTERVAL",
   access: "CADF_ACCESS",
+  replaces: "CADF_REPLACES",
   observers: "CADF_OBSERVERS",
   signingAlg: "CADF_SIGNING_ALG",
   signingSeed: "CADF_SIGNING_SEED",
@@ -75,6 +77,7 @@ export interface ServiceConfig {
   access?: "public" | "restricted";
   updatePolicy?: string;
   maxInterval?: string;
+  replaces?: FeedReference;
   observers: string[];
   /** The algorithm of the signing key. */
   signingAlg: SignatureAlgorithm;
@@ -94,6 +97,18 @@ export interface ServiceConfig {
   sourceTimeoutSeconds?: number;
   /** Log error messages and waiting reasons too. RESTRICTED: they can quote source data. */
   logErrorDetail?: boolean;
+}
+
+/** The feed `text` names, as discovery will, or null when it is not a `feedRef`. */
+function feedReferenceOf(text: string): FeedReference | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const schema = `${SCHEMA_BASE}${SCHEMA_FILES.common}#/$defs/feedRef`;
+  return schemaRegistry().validate(schema, value).length === 0 ? (value as FeedReference) : null;
 }
 
 /** What a host gives `startService` itself, so its variables are not needed (`StartOptions`). */
@@ -179,6 +194,12 @@ export function readServiceConfig(
   if (access !== undefined && access !== "public" && access !== "restricted")
     problems.push(`${SERVICE_ENV.access} must be public or restricted`);
   const updatePolicy = text(SERVICE_ENV.updatePolicy);
+  const replacesText = text(SERVICE_ENV.replaces);
+  const replaces = replacesText === undefined ? undefined : feedReferenceOf(replacesText);
+  if (replaces === null)
+    problems.push(
+      `${SERVICE_ENV.replaces} must be {"feed_id": ...}, with discovery_url, log_size and log_root when known`,
+    );
 
   const network = (text(SERVICE_ENV.network) ?? "devnet") as Network;
   if (!NETWORK_RE.test(network))
@@ -254,6 +275,7 @@ export function readServiceConfig(
     ...(access === "public" || access === "restricted" ? { access } : {}),
     ...(updatePolicy === undefined ? {} : { updatePolicy }),
     ...(maxInterval === undefined ? {} : { maxInterval }),
+    ...(replaces ? { replaces } : {}),
     observers,
     signingAlg: isSignatureAlgorithm(signingAlg) ? signingAlg : "ed25519",
     signingSeed: seedText === undefined ? null : Uint8Array.from(Buffer.from(seedText, "hex")),

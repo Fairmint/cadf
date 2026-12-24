@@ -208,6 +208,7 @@ const handle = createFeedHandler({
     network: "devnet",
     publisher: { partyId: "example-publisher::1220abcd", displayName: "Example", cnsName: null },
     feedTitle: "Coffee",
+    updatePolicy: "Once a day, after midnight UTC.",
     mode: "root",
     observers: [],
     configuredKeys: [],

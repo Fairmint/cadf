@@ -129,7 +129,7 @@ describe("syncNotice", () => {
       if (!withheld || !url.includes("since=") || response.status !== 200) return response;
       const page = (await response.json()) as { items: { item_id: string }[] };
       const items = page.items.filter((i) => !i.item_id.endsWith(":r2"));
-      return new Response(JSON.stringify({ ...page, items, supersessions: [] }), response);
+      return new Response(JSON.stringify({ ...page, items }), response);
     });
     await session.run("first");
     await feed.publish();

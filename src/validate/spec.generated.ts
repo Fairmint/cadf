@@ -632,7 +632,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
               description: "When the publisher publishes, in words.",
             },
             max_interval: {
-              $ref: "common.schema.json#/$defs/duration",
+              $ref: "common.schema.json#/$defs/interval",
               description:
                 "The publisher expects no longer gap between snapshots. Absent when it promises none, as a feed that publishes only on a change does.",
             },
