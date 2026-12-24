@@ -189,8 +189,8 @@ describe("history log members", () => {
     delete d.feeds[0].log_url;
     expect(validateDocument("discovery", d).length).toBeGreaterThan(0);
   });
-  it("refuses any spec version but 0.4", () => {
-    for (const version of ["0.2", "0.3"]) {
+  it("refuses a version before 0.5", () => {
+    for (const version of ["0.3", "0.4"]) {
       const x = read("spec/examples/log.json");
       x.spec_version = version;
       expect(validateDocument("log", x).length).toBeGreaterThan(0);

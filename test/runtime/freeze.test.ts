@@ -130,11 +130,11 @@ describe("effectiveMethodology", () => {
   });
 
   it("ignores and reports a freeze of an unknown series or tag", () => {
-    const stale = [rec("series", "equity/nope"), rec("tag", "nope")];
+    const stale = [rec("series", "equity-aggregate/nope"), rec("tag", "nope")];
     expect(effectiveMethodology(base, stale)).toBe(base);
     expect(unknownFreezeTargets(base, stale)).toEqual(stale);
-    expect(checkFreezeTarget(base, { kind: "series", target: "equity/nope" })[0]).toMatch(
-      /^unknown series equity\/nope; known: /,
+    expect(checkFreezeTarget(base, { kind: "series", target: "equity-aggregate/nope" })[0]).toMatch(
+      /^unknown series equity-aggregate\/nope; known: /,
     );
     expect(checkFreezeTarget(base, { kind: "tag", target: "nope" })[0]).toMatch(
       /^no metric carries tag nope; tags: /,

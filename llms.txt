@@ -22,6 +22,8 @@ Rules that code written for CADF often breaks:
 - An unchanged value with an old `release.value_as_of` means "not released since", not zero activity. A metric missing from a snapshot, and time that no period of a flow covers, are unknown, not zero.
 - A feed publishes as often as its publisher likes, any interval or none. `update_policy` and `max_interval` in discovery may say how often. Never assume one snapshot a day.
 - `as_of` is an exclusive UTC instant: a snapshot of all of 31 December has `as_of` `2027-01-01T00:00:00Z`. A metric missing from a snapshot says nothing about its value.
+- Ignore members you do not know: a later 0.x version may add some.
+- `result.seriesProblems` not empty means that the publisher signed values that contradict each other: show a warning.
 - Take every URL from the discovery document (`<base-url>/.well-known/canton-asset-feed.json`). Never build one.
 - `item_id` is opaque: deduplicate on it, do not parse it.
 - Published items cannot be changed. Run `cadf check` before you deploy a methodology, and give changed content a new `name`.

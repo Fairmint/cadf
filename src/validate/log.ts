@@ -390,7 +390,7 @@ export function logProofErrors(s: ArchiveSnapshot, feedId: string): string[] {
   const index = sizeOf(s.declaration.log_index ?? "");
   if (index === null) return ["the snapshot has no log_index"];
   const proof = s.log_proof;
-  if (!proof) return ["the snapshot has no log_proof"];
+  if (!proof) return ["the snapshot has no log_proof, and no verified log shows its entry"];
   const headSize = sizeOf(proof.head_size);
   const ok =
     headSize !== null &&
@@ -464,8 +464,9 @@ export function snapshotLogErrors(s: ArchiveSnapshot, log: FeedLog): string[] {
       `the log's entry ${index} is not this snapshot (as_of, revision, root or contract id differ)`,
     );
   errors.push(...historyErrors(s, log, index));
-  errors.push(...logProofErrors(s, log.feedId));
   const proof = s.log_proof;
+  // Optional: the log itself was just compared.
+  if (proof) errors.push(...logProofErrors(s, log.feedId));
   const headSize = proof ? sizeOf(proof.head_size) : null;
   if (proof && headSize !== null) {
     if (headSize > log.size)
@@ -513,15 +514,30 @@ function historyErrors(s: ArchiveSnapshot, log: FeedLog, index: number): string[
 /**
  * VERIFY "Check an item" step 9: the entry built from the item (its feed id,
  * `as_of`, revision and anchor root) folds through its snapshot's
- * `log_proof` to `head_root`, at the snapshot's `log_index`.
+ * `log_proof` to `head_root`, at the snapshot's `log_index`. When the archive
+ * serves no `log_proof`, it is the entry of the verified `log` there.
  */
-export function itemLogErrors(item: CadfItem, s: ArchiveSnapshot): string[] {
+export function itemLogErrors(
+  item: CadfItem,
+  s: ArchiveSnapshot,
+  log: FeedLog | null = null,
+): string[] {
   const anchor = item.evidence.anchor;
   const rev = parseRevision(item.item_id);
   if (!anchor || !rev) return ["the item has no anchor or no revision"];
   const index = sizeOf(s.declaration.log_index ?? "");
   const proof = s.log_proof;
-  if (index === null || !proof) return ["its snapshot has no log_index or log_proof"];
+  if (index === null) return ["its snapshot has no log_index"];
+  if (!proof) {
+    if (log === null) return ["its snapshot has no log_proof, and no verified log shows its entry"];
+    const logged = log.entries[index];
+    return log.feedId === item.feed_id &&
+      logged?.as_of === item.as_of &&
+      logged.revision === String(rev.revision) &&
+      logged.merkle_root === anchor.merkle_root
+      ? []
+      : [`its root is not entry ${index} of the log`];
+  }
   const headSize = sizeOf(proof.head_size);
   const entry: LogEntry = {
     feedId: item.feed_id,

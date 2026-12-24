@@ -54,14 +54,9 @@ profile that several publishers share.
 
 ## Publishing about many assets
 
-An item id holds the metric and the dimensions, not the asset (SPEC.md
-section 3.4). A profile whose publishers cover many assets says which of
-these they use:
-
-- **A dimension** that names the asset (`instrument`, with an empty list of
-  allowed values, so any value is valid).
-- **One feed per asset**, under one base URL, when each asset stands on its
-  own. The profile needs nothing for it.
+The profile needs nothing for it. The asset is part of a series (SPEC.md
+section 3.5), so one feed can publish the same key for many assets. A
+publisher whose assets stand alone can give each a feed of its own.
 
 ## Disclosure rules
 

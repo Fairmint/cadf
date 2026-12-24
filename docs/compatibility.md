@@ -16,6 +16,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 
 | `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
 | --- | --- | --- | --- |
+| 0.21 | 0.5 | 0.7.0 | Ed25519, ML-DSA-65 |
 | 0.19 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.18 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.17 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |
@@ -25,14 +26,15 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 | 0.13 | 0.3 | 0.6.0 | Ed25519 |
 | 0.12 | 0.3 | 0.5.0 | Ed25519 |
 
-- **A reader and a feed** must have the same specification version. A reader refuses another one with a
-  message that names both.
+- **A reader and a feed.** From specification 0.5 on, a reader reads every later version of the same major, and ignores the
+  members it does not know ([SPEC 13](../spec/SPEC.md#13-versions)). It refuses another major, and 0.4 and earlier, with a
+  message that names both versions. A feed keeps its id and its log when it moves to a later version.
 - **Signatures.** 0.13 and earlier refuse a discovery document that lists an ML-DSA-65 key.
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
   [a feed starts a new log](history-log.md#retiring-a-release-that-is-not-an-upgrade).
-- **Saved data.** 0.19 starts anew: a feed of specification 0.4 is a new feed, with a new feed id, a new store
-  and a new consumer state. 0.18 reads what 0.14 to 0.17 saved.
+- **Saved data.** 0.21 starts anew: a feed of specification 0.5 is a new feed, with a new feed id, a new store and a new
+  consumer state, for the last time. So did 0.19. 0.18 reads what 0.14 to 0.17 saved.
 
 ## Upgrading
 

@@ -57,6 +57,7 @@ Each member of `feeds` is a feed id, as its methodology has it. A member of a fe
 | `feed_start` | Required, here or in `CADF_FEED_START` |
 | `profiles` | A list of files |
 | `every`, `update_policy`, `max_interval`, `access`, `feed_title`, `mode`, `signing_alg`, `retired_keys`, `sweep_minutes`, `settle_seconds`, `source_timeout_seconds` | As the variables |
+| `replaces` | As `CADF_REPLACES`, an object |
 | `signing_seed_env` | The **name** of the variable that holds this feed's seed, for a key of its own. A seed is never written in the file |
 | `state_dir` | Where this feed keeps its state, taken from `CADF_STATE_DIR`. Default `feeds/<feed_id>` |
 

@@ -1,6 +1,6 @@
 # Verifying a CADF feed
 
-Status: **draft**, for CADF 0.4 ([`SPEC.md`](SPEC.md)).
+Status: **draft**, for CADF 0.5 ([`SPEC.md`](SPEC.md)).
 
 This page is the verification methodology: what anyone can check about a
 CADF feed, what an observer of the declarations can add, and how a reviewer
@@ -9,7 +9,7 @@ check names the section of the specification it relies on.
 
 | Who | Has | Can check |
 | --- | --- | --- |
-| Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; each item's unit, trust, asset, kind and period against its methodology; that each series agrees with itself and with the public parts of its release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the series](#check-the-series)) |
+| Anyone | The feed's public routes | Every item's signature and its inclusion in a snapshot root; every snapshot root rebuilt from the archive; each snapshot root's entry in the log and the log rebuilt from the log document; the methodology hash; each item's unit, asset, kind and period against its methodology; that each series agrees with itself and with the public parts of its release rule ([Check an item](#check-an-item), [Check a snapshot](#check-a-snapshot), [Check the log](#check-the-log), [Check the series](#check-the-series)) |
 | Anyone who recorded earlier heads | Log roots and sizes seen before | That the current log extends every one of them, so no snapshot was dropped, changed or moved since ([Check the log](#check-the-log), step 4) |
 | An observer, or the publisher | Ledger API read access as a party that sees the declarations | That the head is active and commits the served log root and size, and that no other active declaration forks the log ([Check a declaration on Canton](#check-a-declaration-on-canton), route A) |
 | Any party on Canton | A party that can submit on a participant connected to the declarations' synchronizer | The same for the head, by exercising the declaration's check choice through explicit disclosure, but not the fork check ([Check a declaration on Canton](#check-a-declaration-on-canton), route B) |
@@ -68,18 +68,19 @@ content of an Atom entry, never its text) and the publisher's signing keys
 1. **Parse strictly.** Reject a duplicate member name and any JSON number
    (section 1). Validate against
    [`schema/item.schema.json`](schema/item.schema.json)`#/$defs/served`.
+   A member the schema does not name is no failure (section 13); the
+   reference validator warns of it, since it can also be a mistake.
 2. **Check the id.** `feed_id` is the feed's, and `item_id` follows section
-   3.6 for its `feed_id`, `metric`, `dimensions` and `as_of`.
-   An item whose id has a revision suffix names the item it corrects, and no
-   other item does (section 8):
-   - with a suffix, it has `replaces`:
-     `a revision <n> item must name the item it replaces`;
-   - without one, it has none: `a revision 1 item replaces nothing`;
-   - `replaces` is the id of an earlier revision for the same feed, metric,
-     dimensions and `as_of`:
-     `replaces <id>, which is not an earlier revision of the same metric and as_of`.
-     That it is the latest one needs the archive
-     ([Check a snapshot](#check-a-snapshot), step 4).
+   3.6 for its `feed_id`, `metric`, `asset`, `dimensions` and `as_of`.
+   For `replaces` (section 8):
+   - an item whose id has no revision suffix has none:
+     `a revision 1 item replaces nothing`;
+   - it is the id of an earlier revision of the same series and `as_of`:
+     `replaces <id>, which is not an earlier revision of the same series and as_of`.
+
+   That it is the latest one, and that an item with a suffix and no `replaces`
+   adds a series that was left out, needs the archive
+   ([Check a snapshot](#check-a-snapshot), step 4).
 3. **Recompute the leaf** (section 5). Remove `signature` and
    `evidence.anchor`; take the UTF-8 bytes of the RFC 8785 canonical JSON of
    what remains; compute
@@ -118,25 +119,23 @@ content of an Atom entry, never its text) and the publisher's signing keys
    (check this for every feed whose items cite the URL, even one already
    read for another feed):
    `methodology feed_id <x> is not <feed>`. The item's **entry** is the one
-   with its `metric` as `key` and the same `dimensions`; when there is none:
-   `<metric> with these dimensions is not a metric of methodology <name>`.
+   of its series (section 3.5); when there is none:
+   `<series> is not a series of methodology <name>`, where `<series>` is
+   `<metric>:<asset>[:<dims>]`, as in an item id (section 3.6).
    The item states what its entry states:
 
    | Item | Entry | Text when they differ |
    | --- | --- | --- |
    | `unit` | `unit` | `unit <x> is not the methodology's <y>` |
    | `profile` | `profile` | `profile <x> is not the methodology's <y>` |
-   | `trust` | `trust` | `trust <x> is not the methodology's <y>` |
    | `privacy.aggregation` | `aggregation` | `aggregation <x> is not the methodology's <y>` |
-   | `asset` | The entry's `asset`, else the methodology's: every member the same | `asset differs from the methodology's` |
+   | `asset` | `asset`: every member the same | `asset differs from the methodology's` |
    | `source` | `source`: every member the same | `source differs from the methodology's` |
 
    A member that one of them leaves out, the other leaves out too.
 
    The methodology itself must validate against
-   [`schema/methodology.schema.json`](schema/methodology.schema.json), list
-   no key twice with the same dimensions
-   (`metric <key> is listed twice with the same dimensions`) and
+   [`schema/methodology.schema.json`](schema/methodology.schema.json) and
    pass these checks (SPEC section 10), once per methodology.
    The reference validator reports each failure with the text shown, where
    `<key>` is the entry's metric key:
@@ -152,8 +151,7 @@ content of an Atom entry, never its text) and the publisher's signing keys
      names an entry of the same methodology whose `kind` is `point`:
      `<key>: threshold_by names unknown metric <metric>`, or
      `<key>: threshold_by names the flow <metric>`.
-   - **M4.** An entry has an asset, its own or the methodology's:
-     `<key>: names no asset, and the methodology has no default`.
+   - **M4.** No series is listed twice: `series <series> is listed twice`.
 8. **Check the kind and period** (SPEC sections 3.3 and 8), against the
    methodology entry of step 7. The reference validator reports each failure
    with the text shown:
@@ -167,8 +165,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
      `period <s>/<e> is empty or reversed`.
    - **I3.** `release.value_as_of` is `period_end`:
      `value_as_of <v> is not the end of period <s>/<e>`.
-   - **I4.** A correction (an item with `replaces`) has the `value_as_of` and
-     the period of the item it replaces, from the same archive:
+   - **I4.** An item with `replaces` has the `value_as_of` and the period of
+     the item it replaces, from the same archive, or a later `value_as_of`
+     when that one was a held item (S4 checks that it was):
      `correction <id> changed the value_as_of or period of <replaced>`; and
      its `release.released_at` is after the replaced item's:
      `correction <id> was released at <t>, not after <replaced> at <p>`.
@@ -188,7 +187,8 @@ content of an Atom entry, never its text) and the publisher's signing keys
    path's shape that of `declaration.log_index` in a log of
    `log_proof.head_size` entries. `head_size` and `head_root` must be the
    log document's `head.history` (fetch both again if a new head arrived in
-   between). The item is then committed by the head, which
+   between). An archive without `log_proof` takes the log itself: the same
+   entry is the log document's entry at `declaration.log_index`. The item is then committed by the head, which
    [Check a declaration on Canton](#check-a-declaration-on-canton) confirms.
 10. **Check the release block** (SPEC sections 3.1 and 4.1):
     - `as_of`, `release.value_as_of` and, when present,
@@ -336,10 +336,9 @@ reference layout). For each snapshot in it:
    `item_id` twice, and the archive's `as_of`. Revision 1 has `supersedes` null.
    Each later revision's `supersedes` is the contract id of the revision
    before it (archived or not). It holds only items whose ids end in
-   `:r<revision>`, and each of them `replaces` the id of the latest earlier
-   revision that has its metric and dimensions (revision 1, when revision 2
-   corrected other items). Feed pages list the same pairs in
-   `supersessions`.
+   `:r<revision>`. Each `replaces` the id of the latest earlier revision that
+   has its series (revision 1, when revision 2 corrected other items), and
+   has no `replaces` when none has it.
 5. **Full mode** (section 5.6). When `mode` is `full` and the created-event
    blob is served, decode the declaration's `items`: entry `i` is
    `<salt hex>:<hashed text>`, and its leaf hash is the leaf of section 5.2
@@ -349,8 +348,8 @@ reference layout). For each snapshot in it:
    and `declaration.history`. The log document's entry at `log_index` has
    the snapshot's `as_of`, `revision`, `merkle_root` and
    `declaration.contract_id`. The history's `size` is `log_index + 1` and
-   its `root` is the root of the log's first `size` entries. `log_proof`
-   verifies as in [Check an item](#check-an-item), step 9. When
+   its `root` is the root of the log's first `size` entries. `log_proof`,
+   when served, verifies as in [Check an item](#check-an-item), step 9. When
    `history.previous` is the newest declaration of the log entry at
    `log_index - 1` (the last of its `observer_changes`, else its
    `contract_id`), `consistency_proof` verifies (section 5.7) from the root
@@ -715,8 +714,8 @@ outcome 4 as a failed lookup (`ledger lookup failed`) naming the error code.
 
 ## Check the series
 
-What the items of one series, the same `metric` and `dimensions`, say
-together (SPEC sections 3.3 and 4). Take the snapshots read in the order of
+What the items of one series (SPEC section 3.5) say together (SPEC sections
+3.3 and 4). Take the snapshots read in the order of
 their `as_of`, each in the order of its revisions. A **new release** is an
 item that is not a correction and whose `value_as_of` no earlier item of the
 series has.
@@ -724,12 +723,12 @@ series has.
 | Check | What must hold |
 | --- | --- |
 | S1 | Items with the same `value_as_of` and `released_at` have the same `value` and the same period |
-| S2 | `value_as_of` does not go back from one snapshot to the next (corrections aside) |
+| S2 | `value_as_of` does not go back from one snapshot to the next, in their first revisions |
 | S3 | The periods of a flow do not overlap. A gap is not a failure |
-| S4 | An item that has an earlier item's `value_as_of` has its `released_at` too, or that of a correction. So a released value changes only through a correction |
+| S4 | An item that has an earlier item's `value_as_of` has its `released_at` too, or that of a correction. So a released value changes only through a correction. An item with another `value_as_of` than the one it `replaces` replaces a held item |
 | S5 | Every item has the same kind (a period or none) and the same `unit` |
 | S6 | A new release keeps the rule of the methodology it cites: `value_as_of` is on the `schedule`, is at least `lag` before `as_of`, and the metric is not frozen. It describes nothing before `series_start` |
-| S7 | The value of a new release is a multiple of `round_down`, or an earlier value of the series. Under `never_decrease` it is not below the release before it |
+| S7 | The value of a new release is a multiple of `round_down`, or an earlier value of the series. Under `never_decrease` it is not below the release before it, as that stood when this one was released |
 
 A metric that a snapshot leaves out breaks no check.
 

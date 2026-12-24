@@ -130,12 +130,11 @@ counts things MAY end in `_count`; keys registered before this rule (such as
 
 ## Spec changes
 
-A change to the standard, clarifications included, adds a dated row to
-[SPEC, "Changes to the standard"](spec/SPEC.md#17-changes-to-the-standard) and updates the text's
-revision date in its header.
+A change to the standard is listed in [`CHANGELOG.md`](CHANGELOG.md), under "The standard", and updates the date in
+the header of [`spec/SPEC.md`](spec/SPEC.md).
 
-The spec is a 0.x draft. A change that makes a valid document invalid, or the reverse, is
-breaking: say so in the pull request and in the changelog. Every normative change comes with schema,
+A version of the same major only adds ([SPEC 13](spec/SPEC.md#13-versions)): a reader of 0.5 must go on reading. A change
+that makes a valid document invalid, or changes what one means, needs a new major: say so in the pull request. Every normative change comes with schema,
 vector and test updates in the same pull request, and `spec/VERIFY.md` stays in step with
 `spec/SPEC.md`.
 

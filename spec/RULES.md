@@ -1,6 +1,6 @@
 # Release rule parts
 
-Status: **draft**, for CADF 0.4. This page defines the optional rule parts of
+Status: **draft**, for CADF 0.5. This page defines the optional rule parts of
 [SPEC section 4.3](SPEC.md#43-release-rules) that change a value. Read it
 when you publish with one of them, or when you review a publisher that does.
 A publisher that uses none of them, and every reader, can skip it.

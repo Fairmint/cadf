@@ -93,6 +93,22 @@ describe("a feed that moves to a later version", () => {
   });
 });
 
+it("an archive says only what a reader cannot work out: log_proof is optional", async () => {
+  await serve([count(2), count(3)]);
+  const bare: typeof globalThis.fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    if (!String(input).includes("/archive/")) return response;
+    const archive = (await response.json()) as { snapshots: { log_proof?: unknown }[] };
+    for (const snapshot of archive.snapshots) delete snapshot.log_proof;
+    return Response.json(archive, { headers: response.headers });
+  };
+  const report = await validateFeed({ baseUrl: server.base, since: "start", fetch: bare });
+  expect(report.findings.filter((f) => f.status === "fail" || f.status === "warn")).toEqual([]);
+  const feed = followFeed(server.base, { fetch: bare });
+  expect(await feed.sync()).toMatchObject({ ok: true, blocked: [] });
+  expect(feed.items()).toHaveLength(2);
+});
+
 it("a snapshot published after a later one is a warning", async () => {
   await serve([count(3), { ...count(2), recordTime: "2027-01-03T00:40:00Z" }]);
   const report = await validateFeed({ baseUrl: server.base, since: "start" });

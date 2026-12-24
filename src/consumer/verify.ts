@@ -454,7 +454,7 @@ export async function checkArchive(
     const errors = [
       ...problems.map((p) => `archive: ${p}`),
       ...itemDeclarationErrors(item, canonical, snapshot, asOf),
-      ...itemLogErrors(item, snapshot).map((e) => `log: ${e}`),
+      ...itemLogErrors(item, snapshot, context.log ?? null).map((e) => `log: ${e}`),
     ];
     if (verified && verified.snapshotProblems.length > 0)
       errors.push(`its snapshot r${snapshot.revision} fails its checks`);

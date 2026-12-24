@@ -11,6 +11,55 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.21.0
+
+**Specification 0.5: a feed outlives its format.** From this version on, a feed keeps its id and its log when it moves to
+a later version, and a reader of 0.5 reads every later 0.x. To get there, 0.5 breaks with 0.4 once more
+([Migrating](#migrating-to-0210)).
+
+### The standard
+
+- **Versions.** A later version of the same major only adds. A reader ignores the members it does not know, and still hashes
+  and verifies them. `cadf_methodology` is gone: a methodology has the `spec_version`.
+- **The asset is part of a series**, and of its item id: `<feed_id>:<metric>:<asset>:<dims>:<as_of>`. One feed can publish one
+  metric for many assets with no dimension to tell them apart. Every methodology entry states its `asset`.
+- **Late data can be published.** A correction can add a metric its snapshot left out, or put a new release in place of
+  a held one. A snapshot that comes out of order is valid; order is a SHOULD.
+- **A feed can name the one it continues**, and the one that continues it: `replaces` and `replaced_by` in discovery.
+- **The profile `equity` is `equity-aggregate`**, which says what it holds. Its keys are `equity-aggregate/holders_count` and so on.
+- **Dropped:** `trust`; the unused members of `evidence`; `supersessions` on feed pages, which `replaces` on the items
+  already says.
+- **Optional now:** `log_proof`, which a reader can compute from the log, and `padding_leaves` when there are none.
+- `max_interval` takes months and years. `-0` is not a decimal. A publisher picks either signature algorithm.
+
+### SDK and command line
+
+- **A reader notices a value that changed with no correction**: `SyncResult.seriesProblems`. Both items stay usable and `ok`
+  does not count it. `cadf export` lists it on stderr and exits 1.
+- `runSnapshot` and `runCorrection` answer `exists` when that snapshot was complete already, so a change published with the
+  same `as_of` is not lost in silence. The type is `SnapshotStatus`.
+- A source can answer with an earlier level, or a flow that starts later than asked.
+- `cadf validate` warns when a feed says nothing about how often it publishes, when snapshots came out of order, and about
+  members it does not know, and fails a feed of another major. `cadf check` refuses an unknown member, which is usually a typo.
+- `CADF_FEED_TOKEN` is the bearer token of a restricted feed, for `cadf validate` and `cadf export`.
+- New exports: `findSeries`, `seriesKeyOf`, `assetText`, `unknownMembers`, `readsSpecVersion`. Gone:
+  `seriesName`, `METHODOLOGY_FORMAT`, `Supersession`, and the store's `unconfirmedSupersessions`.
+- A metric whose last release states a time far ahead is left out with a `release_time_ahead` warning, and the feed goes on.
+
+### Publisher service
+
+- `CADF_REPLACES`, and `replaces` in a feeds file. `CADF_UPDATE_POLICY` defaults to a sentence made of the schedule.
+
+### Migrating to 0.21.0
+
+- **Readers:** upgrade, and start with an empty state on the publisher's new feed: an older state is refused. In CSV output the
+  `trust` column is gone and `asset_admin` follows `asset_id`, so write to a new file. A series key holds the asset.
+- **Publishers:** start a new feed, for the last time: a new `feed_id` and an empty state directory. In the methodology, set
+  `spec_version` to `0.5`, remove `cadf_methodology`, `trust` and the top-level `asset`, and give each entry its `asset`. Rename
+  `equity/...` keys to `equity-aggregate/...` and the profile to `equity-aggregate/0.1`. Name the old feed in `CADF_REPLACES`, and
+  keep serving it.
+- **Your own `Store`:** series keys hold the asset (`<metric>:<asset>[:<dims>]`). Run `storeContract` against it.
+
 ## 0.19.0
 
 **Specification 0.4, with fewer restrictions.** A publisher decides how often it publishes and what a snapshot holds. A 0.3

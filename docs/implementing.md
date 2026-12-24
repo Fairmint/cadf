@@ -3,7 +3,8 @@
 [Docs](README.md) › Implement CADF
 
 The specification is enough to write a reader or a publisher in any language, and the test vectors tell you when it is right. CADF is
-a draft standard: 0.x versions may change incompatibly. New to it? Read [CADF in one page](concepts.md) first.
+a draft standard. From 0.5 on, a later 0.x version only adds, so ignore the members you do not know
+([SPEC 13](../spec/SPEC.md#13-versions)). New to it? Read [CADF in one page](concepts.md) first.
 
 | File | What it says |
 | --- | --- |
@@ -11,7 +12,7 @@ a draft standard: 0.x versions may change incompatibly. New to it? Read [CADF in
 | [`spec/VERIFY.md`](../spec/VERIFY.md) | How to check a feed step by step, with plain HTTP and no SDK |
 | [`spec/schema/`](../spec/schema/) | A JSON Schema for each document. Each `$id` resolves on the [demo site](https://fairmint.github.io/cadf/) |
 | [`spec/examples/`](../spec/examples/) | One example of each document, as served |
-| [`spec/profiles/`](../spec/profiles/) | Shared vocabularies of metrics, one per asset class: [`equity`](../spec/profiles/equity-aggregate/README.md), and a [template](../spec/profiles/TEMPLATE.md) for yours |
+| [`spec/profiles/`](../spec/profiles/) | Shared vocabularies of metrics, usually for one asset class: [`equity-aggregate`](../spec/profiles/equity-aggregate/README.md), and a [template](../spec/profiles/TEMPLATE.md) for yours |
 | [`vectors/`](../vectors/README.md) | Test vectors: inputs, and the results a correct implementation gives |
 
 ## The documents a feed serves
@@ -38,7 +39,7 @@ Start at discovery and follow the URLs it gives; never build one yourself. Examp
    `ml-dsa-65.json`.
 3. A snapshot and the log: [VERIFY, "Check a snapshot"](../spec/VERIFY.md#check-a-snapshot) and ["Check the log"](../spec/VERIFY.md#check-the-log).
    Check with `correction.json` and `log.json`.
-4. Reading flows: [SPEC 9.6](../spec/SPEC.md#96-reading-flows). Check with `flows.json`.
+4. Reading flows: [SPEC 9.6](../spec/SPEC.md#96-reading-flows). Check with `series.json`.
 5. Optional: [the declaration on Canton](../spec/VERIFY.md#check-a-declaration-on-canton).
 
 To compare with the reference implementation, run `npx @fairmint/cadf validate <base-url> --since start --json` on the same feed.
