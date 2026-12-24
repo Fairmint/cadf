@@ -88,13 +88,13 @@ describe("streamActiveContracts", () => {
 
 describe("a list longer than the participant answers over HTTP", () => {
   const PUBLISHER = "p::1220";
-  const created = (contractId: string) => ({
+  const created = (contractId: string, signatories: string[] | undefined = [PUBLISHER]) => ({
     contractEntry: {
       JsActiveContract: {
         createdEvent: {
           contractId,
           templateId: "t:Cadf.Declaration:CadfDeclaration",
-          signatories: [PUBLISHER],
+          signatories,
           createArgument: {
             publisher: PUBLISHER,
             observers: [],
@@ -132,6 +132,7 @@ describe("a list longer than the participant answers over HTTP", () => {
         parties: [PUBLISHER],
         templateIds: ["t"],
         includeCreatedEventBlob: false,
+        signatory: PUBLISHER,
       });
     const reader = async () =>
       jsonApiDeclarationFetcher(options).listActiveDeclarations?.({
@@ -149,6 +150,20 @@ describe("a list longer than the participant answers over HTTP", () => {
       [{ activeAtOffset: 7 }],
       [{ activeAtOffset: 7 }],
     ]);
+  });
+
+  it("holds only what the publisher signed", async () => {
+    const other = created("00b", ["other::1220"]);
+    const { publisher, reader } = clients(LIST_LIMIT_CODE, plays(1000, other, created("00a")));
+    expect(await publisher()).toEqual([created("00a")]);
+    expect(await reader()).toMatchObject([{ contract_id: "00a" }]);
+  });
+
+  it("keeps an entry that does not name its signatories, for the caller to refuse", async () => {
+    const unnamed = JSON.parse(JSON.stringify(created("00c")));
+    delete unnamed.contractEntry.JsActiveContract.createdEvent.signatories;
+    const { publisher } = clients(LIST_LIMIT_CODE, plays(1000, unnamed));
+    expect(await publisher()).toEqual([unnamed]);
   });
 
   it("fails when the stream does, and is not asked for after another refusal", async () => {

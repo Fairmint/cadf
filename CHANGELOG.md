@@ -54,6 +54,8 @@ The contract stays `cadf-declaration` 0.6.0, with its observers.
 - A declaration names the specification version of its snapshot's methodology, which may differ from discovery's. The
   validator compares the two.
 - A disclosure check that meets the publisher's next snapshot in flight tries again for a few seconds instead of failing.
+- `DeclarationLedgerApi.getActiveContracts` gets `signatory`, the publisher. A client that streams can drop the contracts
+  others signed as they arrive; `jsonApiLedger` does.
 - The publisher and the checks are pinned to 0.6.0 whatever is released later. How a feed moves to a later version of the
   contract, and what to do about an observer that has not upgraded, is in
   [The history log](docs/history-log.md#an-observer-that-is-out-of-date).

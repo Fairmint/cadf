@@ -110,11 +110,14 @@ export interface DeclarationLedgerApi {
    * `http-list-max-elements-limit` would make anchoring fail or miss an
    * existing declaration. Leave each created event's `signatories` in: a
    * contract the publisher did not sign is skipped. The client asks for no created-event blobs here.
+   * With `signatory`, a list may leave out the contracts that party did not sign: a client that streams
+   * drops them as they arrive instead of holding them all.
    */
   getActiveContracts(params: {
     parties: string[];
     templateIds: string[];
     includeCreatedEventBlob: boolean;
+    signatory?: string;
   }): Promise<unknown>;
   getUpdateByOffset(params: { offset: number; updateFormat: UpdateFormat }): Promise<unknown>;
   /**
@@ -665,6 +668,7 @@ export class CantonDeclarationLedger implements LedgerClient {
       parties: this.parties,
       templateIds: [CADF_DECLARATION_TEMPLATE_ID],
       includeCreatedEventBlob: false,
+      signatory: this.options.publisherParty,
     });
     return activeEventsOf(response, this.options.publisherParty);
   }
