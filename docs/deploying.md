@@ -52,7 +52,7 @@ Run the same command after a change of the key, the methodology or the state, an
 ## Docker
 
 `ghcr.io/fairmint/cadf` is the service as an image, for `linux/amd64` and `linux/arm64`. Each npm release
-from 0.18.0 on has the tag of its version, and `latest` is the newest: name a version in production.
+has the tag of its version, and `latest` is the newest: name a version in production.
 It runs `cadf serve`; the [`Dockerfile`](../Dockerfile) builds the same image (`docker build -t cadf .`).
 To see it work, serve the example feed with no ledger, as in the [quickstart](publishing.md#quickstart):
 
@@ -131,7 +131,7 @@ as an atomic snapshot of the volume: a file-by-file copy taken while the service
 | Path | What |
 | --- | --- |
 | `store/` | One file per snapshot and an index: salts, true values, the log. The only copy |
-| `archive/` | Each published object, never overwritten. The feed is served from it: a reader that meets a missing object holds back that day and the later ones it reads with it |
+| `archive/` | Each published object, never overwritten. The feed is served from it: a reader that meets a missing object holds back the items of that snapshot |
 | `corrections.json`, `freezes.json`, `requests/` | What operators asked for, and what became of it |
 | `methodologies/`, `keys/` | Every methodology text and public key the service was started with |
 | `service.json` | What the running service was started with, for the operator commands |
@@ -141,7 +141,7 @@ as an atomic snapshot of the volume: a file-by-file copy taken while the service
 > The directory is restricted: the store holds true values. It holds no private key. Let only the service's user read it
 > (`chmod 700`): each write makes new files with the process's `umask`, so a file you restrict by itself does not stay so.
 
-- **An older copy cannot continue a feed.** The day it misses would be made again with other salts. The service sees that
+- **An older copy cannot continue a feed.** The snapshot it misses would be made again with other salts. The service sees that
   the ledger is ahead and stops with `store_behind_ledger` ([Restoring the store](troubleshooting.md#restoring-the-store)).
 - **One process per state directory.** Stop the old instance before you start the new one (in Kubernetes, the `Recreate`
   strategy and one replica). There is no lock.
@@ -149,7 +149,7 @@ as an atomic snapshot of the volume: a file-by-file copy taken while the service
   ([Clocks](troubleshooting.md#clocks)).
 
 <details>
-<summary>How writes survive a crash, and state from version 0.14 or earlier</summary>
+<summary>How writes survive a crash</summary>
 
 A file is written beside its place, synced and renamed, and the index comes last, so a crash or a power cut at any point
 leaves a state the next start continues from. A `.tmp` file left behind is not used and may be deleted while the service
@@ -157,9 +157,6 @@ is stopped.
 
 Before each write the store checks that the files are as it left them; otherwise the write fails with
 `StoreChangedError`, and the store reads the files again. A change made between that check and the write is not seen.
-
-Version 0.14 and earlier kept the store in one file, `store.json`. The first write moves it into `store/`, once, and
-leaves the old file as it was. It is not read or updated again: do not go back to an older version with it.
 
 </details>
 
@@ -173,10 +170,7 @@ publishes, were signed with a key it would no longer list. To change the key, al
    snapshot that is anchored and not yet signed needs the old key, and the service refuses a new one
    until it is published.
 2. Stop the service, set the new `CADF_SIGNING_SEED` (and `CADF_SIGNING_ALG`), and start it. It
-   refuses, and prints the entry for the old key, ready to paste. If it says that the state directory
-   does not hold that public key (a key changed under 0.14), start once with the old seed: the
-   service saves the key, also when it refuses that start. Then start with the new seed again, and
-   the entry is complete.
+   refuses, and prints the entry for the old key, ready to paste.
 3. Save that JSON array as a file, name the file in `CADF_RETIRED_KEYS`, and start again. Keep the
    entry for the life of the feed, and add to the array at the next rotation. The new key needs no
    entry; one that you list must have a `valid_from` that is not later than the start.

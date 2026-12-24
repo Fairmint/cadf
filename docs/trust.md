@@ -25,9 +25,10 @@ flowchart TB
 <summary>When exactly an item counts as verified, and a head is recorded</summary>
 
 `followFeed` keeps the newest head it verified in its state (`FollowState.heads`), so a publisher that rebuilt its
-history fails the next sync. An item whose log fails, or whose head this sync did not keep, stays pending. A head is kept
-only when its log, ledger and fork checks, every snapshot checked and every item binding passed. An item that fails only
-its own checks (a bad signature) is held, and does not stop the head from being kept.
+history fails the next sync. A head is kept once its log rebuilt, extends every head kept before, and passed the ledger and
+fork checks where they ran. While the log fails, new items stay pending.
+
+An archive or an item that fails does not stop the head from being kept. It holds back only the items of its own snapshot.
 
 `SyncResult.log` is null when the sync read no log: it had no new or held item, and the head it recorded before is
 still active (or was not looked up).
@@ -89,7 +90,7 @@ head covers the whole feed**. An older declaration that is no longer active is n
 | | Observer of the declarations | Any other party on Canton |
 | --- | --- | --- |
 | Who | A party the publisher lists in discovery `observer_parties` | Any party that can submit on a participant connected to the declarations' synchronizer |
-| Notified of a new snapshot by | Its own ledger stream: each new declaration reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new date or revision is the signal |
+| Notified of a new snapshot by | Its own ledger stream: each new declaration reaches it | The feed: poll with `If-None-Match` (`pollFeed`, `syncFeed`); a new `as_of` or revision is the signal |
 | Confirms by | Reading the head (`/v2/events/events-by-contract-id`), route A. It can read an archived declaration too, until its participant prunes it | Exercising `CadfDeclaration_Check` with the head's `created_event_blob` as a disclosed contract, route B. Only an active declaration passes: the head |
 | Costs | A read | One transaction per check (traffic); the publisher's participant sees who checked |
 | Needs | The publisher to add the party as an observer; its participant vets cadf-declaration | Its participant and the publisher's to vet cadf-declaration 0.6.0, the package the check runs (pinned by package id) |
@@ -180,7 +181,8 @@ catch it, from the weakest:
 | `unserved` and `stale` in the sync's result | Nothing | Pages that leave out a snapshot the log lists |
 | The head on Canton | A ledger fetcher | A host that serves an old log |
 
-**Age.** Use `as_of`, not `release.value_as_of`: a held value keeps its old date while the feed is alive.
+**Age.** Discovery may say how the feed publishes (`update_policy`) and the longest silence to expect (`max_interval`). Use
+`as_of`, not `release.value_as_of`: a held value keeps its old instant while the feed is alive.
 
 <!-- prelude
 import type { FollowedFeed } from "@fairmint/cadf";
@@ -188,7 +190,7 @@ declare const feed: FollowedFeed;
 declare function alertSomeone(message: string): void;
 -->
 ```ts
-const HOUR = 3_600_000;
+const HOUR = 3_600_000; // this feed publishes once a day: allow two
 const newest = Math.max(...feed.latest().map((i) => Date.parse(i.as_of)));
 // With no item at all, `newest` is -Infinity: that alerts too.
 if (Date.now() - newest > 48 * HOUR) alertSomeone("the feed has no new snapshot");
@@ -203,10 +205,7 @@ honest host leaves nothing out, and a few minutes of `stale` after a publication
 The log lists every snapshot, so a sync compares the snapshots it
 received with the log. It takes a missing one from the archive, applies it, and lists it in
 `recovered`; `unserved` holds the ids among them that the pages should have served, because they did
-serve a newer snapshot. An honest host leaves none out, so alert on a non-empty `unserved`. (The first
-sync after an upgrade may list items an earlier version of this library dropped from its store on a
-long first read, and a publisher that ran 0.14 may have published a day before a correction it had
-already anchored.) What the archive cannot give yet is not forgotten: an item whose methodology cannot
+serve a newer snapshot. An honest host leaves none out, so alert on a non-empty `unserved`. What the archive cannot give yet is not forgotten: an item whose methodology cannot
 be read is held pending and listed in `unserved`, and one whose archive cannot be read, or holds an
 altered copy, is named in `blocked`, also when the pages served an altered copy of it. So is a held
 item whose signature fails later, because discovery then lists other keys. Every sync tries again,

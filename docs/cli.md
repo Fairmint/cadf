@@ -93,8 +93,7 @@ head that was never recorded protects nothing.
 - A feed with recorded heads that discovery no longer lists fails, and its heads are kept.
 - A key is recorded with the head of its feed, once an item it signed passed every check. When discovery
   lists another key under a recorded id, the run fails (`keys`) and no feed of that document records a
-  head: a rotation uses a new key id. A key that discovery no longer lists is not a failure by itself. A file
-  saved before 0.16 has no keys, and gets them on the next run that passes.
+  head: a rotation uses a new key id. A key that discovery no longer lists is not a failure by itself.
 - The file is replaced through a temporary file beside it and a rename, so a failed write (exit 2) keeps the
   saved heads.
 

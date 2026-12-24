@@ -10,7 +10,7 @@ Two ways to build a publisher into your own system:
 | Run the parts in your own process, scheduler or web framework | The rest of this page |
 
 [`examples/publish-and-serve.ts`](../examples/publish-and-serve.ts) is the whole loop in one file, with no ledger: a
-methodology, two sources, a week of snapshots, the feed served over HTTP, and a reader verifying it.
+methodology, two sources, several snapshots, the feed served over HTTP, and a reader verifying it.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ each request is one of them:
 
 - a **point** (`kind: "point"`): the level at `request.cutoff`, the instant the value describes
   (holders of record at that moment). The value echoes the cutoff.
-- a **flow** (`kind: "flow"`): the amount over `request.period`, `[start, end)` on UTC midnights
+- a **flow** (`kind: "flow"`): the amount over `request.period`, `[start, end)` between two instants
   (shares issued during the period). The value echoes the period: `period_start` is its start and
   `cutoff` its end. Count only what happened inside the period, never a running total, so the
   amounts of adjacent periods add up ([SPEC 3.3](../spec/SPEC.md#33-points-and-flows)).
@@ -98,12 +98,15 @@ export const issuedDaily = dailySumSource(async (_metricKey, date) => {
 - `hashInput`, `cutoffIso` and `periodLabel` for the evidence a reviewer checks; label a flow's
   inputs `<input>@<start>/<end>`;
 - `dailySumSource`, a flow summed from daily amounts, and `fixtureSource`, a point from a function
-  of the date, for tests and replays;
+  of the instant, for tests and replays;
 - `lazySource(kinds, load)`, to open a connection on first use;
-- `SourceNotReadyError` (the inputs are not there yet: the job retries the day later) and
-  `SourceInputMissingError` (they never will be: the run fails and alerts).
+- `SourceNotReadyError` (the whole snapshot should wait for the inputs: the job tries it again later) and
+  `SourceInputMissingError` (they will never come: the run fails and alerts).
 
 The example has a complete point source and flow source.
+
+A source with no value returns `null`: that metric repeats its last release or is left out, and the rest of the snapshot
+goes on.
 
 A source is asked for one series at a time. The request names its `dimensions` and `asset`, so one source can serve a
 metric split by currency or venue.
@@ -135,7 +138,7 @@ const ledger = new CantonDeclarationLedger({ api, publisherParty });
 A client of your own must forward the `transactionFormat` the submit passes, which asks for the
 created-event blob, and the `packageIdSelectionPreference`, which picks the `cadf-declaration`
 release that has the history log. Give it a `now()` that tells the ledger's time, so that a local clock
-that runs ahead stops a day before it is decided ([Clocks](troubleshooting.md#clocks)).
+that runs ahead stops a snapshot before it is decided ([Clocks](troubleshooting.md#clocks)).
 
 ## Run the feed job
 
@@ -182,7 +185,7 @@ Runs of one feed must not overlap: schedule them one at a time, or hold a lock a
 <summary>Alerts, timeouts and stopping early</summary>
 
 A source that never answers would stop the feed without an alert:
-`PublisherConfig.sourceTimeoutMs` (off by default; `cadf serve` sets 5 minutes) fails the day after
+`PublisherConfig.sourceTimeoutMs` (off by default; `cadf serve` sets 5 minutes) fails the snapshot after
 that time instead
 (`source_timeout`), and the next sweep asks again. The request then carries an `AbortSignal`, which
 a source should hand to its query or `fetch` so the work ends too. A source answering for something
@@ -202,7 +205,7 @@ channel.
 A snapshot can be published and still need a person. The job calls the sink's optional `warning` (or `failed` when it has
 none) for these ([Clocks](troubleshooting.md#clocks)).
 
-**Stopping.** `JobDeps.signal` ends a run early, for example on SIGTERM. It is read between days and
+**Stopping.** `JobDeps.signal` ends a run early, for example on SIGTERM. It is read between snapshots and
 before each step, and a source being waited for is abandoned; a write to the ledger is always waited
 for. The run returns with `stopped: true` and alerts nothing, and the next run goes on from the last
 saved step.
@@ -227,7 +230,7 @@ for (const { name, run } of storeContract(emptyStore)) it(name, run);
 for (const { name, run } of archiveContract(emptyArchive)) it(name, run);
 ```
 
-`emptyStore` returns a store with nothing in it, for each case. A minor version may add cases.
+`emptyStore` returns a store with nothing in it, for each case. A new version may add cases.
 
 These writes must be atomic:
 
@@ -378,6 +381,6 @@ process.once("SIGTERM", () => void service.close());
 **A small active set.** Before every write the anchor lists the publisher party's active
 declarations through `/v2/state/active-contracts`, the plain HTTP endpoint, which refuses an answer
 longer than the participant's `http-list-max-elements-limit` (200 by default, HTTP 413). A feed
-keeps one active declaration, so the limit counts the party's feeds, not its days; past it anchoring
+keeps one active declaration, so the limit counts the party's feeds, not its snapshots; past it anchoring
 fails, never silently. A publisher beyond it gives `CantonDeclarationLedger` a `DeclarationLedgerApi`
 that reads the streaming endpoint.

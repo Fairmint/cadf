@@ -45,8 +45,8 @@ flowchart LR
 
 | Page | Read it to |
 | --- | --- |
-| [Operate a feed](operating.md) | Know what happens each day; correct, freeze or change a metric |
-| [Troubleshooting](troubleshooting.md) | Look up an error code, unblock a stuck day, restore a store |
+| [Operate a feed](operating.md) | Know what each run does; correct, freeze or change a metric |
+| [Troubleshooting](troubleshooting.md) | Look up an error code, unblock a stuck snapshot, restore a store |
 | [The history log on Canton](history-log.md) | See how snapshots are anchored, and move to a new contract release |
 
 ## Implement CADF

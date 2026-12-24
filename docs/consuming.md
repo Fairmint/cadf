@@ -202,25 +202,20 @@ A sync that finds nothing to show does not throw. Its result says which of these
 | `complete` false | `maxPages` stopped the poll | Sync again |
 
 <details>
-<summary>Find the snapshot that holds the others back</summary>
+<summary>Find the snapshot that failed</summary>
 
-`feed.problems()` is `blocked` and `stale` of the last sync that finished. One bad snapshot holds
-back more than its own items: a head is recorded only when every archive read through it passed
-([what verification proves](trust.md#what-verification-proves)), so the reason is the snapshot that failed,
-not the item you miss. A long first read is checked 24 dates at a time, oldest first: the dates
-before the batch that fails are in use, and the rest wait.
+`feed.problems()` is `blocked` and `stale` of the last sync that finished. A snapshot that fails holds back its own items
+and no others, so the rest of the feed goes on. A log that fails holds back everything new.
 
-`blocked` names an archive date or a snapshot. The details are in `archives`, one entry per date
-read:
+The details are in `archives`, one entry per `as_of` read:
 
 - `problems`: the document itself. It could not be read (`... answered HTTP 503`), it is of another
-  feed or date, or it lacks a snapshot the log lists. Nothing of the date is used.
+  feed or `as_of`, or it lacks a snapshot the log lists. Nothing in it is used.
 - `snapshots[].snapshotProblems`: one revision. Its root does not rebuild, an item in it was
   altered, or its proofs do not match the log.
 - `snapshots[].problems`: the same, with the problems of its items (`<item_id>: ...`).
 
-An archive date the publisher lost for good holds back every reader that has not passed it. Only
-the publisher can put it back.
+While an archive is missing, `ok` stays false and each sync asks for it again. Only the publisher can put it back.
 
 </details>
 
@@ -253,14 +248,12 @@ const failed = items.filter((i) => !i.ok); // every item of that snapshot
 ```
 
 <details>
-<summary>What the altered item does to the rest of its day, and testing over a real port</summary>
+<summary>What the altered item does to the rest of its snapshot, and testing over a real port</summary>
 
-The altered item fails its checks and is stored as rejected (`feed.store.rejected()`). The archive
-serves it altered too, so its snapshot fails, and a snapshot that fails holds back everything read in
-the same sync: the other items of its day, and any correction of another day. They stay pending
-(`feed.store.pending()`), so sync a correction you want to see applied before you tamper. `tamper`
-changes only what is served from then on: tamper an item the next sync reads for the first time, since
-a follower never polls an item it has already read again.
+The altered item fails its checks and is stored as rejected (`feed.store.rejected()`). The archive serves it altered too,
+so its snapshot fails, and the snapshot's other items stay pending (`feed.store.pending()`). Other snapshots, and
+corrections of them, are not affected. `tamper` changes only what is served from then on: tamper an item the next sync reads
+for the first time, since a follower never polls an item again that it has read.
 
 For code that fetches by URL and takes no `fetch`, `createTestFeed({ listen: true })` serves the
 feed on a local port in Node.js (call `close()` when done). The values are synthetic and the signing

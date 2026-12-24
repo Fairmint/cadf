@@ -18,7 +18,7 @@ Details of `@fairmint/cadf/consumer` that most readers never need. Types and opt
 `toJSON()` holds every item received, because corrections, series and replays need them. It grows
 by about 1,700 characters per item signed with Ed25519, and 6,000 with ML-DSA-65:
 
-| A feed of 6 items a day | Ed25519 | ML-DSA-65 |
+| A feed that publishes 6 items a day | Ed25519 | ML-DSA-65 |
 | --- | --- | --- |
 | 30 days | 0.3 million characters | 1.1 million |
 | 150 days | 1.5 million | 5.4 million |
@@ -46,7 +46,7 @@ feed.store.compact({ keepDays: 90 });
 save(feed.toJSON());
 ```
 
-Measured once on a synthetic feed of 20 items a day, with `keepDays: 90`. The time is that of
+Measured once on a synthetic feed that publishes 20 items a day, with `keepDays: 90`. The time is that of
 `ItemStore.fromJSON` on a busy 4-core machine, so read it as an order of magnitude:
 
 | | Whole state | Load | Compacted | Load |
@@ -82,11 +82,6 @@ says where in the log the reader began; every item signed with a key that is not
   `sumFlow`, a sink that is offered `items()`) lack the dropped values. `store.effectiveIds()` still has their ids.
 - `latest()` is the same, with one exception: when the publisher signed two different items under every id that
   is kept of a series, `latest()` has no value for it, where a whole state goes back to an older one.
-- An earlier version of this library ignores what is left of the dropped items. If you go back to one, start a
-  new state.
-
-A state saved by 0.14 or earlier was not compared with the log yet. Compact it after its first sync that received
-something, or that sync reads the archives of all dropped items again.
 
 ## Limits, retries, cancelling and progress
 
@@ -102,11 +97,11 @@ asked for. Any other status is an answer and is not asked again.
 | `maxBodyBytes` | 64 MiB | One response body, after decompression |
 | `maxPages` | 1,000 | Feed pages per sync |
 | `maxLogPages` | 1,000 | Log pages per read, 10 million entries |
-| `concurrency` | 6 | Archive dates read at once |
+| `concurrency` | 6 | Archives read at once |
 
-A first read of a long feed asks for one archive per date. On a host with a strict rate limit, or in
+A first read of a long feed asks for one archive per `as_of`. On a host with a strict rate limit, or in
 a job with a time limit, pass a small `maxPages` (and `concurrency: 1`): each sync then reads that
-many pages and the archives of their dates, and keeps what it verified. Save the state after each,
+many pages and the archives of their items, and keeps what it verified. Save the state after each,
 and go on until `complete`.
 
 Every request has a deadline, 30 seconds by default (`timeoutMs`; `Infinity` for none), body
@@ -170,7 +165,7 @@ const current = store.items(); // verified, unconflicted, corrections applied
 | Poll | `pollFeed(feed, state, { discovery })` | Reads from the stored cursor to the end. An idle poll is one `304` |
 | Check an item | `verifyItem(raw, context)` | [VERIFY, "Check an item"](../spec/VERIFY.md#check-an-item) |
 | Check the log | `verifyLog(feed, { discovery, heads, ledger })` | [VERIFY, "Check the log"](../spec/VERIFY.md#check-the-log), and the head on Canton with a `ledger` |
-| Check a date | `verifyArchive(feed, date, { discovery, bind, log })` | [VERIFY, "Check a snapshot"](../spec/VERIFY.md#check-a-snapshot), and binds the items in `bind` to it |
+| Check a snapshot | `verifyArchive(feed, asOf, { discovery, bind, log })` | [VERIFY, "Check a snapshot"](../spec/VERIFY.md#check-a-snapshot), and binds the items in `bind` to it |
 | Keep items | `ItemStore` | Deduplicates on `item_id`, applies corrections, remembers keys |
 | All of it | `syncFeed` | Poll, check, read the log, bind, store |
 
@@ -190,13 +185,13 @@ const current = store.items(); // verified, unconflicted, corrections applied
   declarations also runs the fork check, and a listing that fails fails the log. Its `candidateHeads` add the head before any
   snapshot is checked: persist `SyncResult.heads` instead. When the ledger shows the head archived, or another active
   declaration, the log is read once more: a snapshot may have been published since.
-- **`verifyArchive`** checks the document's `feed_id` and date, each revision's root rebuilt from its items and padding, the
+- **`verifyArchive`** checks the document's `feed_id` and `as_of`, each revision's root rebuilt from its items and padding, the
   `supersedes` chain, each correction replacing the latest earlier revision, and every archived item in full. An archived
   item of another feed fails its snapshot, not only that item. With the checked `log`, it also checks each snapshot's
-  `log_index` entry, `log_proof` and `consistency_proof`, and that every log entry of the date is served. A problem of the
+  `log_index` entry, `log_proof` and `consistency_proof`, and that every log entry of that `as_of` is served. A problem of the
   document fails every binding.
 - **`syncFeed`** throws `ConsumerError` for a page that cannot be read or fails its envelope, and then stores nothing.
-  Archives are read a few at a time and checked in date order, 24 dates to a batch. An archive or a log that names a
+  Archives are read a few at a time and checked in the order of their `as_of`, 24 to a batch. An archive or a log that names a
   snapshot the other does not have yet has both read again, a few times. Each log read must extend every one read
   before it in the sync, one that failed included.
 
@@ -205,13 +200,9 @@ passed (VERIFY, "Check the log", step 4):
 
 1. The log rebuilt, and extends every recorded head.
 2. The ledger check, the prefix check and the fork check, as far as the fetcher makes them.
-3. Every archive read has the feed's id and the date asked for, and serves every log entry of its date. One that
-   cannot be read holds the head back when the log has an entry of its date.
-4. Every snapshot checked passed its log proof, consistency proof and root rebuild, and holds only items of the feed.
-5. Every item whose own checks passed bound to its snapshot.
 
-An item that fails only its own checks does not hold the head back. When a batch fails, the head of the batches before
-it is recorded and their items are verified; every other item this sync checked stays pending.
+An archive that is missing or fails does not hold the head back. The items of its own snapshot stay pending, and those of
+every other snapshot are used. A log that fails holds back every item this sync had not accepted before it.
 
 </details>
 
@@ -245,7 +236,7 @@ snapshot.
 Only verified copies conflict. A copy that fails its checks proves nothing about the publisher
 (anyone on the network path can serve one), so it never displaces the verified copy. A correction
 retires the item its signed `replaces` names once a verified copy of it is held, and a verified later
-revision of a metric and date retires every earlier one ([SPEC 8](../spec/SPEC.md#8-corrections)).
+revision of an item retires every earlier one ([SPEC 8](../spec/SPEC.md#8-corrections)).
 A page's `supersessions` are not signed and retire nothing on their own: one no verified correction
 confirms is listed by `store.unconfirmedSupersessions()` (and, for the pages a sync read,
 `SyncResult.unconfirmedSupersessions`), worth a warning. The store keeps the newest 1,000 of these.
@@ -268,12 +259,6 @@ mistake. So the store keeps the public key and algorithm of each key id it holds
   entry with the same items from the archive, for a publisher that signed nothing else with that key. The state
   keeps that time per entry (`PollState.failing`), for at most 1,000 entries at once. An entry that then shows
   other items starts a new week.
-- A state saved before 0.16 has no keys. The next sync checks each listed key against every item held under its
-  id, and records it when all of them verify. Until then `compact` keeps those items in
-  full. In two cases that lasts, and a new state is the way out:
-  - two keys signed the items: neither is recorded, and the first sync of each new process checks the items again,
-    which can take seconds for thousands of items;
-  - discovery no longer lists the key that signed them: it cannot be recorded.
 - A key is recorded and accepted per feed, so one store can hold the feeds of publishers that use the same key id.
   Discovery that lists two feeds together does not make a key accepted for one count for the other.
 - `syncFeed` records the keys of the feed it syncs. A store you fill with `add` alone needs
