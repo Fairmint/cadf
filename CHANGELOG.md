@@ -15,7 +15,6 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   [What verification proves](docs/trust.md), [Deploy a publisher](docs/deploying.md),
   [Troubleshooting](docs/troubleshooting.md) with the error codes, and
   [Implement CADF in another language](docs/implementing.md). [`llms.txt`](llms.txt) is the map for coding agents.
-
 - `storeContract` has a case for `ComputeOutput.frozen` (new in 0.16.0): a store of your own that keeps
   steps in columns must keep it too. The migration notes of 0.16.0 now say so.
 - `@noble/curves` and `@noble/hashes` are updated to 2.5.1.

@@ -37,7 +37,7 @@ const feed = followFeed(testFeed.baseUrl, { fetch: testFeed.fetch });
 const { ok, items } = await feed.sync();
 
 console.log(`${items.filter((i) => i.ok).length} items verified, nothing held back: ${ok}`);
-console.table(feed.latest().map(({ metric, value, unit, as_of }) => ({ metric, value, unit, as_of })));
+console.table(feed.latest(), ["metric", "value", "unit", "as_of"]);
 ```
 
 Or open the [demo](https://fairmint.github.io/cadf/) and change a number after it was signed. The check fails, and the
