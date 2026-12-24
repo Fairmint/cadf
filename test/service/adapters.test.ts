@@ -245,7 +245,7 @@ describe("FileStore", () => {
     await expect(attempt).rejects.toMatchObject({
       code: "runs_overlapped",
       message: expect.stringMatching(
-        /^\Wstate\Wstore\Wsnapshots\Wwidgets_2027-01-03T00:00:00Z_r1\.json /,
+        /^\Wstate\Wstore\Wsnapshots\Wwidgets_2027-01-03T00%3A00%3A00Z_r1\.json /,
       ),
     });
     expect((await mine.loadSnapshot(DAY))?.compute).toEqual(saved);
@@ -266,7 +266,7 @@ describe("FileStore", () => {
     const store = open(files);
     await store.openSnapshot(DAY, null);
     const [snapshot, index] = [
-      join("/state/store/snapshots/widgets_2027-01-03T00:00:00Z_r1.json"),
+      join("/state/store/snapshots/widgets_2027-01-03T00%3A00%3A00Z_r1.json"),
       join("/state/store/index.json"),
     ];
     const withFile = (name: string, text: string | null) => {
@@ -364,7 +364,7 @@ describe("FileStore", () => {
     await store.openSnapshot(DAY, null);
     await store.saveStep(DAY, "compute", compute);
     expect(readdirSync(join(dir, "store", "snapshots"))).toEqual([
-      "widgets_2027-01-03T00:00:00Z_r1.json",
+      "widgets_2027-01-03T00%3A00%3A00Z_r1.json",
     ]);
     expect(readdirSync(join(dir, "store")).sort()).toEqual(["index.json", "snapshots"]);
     expect((await new FileStore(dir).loadSnapshot(DAY))?.compute).toEqual(compute);

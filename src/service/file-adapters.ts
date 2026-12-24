@@ -57,9 +57,9 @@ function textOf(value: unknown): string {
   return `${JSON.stringify(value)}\n`;
 }
 
-/** Feed ids have no path separator; the encoding keeps any other key inside the directory too. */
+/** The encoding keeps any key inside the directory, and the colons of `as_of` out of a Windows file name. */
 function snapshotFileName(key: SnapshotKey): string {
-  return `${encodeURIComponent(key.feed_id)}_${key.as_of}_r${key.revision}.json`;
+  return `${encodeURIComponent(key.feed_id)}_${encodeURIComponent(key.as_of)}_r${key.revision}.json`;
 }
 
 /**
