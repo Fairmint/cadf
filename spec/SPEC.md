@@ -696,7 +696,8 @@ archive, log and consistency routes answer 404.
 **When a feed ends.** A publisher SHOULD keep serving every route of a feed
 that has ended, with a last word in its `update_policy`. The same holds for a
 feed it replaces with another one, for example to move to a new version of
-this specification: the new feed has a new `feed_id` or a new base URL.
+this specification: the new feed has a new `feed_id`, or another publisher
+party and base URL.
 
 ### 9.1 Discovery
 

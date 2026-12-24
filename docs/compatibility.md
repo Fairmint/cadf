@@ -31,7 +31,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
   [a feed starts a new log](history-log.md#retiring-a-release-that-is-not-an-upgrade).
-- **Saved data.** 0.19 starts anew: a feed of specification 0.4 is a new feed, with a new base URL or feed id, a new store
+- **Saved data.** 0.19 starts anew: a feed of specification 0.4 is a new feed, with a new feed id, a new store
   and a new consumer state. 0.18 reads what 0.14 to 0.17 saved.
 
 ## Upgrading

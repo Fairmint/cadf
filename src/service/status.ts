@@ -1,7 +1,7 @@
 /** What `/status` tells: whether the feed keeps up, and nothing about its values or its errors. */
 
 import { isoSeconds } from "../internal/time.js";
-import { addSeconds, type Schedule, scheduledBetween } from "../rules/schedule.js";
+import { addSeconds, countScheduled, type Schedule } from "../rules/schedule.js";
 import type { JobResult } from "../runtime/run.js";
 import type { PublicFeedReader } from "../server/reader.js";
 
@@ -77,7 +77,7 @@ export class StatusTracker {
       running_since: this.runningSince,
       last_run: this.lastRun,
       newest_published: newest,
-      snapshots_behind: scheduledBetween(schedule, next, isoSeconds(this.now())).length,
+      snapshots_behind: countScheduled(schedule, next, isoSeconds(this.now())),
     };
   }
 }

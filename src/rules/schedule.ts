@@ -129,11 +129,21 @@ export function isScheduled(schedule: Schedule, at: string): boolean {
   return latestScheduled(schedule, at) === at;
 }
 
+/** The number of the schedule's first instant at or after `at`. */
+function indexFrom(schedule: Schedule, at: string): number {
+  const before = indexAt(schedule, at);
+  return before >= 0 && pointAt(schedule, before) === at ? before : before + 1;
+}
+
+/** How many instants `scheduledBetween` lists, without listing them. */
+export function countScheduled(schedule: Schedule, first: string, last: string): number {
+  return Math.max(0, indexAt(schedule, last) - indexFrom(schedule, first) + 1);
+}
+
 /** The schedule's instants from `first` through `last`, both included, in order. */
 export function scheduledBetween(schedule: Schedule, first: string, last: string): string[] {
   const out: string[] = [];
-  const before = indexAt(schedule, first);
-  let n = before >= 0 && pointAt(schedule, before) === first ? before : before + 1;
+  let n = indexFrom(schedule, first);
   for (let at = pointAt(schedule, n); at <= last; at = pointAt(schedule, ++n)) out.push(at);
   return out;
 }

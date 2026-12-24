@@ -34,6 +34,7 @@ import {
   suppressionString,
   valueInstant,
 } from "../src/rules/index.js";
+import { countScheduled } from "../src/rules/schedule.js";
 
 const M = 1_000_000;
 const usd = (millions: number) => String(millions * M);
@@ -196,6 +197,22 @@ describe("schedules", () => {
     expect(isScheduled(hourly, "2026-12-31T23:30:00Z")).toBe(false);
     expect(nextScheduled(hourly, "2020-01-01T00:00:00Z")).toBe(hourly.from);
     expect(scheduledBetween(hourly, "2020-01-01T00:00:00Z", hourly.from)).toEqual([hourly.from]);
+  });
+
+  it("counts what it would list, a year of seconds included", () => {
+    const monthly = { every: "P1M", from: "2027-12-31T18:00:00Z" };
+    for (const [schedule, first, last] of [
+      [quarterly, "2026-02-01T00:00:00Z", "2027-04-01T00:00:00Z"],
+      [quarterly, "2026-04-01T00:00:00Z", "2027-03-31T23:59:59Z"],
+      [quarterly, "2020-01-01T00:00:00Z", "2025-12-31T23:59:59Z"],
+      [quarterly, "2027-04-01T00:00:01Z", "2027-04-01T00:00:00Z"],
+      [monthly, "2028-02-29T18:00:01Z", "2028-04-30T18:00:00Z"],
+    ] as const)
+      expect(countScheduled(schedule, first, last)).toBe(
+        scheduledBetween(schedule, first, last).length,
+      );
+    const everySecond = { every: "PT1S", from: "2027-01-01T00:00:00Z" };
+    expect(countScheduled(everySecond, everySecond.from, "2027-12-31T23:59:59Z")).toBe(31_536_000);
   });
 
   it("clamps a day the month does not have, and comes back to it", () => {

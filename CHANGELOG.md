@@ -59,7 +59,7 @@ Daml contract is unchanged.
 
 - **Readers:** upgrade, and start with an empty state on the publisher's new feed. Read `as_of`, `value_as_of` and the
   periods as instants, and don't assume one snapshot a day.
-- **Publishers:** a feed keeps its version. Start a new one: a new `feed_id` or a new base URL, and an empty state directory.
+- **Publishers:** a feed keeps its version. Start a new one: a new `feed_id` and an empty state directory.
   Write the methodology in the new format (`cadf_methodology` `0.3`): leave out the parts that are off,
   `quarter_start` is `{ "every": "P3M", "from": "2027-01-01T00:00:00Z" }`, and `daily` is no schedule. Keep serving the old
   feed.
