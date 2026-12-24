@@ -151,8 +151,8 @@ runs in `@noble/post-quantum`.
 
 ## Status and releases
 
-Everything is 0.x: a minor version may break compatibility, and [`CHANGELOG.md`](CHANGELOG.md) lists every break with
-its migration. Pin the minor version. The npm package is tagged `ts-v<version>` and carries npm provenance; the
+Everything is 0.x and may change at any time: pin the version you use, and see [`CHANGELOG.md`](CHANGELOG.md) for
+changes. The npm package is tagged `ts-v<version>` and carries npm provenance; the
 Daml package is a [GitHub release](https://github.com/Fairmint/cadf/releases) tagged `daml-v<version>`, with its
 SHA-256 in [`daml/README.md`](daml/README.md). [Compatibility](docs/compatibility.md) says which versions work together.
 

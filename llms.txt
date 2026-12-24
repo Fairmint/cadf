@@ -2,7 +2,7 @@
 
 > An open standard for publishing signed, verifiable numbers about assets, anchored on the Canton ledger. This repository holds the specification, JSON Schemas, test vectors, the CadfDeclaration Daml contract, and @fairmint/cadf: a TypeScript SDK (ESM only, Node.js 22+, readers also in browsers) and the `cadf` command.
 
-Everything is 0.x: check the installed version with `npx cadf --version`, pin the minor version, and read the changelog before upgrading.
+Everything is 0.x: check the installed version with `npx cadf --version`, pin the version, and read the changelog before upgrading.
 
 Choose the shortest way:
 
@@ -61,7 +61,7 @@ Rules that code written for CADF often breaks:
 
 ## Optional
 
-- [Changelog](https://raw.githubusercontent.com/Fairmint/cadf/main/CHANGELOG.md): breaking changes and how to migrate
+- [Changelog](https://raw.githubusercontent.com/Fairmint/cadf/main/CHANGELOG.md): what changed
 - [The CadfDeclaration contract](https://raw.githubusercontent.com/Fairmint/cadf/main/daml/README.md)
 - [Extension registry](https://raw.githubusercontent.com/Fairmint/cadf/main/extensions/README.md): metric keys outside the profiles
 - [Contributing](https://raw.githubusercontent.com/Fairmint/cadf/main/CONTRIBUTING.md)

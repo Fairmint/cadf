@@ -19,7 +19,7 @@ bunx vitest run test/docs.test.ts                   # one file; this one checks 
 
 | Path | What | Rule |
 | --- | --- | --- |
-| `spec/` | The standard | Normative. A change needs a proposal, and schema, vector and test updates in the same pull request |
+| `spec/` | The standard | Normative. A change comes with schema, vector and test updates in the same pull request |
 | `src/` | The SDK, one folder per entry point | `src/internal/` is never exported. `core`, `consumer` and `testing` run in browsers: no Node.js built-in |
 | `docs/` | The guides ([index](docs/README.md)) | Informative. They explain the rules and link to them, and do not restate them |
 | `llms.txt` | The map for agents that use the package | Lists every page of `docs/` |

@@ -64,7 +64,7 @@ flowchart LR
 | [Specification](../spec/SPEC.md) and [VERIFY](../spec/VERIFY.md) | The rules, and how to check a feed by them |
 | [Compatibility](compatibility.md) | Which versions and platforms work together |
 | [`CadfDeclaration`](../daml/README.md) | The Daml contract |
-| [Changelog](../CHANGELOG.md) | What changed, and how to migrate |
+| [Changelog](../CHANGELOG.md) | What changed |
 
 The guides explain; the [specification](../spec/SPEC.md) decides. Where the two differ, the specification
 wins. A coding agent can start from [`llms.txt`](../llms.txt).

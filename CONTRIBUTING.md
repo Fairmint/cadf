@@ -5,9 +5,12 @@ Thanks for helping. This repository holds both a standard and its reference SDK,
 | You want to change | Do this |
 | --- | --- |
 | The SDK, the command or the docs | Open a pull request |
-| What the standard says is valid (`spec/`) | Open an issue first with the ["Spec or profile proposal"](https://github.com/Fairmint/cadf/issues/new/choose) template, so it is discussed before it is written ([Spec changes](#spec-changes)) |
-| A profile, or a metric key of a profile | The same issue ([Profiles and extensions](#profiles-and-extensions)) |
-| The registry, with a key under your own DNS name | Open a pull request; it needs no approval ([Profiles and extensions](#profiles-and-extensions)) |
+| What the standard says is valid (`spec/`) | Open a pull request ([Spec changes](#spec-changes)) |
+| A profile, or a metric key of a profile | Open a pull request ([Profiles and extensions](#profiles-and-extensions)) |
+| The registry, with a key under your own DNS name | Open a pull request ([Profiles and extensions](#profiles-and-extensions)) |
+
+For a larger change you may want to [open an issue](https://github.com/Fairmint/cadf/issues/new/choose) first, to hear what others
+think before you write it.
 
 Changes to the standard (the spec, profiles, vectors) are approved as [`GOVERNANCE.md`](GOVERNANCE.md)
 says.
@@ -110,8 +113,7 @@ and disclosure rules for one asset class (SPEC 11).
   `spec/profiles/<name>/versions/<version>.json` (`profile.json` stays the newest), and make
   `scripts/embed-spec.ts` and `bundledProfiles()` load them all.
 - A published key never changes meaning. A new meaning is always a new key.
-- Open the "Spec or profile proposal" issue first. Say who would publish the metric, and how it is
-  computed and aggregated.
+- In the pull request, say who would publish the metric, and how it is computed and aggregated.
 
 An **extension key** (`<dns-name>/<name>`, SPEC 3.2) needs no approval: a publisher uses a DNS
 name it controls. Registering it here lets others find and reuse it. Open a pull request that adds
@@ -124,9 +126,7 @@ amount over the item's period), and the methodology entry that publishes the key
 kind (SPEC 3.3). A flow's name SHOULD be a past-participle event (`shares_issued`); a measurement
 unit (`bytes`, `cc`, `usd`) goes only in the unit, never in a new key's name, and a point that
 counts things MAY end in `_count`; keys registered before this rule (such as
-`equity/valuation_usd`) keep their names. Before 1.0 a key MAY be retired in a minor version; from 1.0
-it is deprecated first, with a sunset date, and retired at the sunset. A retired key's row is
-removed, and the key is never used again.
+`equity/valuation_usd`) keep their names. [`GOVERNANCE.md`](GOVERNANCE.md) says how a key is retired.
 
 ## Spec changes
 
@@ -135,7 +135,7 @@ A change to the standard, clarifications included, adds a dated row to
 revision date in its header.
 
 The spec is a 0.x draft. A change that makes a valid document invalid, or the reverse, is
-breaking: say so in the proposal and in the changelog. Every normative change comes with schema,
+breaking: say so in the pull request and in the changelog. Every normative change comes with schema,
 vector and test updates in the same pull request, and `spec/VERIFY.md` stays in step with
 `spec/SPEC.md`.
 

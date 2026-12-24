@@ -17,8 +17,8 @@ Start with what you see. The service's log names each failure by a [code](#error
 ## Error codes
 
 Every error the publisher, the runtime and the Canton ledger client make while a feed runs carries a
-`code` from `CADF_ERROR_CODES` (type `CadfErrorCode`). A code never holds a value and is never
-renamed; a minor version may add one. `errorContext(error)` reads it, with the `step`, `source` and
+`code` from `CADF_ERROR_CODES` (type `CadfErrorCode`). A code never holds a value. A
+new version may add or change one. `errorContext(error)` reads it, with the `step`, `source` and
 `series` where a run failed. An error thrown by your source keeps its class and message; its code is
 `source_failed`, or the two source codes below. An error of your own store, archive, signer or
 ledger client has no code, unless it sets one of these: its class name and the step say what failed.
