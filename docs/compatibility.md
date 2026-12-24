@@ -16,7 +16,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 
 | `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
 | --- | --- | --- | --- |
-| 0.21 | 0.5 | 0.7.0 | Ed25519, ML-DSA-65 |
+| 0.21 | 0.5 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.20 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.19 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.18 | 0.3 | 0.6.0 | Ed25519, ML-DSA-65 |

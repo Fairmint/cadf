@@ -22,8 +22,8 @@ export function isDeclarationPackageTemplateId(id: string): boolean {
 }
 
 /**
- * The released builds of `cadf-declaration` (SPEC.md section 15); the
- * publisher pins the last one. Disclosure checks run through these, so each
+ * The released builds of `cadf-declaration` (SPEC.md section 15), oldest
+ * first; `FEED_DECLARATION_PACKAGE_ID` says which one a feed uses. Disclosure checks run through these, so each
  * one's `CadfDeclaration_Check` must return the declaration unchanged
  * (`pure this`).
  */
@@ -36,3 +36,13 @@ export const DECLARATION_RELEASES: ReadonlyArray<{
     packageId: "b5cf36307ef2aa0cc28c74fa6c54abd7f8a46ad09cec962f2db063acb9a9666f",
   },
 ];
+
+/**
+ * The release a feed creates, advances and checks declarations under. A reader
+ * accepts only the packages it knows, and an observer's participant needs this
+ * one vetted, so it moves to a later release only after both have had time to
+ * upgrade, not when that release is added above.
+ */
+export const FEED_DECLARATION_PACKAGE_ID = (
+  DECLARATION_RELEASES[0] as (typeof DECLARATION_RELEASES)[number]
+).packageId;

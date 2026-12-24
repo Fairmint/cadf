@@ -33,9 +33,9 @@
 import { randomUUID } from "node:crypto";
 import type { DeclarationHistory } from "../core/types.js";
 import {
-  DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
   DECLARATION_TEMPLATE_BY_NAME,
+  FEED_DECLARATION_PACKAGE_ID,
   isDeclarationPackageTemplateId,
 } from "../internal/protocol.js";
 import { sameInstant as sameInstantOf, toUtcTimestamp } from "../internal/time.js";
@@ -53,12 +53,10 @@ export const CADF_DECLARATION_TEMPLATE_ID = DECLARATION_TEMPLATE_BY_NAME;
 
 /**
  * The package every command prefers (`packageIdSelectionPreference`): the
- * newest release. Pinning it keeps a command on that package's choices
+ * one a feed uses (SPEC.md section 15). Pinning it keeps a command on that package's choices
  * whatever else a participant has vetted.
  */
-export const CADF_DECLARATION_PACKAGE_ID = (
-  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as (typeof DECLARATION_RELEASES)[number]
-).packageId;
+export const CADF_DECLARATION_PACKAGE_ID: string = FEED_DECLARATION_PACKAGE_ID;
 
 /** The choices the client exercises on a declaration. */
 export type DeclarationChoice =

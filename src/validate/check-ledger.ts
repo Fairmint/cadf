@@ -200,7 +200,7 @@ async function checkLoggedDeclaration(
   head: HeadCheck,
 ): Promise<void> {
   if (head.status === "confirmed" && cid === log.head.contract_id) {
-    const errors = declarationMatchErrors(head.found, entry.snapshot, d);
+    const errors = declarationMatchErrors(head.found, entry.snapshot, d, methodologyOf(s, entry));
     s.r.expect("ledger", cid, errors, "the head matches its snapshot");
     if (errors.length === 0)
       s.anchor(entry, "anchored", "it is the head, active on the ledger", "declaration");
@@ -238,7 +238,7 @@ async function checkLoggedDeclaration(
         : [
             `${which(entry)} is active, but it is not the head ${log.head.contract_id}; a feed has one active declaration`,
           ]),
-      ...declarationMatchErrors(lookup, entry.snapshot, d),
+      ...declarationMatchErrors(lookup, entry.snapshot, d, methodologyOf(s, entry)),
       ...prefixErrors(log, cid, lookup.declaration, "it"),
     ];
     if (errors.length > 0) {
@@ -278,7 +278,7 @@ async function checkLoggedDeclaration(
   if (lookup.status === "archived" && lookup.declaration) {
     const found = { ...lookup, declaration: lookup.declaration };
     const errors = [
-      ...declarationMatchErrors(found, entry.snapshot, d),
+      ...declarationMatchErrors(found, entry.snapshot, d, methodologyOf(s, entry)),
       ...prefixErrors(log, cid, lookup.declaration, "its history"),
     ];
     s.r.expect(
@@ -296,6 +296,11 @@ async function checkLoggedDeclaration(
       `${which(entry)}: its create is not confirmable: ${notReadable(lookup)}`,
     );
   }
+}
+
+/** The methodology the snapshot names, when this run read it. */
+function methodologyOf(s: Session, entry: DeclarationEntry) {
+  return s.methodologies.get(entry.snapshot.methodology_url)?.methodology;
 }
 
 function which(entry: DeclarationEntry): string {

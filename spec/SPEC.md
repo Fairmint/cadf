@@ -442,7 +442,8 @@ publisher as signatory:
 | `observers` | Optional observer parties |
 | `feedId` | `feed_id` |
 | `asOf` | The snapshot's `as_of` |
-| `specVersion`, `profiles` | For example `0.5` and `["equity-aggregate/0.1"]` |
+| `specVersion` | The `spec_version` of the methodology the snapshot names |
+| `profiles` | The profiles its items name, for example `["equity-aggregate/0.1"]` |
 | `methodologyHash` | `methodology_sha256` |
 | `mode` | `Root` or `Full` |
 | `merkleRoot` | The root |
@@ -1029,7 +1030,7 @@ declaration says which version its snapshot follows (`specVersion`).
 
 A value of a kind this version does not know, such as another `alg` or `mode`,
 fails the checks that need it. A publisher that starts to use a new one gives
-its readers time to upgrade.
+its readers time to upgrade. The declaration package is such a value (section 15).
 
 ## 14. Test vectors
 
@@ -1068,6 +1069,9 @@ vetted), then starts a new log under 0.6.0 from an `as_of` after the last one it
 0.5.0, so no command id (section 6) or archive (section 9.4) is reused. Readers drop the heads
 they recorded of the old log. A later version MUST be a smart contract upgrade of 0.6.0, so a
 declaration created under an earlier version can be exercised through a later one.
+A reader accepts only the packages it knows, and each observer's participant needs the package a declaration
+is created under. So a publisher creates declarations under a later version only after its readers and
+observers have had time to upgrade. Until then it goes on under 0.6.0.
 The check choice is:
 
 ```daml
@@ -1154,7 +1158,11 @@ validator recognizes a declaration by this package id and the template name. A p
 creates it by package name (`#cadf-declaration`) and template name, so it needs no generated
 bindings. Each participant that hosts the publisher or an observer must vet 0.6.0 before the
 first declaration created or exercised under it: an observer is an informee of the advance that
-archives a declaration it observes and of the create of the next one. A publisher creates and
+archives a declaration it observes and of the create of the next one. This is how Canton treats every
+stakeholder of a contract. An observer whose participant has not vetted a later version is removed under a
+version that it has vetted, and added again once it is up to date. While a participant of an observer vets
+no version, or no participant hosts the observer, the declaration can be neither advanced nor archived, and
+the observer cannot be removed. A participant that is only offline stops nothing. A publisher creates and
 exercises with 0.6.0 as its package selection preference, which is also the package a check
 names.
 
@@ -1210,7 +1218,8 @@ for it:
   heads it recorded, and the transactions its own participant stored. A publisher that wants the
   check to rest on more than one operator can host its party on several participants, run
   independently, with a confirmation threshold above one. Checks and publishing then stop when too few
-  of them are available.
+  of them are available, and also when any one of them has not vetted the package, even one that only
+  observes for the party. The publisher can take that participant off its party and go on.
 - **That the host speaks for the party.** A validator takes the publisher's party id and signing
   keys from the discovery document it fetched. Started from a base URL, nothing binds the URL to
   the party, so the consumer pins the base URL, and the party and key it expects, itself. Started

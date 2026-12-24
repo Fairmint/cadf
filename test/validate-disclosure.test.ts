@@ -3,7 +3,7 @@
  * Ledger JSON API: any party exercises `CadfDeclaration_Check` with the served
  * blob as a disclosed contract.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { disclosureFetcherFromEnv } from "../src/cli-env.js";
 import type { ArchiveDeclaration } from "../src/core/types.js";
 import {
@@ -369,6 +369,58 @@ describe("disclosure declaration fetcher", () => {
     if (lookup.status === "uncheckable") {
       expect(lookup.reason).toContain("(PACKAGE_NOT_VETTED_BY_RECIPIENTS)");
     }
+  });
+
+  describe("while another transaction holds the declaration", () => {
+    const locked = { status: 409, body: { code: "LOCAL_VERDICT_LOCKED_CONTRACTS" } };
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("checks again, and passes once it is free", async () => {
+      const { ledger, ctx } = setup();
+      ledger.failWith = locked;
+      const lookup = fetcher(ledger).fetchDeclaration(CID, ctx);
+      await vi.advanceTimersByTimeAsync(500);
+      ledger.failWith = null;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await lookup).status).toBe("active");
+      expect(ledger.seen).toHaveLength(2);
+    });
+
+    it("reports it archived when that transaction advanced it", async () => {
+      const { ledger, ctx } = setup();
+      ledger.failWith = locked;
+      const lookup = fetcher(ledger).fetchDeclaration(CID, ctx);
+      await vi.advanceTimersByTimeAsync(500);
+      ledger.failWith = null;
+      must(ledger.contracts.get(CID)).active = false;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await lookup).status).toBe("rejected");
+    });
+
+    it("is uncheckable, not failed, when it stays held", async () => {
+      const { ledger, ctx } = setup();
+      ledger.failWith = locked;
+      const lookup = fetcher(ledger).fetchDeclaration(CID, ctx);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await lookup).toMatchObject({
+        status: "uncheckable",
+        reason: expect.stringContaining("LOCAL_VERDICT_LOCKED_CONTRACTS"),
+      });
+      expect(ledger.seen).toHaveLength(4);
+    });
+
+    it("stops waiting when the caller aborts", async () => {
+      const { ledger, ctx } = setup();
+      ledger.failWith = locked;
+      const stop = new AbortController();
+      const lookup = fetcher(ledger).fetchDeclaration(CID, { ...ctx, signal: stop.signal });
+      const refused = expect(lookup).rejects.toThrow("stopped");
+      await vi.advanceTimersByTimeAsync(500);
+      stop.abort(new Error("stopped"));
+      await refused;
+      expect(ledger.seen).toHaveLength(1);
+    });
   });
 
   it("names the party whose participant has not vetted the check package, when the ledger does", async () => {

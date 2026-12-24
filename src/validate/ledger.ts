@@ -25,6 +25,7 @@ import {
 } from "../core/types.js";
 import { sameInstant } from "../internal/time.js";
 import { errorText, isRecord } from "../internal/util.js";
+import type { Methodology } from "../publisher/types.js";
 import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
 
 /**
@@ -402,13 +403,16 @@ export type ActiveDeclaration = Extract<DeclarationLookup, { status: "active" }>
  * signatory, publisher, feed, `as_of`, specification version, root,
  * methodology hash, signing key, mode,
  * `supersedes`, `history`, in full mode the items, and when the fetcher read
- * them the create's update id and record time (the anchor's). Returns the
+ * them the create's update id and record time (the anchor's). The specification
+ * version must be that of `methodology`, the one the snapshot names; without
+ * it, any that this library reads passes. Returns the
  * mismatches; an empty list is a match.
  */
 export function declarationMatchErrors(
   found: FoundDeclaration,
   snapshot: ArchiveSnapshot,
   discovery: DiscoveryDocument,
+  methodology?: Pick<Methodology, "spec_version"> | null,
 ): string[] {
   const s = snapshot;
   const errors = [
@@ -428,7 +432,11 @@ export function declarationMatchErrors(
     errors.push("methodologyHash differs from the served methodology hash");
   if (x.signingKeyId !== s.signing_key_id)
     errors.push(`signingKeyId ${x.signingKeyId} is not ${s.signing_key_id}`);
-  errors.push(...specVersionErrors(x));
+  if (!methodology) errors.push(...specVersionErrors(x));
+  else if (x.specVersion !== methodology.spec_version)
+    errors.push(
+      `specVersion ${x.specVersion} is not ${methodology.spec_version}, that of the snapshot's methodology`,
+    );
   if (x.mode.toLowerCase() !== s.declaration.mode)
     errors.push(`mode ${x.mode} is not ${s.declaration.mode}`);
   if (x.revision === null)

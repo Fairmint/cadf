@@ -47,6 +47,17 @@ a later version, and a reader of 0.5 reads every later 0.x. To get there, 0.5 br
   `seriesName`, `METHODOLOGY_FORMAT`, `Supersession`, and the store's `unconfirmedSupersessions`.
 - A metric whose last release states a time far ahead is left out with a `release_time_ahead` warning, and the feed goes on.
 
+### Contract and checks on Canton
+
+The contract stays `cadf-declaration` 0.6.0, with its observers.
+
+- A declaration names the specification version of its snapshot's methodology, which may differ from discovery's. The
+  validator compares the two.
+- A disclosure check that meets the publisher's next snapshot in flight tries again for a few seconds instead of failing.
+- The publisher and the checks are pinned to 0.6.0 whatever is released later. How a feed moves to a later version of the
+  contract, and what to do about an observer that has not upgraded, is in
+  [The history log](docs/history-log.md#an-observer-that-is-out-of-date).
+
 ### Publisher service
 
 - `CADF_REPLACES`, and `replaces` in a feeds file. `CADF_UPDATE_POLICY` defaults to a sentence made of the schedule.

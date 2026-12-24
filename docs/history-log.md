@@ -39,7 +39,7 @@ participant pruned them. Any other candidate must still have a readable update, 
 declaration that another command already created from the one being advanced stops the write: the current declaration has its successor,
 and another would fork the log.
 
-Every command prefers the newest `cadf-declaration` release (`CADF_DECLARATION_PACKAGE_ID`, the last entry of the release list); the
+Every command prefers one `cadf-declaration` release (`CADF_DECLARATION_PACKAGE_ID`), which is not always the newest; the
 publisher's participant and every observer's must vet it. The one exception is `archiveDeclaration`, which prefers the package that created
 the declaration.
 
@@ -106,6 +106,24 @@ A copy adds no log entry; the log document lists it in the entry's `observer_cha
 observer configured twice, and the ledger client refuses the publisher as an observer.
 
 </details>
+
+### An observer that is out of date
+
+On Canton, the participant of every party on a contract needs the contract's package. So when a feed moves to a new version of
+the contract, its observers upgrade first. One that has not is removed, and added again once it is up to date.
+
+| The observer's participant | Publish | Remove the observer |
+| --- | --- | --- |
+| Has vetted only the earlier version | Under the earlier version. Under the new one, remove the observer first | Yes, under the earlier version |
+| Is offline, with the package vetted | Yes | Yes |
+| Has vetted no version, or no longer hosts the party | No | No |
+
+In the last case, the participant's operator has to vet the package or host the party again. Otherwise the feed starts a new log
+under a new feed id. Ask observers to keep the package vetted until you have removed them.
+
+Remove an observer that is out of date before the first snapshot under the new version. A snapshot already planned names the head
+as it was, so after a failed attempt a removal comes too late for it. For the same reason, do not change the observers while a
+snapshot is planned but not anchored.
 
 ## What the server serves
 

@@ -1,3 +1,4 @@
+import { delay } from "../internal/delay.js";
 import {
   DECLARATION_TEMPLATE_BY_NAME,
   isDeclarationPackageTemplateId,
@@ -14,6 +15,7 @@ import {
 import {
   isContractRefusal,
   isUnvetted,
+  LOCKED_CODE,
   ledgerErrorCode,
   UNVETTED_CODE,
   unvettedParty,
@@ -45,14 +47,21 @@ export interface DisclosureDeclarationFetcherOptions {
   commandId?: () => string;
   /**
    * The package id to exercise the check through; one of `CADF_CHECK_PACKAGES`
-   * (default: the newest, `CADF_CHECK_PACKAGE_ID`).
+   * (default `CADF_CHECK_PACKAGE_ID`).
    */
   checkPackageId?: string;
 }
 
+/**
+ * How long to wait before each retry of a check refused with `LOCKED_CODE`. Once the publisher's
+ * transaction is through, the declaration is archived and the caller reads the log again.
+ */
+const LOCKED_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000];
+
 type Outcome =
   | { kind: "ok"; result: unknown }
   | { kind: "refused"; code: string }
+  | { kind: "locked"; code: string }
   | { kind: "unvetted"; code: string; party: string | null };
 
 interface CheckCommand {
@@ -133,6 +142,7 @@ async function submitCheck(
   // Routing refuses a synchronizer the participant is not connected to before it looks at the
   // contract, which may have been reassigned to one it is on: the caller checks again without it.
   const misrouted = c.synchronizerId !== null && code === "INVALID_PRESCRIBED_SYNCHRONIZER_ID";
+  if (code === LOCKED_CODE) return { kind: "locked", code: LOCKED_CODE };
   if (code !== null && (misrouted || isContractRefusal(code, text)))
     return { kind: "refused", code };
   throw new LedgerError(
@@ -233,8 +243,17 @@ export function disclosureDeclarationFetcher(
             : null,
         synchronizerId: served.synchronizer_id ?? null,
       };
-      const submit = (c: CheckCommand) =>
-        submitCheck(opts, checkPackageId, newCommandId(), c, context.signal);
+      const given = [opts.signal, context.signal].filter((x) => x !== undefined);
+      const signal = AbortSignal.any(given);
+      const submit = async (c: CheckCommand) => {
+        let outcome = await submitCheck(opts, checkPackageId, newCommandId(), c, context.signal);
+        for (const ms of LOCKED_RETRY_MS) {
+          if (outcome.kind !== "locked") break;
+          await delay(ms, signal);
+          outcome = await submitCheck(opts, checkPackageId, newCommandId(), c, context.signal);
+        }
+        return outcome;
+      };
       const warnings: string[] = [];
       let outcome = await submit(command);
       if (outcome.kind === "refused" && command.synchronizerId !== null) {
@@ -252,6 +271,12 @@ export function disclosureDeclarationFetcher(
         return {
           status: "uncheckable",
           reason: `not checkable by disclosure: ${outcome.party === null ? "a participant of the check (the publisher's or your own)" : `the participant of ${outcome.party}`} has not vetted cadf-declaration ${checkVersion} (${checkPackageId}), the package the check runs; only its operator can change that (${outcome.code})`,
+        };
+      }
+      if (outcome.kind === "locked") {
+        return {
+          status: "uncheckable",
+          reason: `not checkable by disclosure now: another transaction holds the declaration, as while the publisher publishes; check again later (${outcome.code})`,
         };
       }
       if (outcome.kind === "refused") {

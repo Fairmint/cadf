@@ -47,7 +47,7 @@ export interface ServingConfig {
   observers: string[];
   /**
    * Package id of the `cadf-declaration` release new declarations are created
-   * under. Default: the newest release (`DECLARATION_PACKAGE_ID`), which the
+   * under. Default: `DECLARATION_PACKAGE_ID`, which the
    * reference publisher pins.
    */
   declarationPackageId?: string;

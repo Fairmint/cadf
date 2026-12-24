@@ -517,8 +517,7 @@ them:
    its template and signatory as in step 2, against the archive's
    `template_id`; its `feedId`, `asOf`, `methodologyHash`, `mode`,
    `merkleRoot`, `signingKeyId`, `revision`, `supersedes` and `history`
-   equal the archive's values; its `specVersion` is one the
-   validator reads; its create's update id and record time equal
+   equal the archive's values; its `specVersion` is the `spec_version` of the methodology the snapshot names; its create's update id and record time equal
    the anchor's `update_id` and `record_time`; and its `history` is a
    prefix of the head's log: its `history.root` is the root of the log's
    first `history.size` entries, and its contract id is that entry's
@@ -666,6 +665,9 @@ Then:
    (step 4 of [Check the log](#check-the-log)), check its head instead, and
    when the head is unchanged, report the refusal. Route B never checks
    archived declarations: they are confirmed through the head.
+   `LOCAL_VERDICT_LOCKED_CONTRACTS` is no refusal: a transaction in flight, normally the publisher's
+   next snapshot, holds the declaration. Check again after a few seconds; when that is refused because the
+   declaration is archived, read the log again as above.
 3. **The check package is not vetted**: a participant of the check,
    normally the publisher's, does not vet it. Canton 3.x routing checks
    vetting before submission and refuses with a routing code, not a

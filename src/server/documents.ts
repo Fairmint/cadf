@@ -17,8 +17,8 @@ import {
 } from "../core/types.js";
 import {
   DECLARATION_PACKAGE_NAME,
-  DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
+  FEED_DECLARATION_PACKAGE_ID,
 } from "../internal/protocol.js";
 import type { feedUrls, ServingConfig } from "./config.js";
 import type { logMembersFinder } from "./log.js";
@@ -26,10 +26,8 @@ import type { PublishedItem, PublishedSnapshot } from "./reader.js";
 
 export { DECLARATION_PACKAGE_NAME, DECLARATION_TEMPLATE };
 
-/** The newest `cadf-declaration` release: discovery's default `declaration_template.package_id`. */
-export const DECLARATION_PACKAGE_ID = (
-  DECLARATION_RELEASES[DECLARATION_RELEASES.length - 1] as { packageId: string }
-).packageId;
+/** The `cadf-declaration` release a feed uses: discovery's default `declaration_template.package_id`. */
+export const DECLARATION_PACKAGE_ID: string = FEED_DECLARATION_PACKAGE_ID;
 
 /** `generated_at` of a feed with nothing published yet (a fixed value keeps its `ETag` stable). */
 export const EMPTY_FEED_GENERATED_AT = "1970-01-01T00:00:00Z";

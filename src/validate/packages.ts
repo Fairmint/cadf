@@ -3,6 +3,7 @@ import {
   DECLARATION_PACKAGE_NAME,
   DECLARATION_RELEASES,
   DECLARATION_TEMPLATE,
+  FEED_DECLARATION_PACKAGE_ID,
 } from "../internal/protocol.js";
 
 /** Released builds of the declaration template (SPEC.md, "Reference contract"), oldest first. */
@@ -39,9 +40,5 @@ export function cadfCheckTemplateId(packageId: string): string {
   return `${packageId}:${DECLARATION_TEMPLATE}`;
 }
 
-/** The package a check runs by default: the newest entry of `CADF_CHECK_PACKAGES`. */
-export const CADF_CHECK_PACKAGE_ID: string = (() => {
-  const newest = CADF_CHECK_PACKAGES[CADF_CHECK_PACKAGES.length - 1];
-  if (newest === undefined) throw new Error("no released check-capable package");
-  return newest.package_id;
-})();
+/** The package a check runs by default: the one a feed creates its declarations under. */
+export const CADF_CHECK_PACKAGE_ID: string = FEED_DECLARATION_PACKAGE_ID;

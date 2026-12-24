@@ -133,9 +133,11 @@ The build is reproducible: the same source and SDK version give the same bytes, 
 match the SHA-256 recorded in the specification. Any source or SDK change gives a new package id;
 release it as a new version that upgrades this one (smart contract upgrade: new fields only as
 trailing `Optional` fields, new choices and new data types allowed), never as a replacement under
-the same version. CI does not check this; before releasing a later version, run
-`dpm upgrade-check --both <0.6.0 DAR> <new DAR>` against the 0.6.0 DAR, rebuilt from this source
-(its SHA-256 must match the table below). 0.6.0 itself is a new start, not an upgrade of 0.5.0.
+the same version. The version after 0.6.0 adds `upgrades: <the 0.6.0 DAR>` to
+`daml.yaml`, with `-Werror=upgraded-template-expression-changed`, so that the build checks it, and a
+test that advances a declaration of 0.6.0 under it. When a feed moves to it is in
+[SPEC 15](../spec/SPEC.md#15-reference-contract). 0.6.0 itself is a new start, not an upgrade of
+0.5.0.
 
 ## Released DAR
 
