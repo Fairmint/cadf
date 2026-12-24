@@ -77,7 +77,7 @@ export function syncNotice(session: ConsumerSession): Notice | null {
   if (seriesProblems.size > 0)
     return {
       title: "The publisher's own values disagree",
-      text: "It signed a value again with another number, and no correction says why. Both are shown: only the publisher can say which is right.",
+      text: "It signed a value again with another number, and no correction said why at the time. Unless one has since, only the publisher can say which is right.",
       reasons: [...seriesProblems],
     };
   if (unserved.size > 0)

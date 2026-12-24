@@ -56,7 +56,7 @@ const MEMBERS: Readonly<Record<string, string>> = {
 /** Members that every feed needs, so that a missing one is that feed's problem. */
 const REQUIRED = new Set(["methodology", "sources", "feed_start"]);
 /** Variables that cannot hold for several feeds; every other one is the default of its member. */
-const ONE_FEED_ONLY = ["methodology", "sources", "feed_title"] as const;
+const ONE_FEED_ONLY = ["methodology", "sources", "feed_title", "replaces"] as const;
 
 type Entry = Record<string, string | number | string[] | object>;
 

@@ -239,7 +239,7 @@ export class ConsumerSession {
   sync: Pick<SyncResult, "ok" | "blocked" | "pending" | "stale"> | null = null;
   /** Ids the feed's pages left out although its log lists them, kept across polls. */
   readonly unserved = new Set<string>();
-  /** Signed items that contradict each other with no correction, kept across polls: the sync names each once. */
+  /** Signed items that contradict each other with no correction, kept across polls as `unserved` is, also when a later correction settles one: the sync names each once. */
   readonly seriesProblems = new Set<string>();
   private readonly methodologies: ShownMethodologies;
   private readonly fetchImpl: FetchLike;

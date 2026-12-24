@@ -1358,7 +1358,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     title: "CADF profile (machine-readable part)",
     type: "object",
     required: ["profile", "version", "status", "kind", "metrics"],
-    additionalProperties: false,
     properties: {
       profile: {
         $ref: "common.schema.json#/$defs/profileName",
@@ -1383,7 +1382,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
         items: {
           type: "object",
           required: ["key", "unit", "kind", "description"],
-          additionalProperties: false,
           properties: {
             key: {
               $ref: "common.schema.json#/$defs/metricKey",

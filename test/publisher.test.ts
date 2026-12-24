@@ -312,6 +312,8 @@ describe("end-to-end snapshot (in memory)", () => {
     const env = makeEnv({ methodology: only });
     const r = await runSnapshot(env.ctx, "2026-11-16T00:00:00Z");
     expect(r.status).toBe("empty");
+    // Asked again, there is still no snapshot of that instant.
+    expect((await runSnapshot(env.ctx, "2026-11-16T00:00:00Z")).status).toBe("empty");
     expect(env.ledger.declarations).toHaveLength(0);
   });
 });

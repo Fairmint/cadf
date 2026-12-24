@@ -265,6 +265,9 @@ export function methodologyHashErrors(item: CadfItem, sha256: string): string[] 
       ];
 }
 
+const ASSET_MEMBERS = ["id_scheme", "id", "admin", "asset_class", "name", "symbol"] as const;
+const SOURCE_MEMBERS = ["provider", "license"] as const;
+
 /**
  * VERIFY "Check an item" step 7, second half: the methodology (already
  * checked against the item's hash) lists the item's series with its
@@ -281,9 +284,10 @@ export function methodologyErrors(item: CadfItem, m: Methodology): string[] {
   ])
     if (stated !== expected)
       errors.push(`${name} ${stated ?? "(none)"} is not the methodology's ${expected ?? "(none)"}`);
-  if (canonicalize(metric.asset) !== canonicalize(item.asset))
+  // The members this version has: one that a later version adds is ignored (SPEC.md 13).
+  if (ASSET_MEMBERS.some((k) => metric.asset[k] !== item.asset[k]))
     errors.push("asset differs from the methodology's");
-  if (canonicalize(metric.source ?? {}) !== canonicalize(item.source ?? {}))
+  if (SOURCE_MEMBERS.some((k) => metric.source?.[k] !== item.source?.[k]))
     errors.push("source differs from the methodology's");
   return errors;
 }

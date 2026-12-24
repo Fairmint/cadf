@@ -122,6 +122,8 @@ function timeProblem(metric: MethodologyMetric, expected: Wanted, value: Answere
   const { schedule } = ruleOf(metric);
   if (end !== cutoff && schedule && !isScheduled(schedule, end))
     return `returned cutoff ${end}, which is not on the metric's schedule`;
+  if (start === undefined && end !== cutoff && end < (metric.series_start ?? end))
+    return `returned cutoff ${end}, before the metric's series_start; return null for no value`;
   if (start === undefined)
     return value.period_start === undefined ? null : "returned a period_start for a point";
   if (from === null || from < start || (exact && from !== start))

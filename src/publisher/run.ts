@@ -209,7 +209,7 @@ async function earlierItems(
  * no newer value due, or before `series_start`. A correction of a released
  * item asks again for the same; one of an item that was held, or of a metric
  * that was left out, asks for what was missing (SPEC.md 8).
- * `needed`: another metric's rule reads the value, due or not.
+ * `needed`: only another metric's rule reads the value, due or not.
  */
 async function wantedValue(
   ctx: PublisherContext,
@@ -295,10 +295,11 @@ async function stepCompute(
   for (const metric of m.metrics) {
     const series = seriesKey(metric);
     if (options.preview && metric.kind === "flow") continue;
-    if (options.only && !options.only.has(series) && !needed.has(metric.key)) continue;
+    const corrected = options.only?.has(series) ?? false;
+    if (options.only && !corrected && !needed.has(metric.key)) continue;
     const wanted = options.preview
       ? { cutoff: key.as_of }
-      : await wantedValue(ctx, key, metric, earlier, needed.has(metric.key));
+      : await wantedValue(ctx, key, metric, earlier, needed.has(metric.key) && !corrected);
     if (!wanted) continue;
     const about = {
       dimensions: Object.freeze({ ...metric.dimensions }),
@@ -329,15 +330,24 @@ async function stepCompute(
   };
 }
 
-/** The true value of the metric's `threshold_by`, a metric key that one series alone has (`holdoutErrors`). */
+/**
+ * The true value of the metric's `threshold_by`, a metric key that one series
+ * alone has (`holdoutErrors`), or null when the source had none for the instant
+ * asked for: `asOf`'s, or `asOf` itself for a `preview`. An older level could
+ * choose a looser threshold than today's, so it is not used.
+ */
 function thresholdValue(
   m: Methodology,
   metric: MethodologyMetric,
   values: ReadonlyMap<string, MetricValue>,
+  asOf: string,
+  preview = false,
 ): string | null {
   const by = ruleOf(metric).large_change_holdout?.threshold_by;
   const entry = by === undefined ? undefined : m.metrics.find((x) => x.key === by);
-  return (entry && values.get(seriesKey(entry))?.value) ?? null;
+  const value = entry && values.get(seriesKey(entry));
+  if (!value) return null;
+  return value.cutoff === (preview ? asOf : valueInstant(ruleOf(entry), asOf)) ? value.value : null;
 }
 
 /**
@@ -395,7 +405,7 @@ async function stepDecide(
       frozen: isFrozen(m, metric),
       asOf: key.as_of,
       value: byKey.get(series) ?? null,
-      thresholdByValue: thresholdValue(m, metric, byKey),
+      thresholdByValue: thresholdValue(m, metric, byKey, key.as_of),
       previous,
       releasedAt,
     });
@@ -730,7 +740,8 @@ async function runKey(
       await assertEarlierLogged(ctx, key);
   } else if (!before?.decide) assertMethodologyReadable(ctx);
   if (!before?.decide) await assertSeriesKept(store, ctx.methodology);
-  if (before && isSnapshotComplete(before)) return { key, status: "exists", state: before };
+  if (before && isSnapshotComplete(before))
+    return { key, status: before.publish ? "exists" : "empty", state: before };
   let state = await store.openSnapshot(key, supersedes);
   /** Runs part of a step unless the run was asked to stop, and says which step an error came from. */
   const within = async <T>(step: StepName, work: () => Promise<T>): Promise<T> => {
@@ -1090,7 +1101,7 @@ export async function previewNextReleases(
       frozen: isFrozen(m, metric),
       asOf,
       value: byKey.get(series) ?? null,
-      thresholdByValue: thresholdValue(m, metric, byKey),
+      thresholdByValue: thresholdValue(m, metric, byKey, asOf, true),
       previous: await adapters.store.loadPreviousRelease(m.feed_id, series, releaseAt),
       releasedAt: now,
     });

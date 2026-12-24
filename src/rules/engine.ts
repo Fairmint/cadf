@@ -355,7 +355,8 @@ export function decideMetric(input: RuleInput): RuleResult {
     release: {
       value_as_of: value.cutoff,
       released_at: input.releasedAt,
-      ...(next === null ? {} : { next_release_not_before: next }),
+      // With an earlier level than was due, the one that is due can still come at any time.
+      ...(next === null || value.cutoff < due ? {} : { next_release_not_before: next }),
     },
     suppression,
   };

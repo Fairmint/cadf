@@ -319,7 +319,7 @@ class Notes {
     this.last = result;
     // Not spread into the call: after a long gap there can be more than a call takes.
     for (const id of result.unserved) this.unserved.push(id);
-    this.series.push(...result.seriesProblems);
+    for (const problem of result.seriesProblems) this.series.push(problem);
     const refused = result.items.filter(
       (i) => i.status === "rejected" && i.added.outcome !== "replay",
     );

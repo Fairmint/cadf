@@ -10,7 +10,6 @@
     "kind",
     "metrics"
   ],
-  "additionalProperties": false,
   "properties": {
     "profile": {
       "$ref": "common.schema.json#/$defs/profileName"
@@ -48,7 +47,6 @@
           "kind",
           "description"
         ],
-        "additionalProperties": false,
         "properties": {
           "key": {
             "$ref": "common.schema.json#/$defs/metricKey"

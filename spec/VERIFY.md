@@ -129,8 +129,8 @@ content of an Atom entry, never its text) and the publisher's signing keys
    | `unit` | `unit` | `unit <x> is not the methodology's <y>` |
    | `profile` | `profile` | `profile <x> is not the methodology's <y>` |
    | `privacy.aggregation` | `aggregation` | `aggregation <x> is not the methodology's <y>` |
-   | `asset` | `asset`: every member the same | `asset differs from the methodology's` |
-   | `source` | `source`: every member the same | `source differs from the methodology's` |
+   | `asset` | `asset`: every member of section 3.4 the same | `asset differs from the methodology's` |
+   | `source` | `source`: `provider` and `license` the same | `source differs from the methodology's` |
 
    A member that one of them leaves out, the other leaves out too.
 

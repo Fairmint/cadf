@@ -1,9 +1,13 @@
 /** SPEC.md 13: a later version of the same major adds members, and this one reads past them. */
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { followFeed } from "../src/consumer/index.js";
 import { canonicalize } from "../src/core/index.js";
 import { MethodologyError, parseMethodology } from "../src/publisher/index.js";
-import { validateFeed } from "../src/validate/index.js";
+import { nodeFiles } from "../src/service/files.js";
+import { profilesWith } from "../src/service/start-checks.js";
+import { methodologyErrors } from "../src/validate/checks.js";
+import { parseProfile, validateFeed } from "../src/validate/index.js";
 import {
   buildSnapshot,
   discoveryFor,
@@ -77,6 +81,27 @@ describe("a feed that moves to a later version", () => {
     const item = must(must(server.model?.snapshots[1]).items[0]);
     Object.assign(item, { confidence: { low: "1" } });
     expect((await validateFeed({ baseUrl: server.base, since: "start" })).ok).toBe(false);
+  });
+
+  it("may add a member to the asset of its items", async () => {
+    await serve([count(2)]);
+    const served = must(must(must(server.model).snapshots[0]).items[0]);
+    const methodology = fixtureMethodology();
+    const added = { ...served, asset: { ...served.asset, colour: "x" } };
+    expect(methodologyErrors(added, methodology)).toEqual([]);
+    expect(
+      methodologyErrors({ ...served, asset: { ...served.asset, name: "Other" } }, methodology),
+    ).toEqual(["asset differs from the methodology's"]);
+  });
+
+  it("may add a member to a profile; in the publisher's own file it is a mistake", () => {
+    const file = "spec/profiles/equity-aggregate/profile.json";
+    const profile = JSON.parse(readFileSync(file, "utf8"));
+    const metrics = [{ ...profile.metrics[0], key: "later/count", dimension: {} }];
+    const text = JSON.stringify({ ...profile, profile: "later", metrics });
+    expect(parseProfile(text).profile).toBe("later");
+    const ops = { ...nodeFiles, read: () => new TextEncoder().encode(text) };
+    expect(() => profilesWith(ops, ["later.json"])).toThrow(/dimension.*not a member of a profile/);
   });
 
   it("is refused when the major changes", async () => {

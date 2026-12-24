@@ -159,7 +159,7 @@ function checkSeries(
       if (!originUnread(item))
         for (const message of ruleErrors(
           item,
-          releaseBefore(item, releases),
+          () => releaseBefore(item, releases),
           values,
           unread,
           methodology,
@@ -228,7 +228,8 @@ function overlapErrors(releases: readonly ReleaseItems[]): SeriesFinding[] {
 /** S6 and S7, for an item known to be a new release. */
 function ruleErrors(
   item: HashedItem,
-  before: ReleaseItems | undefined,
+  /** The release before it. Asked for only when a rule needs it: finding it reads them all. */
+  releaseBeforeIt: () => ReleaseItems | undefined,
   values: readonly string[],
   unread: readonly string[] | undefined,
   methodology: SeriesInput["methodology"],
@@ -249,7 +250,9 @@ function ruleErrors(
   const start = item.period_start ?? valueAsOf;
   if (entry.series_start !== undefined && start < entry.series_start)
     errors.push(`describes ${start}, before series_start ${entry.series_start}`);
+  if (rule.round_down === undefined && rule.never_decrease !== true) return errors;
   // The release before it is known only when every snapshot since was read.
+  const before = releaseBeforeIt();
   const from = before?.first.as_of ?? "";
   if (unread?.some((asOf) => asOf > from && asOf < item.as_of)) return errors;
   if (

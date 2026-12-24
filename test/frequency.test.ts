@@ -101,8 +101,7 @@ function methodology(): Methodology {
 }
 
 /** A feed with no schedule: `publish` is called when something changed. */
-async function onChangeFeed(sources: Record<string, MetricSource>) {
-  const m = methodology();
+async function onChangeFeed(sources: Record<string, MetricSource>, m = methodology()) {
   const seed = new Uint8Array(32).fill(5);
   const probe = ed25519SeedSigner("probe", seed);
   const active = activeKeyFor(m.feed_id, await probe.publicKey());
@@ -380,5 +379,121 @@ describe("data that comes late", () => {
     const again = await feed.run(at[0]);
     expect(again.status).toBe("exists");
     expect(again.state.sign?.items).toHaveLength(1);
+  });
+});
+
+describe("a source that answers with an earlier level than asked", () => {
+  const [first, second] = ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"] as const;
+  const [COUNT, TOTAL] = ["example.com/sites", "example.com/stock"];
+
+  /** `sites` selects the holdout's threshold for `stock`; `known` has what the sources answer. */
+  function feedOf(
+    known: {
+      sites: Record<string, [cutoff: string, value: string]>;
+      stock: Record<string, string>;
+    },
+    more: object = {},
+  ) {
+    const base = methodology();
+    const stock = base.metrics[0] as Methodology["metrics"][number];
+    const steps = [
+      { at_least: "0", threshold: "10" },
+      { at_least: "100", threshold: "1000" },
+    ];
+    const m = parseMethodology(
+      JSON.stringify({
+        ...base,
+        metrics: [
+          { ...stock, dimensions: {}, key: COUNT, source_key: "sites", ...more },
+          {
+            ...stock,
+            dimensions: {},
+            rule: { large_change_holdout: { threshold_by: COUNT, steps } },
+          },
+        ],
+      }),
+    );
+    const utc = (date: Date) => date.toISOString().replace(".000Z", "Z");
+    const source = (answer: (asOf: string) => object | null): MetricSource => ({
+      kinds: ["point"],
+      async compute(request) {
+        if (request.kind !== "point") throw new Error("a point only");
+        const found = answer(utc(request.cutoff));
+        return (
+          found && {
+            metric_key: request.metric_key,
+            cutoff: utc(request.cutoff),
+            value: "0",
+            input_hashes: [],
+            ...found,
+          }
+        );
+      },
+    });
+    return onChangeFeed(
+      {
+        sites: source((asOf) => {
+          const found = known.sites[asOf];
+          return found ? { cutoff: found[0], value: found[1] } : null;
+        }),
+        stock: source((asOf) => {
+          const value = known.stock[asOf];
+          return value === undefined
+            ? null
+            : { value, contributions: [{ contributor_id: "a", value, disclosure: null }] };
+        }),
+      },
+      m,
+    );
+  }
+  const values = async (feed: Awaited<ReturnType<typeof onChangeFeed>>, metric: string) =>
+    (await readAll(BASE, feed.fetch))
+      .items()
+      .filter((i) => i.metric === metric)
+      .sort((a, b) => a.as_of.localeCompare(b.as_of))
+      .map((i) => [i.release.value_as_of, i.value]);
+
+  it("does not choose a threshold with it: the smallest applies", async () => {
+    const between = "2027-01-02T12:00:00Z";
+    const known = {
+      sites: { [first]: [first, "200"], [second]: [between, "200"] } as Record<
+        string,
+        [string, string]
+      >,
+      stock: { [first]: "5", [second]: "505" },
+    };
+    const feed = await feedOf(known);
+    await feed.publish(first);
+    await feed.publish(second);
+    expect(await values(feed, TOTAL as string)).toEqual([
+      [first, "5"],
+      [second, "5"],
+    ]);
+    expect(await values(feed, COUNT as string)).toEqual([
+      [first, "200"],
+      [between, "200"],
+    ]);
+
+    // Its correction asks for the instant that was released, not for the newer one that is due.
+    known.sites = { [between]: [between, "210"] };
+    expect(await feed.correct(second, COUNT as string)).toMatchObject([
+      { value: "210", release: { value_as_of: between } },
+    ]);
+  });
+
+  it("gives no hint of the next release while the level that was due is still to come", async () => {
+    const schedule = { every: "P1M", from: "2026-12-01T00:00:00Z" };
+    const sites = { "2027-01-01T00:00:00Z": ["2026-12-01T00:00:00Z", "7"] as [string, string] };
+    const feed = await feedOf({ sites, stock: {} }, { rule: { schedule } });
+    await feed.publish(first);
+    const [item] = (await readAll(BASE, feed.fetch)).items();
+    expect(item?.release.value_as_of).toBe("2026-12-01T00:00:00Z");
+    expect(item?.release).not.toHaveProperty("next_release_not_before");
+  });
+
+  it("is refused before the series starts", async () => {
+    const sites = { [first]: ["2027-01-01T00:00:00Z", "7"] as [string, string] };
+    const feed = await feedOf({ sites, stock: {} }, { series_start: first });
+    await expect(feed.publish(first)).rejects.toThrow(/before the metric's series_start/);
   });
 });

@@ -19,19 +19,21 @@ const revisionOf = (itemId: string): string => String(parseRevision(itemId)?.rev
 
 function findingsIn(
   items: readonly CadfItem[],
-  log: FeedLog,
+  entries: FeedLog["entries"],
   unread: ReadonlySet<string>,
 ): readonly SeriesFinding[] {
   const revisions = new Map<string, Map<string, CadfItem[]>>();
   for (const item of items) {
     const byRevision = revisions.get(item.as_of) ?? new Map<string, CadfItem[]>();
     const revision = revisionOf(item.item_id);
-    byRevision.set(revision, [...(byRevision.get(revision) ?? []), item]);
+    const held = byRevision.get(revision) ?? [];
+    held.push(item);
+    byRevision.set(revision, held);
     revisions.set(item.as_of, byRevision);
   }
   const asOfs = new Set<string>();
   const partial = new Set(unread);
-  for (const entry of log.entries) {
+  for (const entry of entries) {
     asOfs.add(entry.as_of);
     if (!revisions.get(entry.as_of)?.has(entry.revision)) partial.add(entry.as_of);
   }
@@ -66,9 +68,12 @@ export function newSeriesProblems(
   if (added.size === 0) return [];
   // Only the publisher can sign a copy, so a host cannot turn the check off with made-up ones.
   const signed = [...store.pending(), ...store.rejected()].filter((c) => c.signed);
+  // A store can hold several feeds, and a feed id has no colon.
+  const ofFeed = (id: string) => id.startsWith(`${feedId}:`);
   const unread = new Set([
-    ...[...store.compactedIds(), ...store.conflicts()].map(asOfIn),
-    ...signed.map((c) => asOfIn(c.itemId)),
+    ...[...store.compactedIds(), ...store.conflicts(), ...signed.map((c) => c.itemId)]
+      .filter(ofFeed)
+      .map(asOfIn),
     ...archives
       .filter((a) =>
         a.archive?.snapshots.some((s) => s.items.some((i) => !store.hasVerified(i.item_id))),
@@ -81,12 +86,14 @@ export function newSeriesProblems(
     .map((c) => c.item)
     .filter((i) => i.feed_id === feedId);
   const text = (f: SeriesFinding) => `${f.subject}: ${f.message}`;
-  const found = findingsIn(items, log, unread).map(text);
+  const found = findingsIn(items, log.entries, unread).map(text);
   if (found.length === 0) return [];
   // Whole snapshots: the pages of an earlier sync may have ended in the middle of one.
   const snapshotOf = (id: string) => `${asOfIn(id)} r${revisionOf(id)}`;
   const news = new Set([...added].map(snapshotOf));
   const old = items.filter((i) => !news.has(snapshotOf(i.item_id)));
-  const before = new Set(findingsIn(old, log, unread).map(text));
+  // As the log was: a snapshot whose new correction is missing would count as not read.
+  const entries = log.entries.filter((e) => !news.has(`${e.as_of} r${e.revision}`));
+  const before = new Set(findingsIn(old, entries, unread).map(text));
   return found.filter((f) => !before.has(f));
 }

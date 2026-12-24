@@ -107,6 +107,40 @@ describe("a released value that changed with no correction", () => {
     ]);
   });
 
+  it("is not named again when a correction of another metric joins its snapshot", async () => {
+    const other = { metric: "example.com/issuers_count", value: "1" };
+    const second = hold(2, 1, "120");
+    const all = [release(1, "100"), { ...second, values: [...second.values, other] }];
+    await serve(all);
+    const first = await read();
+    expect(first.problems).toEqual([CHANGED]);
+    const releasedAt = "2027-01-02T12:00:00Z";
+    const corrected: SnapshotSpec = {
+      asOf: day(2),
+      revision: 2,
+      recordTime: "2027-01-02T12:00:10Z",
+      values: [
+        {
+          ...other,
+          value: "2",
+          replaces: `${SERIES.replace(METRIC, other.metric)}:${day(2)}`,
+          valueAsOf: day(2),
+          releasedAt,
+        },
+      ],
+    };
+    await serve([...all, corrected]);
+    expect((await read(first.feed.toJSON())).problems).toEqual([]);
+  });
+
+  it("is named whatever a shared store holds of another feed", async () => {
+    await serve([release(1, "100"), hold(2, 1, "120")]);
+    const feed = followFeed(server.base);
+    const theirs = [1, 2].map((n) => `other-feed:${METRIC}:registry-scoped/x:all:${day(n)}`);
+    feed.store.compactedIds = () => theirs;
+    expect((await feed.sync()).seriesProblems).toEqual([CHANGED]);
+  });
+
   it("fails that run of cadf export, which writes both", async () => {
     await serve([release(1, "100"), hold(2, 1, "120")]);
     const { code, stdout, stderr } = await cadf(["export", server.base, "--format", "jsonl"]);
