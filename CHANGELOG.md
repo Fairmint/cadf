@@ -11,6 +11,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- **New profile `market` 0.1** (draft, `general`): `market/volume_traded`, a token's spot volume in dollars per trading venue
+  and in total. First publisher: Canton Venues, gold and silver.
+
 ## 0.21.0
 
 **Specification 0.5: a feed outlives its format.** From this version on, a feed keeps its id and its log when it moves to

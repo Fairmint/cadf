@@ -1463,4 +1463,23 @@ export const PROFILES: Readonly<Record<string, unknown>> = {
       },
     ],
   },
+  market: {
+    profile: "market",
+    version: "0.1",
+    status: "draft",
+    kind: "general",
+    asset_class: "commodity",
+    metrics: [
+      {
+        key: "market/volume_traded",
+        unit: "usd",
+        kind: "flow",
+        dimensions: {
+          venue: [],
+        },
+        description:
+          "Dollar value of the asset's spot trades in [period_start, period_end) on one trading venue, or on every venue the publisher covers when venue is all.",
+      },
+    ],
+  },
 };
