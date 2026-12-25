@@ -204,6 +204,7 @@ describe("format", () => {
 function record(
   over: {
     metric?: string;
+    asset?: CadfItem["asset"];
     dimensions?: Record<string, string>;
     as_of: string;
     value_as_of?: string;
@@ -219,10 +220,11 @@ function record(
   const metric = over.metric ?? "example.com/a_count";
   const dims = over.dimensions ?? {};
   const id = (revision: number) =>
-    `${metric} ${JSON.stringify(dims)} ${over.as_of}${revision > 1 ? `:r${revision}` : ""}`;
+    `${metric} ${over.asset?.id ?? ""} ${JSON.stringify(dims)} ${over.as_of}${revision > 1 ? `:r${revision}` : ""}`;
   const it = {
     ...base,
     metric,
+    ...(over.asset ? { asset: over.asset } : {}),
     dimensions: dims,
     item_id: id(over.revision ?? 1),
     ...(over.revision ? { replaces: id(over.revision - 1) } : {}),
@@ -737,6 +739,46 @@ describe("buildSeries names", () => {
     ];
     const ids = new Set(records.map((r) => (r.verification.item as CadfItem).item_id));
     expect(buildSeries(records, ids, alike).map((s) => s.name)).toEqual(["A", "B"]);
+  });
+
+  it("names the asset, and describes each series by its own entry, when a metric has several assets", () => {
+    const gold = { id_scheme: "registry-scoped", id: "example:gold", symbol: "GLD" };
+    const silver = { id_scheme: "registry-scoped", id: "example:silver", name: "Silver" };
+    const metric = "example.com/traded";
+    const entry = (asset: object, venue: string, description: string) => ({
+      key: metric,
+      asset,
+      dimensions: { venue },
+      description,
+    });
+    const methodologies = new Map<string, MethodologyFetch>([
+      [
+        item({}).evidence.methodology,
+        {
+          ok: true,
+          methodology: {
+            metrics: [
+              entry(gold, "all", "Gold on every venue."),
+              entry(gold, "a", "Gold on venue a."),
+              entry(silver, "all", "Silver on every venue."),
+            ],
+          },
+        } as unknown as MethodologyFetch,
+      ],
+    ]);
+    const as_of = "2026-12-02T00:00:00Z";
+    const records = [
+      record({ as_of, metric, asset: gold, dimensions: { venue: "all" } }),
+      record({ as_of, metric, asset: gold, dimensions: { venue: "a" } }),
+      record({ as_of, metric, asset: silver, dimensions: { venue: "all" } }),
+    ];
+    const ids = new Set(records.map((r) => canonicalize(r.raw)));
+    const series = buildSeries(records, ids, methodologies);
+    expect(series.map((s) => [s.name, s.description])).toEqual([
+      ["Traded (GLD, venue=a)", "Gold on venue a."],
+      ["Traded (GLD, venue=all)", "Gold on every venue."],
+      ["Traded (Silver, venue=all)", "Silver on every venue."],
+    ]);
   });
 });
 
