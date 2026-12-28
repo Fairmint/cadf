@@ -438,6 +438,33 @@ describe("profile rules", () => {
     ).toEqual(["equity-aggregate/holders_count is a point and must not carry a period"]);
   });
 
+  it("accept any asset class and venue under the market profile", async () => {
+    const item = await base();
+    const traded = {
+      ...item,
+      profile: "market/0.1",
+      metric: "market/volume_traded",
+      unit: "usd",
+      period_start: "2026-12-31T00:00:00Z",
+      period_end: "2027-01-01T00:00:00Z",
+    };
+    const { asset_class: _, ...unclassed } = item.asset;
+    const assets = ["commodity", "equity", "stablecoin"].map((asset_class) => ({
+      ...item.asset,
+      asset_class,
+    }));
+    for (const asset of [unclassed, ...assets]) {
+      const result = checkItemProfile(
+        { ...traded, asset, dimensions: { venue: "example-venue" } },
+        profiles,
+      );
+      expect(result).toMatchObject({ known: true, errors: [] });
+    }
+    expect(checkItemProfile({ ...traded, dimensions: {} }, profiles).errors).toEqual([
+      "market/volume_traded needs dimension venue (profile market/0.1)",
+    ]);
+  });
+
   it("accept extension keys outside the profile vocabulary", async () => {
     const item = await base();
     for (const metric of [

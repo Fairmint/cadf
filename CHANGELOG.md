@@ -13,6 +13,8 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 - The demo names the asset when a feed has one metric for several assets, and describes each series by its own
   methodology entry.
+- **New profile `market` 0.1** (draft, `general`): `market/volume_traded`, an asset's spot volume in dollars per trading venue
+  and in total, for any asset class. First publisher: Canton Venues, gold and silver.
 
 ## 0.21.0
 
