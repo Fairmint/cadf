@@ -1,6 +1,6 @@
 # Release rule parts
 
-Status: **draft**, for CADF 0.5. This page defines the optional rule parts of
+Status: **draft**, for CADF 0.6. This page defines the optional rule parts of
 [SPEC section 4.3](SPEC.md#43-release-rules) that change a value. Read it
 when you publish with one of them, or when you review a publisher that does.
 A publisher that uses none of them, and every reader, can skip it.
@@ -22,7 +22,8 @@ These steps give the value of a new release from the **true value** (what the
 source computed for `value_as_of`) and the rule.
 
 The **last release** is the series' newest release in an earlier snapshot, in
-its latest revision when this one is decided. A release keeps, besides its
+its latest revision when this one is decided. One that was withdrawn (SPEC
+section 8) does not count. A release keeps, besides its
 value, the **counted value** of each contributor: what that contributor added
 to the published total. These are restricted data and are never published.
 

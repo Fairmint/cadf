@@ -4,12 +4,14 @@ import { loadMethodology } from "./check-discovery.js";
 import { itemDeclarationErrors } from "./checks.js";
 import { itemLogErrors } from "./log.js";
 import {
+  type CitedMethodology,
+  findMethodology,
   type MethodologyRead,
   methodologyProblems,
   ownChecksPassed,
   ownItemChecks,
 } from "./own-checks.js";
-import type { SeenItem, Session } from "./session.js";
+import type { MethodologyEntry, SeenItem, Session } from "./session.js";
 
 /** Checks every copy `feed` served that was not checked yet. */
 export async function checkItems(s: Session, feed: DiscoveryFeed): Promise<void> {
@@ -31,7 +33,7 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
     feedId: feed.feed_id,
     keys: s.publishedKeys,
     profiles: s.profiles,
-    methodology: (url) => readMethodology(s, url, feed.feed_id),
+    methodology: (cited) => readMethodology(s, cited, feed),
   });
   s.r.expect("item.id", id, own.id);
   if (own.correction) s.r.expect("correction", id, own.correction);
@@ -72,9 +74,39 @@ export async function checkItem(s: Session, seen: SeenItem, feed: DiscoveryFeed)
   s.acceptedKeys.set(feed.feed_id, accepted.add(item.signature.key_id));
 }
 
-/** The methodology at `url`, read and reported once per run (`loadMethodology`). */
-async function readMethodology(s: Session, url: string, feedId: string): Promise<MethodologyRead> {
-  const m = await loadMethodology(s, url, feedId);
+/** The methodology `cited`, each document read and reported once per run (`loadMethodology`). */
+async function readMethodology(
+  s: Session,
+  cited: CitedMethodology,
+  feed: DiscoveryFeed,
+): Promise<MethodologyRead> {
+  const read = async (url: string) => asRead(url, await loadMethodology(s, url, feed.feed_id));
+  const found = s.citedMethodology(feed.feed_id, cited.methodology_sha256);
+  if (found) return found;
+  const m = await findMethodology(
+    cited,
+    feed.methodology_url,
+    // A copy that is not there is no problem of the feed: the item's own URL is read then.
+    async (url) =>
+      s.methodologies.has(url) || (await isServed(s, url))
+        ? read(url)
+        : { ok: false, problem: `${url} is not served` },
+    read,
+  );
+  if (m.ok && m.sha256 === cited.methodology_sha256) s.setCitedMethodology(feed.feed_id, m);
+  return m;
+}
+
+async function isServed(s: Session, url: string): Promise<boolean> {
+  try {
+    return (await s.get(url)).status === 200;
+  } catch {
+    s.throwIfAborted();
+    return false;
+  }
+}
+
+function asRead(url: string, m: MethodologyEntry): MethodologyRead {
   return m.methodology && m.sha256
     ? { ok: true, methodology: m.methodology, sha256: m.sha256 }
     : { ok: false, problem: `methodology ${url} could not be read` };

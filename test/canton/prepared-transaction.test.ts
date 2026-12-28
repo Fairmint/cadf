@@ -43,7 +43,7 @@ const first: CreateArguments = {
   observers: [],
   feedId: "example-feed",
   asOf: "2026-01-01T00:00:00Z",
-  specVersion: "0.5",
+  specVersion: "0.6",
   profiles: ["example/0.1"],
   methodologyHash: "44".repeat(32),
   mode: "Root",

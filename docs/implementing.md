@@ -3,7 +3,7 @@
 [Docs](README.md) › Implement CADF
 
 The specification is enough to write a reader or a publisher in any language, and the test vectors tell you when it is right. CADF is
-a draft standard. From 0.5 on, a later 0.x version only adds, so ignore the members you do not know
+a draft standard. Ignore the members you do not know, and let a value you do not know fail only the entry that holds it
 ([SPEC 13](../spec/SPEC.md#13-versions)). New to it? Read [CADF in one page](concepts.md) first.
 
 | File | What it says |
@@ -39,7 +39,7 @@ Start at discovery and follow the URLs it gives; never build one yourself. Examp
    `ml-dsa-65.json`.
 3. A snapshot and the log: [VERIFY, "Check a snapshot"](../spec/VERIFY.md#check-a-snapshot) and ["Check the log"](../spec/VERIFY.md#check-the-log).
    Check with `correction.json` and `log.json`.
-4. Reading flows: [SPEC 9.6](../spec/SPEC.md#96-reading-flows). Check with `series.json`.
+4. Reading flows: [SPEC 9.6](../spec/SPEC.md#96-reading-flows). Check with `series.json`, which also has withdrawals.
 5. Optional: [the declaration on Canton](../spec/VERIFY.md#check-a-declaration-on-canton).
 
 To compare with the reference implementation, run `npx @fairmint/cadf validate <base-url> --since start --json` on the same feed.

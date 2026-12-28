@@ -8,7 +8,7 @@ export function declaration(overrides: Partial<DeclarationArgs> = {}): Declarati
     feed_id: "stock",
     as_of: "2026-12-02T00:00:00Z",
     observers: [],
-    spec_version: "0.5",
+    spec_version: "0.6",
     profiles: ["example/0.1"],
     methodology_sha256: hash("a"),
     mode: "root",

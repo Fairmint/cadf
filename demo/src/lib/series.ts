@@ -17,6 +17,7 @@ import {
   itemSeriesKey,
   type JsonObject,
   type MethodologyFetch,
+  withoutWithdrawn,
 } from "@fairmint/cadf/consumer";
 import { assetText, canonicalize } from "@fairmint/cadf/core";
 import {
@@ -40,6 +41,11 @@ export type Point = ItemRecord & {
   /** The items a correction replaced, newest first: each `replaces` link followed; empty for an original. */
   readonly replaced: readonly CadfItem[];
 };
+
+/** The number to chart: null for a value that cannot be used or was withdrawn (SPEC 8). */
+export function chartValue({ effective, item }: Point): number | null {
+  return effective && item.value !== undefined ? Number(item.value) : null;
+}
 
 export interface Series {
   /** `itemSeriesKey` in the series' unit: the asset, metric, dimensions and unit. */
@@ -208,7 +214,14 @@ export function buildSeries(
   // `released_at`), as a consumer reads it (SPEC 9.6); otherwise the candidate that `wins`.
   // Of the items that carry that revision (it, or holds repeating it), the newest
   // snapshot stands, so the card shows the period as held and its next release.
-  const standing = (candidates: readonly Point[]): Point => {
+  // A withdrawal stands for the value it took back, holds of later snapshots included.
+  const standing = (all: readonly Point[]): Point => {
+    const stated = new Set<CadfItem>(
+      withoutWithdrawn(all.filter((p) => p.effective).map((p) => p.item)),
+    );
+    const withdrawal = all.find((p) => p.effective && p.item.withdrawn);
+    if (withdrawal && stated.size === 0) return withdrawal;
+    const candidates = all.filter((p) => !p.effective || stated.has(p.item));
     const usable = candidates.filter((p) => p.effective);
     if (usable.length > 0 && periodKey(usable[0].item) !== null) {
       const chosen = flowPeriods(usable.map((p) => p.item))[0]?.item;
@@ -287,6 +300,11 @@ export function buildSeries(
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1));
 }
 
+/** The series' newest usable value; a withdrawal gives none. */
+export function latestValue(series: Series): Point["item"] | undefined {
+  return series.points.filter((p) => p.effective && !p.item.withdrawn).at(-1)?.item;
+}
+
 /**
  * The card's date line for a series' newest usable value, or null when it says
  * nothing: the value is held, or it is older than the feed's newest
@@ -294,7 +312,7 @@ export function buildSeries(
  * names its period (SPEC 9.6).
  */
 export function heldLine(series: Series, feedLatest: string | undefined): string | null {
-  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  const latest = latestValue(series);
   if (!latest) return null;
   const held = heldState(latest, series.snapshots).held;
   const stale = feedLatest !== undefined && Date.parse(latest.as_of) < Date.parse(feedLatest);
@@ -307,7 +325,7 @@ export function heldLine(series: Series, feedLatest: string | undefined): string
 
 /** True when the series' newest usable value repeats an earlier release. */
 export function heldNow(series: Series): boolean {
-  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  const latest = latestValue(series);
   return latest !== undefined && heldState(latest, series.snapshots).held === true;
 }
 
@@ -381,11 +399,11 @@ export function flowBars(
     return [{ point: p, start, end, from, to, period: label(start, end) }];
   });
   const row = (date: string, p: (typeof periods)[number], first: boolean, span: number) => {
-    const usable = p.point.effective;
+    const { value } = p.point.item;
     return {
       date,
-      value: first && usable ? Number(p.point.item.value) : null,
-      exact: usable ? p.point.item.value : null,
+      value: first ? chartValue(p.point) : null,
+      exact: (p.point.effective ? value : undefined) ?? null,
       span,
       period: p.period,
     };
@@ -421,5 +439,5 @@ export function sparklineValues(series: Series): (number | null)[] {
     return flowBars(series.points, formatPeriod).map((r) =>
       r.exact === null ? null : Number(r.exact),
     );
-  return series.points.map((p) => (p.effective ? Number(p.item.value) : null));
+  return series.points.map(chartValue);
 }

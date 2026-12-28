@@ -6,9 +6,10 @@
  */
 import { canonicalize } from "../core/canonical-json.js";
 import { compareItemIds } from "../core/item.js";
-import type { CadfItem } from "../core/types.js";
+import type { CadfItem, ValueItem } from "../core/types.js";
 import { compareInstants } from "../internal/time.js";
 import { decSum } from "../rules/decimal.js";
+import { seriesKeyOf } from "../rules/engine.js";
 import { isInstant } from "../rules/schedule.js";
 import { parseRevision } from "../validate/checks.js";
 
@@ -33,9 +34,52 @@ function byAsOf(a: CadfItem, b: CadfItem): number {
   );
 }
 
+/** Compares the `released_at` of two items: negative when `a` was released first. */
+function byReleasedAt(a: CadfItem, b: CadfItem): number {
+  const x = a.release.released_at;
+  const y = b.release.released_at;
+  return compareInstants(x, y) ?? (x < y ? -1 : x > y ? 1 : 0);
+}
+
+/**
+ * The items that state a value which still stands. It leaves out each
+ * withdrawal and what it took back (SPEC.md 8): every item of the same series
+ * and `value_as_of` released no later than it, the holds of later snapshots
+ * included. `store.items()` has done this already.
+ *
+ * What a withdrawal took back stays so when a later correction gives the value
+ * again. When `items` no longer holds such an earlier withdrawal, pass it in
+ * `withdrawals`.
+ */
+export function withoutWithdrawn(
+  items: readonly CadfItem[],
+  withdrawals: readonly CadfItem[] = [],
+): ValueItem[] {
+  const isTakenBack = takenBackBy([...items, ...withdrawals]);
+  return items.filter((i): i is ValueItem => i.value !== undefined && !isTakenBack(i));
+}
+
+/** Tells the values that a withdrawal among `items` took back. */
+export function takenBackBy(items: readonly CadfItem[]): (item: CadfItem) => boolean {
+  // One release of a series, whatever unit it was stated in.
+  const releaseOf = (i: CadfItem) => `${seriesKeyOf(i)} ${i.release.value_as_of}`;
+  const withdrawals = new Map<string, CadfItem>();
+  for (const item of items) {
+    if (item.withdrawn !== true) continue;
+    const key = releaseOf(item);
+    const other = withdrawals.get(key);
+    if (!other || byReleasedAt(other, item) < 0) withdrawals.set(key, item);
+  }
+  return (item) => {
+    if (item.value === undefined || withdrawals.size === 0) return false;
+    const withdrawal = withdrawals.get(releaseOf(item));
+    return withdrawal !== undefined && byReleasedAt(item, withdrawal) <= 0;
+  };
+}
+
 /** Items grouped by `itemSeriesKey`, each series oldest `as_of` first. */
-export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
-  const out = new Map<string, CadfItem[]>();
+export function seriesOf<T extends CadfItem>(items: readonly T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
   for (const item of items) {
     const key = itemSeriesKey(item);
     const list = out.get(key);
@@ -51,10 +95,11 @@ export function seriesOf(items: readonly CadfItem[]): Map<string, CadfItem[]> {
  * newest `value_as_of` at its latest `released_at` (SPEC.md 9.6), from the
  * newest snapshot that carries it. Pass effective items (`store.items()`), so
  * corrections are already applied. A snapshot newer than the item's may have
- * left the metric out, which says nothing about its value.
+ * left the metric out, which says nothing about its value. A withdrawn value
+ * is passed over for the one before it.
  */
-export function latestBySeries(items: readonly CadfItem[]): CadfItem[] {
-  return [...seriesOf(items)]
+export function latestBySeries(items: readonly CadfItem[]): ValueItem[] {
+  return [...seriesOf(withoutWithdrawn(items))]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .flatMap(([, list]) => {
       const newest = list.reduce((a, b) => (b.release.value_as_of > a.release.value_as_of ? b : a))
@@ -79,7 +124,7 @@ export interface FlowPeriod {
   /** The amount over `[period_start, period_end)`. */
   readonly value: string;
   /** The item the amount is read from: the latest revision held, or a hold that repeats it. */
-  readonly item: CadfItem;
+  readonly item: ValueItem;
 }
 
 /**
@@ -90,9 +135,7 @@ export interface FlowPeriod {
  * the highest revision, then the earliest snapshot (the release itself).
  */
 function releasePick(a: CadfItem, b: CadfItem): number {
-  const x = a.release.released_at;
-  const y = b.release.released_at;
-  const released = compareInstants(y, x) ?? (x < y ? 1 : x > y ? -1 : 0);
+  const released = byReleasedAt(b, a);
   if (released !== 0) return released;
   const revision =
     (parseRevision(b.item_id)?.revision ?? 1) - (parseRevision(a.item_id)?.revision ?? 1);
@@ -103,6 +146,7 @@ function releasePick(a: CadfItem, b: CadfItem): number {
  * One amount per distinct period of a flow series, oldest period first
  * (SPEC.md 9.6). Each period counts once, however many holds and corrections
  * repeat it, at the amount of its item with the latest `release.released_at`.
+ * A withdrawn period is not in it: it has no stated amount.
  *
  * Pass the items of one series (`seriesOf`), every snapshot the reader holds
  * (`store.items()`). Throws when an item has no period (a point) or the items
@@ -111,13 +155,12 @@ function releasePick(a: CadfItem, b: CadfItem): number {
 export function flowPeriods(items: readonly CadfItem[]): FlowPeriod[] {
   const series = new Set(items.map(itemSeriesKey));
   if (series.size > 1) throw new Error("flowPeriods takes the items of one series");
-  const byPeriod = new Map<string, CadfItem>();
-  for (const item of items) {
-    const { period_start: start, period_end: end } = item;
-    if (start === undefined || end === undefined) {
+  const byPeriod = new Map<string, ValueItem>();
+  for (const item of items)
+    if (item.period_start === undefined || item.period_end === undefined)
       throw new Error(`${item.item_id} has no period: ${item.metric} is not a flow`);
-    }
-    const key = `${start}/${end}`;
+  for (const item of withoutWithdrawn(items)) {
+    const key = `${item.period_start}/${item.period_end}`;
     const held = byPeriod.get(key);
     if (!held || releasePick(item, held) < 0) byPeriod.set(key, item);
   }

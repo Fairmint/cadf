@@ -53,7 +53,7 @@ function onLedger(s: ArchiveSnapshot, log: LogDocument): LedgerDeclaration {
     observers: [],
     feedId: log.feed_id,
     asOf: s.as_of,
-    specVersion: "0.5",
+    specVersion: "0.6",
     profiles: ["equity-aggregate/0.1"],
     methodologyHash: s.methodology_sha256,
     mode: "Root",
@@ -638,7 +638,7 @@ describe("validateFeed on a feed with a log", () => {
         publisher.model.raw.set(
           "/decoy-feed/feed.json",
           JSON.stringify({
-            spec_version: "0.5",
+            spec_version: "0.6",
             feed_id: "decoy-feed",
             publisher: { ...log.publisher, signing_key_id: "cadf-test-vector-key-0" },
             network: "devnet",

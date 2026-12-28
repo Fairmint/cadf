@@ -13,7 +13,9 @@ function groupThousands(digits: string): string {
 }
 
 /** A CADF decimal string, formatted exactly (no float rounding), with its unit. */
-export function formatValue(value: string, unit: string): string {
+export function formatValue(value: string | undefined, unit: string): string {
+  // Only a withdrawal gives no value (SPEC 8).
+  if (value === undefined) return "Withdrawn";
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   if (!m) return `${value} ${unit}`;
   const [, sign = "", whole = "0", fraction] = m;

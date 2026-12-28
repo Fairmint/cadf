@@ -87,7 +87,8 @@ What to write:
   --state <file>         what was read so far. Created when missing, and saved after the rows. The next
                          run reads on from there, and prints only new rows when there is no --out
   --retired <file>       with --state: the item_id of every item that is no longer in effect (corrected,
-                         or signed twice with different content), one per line. Replaced on each run
+                         withdrawn, or signed twice with different content), one per line. Replaced on
+                         each run
   --keep-days <n>        with --state: keep the newest n days of values in the state, and only the id and
                          hash of older items, so that it stays small. For new rows on stdout and
                          --latest: not with an --out file or a table of every item
@@ -122,8 +123,9 @@ Exit codes:
   3  the feed could not be read, or is not the publisher asked for; run again
   141  the program reading stdout closed it
 
-A correction is a new row with a higher revision; the row it corrects stays in the file. A run that
-was stopped may print rows again: item_id is the key to drop repeats on.
+A correction is a new row with a higher revision; the row it corrects stays in the file. One that has no
+value withdraws the value it replaces. --retired lists the rows to skip. A run that was stopped may print
+rows again: item_id is the key to drop repeats on.
 
 Examples:
   cadf export https://feed.example.com --latest --format table
@@ -201,7 +203,8 @@ async function appendTo(file: string, format: "jsonl" | "csv"): Promise<Output> 
   return {
     delivery: "whole",
     everyItem: true,
-    step: (feed) => writing("--out", file, () => sink.write(feed.items())),
+    step: (feed) =>
+      writing("--out", file, () => sink.write(feed.store.effective().map((c) => c.item))),
     // With nothing to write yet, a loader still finds a file.
     async end() {
       if (!existsSync(file))
@@ -275,11 +278,15 @@ function readState(file: string, delivery: Delivery): FollowState | null {
   return state as unknown as FollowState;
 }
 
-/** The ids held that are verified and not in effect: corrected, or in conflict. */
-function retiredIds(feed: FollowedFeed): string[] {
-  const effective = feed.store.effectiveIds();
-  const ids = [...feed.store.compactedIds(), ...feed.store.verified().map((c) => c.itemId)];
-  return [...new Set(ids)].filter((id) => !effective.has(id));
+/**
+ * The ids held that are verified and not in effect: corrected, taken back by a
+ * withdrawal, or in conflict. A withdrawal in effect is not one: its row has
+ * no value.
+ */
+function retiredIds({ store }: FollowedFeed): string[] {
+  const inEffect = store.effectiveIds();
+  const ids = [...store.compactedIds(), ...store.verified().map((c) => c.itemId)];
+  return [...new Set(ids)].filter((id) => !inEffect.has(id));
 }
 
 /** The ids as a one-column CSV: an id of an item with two dimensions holds a comma. */
@@ -297,6 +304,7 @@ class Notes {
   private rows = 0;
   private rejectedBefore: number;
   private readonly rejected: string[] = [];
+  private readonly lost: string[] = [];
   private readonly withdrawn: string[] = [];
   private readonly unserved: string[] = [];
   private readonly series: string[] = [];
@@ -335,8 +343,13 @@ class Notes {
     // An item a correction replaced has a successor in effect; these have none.
     // `feed.items()` lacks the ones `--keep-days` dropped.
     const stated = new Set([...this.feed.store.effectiveIds()].map(statementOf));
-    const lost = [...result.noLongerEffective, ...result.newlyConflicted];
-    for (const id of new Set(lost)) if (!stated.has(statementOf(id))) this.withdrawn.push(id);
+    const gone = new Set([...result.noLongerEffective, ...result.newlyConflicted]);
+    const taken = this.feed.store.withdrawnIds();
+    for (const id of gone) if (!taken.has(id) && !stated.has(statementOf(id))) this.lost.push(id);
+    // Those this run took out, and those it read with their withdrawal.
+    const replaced = result.newlyEffective.flatMap((i) => (i.withdrawn ? (i.replaces ?? []) : []));
+    for (const id of new Set([...replaced, ...[...taken].filter((t) => gone.has(t))]))
+      this.withdrawn.push(id);
   }
 
   /** True when every item read is verified and written, and none loses or contradicts a value. */
@@ -345,7 +358,7 @@ class Notes {
       this.last?.ok === true &&
       this.last.stale === null &&
       this.rejected.length === 0 &&
-      this.withdrawn.length === 0 &&
+      this.lost.length === 0 &&
       this.series.length === 0
     );
   }
@@ -365,7 +378,11 @@ class Notes {
       );
     list("refused: an item failed a check for good, and is never written", this.rejected);
     list(
-      "withdrawn: the publisher signed two different items under this id, or as its correction, so the value is unknown; drop its row",
+      "contradicted: the publisher signed two different items under this id, or as its correction, so the value is unknown; drop its row",
+      this.lost,
+    );
+    list(
+      "withdrawn: the publisher took these values back, so drop their rows; the row that says so has no value",
       this.withdrawn,
     );
     if (last?.stale != null) lines.push(`stale: ${last.stale}`);

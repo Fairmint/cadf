@@ -31,7 +31,7 @@ import {
   SnapshotWarning,
   StoreBehindLedgerError,
 } from "./errors.js";
-import { holdsEntry, newestDeclaration } from "./log.js";
+import { holdsEntry, loadFeedLog, newestDeclaration } from "./log.js";
 import {
   archiveMethodologyKey,
   checkMethodologyProfiles,
@@ -343,7 +343,7 @@ export async function assertStoreNotBehind(ctx: PublisherContext, feedId: string
   );
   if (longest === null) return;
   const onLedger = sizeOf(longest);
-  const log = await store.loadLog(feedId);
+  const log = await loadFeedLog(store, feedId);
   if (onLedger <= log.length) return;
   const anchored = log.filter((r) => r.contract_id !== null).at(-1);
   if (anchored) {

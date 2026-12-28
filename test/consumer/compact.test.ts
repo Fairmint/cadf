@@ -291,10 +291,10 @@ describe("compact", () => {
     const size = JSON.stringify(store.toJSON()).length;
     expect(store.toJSON().compacted).toBeUndefined();
     expect(store.compact({ keepDays: 3 })).toBeGreaterThan(30);
-    // The newest three of the ten days from 2027-01-01T00:00:00Z, the newest older value of each series, and the first item.
+    // The newest three of the ten days from 2027-01-01T00:00:00Z, the newest older release of each of the 7 series, the one before it of the 4 daily ones.
     const recent = before.filter((i) => i.as_of >= "2027-01-08T00:00:00Z");
     expect(store.items()).toEqual(expect.arrayContaining(recent));
-    expect(store.items()).toHaveLength(recent.length + 7);
+    expect(store.items()).toHaveLength(recent.length + 11);
     expect([...store.effectiveIds()].sort()).toEqual(idsOf(before).sort());
     expect(JSON.stringify(store.toJSON()).length).toBeLessThan(size * 0.6);
     expect(store.toJSON().compacted?.[0]).toMatchObject({

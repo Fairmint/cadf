@@ -62,13 +62,14 @@ root once.
 
 **Kept in full:** the items of the newest `keepDays` days, counted from the newest effective item (all of them when
 `keepDays` is more than the store spans); the
-newest older value of each series, so that a series that stopped still has one; the first item received, which
+two newest older releases of each series, so that a series that stopped still has one, also when the newest is withdrawn;
+every withdrawal, and what it took back; the first item received, which
 says where in the log the reader began; every item signed with a key that is not recorded yet
 ([below](#the-keys-a-reader-remembers)); every pending and rejected copy; both copies of an id in conflict; the recorded head and keys; and the log entries still missing
 (`PollState.unresolved`).
 
 **What a compacted reader still does as a whole one does.** Every sync gives the same `ok`, `blocked`,
-`newlyEffective`, `noLongerEffective`, `recovered` and `unserved`:
+`newlyEffective`, `noLongerEffective` (with one exception, below), `recovered` and `unserved`:
 
 - it takes a dropped item served again for a replay, and does not deliver it twice;
 - it finds a second signed copy of a dropped item with other bytes: the id is in conflict;
@@ -80,7 +81,11 @@ says where in the log the reader began; every item signed with a key that is not
 
 - `items()`, `store.verified()`, `copiesOf()` and what is computed from them (`seriesOf`, `flowPeriods`,
   `sumFlow`, a sink that is offered `items()`) lack the dropped values. `store.effectiveIds()` still has their ids.
-- `latest()` is the same, with one exception: when the publisher signed two different items under every id that
+- `noLongerEffective` and `store.effectiveIds()` do not notice when a dropped item repeated a value that is withdrawn later. In a
+  database, drop every row of the withdrawal's series with its `value_as_of` and a `released_at` no later than its own, as the
+  [views](data-platform-mapping.md#cadf_effective-the-rows-in-effect) do.
+- `latest()` is the same, with two exceptions. When both releases kept of a series are withdrawn, it has no value until the
+  next release. And when the publisher signed two different items under every id that
   is kept of a series, `latest()` has no value for it, where a whole state goes back to an older one.
 
 ## Limits, retries, cancelling and progress
@@ -178,14 +183,14 @@ const current = store.items(); // verified, unconflicted, corrections applied
   own failure in `verifyItem`, and the rest of the page syncs.
 - **`verifyItem`** checks the schema, the id, the signature (under the discovery key named by `key_id`, valid at the anchor's
   record time), the inclusion in the anchor's root, the methodology's hash and entry (fetched only once the
-  signature passed), the kind and period against that entry, the release block and the profile.
+  signature passed, from beside the feed's `methodology_url` or else from the item's URL), the kind and period against that entry, the release block and the profile.
 - **`verifyLog`** reads `log_url`, rebuilds the log to its head's `history.root`, and checks that it extends every head
   recorded before. With a `ledger` fetcher it confirms the head. One that reads archived declarations (`readsArchived`) also
   checks that the head's `previous` is a prefix of the log, while the participant still holds it. One that lists active
   declarations also runs the fork check, and a listing that fails fails the log. Its `candidateHeads` add the head before any
   snapshot is checked: persist `SyncResult.heads` instead. When the ledger shows the head archived, or another active
   declaration, the log is read once more: a snapshot may have been published since.
-- **`verifyArchive`** checks the document's `feed_id` and `as_of`, each revision's root rebuilt from its items and padding, the
+- **`verifyArchive`** checks the document's `feed_id` and `as_of`, each revision's root rebuilt from its items, the
   `supersedes` chain, each correction replacing the latest earlier revision, and every archived item in full. An archived
   item of another feed fails its snapshot, not only that item. With the checked `log`, it also checks each snapshot's
   `log_index` entry, `log_proof` and `consistency_proof`, and that every log entry of that `as_of` is served. A problem of the
@@ -195,7 +200,8 @@ const current = store.items(); // verified, unconflicted, corrections applied
   snapshot the other does not have yet has both read again, a few times. Each log read must extend every one read
   before it in the sync, one that failed included.
 
-`SyncResult.heads` is the `heads` passed in, with this sync's head in place of the feed's earlier ones once all of these
+Pass them on each sync: without `heads`, a sync does not know which snapshots were missing before, and `seriesProblems` leaves out what
+shows only now that one of them was read. `SyncResult.heads` is the `heads` passed in, with this sync's head in place of the feed's earlier ones once all of these
 passed (VERIFY, "Check the log", step 4):
 
 1. The log rebuilt, and extends every recorded head.

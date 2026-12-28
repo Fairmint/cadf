@@ -95,7 +95,7 @@ describe("discover", () => {
       [text.replace('"observer_parties":[]', '"observer_parties":[],"x":1'), /no numbers/],
       [text.replace('"network":"devnet"', '"network":""'), /valid discovery/],
       [
-        text.replace('"spec_version":"0.5"', '"spec_version":"1.0"'),
+        text.replace('"spec_version":"0.6"', '"spec_version":"1.0"'),
         /serves spec_version 1\.0; this consumer reads 0\.5/,
       ],
     ] as const) {
@@ -413,14 +413,14 @@ describe("verifyArchive", () => {
     return s;
   };
 
-  it("fails a snapshot that lists an item twice, drops a padding leaf or names another key", async () => {
+  it("fails a snapshot that lists an item twice, drops one or names another key", async () => {
     for (const change of [
       (s: JsonObject) => {
         const items = s.items as JsonObject[];
         s.items = [...items, copy(item(items, 0))];
       },
       (s: JsonObject) => {
-        s.padding_leaves = (s.padding_leaves as string[]).slice(1);
+        s.items = (s.items as JsonObject[]).slice(1);
       },
       (s: JsonObject) => {
         s.signing_key_id = "another-key";

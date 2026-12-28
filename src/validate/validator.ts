@@ -10,9 +10,8 @@
  * 4. The log document: rebuilt to its head's root, and
  *    extending every head recorded before (`recordedHeads`).
  * 5. Archive of every snapshot seen: revisions, `supersedes` chain, corrections
- *    replacing the latest earlier revision, each root rebuilt from its items
- *    and padding leaves, and each snapshot's entry, history and proofs
- *    against the log.
+ *    replacing the latest earlier revision, each root rebuilt from its items,
+ *    and each snapshot's entry, history and proofs against the log.
  * 6. The items of each series over the snapshots read, against each other and
  *    the methodology's rule (`seriesProblems`).
  * 7. Optionally (`ledger`), on Canton: the head is active, holds the log's
@@ -45,6 +44,7 @@ import type { DeclarationFetcher } from "./ledger.js";
 import type { RecordedHead } from "./log.js";
 import type { ProfileDefinition } from "./profiles.js";
 import type { FeedCoverage, ValidationReport } from "./report.js";
+import { unknownValues } from "./schemas.js";
 import { seriesProblems } from "./series.js";
 import { Session } from "./session.js";
 
@@ -122,9 +122,11 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     const feeds = d.feeds.filter(
       (f, i) =>
         (options.feedId === undefined || f.feed_id === options.feedId) &&
-        d.feeds.findIndex((g) => g.feed_id === f.feed_id) === i,
+        d.feeds.findIndex((g) => g.feed_id === f.feed_id) === i &&
+        // `checkDiscovery` failed it.
+        unknownValues("discoveryFeed", f).length === 0,
     );
-    if (feeds.length === 0)
+    if (!d.feeds.some((f) => options.feedId === undefined || f.feed_id === options.feedId))
       s.r.fail(
         "discovery",
         options.feedId ?? "",
@@ -244,7 +246,7 @@ function checkSeries(s: Session, feed: DiscoveryFeed): void {
   const { errors, compared } = seriesProblems({
     archives: s.archives.get(feed.feed_id) ?? new Map(),
     ...(log ? { asOfs: log.entries.map((e) => e.as_of) } : {}),
-    methodology: (url) => s.methodologies.get(url)?.methodology ?? null,
+    methodology: (_url, sha256) => s.citedMethodology(feed.feed_id, sha256)?.methodology ?? null,
   });
   for (const e of errors) s.r.fail("series", e.subject, e.message);
   // A pass claims only what was compared.

@@ -29,8 +29,10 @@ import {
 import { SAMPLE_BASE_URL } from "../src/lib/sample";
 import {
   buildSeries,
+  chartValue,
   flowBars,
   heldLine,
+  latestValue,
   sparklineValues,
   zeroBasedDomain,
 } from "../src/lib/series";
@@ -309,6 +311,57 @@ describe("buildSeries", () => {
     const points = series.flatMap((s) => s.points);
     expect(points).toHaveLength(2);
     expect(points.filter((p) => p.effective).map((p) => p.item.asset.id)).toEqual([item.asset.id]);
+  });
+
+  it("shows a withdrawn value as withdrawn, with the hold of a later snapshot", () => {
+    const at = "2027-01-01T00:00:00Z";
+    const was = record({ as_of: at });
+    const hold = record({ as_of: "2027-01-02T00:00:00Z", value_as_of: at });
+    const next = record({ as_of: "2027-01-03T00:00:00Z" });
+    const { value: _gone, ...rest } = structuredClone(was.verification.item) as CadfItem;
+    const taken = {
+      ...rest,
+      item_id: `${rest.item_id}:r2`,
+      withdrawn: true,
+      replaces: rest.item_id,
+      release: { ...rest.release, released_at: "2027-01-05T09:00:00Z" },
+    };
+    const withdrawal = {
+      ...was,
+      key: taken.item_id,
+      raw: taken,
+      verification: { item: taken, ok: true },
+    } as unknown as ItemRecord;
+    const [series] = buildSeries(
+      [was, hold, next, withdrawal],
+      ids([hold, next, withdrawal]),
+      methodologies,
+    );
+    expect(series?.points.map((p) => [p.item.item_id, chartValue(p)])).toEqual([
+      [taken.item_id, null],
+      [next.verification.item?.item_id, Number(next.verification.item?.value)],
+    ]);
+    expect(formatValue(series?.points[0]?.item.value, "count")).toBe("Withdrawn");
+  });
+
+  it("dates a card by the value it shows when the newest one was withdrawn", () => {
+    const shown = record({ as_of: "2027-01-01T00:00:00Z" });
+    const was = record({ as_of: "2027-01-03T00:00:00Z" });
+    const { value: _gone, ...rest } = structuredClone(was.verification.item) as CadfItem;
+    const taken = { ...rest, item_id: `${rest.item_id}:r2`, withdrawn: true };
+    const withdrawal = {
+      ...was,
+      key: taken.item_id,
+      raw: taken,
+      verification: { item: taken, ok: true },
+    } as unknown as ItemRecord;
+    const [series] = buildSeries([shown, withdrawal], ids([shown, withdrawal]), methodologies);
+    const [alone] = buildSeries([shown], ids([shown]), methodologies);
+    if (!series || !alone) throw new Error("no series");
+    expect(latestValue(series)).toBe(shown.verification.item);
+    const line = heldLine(series, "2027-01-03T00:00:00Z");
+    expect(line).toBe(heldLine(alone, "2027-01-03T00:00:00Z"));
+    expect(line).toMatch(/^As of /);
   });
 
   it("lets a usable value stand for its date over one that is not", () => {

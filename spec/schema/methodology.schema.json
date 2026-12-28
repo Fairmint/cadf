@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.5/methodology.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.6/methodology.schema.json",
   "title": "CADF methodology file",
   "description": "What a feed publishes and by which rules. Its SHA-256 over RFC 8785 canonical JSON goes into every item and declaration.",
   "type": "object",

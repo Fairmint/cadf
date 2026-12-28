@@ -90,7 +90,7 @@ function entry(
 const methodology: Methodology = {
   name: "item-vectors-0.1",
   feed_id: FEED,
-  spec_version: "0.5",
+  spec_version: "0.6",
   description:
     "Methodology of the item vectors: points with no, one and two dimensions, the entries in no particular order.",
   metrics: [
@@ -143,12 +143,8 @@ const DECLARATION = {
   mode: "full" as const,
 };
 
-/** Commits `list` with two padding leaves. */
 const commit = (list: readonly HashedItem[]) =>
-  commitItems(
-    list.map((item) => ({ item, salt: label(`salt/${item.item_id}`) })),
-    [label("padding/0"), label("padding/1")],
-  );
+  commitItems(list.map((item) => ({ item, salt: label(`salt/${item.item_id}`) })));
 const commitment = commit(items);
 
 const serve = (item: HashedItem, from = commitment) =>
@@ -156,12 +152,27 @@ const serve = (item: HashedItem, from = commitment) =>
 
 /**
  * A copy of `original` that the publisher itself committed and signed with
- * `change` applied: only the changed member is wrong with it.
+ * `change` applied (undefined leaves a member out): only the changed member is wrong with it.
  */
-function committed(original: HashedItem, change: Partial<HashedItem>): Promise<CadfItem> {
-  const item = { ...original, ...change } as HashedItem;
+function committed(
+  original: HashedItem,
+  change: { [K in keyof HashedItem]?: HashedItem[K] | undefined },
+): Promise<CadfItem> {
+  const item = Object.fromEntries(
+    Object.entries({ ...original, ...change }).filter(([, v]) => v !== undefined),
+  ) as unknown as HashedItem;
   const rest = items.filter((i) => i !== original);
   return serve(item, commit([...rest, item]));
+}
+
+/** `item` as a withdrawal: no value, `withdrawn`, and what it replaces. */
+function withdrawal({ value: _value, ...item }: HashedItem): HashedItem {
+  return {
+    ...item,
+    item_id: `${item.item_id}:r2`,
+    replaces: item.item_id,
+    withdrawn: true,
+  };
 }
 
 /** `item` with another anchor member, signed again. */
@@ -241,6 +252,29 @@ async function rejectCases(): Promise<{ name: string; steps: string[]; item: unk
       name: "an empty unit",
       steps: ["1"],
       item: await committed(common, { unit: "" }),
+    },
+    {
+      name: "an item without a value that is no withdrawal",
+      steps: ["1"],
+      item: await committed(common, {
+        ...withdrawal(common),
+        value: undefined,
+        withdrawn: undefined,
+      }),
+    },
+    {
+      name: "a withdrawal that gives a value",
+      steps: ["1"],
+      item: await committed(common, { ...withdrawal(common), value: "800" }),
+    },
+    {
+      name: "a withdrawal that replaces nothing",
+      steps: ["1"],
+      item: await committed(common, {
+        ...withdrawal(common),
+        value: undefined,
+        replaces: undefined,
+      }),
     },
     {
       name: "a revision 1 id with a suffix",
@@ -375,6 +409,10 @@ export async function itemVectors(): Promise<unknown> {
       name: "a revision 2 item that replaces nothing: it adds what the snapshot left out",
       item: await committed(common, { item_id: `${common.item_id}:r2` }),
     },
+    {
+      name: "a withdrawal",
+      item: await committed(common, { ...withdrawal(common), value: undefined }),
+    },
   ];
   const expected = [
     ...accepts.map((c) => ({ ...c, steps: [] as string[] })),
@@ -389,7 +427,7 @@ export async function itemVectors(): Promise<unknown> {
 
   return {
     description:
-      "Item ids and leaf order with dimensions, a full-mode declaration's entries, and items a verifier must refuse. `item_ids`: SPEC 3.6's id for a feed, metric, asset, dimensions, as_of and revision, the dimensions given in no particular order. `snapshot`: one full-mode snapshot of eight items under `methodology`, and two padding leaves. Leaves are in order of item_id by UTF-8 bytes (SPEC 5.3), where `2` sorts before `:` and `:` before `_`, whatever a locale's collation says; `entries` are the declaration's `items` in that order (SPEC 5.6), padding last. `key.key_id` is SPEC 7's id for the feed and the public key. Every one of `served_items` passes VERIFY 'Check an item' steps 1 to 8, 10 and 11 with `key` and `methodology`. `accepts`: more items that pass the same steps. `rejects`: items that fail exactly the `steps` named (an item that fails step 1 is not read further; step 3 computes the leaf that step 4 folds; step 9 needs the archive and is not run). Unless the name says otherwise, the publisher committed and signed the item as it stands, so its leaf, path and signature are valid.",
+      "Item ids and leaf order with dimensions, a full-mode declaration's entries, and items a verifier must refuse. `item_ids`: SPEC 3.6's id for a feed, metric, asset, dimensions, as_of and revision, the dimensions given in no particular order. `snapshot`: one full-mode snapshot of eight items under `methodology`. Leaves are in order of item_id by UTF-8 bytes (SPEC 5.3), where `2` sorts before `:` and `:` before `_`, whatever a locale's collation says; `entries` are the declaration's `items` in that order (SPEC 5.6). `key.key_id` is SPEC 7's id for the feed and the public key. Every one of `served_items` passes VERIFY 'Check an item' steps 1 to 8, 10 and 11 with `key` and `methodology`. `accepts`: more items that pass the same steps. `rejects`: items that fail exactly the `steps` named (an item that fails step 1 is not read further; step 3 computes the leaf that step 4 folds; step 9 needs the archive and is not run). Unless the name says otherwise, the publisher committed and signed the item as it stands, so its leaf, path and signature are valid.",
     feed_id: FEED,
     key: {
       key_id: KEY_ID,
@@ -410,11 +448,8 @@ export async function itemVectors(): Promise<unknown> {
       root: commitment.root,
       tree_size: String(commitment.tree_size),
       declaration: DECLARATION,
-      entries: [
-        ...commitment.leaves.map((l) => `${l.salt}:${l.hashed_text}`),
-        ...commitment.padding.map((p) => `${p.salt}:`),
-      ],
-      leaf_hashes: [...commitment.leaves, ...commitment.padding].map((l) => l.leaf_hash),
+      entries: commitment.leaves.map((l) => `${l.salt}:${l.hashed_text}`),
+      leaf_hashes: commitment.leaves.map((l) => l.leaf_hash),
       served_items: served.map((item) => ({
         item,
         signing_input_sha256: sha256Hex(signingInput(item)),

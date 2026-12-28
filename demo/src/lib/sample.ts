@@ -103,8 +103,8 @@ export class SampleFeed {
       .items()
       .filter((i) => i.metric === SAMPLE_METRIC)
       .at(-1);
-    if (!item) throw new Error("the sample feed has published nothing");
-    return item;
+    if (item?.value === undefined) throw new Error("the sample feed has published nothing");
+    return { item_id: item.item_id, value: item.value };
   }
 
   private asOf(): string {

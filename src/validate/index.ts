@@ -112,7 +112,9 @@ export {
   type DocumentKind,
   type Parsed,
   parseDocument,
+  readDocument,
   unknownMembers,
+  unknownValues,
   validateDocument,
 } from "./schemas.js";
 export {

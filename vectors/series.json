@@ -1,5 +1,5 @@
 {
-  "description": "Series of points and flows (SPEC 3.3, 4, 8 and 9.6; VERIFY 'Check an item' steps 7, 8 and 10 and 'Check the series'). Every item cites one of `methodologies` by its URL. `methodology_checks`: methodology documents and the checks M1 to M4 they break (a validator also refuses an invalid one by its schema). `item_checks`: items without signature and anchor, the replaced item for a correction, and the checks they break. `series_checks`: the archives a validator read, the `as_of` of every snapshot the feed has (`as_ofs`), and the checks S1 to S7 the items break together. `reading_checks`: the items of one series a reader holds, the item with its latest value (`latest`), a flow's amount per period (`periods`) and its sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time without data). `checks` names the check of each of `errors`, in the same order. The checks are normative, the texts of `errors` are the reference validator's.",
+  "description": "Series of points and flows (SPEC 3.3, 4, 8 and 9.6; VERIFY 'Check an item' steps 7, 8 and 10 and 'Check the series'). Every item cites one of `methodologies` by its URL. `methodology_checks`: methodology documents and the checks M1 to M4 they break (a validator also refuses an invalid one by its schema). `item_checks`: items without signature and anchor, the replaced item for a correction, and the checks they break. `series_checks`: the archives a validator read, the `as_of` of every snapshot the feed has (`as_ofs`), and the checks S1 and S3 to S7 the items break together. `reading_checks`: the items of one series a reader holds, the item with its latest value, from the newest snapshot that carries it (`latest`; null when none has one), those whose value is in effect (`in_effect`: not replaced by a correction, and not taken back by a withdrawal), a flow's amount per period (`periods`) and its sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time without data). `checks` names the check of each of `errors`, in the same order. The checks are normative, the texts of `errors` are the reference validator's.",
   "feed_id": "example-series",
   "methodologies": [
     {
@@ -7,7 +7,7 @@
       "methodology": {
         "name": "series-vectors-0.1",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -123,14 +123,14 @@
           }
         ]
       },
-      "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+      "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
     },
     {
       "url": "https://feed.example.com/methodology/series-vectors-0.2",
       "methodology": {
         "name": "series-vectors-0.2",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Freezes widgets_in_stock and widgets_shipped.",
         "metrics": [
           {
@@ -252,14 +252,14 @@
           }
         ]
       },
-      "methodology_sha256": "24b25b3a835ed9c8c57d188ae5b6160d43ce44ddb31a56c7f1be3c1e4dce0cc2"
+      "methodology_sha256": "cc200a777dd3ff5630464072e6965be40896448e6ad873d6858976e236b7db14"
     },
     {
       "url": "https://feed.example.com/methodology/series-vectors-0.3",
       "methodology": {
         "name": "series-vectors-0.3",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Counts widgets_in_stock in boxes.",
         "metrics": [
           {
@@ -375,14 +375,14 @@
           }
         ]
       },
-      "methodology_sha256": "0d17b77df1f2da4d9d78f009674ab6ae274ce5d5d5cf1b6c4cad273daca4ed4a"
+      "methodology_sha256": "03146a60ebaac350b545dcc1d1a0a556d8a1a4cadcfc9990aafbbe93d6136a33"
     },
     {
       "url": "https://feed.example.com/methodology/series-vectors-0.4",
       "methodology": {
         "name": "series-vectors-0.4",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Lists widgets_in_stock as a flow.",
         "metrics": [
           {
@@ -499,7 +499,7 @@
           }
         ]
       },
-      "methodology_sha256": "fd57f4c30401b0c1ad153ea6979cd0605a98ade9da08509de5c1337300515e38"
+      "methodology_sha256": "ef720eae0b2097fdc38e65a9c514ad7dfb326c6c1bb45c2c99d9916acf3cee96"
     }
   ],
   "methodology_checks": [
@@ -508,7 +508,7 @@
       "methodology": {
         "name": "series-vectors-0.1",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -632,7 +632,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -658,7 +658,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -680,7 +680,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -708,7 +708,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -736,7 +736,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -765,7 +765,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -794,7 +794,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -823,7 +823,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -871,7 +871,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -919,7 +919,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -956,7 +956,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -991,7 +991,7 @@
       "methodology": {
         "name": "series-vectors-m",
         "feed_id": "example-series",
-        "spec_version": "0.5",
+        "spec_version": "0.6",
         "description": "Methodology of the series vectors.",
         "metrics": [
           {
@@ -1046,7 +1046,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": [],
@@ -1072,7 +1072,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": [],
@@ -1100,7 +1100,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": [],
@@ -1128,7 +1128,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": [],
@@ -1157,7 +1157,7 @@
         "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "replaced": {
@@ -1180,7 +1180,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": [],
@@ -1208,7 +1208,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I1"],
@@ -1234,7 +1234,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I1"],
@@ -1261,7 +1261,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I1"],
@@ -1289,7 +1289,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I2"],
@@ -1319,7 +1319,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I2"],
@@ -1349,7 +1349,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I2"],
@@ -1377,7 +1377,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I2"],
@@ -1405,7 +1405,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I3"],
@@ -1436,7 +1436,7 @@
         "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "replaced": {
@@ -1459,7 +1459,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I4"],
@@ -1490,7 +1490,7 @@
         "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "replaced": {
@@ -1513,12 +1513,118 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["I4"],
       "errors": [
         "correction example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z:r2 was released at 2027-01-06T00:30:00Z, not after example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z at 2027-01-06T00:30:00Z"
+      ]
+    },
+    {
+      "name": "valid: a withdrawal",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z:r2",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "withdrawn": true,
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T12:00:00Z"
+        },
+        "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+        }
+      },
+      "replaced": {
+        "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+        }
+      },
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "I4: a withdrawal of another period than the item it replaces",
+      "item": {
+        "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z:r2",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "withdrawn": true,
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-05T00:00:00Z",
+        "period_end": "2027-01-06T00:00:00Z",
+        "dimensions": {},
+        "release": {
+          "value_as_of": "2027-01-06T00:00:00Z",
+          "released_at": "2027-01-06T12:00:00Z"
+        },
+        "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+        }
+      },
+      "replaced": {
+        "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z",
+        "feed_id": "example-series",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:warehouse"
+        },
+        "metric": "example.com/widgets_shipped",
+        "value": "12",
+        "unit": "count",
+        "as_of": "2027-01-06T00:00:00Z",
+        "period_start": "2027-01-04T00:00:00Z",
+        "period_end": "2027-01-05T00:00:00Z",
+        "dimensions": {},
+        "release": {
+          "value_as_of": "2027-01-05T00:00:00Z",
+          "released_at": "2027-01-05T00:30:00Z"
+        },
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+        }
+      },
+      "checks": ["I4"],
+      "errors": [
+        "correction example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z:r2 changed the value_as_of or period of example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-06T00:00:00Z"
       ]
     },
     {
@@ -1541,7 +1647,7 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-          "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+          "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
         }
       },
       "checks": ["step 10"],
@@ -1579,7 +1685,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 },
                 {
@@ -1602,7 +1708,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1633,7 +1739,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 },
                 {
@@ -1656,7 +1762,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1687,7 +1793,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 },
                 {
@@ -1710,7 +1816,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1749,7 +1855,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1780,7 +1886,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1811,7 +1917,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1850,7 +1956,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1881,7 +1987,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1912,7 +2018,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1956,7 +2062,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -1989,7 +2095,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2020,7 +2126,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2051,7 +2157,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2090,7 +2196,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 },
                 {
@@ -2111,7 +2217,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2142,7 +2248,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 },
                 {
@@ -2163,7 +2269,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2202,7 +2308,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2235,7 +2341,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2261,7 +2367,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2292,7 +2398,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2336,7 +2442,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2367,7 +2473,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2394,7 +2500,7 @@
                   "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2425,7 +2531,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2456,7 +2562,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2497,7 +2603,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2530,7 +2636,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2559,7 +2665,7 @@
                   "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2592,7 +2698,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2631,7 +2737,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2662,7 +2768,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2689,7 +2795,7 @@
                   "replaces": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2720,7 +2826,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2759,7 +2865,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2790,7 +2896,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2821,7 +2927,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2860,7 +2966,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2901,7 +3007,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2934,7 +3040,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -2975,7 +3081,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3008,7 +3114,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3049,7 +3155,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3088,7 +3194,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3115,7 +3221,7 @@
                   "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3146,7 +3252,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3177,7 +3283,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3216,7 +3322,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3243,7 +3349,7 @@
                   "replaces": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3274,7 +3380,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3313,7 +3419,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3344,7 +3450,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
-                    "methodology_sha256": "24b25b3a835ed9c8c57d188ae5b6160d43ce44ddb31a56c7f1be3c1e4dce0cc2"
+                    "methodology_sha256": "cc200a777dd3ff5630464072e6965be40896448e6ad873d6858976e236b7db14"
                   }
                 }
               ]
@@ -3383,7 +3489,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
-                    "methodology_sha256": "24b25b3a835ed9c8c57d188ae5b6160d43ce44ddb31a56c7f1be3c1e4dce0cc2"
+                    "methodology_sha256": "cc200a777dd3ff5630464072e6965be40896448e6ad873d6858976e236b7db14"
                   }
                 }
               ]
@@ -3422,7 +3528,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3453,7 +3559,756 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a hold repeats a release from before the last one",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "350",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a value withdrawn, the release before it held, and a value given again later",
+      "as_ofs": [
+        "2027-01-01T00:00:00Z",
+        "2027-01-02T00:00:00Z",
+        "2027-01-03T00:00:00Z",
+        "2027-01-04T00:00:00Z",
+        "2027-01-05T00:00:00Z"
+      ],
+      "archives": [
+        {
+          "as_of": "2027-01-01T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "330",
+                  "unit": "count",
+                  "as_of": "2027-01-01T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-01T00:00:00Z",
+                    "released_at": "2027-01-01T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "withdrawn": true,
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "3",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r3",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "341",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-04T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "330",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-01T00:00:00Z",
+                    "released_at": "2027-01-01T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-05T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-05T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "341",
+                  "unit": "count",
+                  "as_of": "2027-01-05T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-04T12:00:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a withdrawn release released again by a later snapshot",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "withdrawn": true,
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "341",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-04T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a flow whose withdrawn period another one covers",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "4",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "withdrawn": true,
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "11",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "period_start": "2027-01-01T00:00:00Z",
+                  "period_end": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-04T00:00:00Z",
+                    "released_at": "2027-01-04T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: under never_decrease, a withdrawn value counts no more",
+      "as_ofs": ["2027-01-01T00:00:00Z", "2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-01T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "90",
+                  "unit": "count",
+                  "as_of": "2027-01-01T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-01T00:00:00Z",
+                    "released_at": "2027-01-01T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "900",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "withdrawn": true,
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "95",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": [],
+      "errors": []
+    },
+    {
+      "name": "valid: a unit taken back with its withdrawn value",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "34",
+                  "unit": "boxes",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.3",
+                    "methodology_sha256": "03146a60ebaac350b545dcc1d1a0a556d8a1a4cadcfc9990aafbbe93d6136a33"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "withdrawn": true,
+                  "unit": "boxes",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.3",
+                    "methodology_sha256": "03146a60ebaac350b545dcc1d1a0a556d8a1a4cadcfc9990aafbbe93d6136a33"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3492,7 +4347,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3523,7 +4378,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3569,7 +4424,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3602,7 +4457,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3619,8 +4474,8 @@
       ]
     },
     {
-      "name": "S2: a value_as_of that goes back",
-      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "name": "S1: a release that is a value in one snapshot and withdrawn in another",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z"],
       "archives": [
         {
           "as_of": "2027-01-02T00:00:00Z",
@@ -3646,38 +4501,34 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
-            }
-          ]
-        },
-        {
-          "as_of": "2027-01-03T00:00:00Z",
-          "snapshots": [
+            },
             {
-              "revision": "1",
+              "revision": "2",
               "items": [
                 {
-                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
                   "feed_id": "example-series",
                   "asset": {
                     "id_scheme": "registry-scoped",
                     "id": "example:warehouse"
                   },
                   "metric": "example.com/widgets_in_stock",
-                  "value": "350",
+                  "value": "355",
                   "unit": "count",
-                  "as_of": "2027-01-03T00:00:00Z",
+                  "as_of": "2027-01-02T00:00:00Z",
                   "dimensions": {},
                   "release": {
-                    "value_as_of": "2027-01-03T00:00:00Z",
-                    "released_at": "2027-01-03T00:30:00Z"
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
                   },
+                  "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3698,17 +4549,17 @@
                     "id": "example:warehouse"
                   },
                   "metric": "example.com/widgets_in_stock",
-                  "value": "340",
+                  "withdrawn": true,
                   "unit": "count",
                   "as_of": "2027-01-04T00:00:00Z",
                   "dimensions": {},
                   "release": {
                     "value_as_of": "2027-01-02T00:00:00Z",
-                    "released_at": "2027-01-02T00:30:00Z"
+                    "released_at": "2027-01-03T12:00:00Z"
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3716,11 +4567,11 @@
           ]
         }
       ],
-      "checks": ["S2"],
+      "checks": ["S1"],
       "errors": [
         {
           "subject": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
-          "message": "value_as_of 2027-01-02T00:00:00Z goes back from 2027-01-03T00:00:00Z in example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z"
+          "message": "repeats the release of example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2 with another value or period"
         }
       ]
     },
@@ -3754,7 +4605,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3787,7 +4638,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3833,7 +4684,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3866,7 +4717,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3895,7 +4746,7 @@
                   "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3928,7 +4779,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3972,7 +4823,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -3999,7 +4850,7 @@
                   "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4043,7 +4894,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4074,7 +4925,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4087,6 +4938,242 @@
         {
           "subject": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
           "message": "restates example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z with another released_at, and no correction does"
+        }
+      ]
+    },
+    {
+      "name": "S4: a correction adds, to a snapshot that left the metric out, another value of an earlier release",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_shipped",
+                  "value": "7",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "period_start": "2027-01-02T00:00:00Z",
+                  "period_end": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "999",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S4"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z:r2",
+          "message": "restates example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z with another released_at, and no correction does"
+        }
+      ]
+    },
+    {
+      "name": "S4: a correction of a hold restates a release of another instant",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "350",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "340",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_in_stock",
+                  "value": "999",
+                  "unit": "count",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-04T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S4"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z:r2",
+          "message": "restates example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z with another released_at, and no correction does"
         }
       ]
     },
@@ -4118,7 +5205,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4149,7 +5236,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.3",
-                    "methodology_sha256": "0d17b77df1f2da4d9d78f009674ab6ae274ce5d5d5cf1b6c4cad273daca4ed4a"
+                    "methodology_sha256": "03146a60ebaac350b545dcc1d1a0a556d8a1a4cadcfc9990aafbbe93d6136a33"
                   }
                 }
               ]
@@ -4193,7 +5280,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4226,7 +5313,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.4",
-                    "methodology_sha256": "fd57f4c30401b0c1ad153ea6979cd0605a98ade9da08509de5c1337300515e38"
+                    "methodology_sha256": "ef720eae0b2097fdc38e65a9c514ad7dfb326c6c1bb45c2c99d9916acf3cee96"
                   }
                 }
               ]
@@ -4270,7 +5357,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4316,7 +5403,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4362,7 +5449,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4408,7 +5495,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
-                    "methodology_sha256": "24b25b3a835ed9c8c57d188ae5b6160d43ce44ddb31a56c7f1be3c1e4dce0cc2"
+                    "methodology_sha256": "cc200a777dd3ff5630464072e6965be40896448e6ad873d6858976e236b7db14"
                   }
                 }
               ]
@@ -4452,7 +5539,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4483,7 +5570,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
-                    "methodology_sha256": "24b25b3a835ed9c8c57d188ae5b6160d43ce44ddb31a56c7f1be3c1e4dce0cc2"
+                    "methodology_sha256": "cc200a777dd3ff5630464072e6965be40896448e6ad873d6858976e236b7db14"
                   }
                 }
               ]
@@ -4510,7 +5597,7 @@
                   "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.2",
-                    "methodology_sha256": "24b25b3a835ed9c8c57d188ae5b6160d43ce44ddb31a56c7f1be3c1e4dce0cc2"
+                    "methodology_sha256": "cc200a777dd3ff5630464072e6965be40896448e6ad873d6858976e236b7db14"
                   }
                 }
               ]
@@ -4554,7 +5641,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4585,7 +5672,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4598,6 +5685,268 @@
         {
           "subject": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
           "message": "value 5120.5 is not a multiple of round_down 1000"
+        }
+      ]
+    },
+    {
+      "name": "S7: the value of a release before the last one, not rounded",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "5000",
+                  "unit": "kg",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "6000",
+                  "unit": "kg",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "6120.5",
+                  "unit": "kg",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T06:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "3",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z:r3",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "6000",
+                  "unit": "kg",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z:r2",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-04T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_weight",
+                  "value": "6120.5",
+                  "unit": "kg",
+                  "as_of": "2027-01-04T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-04T00:00:00Z",
+                    "released_at": "2027-01-04T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S7"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_weight:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+          "message": "value 6120.5 is not a multiple of round_down 1000"
+        }
+      ]
+    },
+    {
+      "name": "S7: under never_decrease, a value below the release before it, whose first version was lower",
+      "as_ofs": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"],
+      "archives": [
+        {
+          "as_of": "2027-01-02T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "80",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            },
+            {
+              "revision": "2",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "100",
+                  "unit": "count",
+                  "as_of": "2027-01-02T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-02T00:00:00Z",
+                    "released_at": "2027-01-02T12:00:00Z"
+                  },
+                  "replaces": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "as_of": "2027-01-03T00:00:00Z",
+          "snapshots": [
+            {
+              "revision": "1",
+              "items": [
+                {
+                  "item_id": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+                  "feed_id": "example-series",
+                  "asset": {
+                    "id_scheme": "registry-scoped",
+                    "id": "example:warehouse"
+                  },
+                  "metric": "example.com/widgets_made_total",
+                  "value": "90",
+                  "unit": "count",
+                  "as_of": "2027-01-03T00:00:00Z",
+                  "dimensions": {},
+                  "release": {
+                    "value_as_of": "2027-01-03T00:00:00Z",
+                    "released_at": "2027-01-03T00:30:00Z"
+                  },
+                  "evidence": {
+                    "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "checks": ["S7"],
+      "errors": [
+        {
+          "subject": "example-series:example.com/widgets_made_total:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+          "message": "value 90 is below 100 before it, under never_decrease"
         }
       ]
     },
@@ -4629,7 +5978,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4660,7 +6009,7 @@
                   },
                   "evidence": {
                     "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-                    "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+                    "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
                   }
                 }
               ]
@@ -4699,7 +6048,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4721,7 +6070,7 @@
           "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4742,11 +6091,419 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         }
       ],
-      "latest": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2"
+      "latest": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+      "in_effect": [
+        "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+        "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z"
+      ]
+    },
+    {
+      "name": "a point: a withdrawn value, and a hold that repeated it, give way to the release before",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "330",
+          "unit": "count",
+          "as_of": "2027-01-01T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-01T00:00:00Z",
+            "released_at": "2027-01-01T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "withdrawn": true,
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-03T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z",
+      "in_effect": [
+        "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z"
+      ]
+    },
+    {
+      "name": "a point: a value given again after its withdrawal; the hold from before it stays taken back",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "330",
+          "unit": "count",
+          "as_of": "2027-01-01T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-01T00:00:00Z",
+            "released_at": "2027-01-01T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "withdrawn": true,
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r3",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "341",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-04T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-03T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-05T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "341",
+          "unit": "count",
+          "as_of": "2027-01-05T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-04T12:00:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-05T00:00:00Z",
+      "in_effect": [
+        "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-01T00:00:00Z",
+        "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r3",
+        "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-05T00:00:00Z"
+      ]
+    },
+    {
+      "name": "a point whose only value is withdrawn",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "value": "340",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_in_stock",
+          "withdrawn": true,
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_in_stock:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        }
+      ],
+      "latest": null,
+      "in_effect": []
+    },
+    {
+      "name": "a flow with a withdrawn period: a gap",
+      "items": [
+        {
+          "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "4",
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "withdrawn": true,
+          "unit": "count",
+          "as_of": "2027-01-02T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-03T12:00:00Z"
+          },
+          "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "4",
+          "unit": "count",
+          "as_of": "2027-01-03T00:00:00Z",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-02T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-02T00:00:00Z",
+            "released_at": "2027-01-02T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        },
+        {
+          "item_id": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+          "feed_id": "example-series",
+          "asset": {
+            "id_scheme": "registry-scoped",
+            "id": "example:warehouse"
+          },
+          "metric": "example.com/widgets_shipped",
+          "value": "5",
+          "unit": "count",
+          "as_of": "2027-01-04T00:00:00Z",
+          "period_start": "2027-01-03T00:00:00Z",
+          "period_end": "2027-01-04T00:00:00Z",
+          "dimensions": {},
+          "release": {
+            "value_as_of": "2027-01-04T00:00:00Z",
+            "released_at": "2027-01-04T00:30:00Z"
+          },
+          "evidence": {
+            "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
+          }
+        }
+      ],
+      "latest": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+      "in_effect": [
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z"
+      ],
+      "periods": [
+        {
+          "period_start": "2027-01-03T00:00:00Z",
+          "period_end": "2027-01-04T00:00:00Z",
+          "value": "5"
+        }
+      ],
+      "sums": [
+        {
+          "from": "2027-01-03T00:00:00Z",
+          "to": "2027-01-04T00:00:00Z",
+          "value": "5"
+        },
+        {
+          "from": "2027-01-01T00:00:00Z",
+          "to": "2027-01-04T00:00:00Z",
+          "value": null
+        }
+      ]
     },
     {
       "name": "a flow: a release, its correction, a hold of the correction and a two-day release",
@@ -4771,7 +6528,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4795,7 +6552,7 @@
           "replaces": "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4818,7 +6575,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4841,7 +6598,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         }
       ],
@@ -4874,6 +6631,11 @@
           "to": "2027-01-05T00:00:00Z",
           "value": null
         }
+      ],
+      "in_effect": [
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z:r2",
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z",
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-05T00:00:00Z"
       ]
     },
     {
@@ -4899,7 +6661,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4922,7 +6684,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         }
       ],
@@ -4940,6 +6702,10 @@
           "to": "2027-01-02T00:00:00Z",
           "value": "6"
         }
+      ],
+      "in_effect": [
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-03T00:00:00Z",
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-04T00:00:00Z"
       ]
     },
     {
@@ -4965,7 +6731,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         },
         {
@@ -4988,7 +6754,7 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/series-vectors-0.1",
-            "methodology_sha256": "4655fad67fb7bc2a17710f8d9eee2daa3e782258c5e1391ebf0a314216d5894b"
+            "methodology_sha256": "bc3f45338fad039ac87ace03a93c87333d43850de34182cb627b88e1fb56f02b"
           }
         }
       ],
@@ -5016,6 +6782,10 @@
           "to": "2027-01-05T00:00:00Z",
           "value": null
         }
+      ],
+      "in_effect": [
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-02T00:00:00Z",
+        "example-series:example.com/widgets_shipped:registry-scoped/example%3Awarehouse:all:2027-01-05T00:00:00Z"
       ]
     }
   ]

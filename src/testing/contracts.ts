@@ -143,7 +143,6 @@ function contractContext(store: Store, feedId: string, offset: () => number): Pu
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 8,
       methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: ["reader::1220aa"],
     },
@@ -174,13 +173,20 @@ function contractContext(store: Store, feedId: string, offset: () => number): Pu
 const DAYS = [START, nextDay(START), nextDay(nextDay(START))] as const;
 const LAST = DAYS[2];
 const CORRECTION: SnapshotKey = { feed_id: FEED, as_of: START, revision: 2 };
+/** What the reference store holds besides: the last snapshot's daily value withdrawn, and given again. */
+const WITHDRAWAL: SnapshotKey = { feed_id: FEED, as_of: LAST, revision: 2 };
+const GIVEN_AGAIN: SnapshotKey = { feed_id: FEED, as_of: LAST, revision: 3 };
 
 function dayKey(asOf: string): SnapshotKey {
   return { feed_id: FEED, as_of: asOf, revision: 1 };
 }
 
 /** Publishes the contract feed over `store`: the snapshots, then the correction. */
-async function publishFeed(store: Store, feedId = FEED): Promise<void> {
+async function publishFeed(
+  store: Store,
+  feedId = FEED,
+  options: { withdraws?: boolean } = {},
+): Promise<void> {
   let offset = 0;
   const ctx = contractContext(store, feedId, () => offset);
   const later = (ms: number) => (ctx.adapters.clock as ManualClock).advance(ms);
@@ -189,12 +195,17 @@ async function publishFeed(store: Store, feedId = FEED): Promise<void> {
   // An item is corrected only after its release.
   later(1_000);
   await runCorrection(ctx, START, [DAILY]);
+  if (!options.withdraws) return;
+  later(1_000);
+  await runCorrection(ctx, LAST, [DAILY], { withdraw: true });
+  later(1_000);
+  await runCorrection(ctx, LAST, [DAILY]);
 }
 
 /** The feed as the reference store holds it, for its saved steps. */
 async function reference(): Promise<MemoryStore> {
   const store = new MemoryStore();
-  await publishFeed(store);
+  await publishFeed(store, FEED, { withdraws: true });
   return store;
 }
 
@@ -446,6 +457,37 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
       equal(other?.as_of, START, "a series the correction leaves alone");
     }),
 
+    withFeed(
+      "passes over a withdrawn release, and says what was withdrawn",
+      async (store, feed) => {
+        for (const asOf of DAYS) await replay(store, await finished(feed, dayKey(asOf)), "publish");
+        await replay(store, await finished(feed, CORRECTION), "publish");
+        const read = async () => [
+          (await store.loadPreviousRelease(FEED, seriesOf(DAILY), nextDay(LAST)))?.as_of ?? null,
+          await store.latestWithdrawal(FEED, seriesOf(DAILY), nextDay(LAST)),
+        ];
+        equal(await read(), [LAST, null], "with nothing withdrawn");
+        const withdrawal = await finished(feed, WITHDRAWAL);
+        await replay(store, withdrawal, "log");
+        equal(await read(), [LAST, null], "with the withdrawal not anchored");
+        for (const step of ["anchor", "sign", "archive", "publish"] as const)
+          await store.saveStep(WITHDRAWAL, step, must(withdrawal[step], step));
+        equal(await read(), [DAYS[1], LAST], "with the withdrawal anchored");
+        equal(
+          await store.latestWithdrawal(FEED, seriesOf(DAILY), LAST),
+          null,
+          "the withdrawal before its own snapshot",
+        );
+        equal(
+          await store.latestWithdrawal(FEED, SPLIT, nextDay(LAST)),
+          null,
+          "a series that was not withdrawn",
+        );
+        await replay(store, await finished(feed, GIVEN_AGAIN), "anchor");
+        equal(await read(), [LAST, null], "with the value given again");
+      },
+    ),
+
     withFeed("lists the snapshots opened, and which are complete", async (store, feed) => {
       const [first, second, third] = DAYS;
       const list = (from: string, through: string) => store.listSnapshots(FEED, from, through);
@@ -572,7 +614,7 @@ export function storeContract(factory: Factory<Store>): ContractCase[] {
 
     it("publishes a feed as the reference store does", async (store) => {
       const expected = await reference();
-      await publishFeed(store);
+      await publishFeed(store, FEED, { withdraws: true });
       for (const key of [...DAYS.map(dayKey), CORRECTION]) {
         equal(
           await store.loadSnapshot(key),

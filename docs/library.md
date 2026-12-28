@@ -248,13 +248,15 @@ These writes must be atomic:
 | --- | --- |
 | `saveStep` | Insert if absent, then compare: one `INSERT ... ON CONFLICT DO NOTHING` and a read back, not a read then an insert |
 | `appendLog` | Fail unless the log still has the size the writer read |
-| `saveObserverChange` | Fail unless the entry's newest declaration is still the one the change replaced ([Observers](history-log.md#change-the-observers)) |
+| `saveObserverChange` | Fail unless the entry's newest declaration is still the one the change replaced ([Observers](history-log.md#change-the-observers)). It can come when the next entry is already reserved |
 
 <details>
 <summary>What the other store methods promise</summary>
 
 - `loadPreviousRelease` returns, for a flow, its first released period's start (`first_period_start`): the publisher
-  refuses a methodology that moves a released flow's `series_start`.
+  refuses a methodology that moves a released flow's `series_start`. It passes over a release that was withdrawn (its effective
+  decision has the action `withdraw`) for the one before it.
+- `latestWithdrawal` returns the newest `value_as_of` that was withdrawn and not given again, so that no later snapshot releases it.
 - `latestDecided(feedId)` names the newest decided `as_of`. Snapshots are decided in order, so an earlier start in
   `schedule.from` makes the run refuse the earlier ones. A past snapshot changes only through a correction.
 - `listSnapshots(feedId, first, last)` lists the stored snapshots between two `as_of` instants, with the step each reached:

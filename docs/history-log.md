@@ -88,9 +88,7 @@ applies it: first a command that removes the dropped observers, then one that ad
 its removal.
 
 > [!CAUTION]
-> After a run stops or times out in an observer change, keep the observers as they are until a run succeeds, or wait a few minutes before
-> you set them back. A snapshot planned while such a change is under way can never be anchored (`ledger_head_inactive`), and the feed must
-> start a new log. When you [hold your party's key yourself](own-party-key.md), wait a day instead: the signed change stays valid that long.
+> After a run stops or times out in an observer change, keep the observers as they are until a run succeeds.
 
 <details>
 <summary>How an interrupted change is resumed</summary>
@@ -101,6 +99,9 @@ before it plans the snapshot, the publisher looks for an active declaration that
 (`LedgerClient.activeDeclarations`), records the change that made it, and goes on from there to the observers configured now. A client without
 that method resumes a change only while the observers stay as the interrupted run had them. A copy that no change of the publisher made stops
 the run (`ledger_conflict`) before the snapshot is planned.
+
+A change can also land after the next snapshot was planned, when the ledger was slow to answer. The anchor then fails once, the
+publisher records the change, and the snapshot advances the declaration it made. This too needs `LedgerClient.activeDeclarations`.
 
 A copy adds no log entry; the log document lists it in the entry's `observer_changes`. As the contract does, the publisher refuses an
 observer configured twice, and the ledger client refuses the publisher as an observer.
@@ -122,8 +123,7 @@ In the last case, the participant's operator has to vet the package or host the 
 under a new feed id. Ask observers to keep the package vetted until you have removed them.
 
 Remove an observer that is out of date before the first snapshot under the new version. A snapshot already planned names the head
-as it was, so after a failed attempt a removal comes too late for it. For the same reason, do not change the observers while a
-snapshot is planned but not anchored.
+as it was, so after a failed attempt a removal comes too late for it: it takes effect with the one after.
 
 ## What the server serves
 

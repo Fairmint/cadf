@@ -263,7 +263,7 @@ export interface SyncResult {
    * or a queue.
    */
   readonly newlyEffective: readonly CadfItem[];
-  /** Ids that were effective before this sync and are not now (replaced by a correction, or conflicted). */
+  /** Ids that were effective before this sync and are not now: replaced by a correction, conflicted, or taken back by a withdrawal, the holds of later snapshots included (those that `compact` dropped are not listed). A database drops these. */
   readonly noLongerEffective: readonly string[];
   readonly archives: readonly ArchiveVerification[];
   /**
@@ -286,7 +286,7 @@ export interface SyncResult {
   readonly upgraded: readonly string[];
   /**
    * What the items verified in this sync say against the others of their
-   * series (VERIFY "Check the series", S1 to S5): above all, a released value
+   * series (VERIFY "Check the series"): above all, a released value
    * that changed with no correction. Each is listed once, and is worth a
    * warning. Both items stay in effect and `ok` does not count them: each is
    * the publisher's own, and only the publisher can say which is right. Empty
@@ -788,6 +788,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
             state.unresolved ?? [],
             checked.accepted,
             new Set(verifiedNow),
+            Number(largestRecordedHead(options.heads ?? [], feed.feed_id)?.size ?? 0),
           )
         : [],
   };

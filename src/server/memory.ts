@@ -43,7 +43,6 @@ export function publishedSnapshotOf(state: SnapshotState): PublishedSnapshot | n
     methodologySha256: compute.methodology_sha256,
     merkleRoot: commit.root,
     treeSize: commit.tree_size,
-    paddingLeafHashes: commit.padding.map((p) => p.leaf_hash),
     contractId: anchor.contract_id,
     updateId: anchor.update_id,
     recordTime: anchor.record_time,
@@ -131,7 +130,9 @@ export function publishedLogOf(
   // After an observer change the head is the copy, with its own create and observers.
   const change = last.observer_changes.at(-1);
   const created = change ?? anchor;
-  const observers = change?.observers ?? state.log?.observers ?? null;
+  // An advance keeps the observers of the declaration it replaces, also of a copy made after its plan.
+  const kept = records[end - 1]?.observer_changes.at(-1)?.observers ?? state.log?.observers;
+  const observers = change?.observers ?? kept ?? null;
   return {
     entries,
     head: {

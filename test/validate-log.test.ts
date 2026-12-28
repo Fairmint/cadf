@@ -72,12 +72,11 @@ function servedLog(n: number): { doc: LogDocument; snapshots: ArchiveSnapshot[] 
         inclusion_path: logInclusionPath(entries, i),
       },
       consistency_proof: i === 0 ? null : consistencyProof(leaves, i, i + 1),
-      padding_leaves: [],
       items: [],
     }),
   );
   const doc: LogDocument = {
-    spec_version: "0.5",
+    spec_version: "0.6",
     feed_id: FEED,
     publisher: { party_id: "p::1", display_name: "P" },
     network: "devnet",
@@ -365,7 +364,7 @@ function ledgerDeclaration(): LedgerDeclaration {
     observers: [],
     feedId: FEED,
     asOf: "2027-01-07T00:00:00Z",
-    specVersion: "0.5",
+    specVersion: "0.6",
     profiles: [],
     methodologyHash: "",
     mode: "Root",

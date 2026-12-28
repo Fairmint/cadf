@@ -320,14 +320,19 @@ describe("cadf validate against a fixture feed", () => {
     expectFailure(r, "correction", /which no earlier revision holds/);
   });
 
-  it("counts the leaves of a snapshot with very many padding leaves", async () => {
+  it("requires an item for every leaf, whatever else the archive lists", async () => {
     const { snapshot } = await buildSnapshot(server.base, fixtureMethodology(), {
       asOf: "2027-01-01T00:00:00Z",
-      values: [{ metric: "example.com/registers_count", value: "5" }],
+      values: [
+        { metric: "example.com/registers_count", value: "5" },
+        { metric: "example.com/issuers_count", value: "6" },
+      ],
     });
-    const padding_leaves = Array.from({ length: 130_000 }, () => "ab".repeat(32));
-    expect(snapshotRootErrors({ ...snapshot, padding_leaves })).toEqual([
-      "items and padding make 130001 leaves; the declaration says tree_size 3",
+    const [first, last] = snapshot.items;
+    if (!first || !last) throw new Error("two items expected");
+    const padding_leaves = [itemLeafHash(last, last.evidence.anchor?.leaf_salt ?? "")];
+    expect(snapshotRootErrors({ ...snapshot, items: [first], ...{ padding_leaves } })).toEqual([
+      "the items make 1 leaves; the declaration says tree_size 2",
     ]);
   });
 
@@ -363,7 +368,6 @@ describe("an archived snapshot (VERIFY, Check a snapshot)", () => {
         ...item,
         evidence: { ...item.evidence, anchor: { ...anchor, leaf_index } },
       })),
-      padding_leaves: [],
       declaration: { ...s.declaration, tree_size: "2", merkle_root: merkleRoot([leaf, leaf]) },
     };
     expect(snapshotRootErrors(twice)).toEqual([`item ${item.item_id} is listed more than once`]);
@@ -607,7 +611,6 @@ async function publisherRunModel(
     config: {
       network: "devnet",
       mode,
-      padToTreeSize: 8,
       schedule: { every: "P1D", from: "2027-01-02T00:00:00Z" },
       methodologyUrl: (name) => `${server.base}/methodology/${name}`,
       observers: [],
@@ -915,7 +918,7 @@ describe("ledger JSON API fetcher", () => {
     observers: [],
     feedId: "example-equity",
     asOf: "2027-01-02T00:00:00Z",
-    specVersion: "0.5",
+    specVersion: "0.6",
     profiles: ["equity-aggregate/0.1"],
     methodologyHash: "a".repeat(64),
     mode: "Root",
@@ -1139,15 +1142,6 @@ describe("flows", () => {
       await lastShipped(shipped("5", DAY(1), DAY(2), { releasedAt: "2027-01-02T00:31:00Z" })),
     ).toEqual([
       ["series", id(DAY(4)), `repeats the release of ${id(DAY(2))} with another value or period`],
-    ]);
-  });
-
-  it("fail a value_as_of that goes back (S2)", async () => {
-    const m = flowMethodology({}, "2026-12-01T00:00:00Z");
-    expect(await lastShipped(shipped("9", "2026-12-31T00:00:00Z", DAY(1)), m)).toContainEqual([
-      "series",
-      id(DAY(4)),
-      `value_as_of ${DAY(1)} goes back from ${DAY(2)} in ${id(DAY(3))}`,
     ]);
   });
 

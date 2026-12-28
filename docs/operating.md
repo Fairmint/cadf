@@ -8,6 +8,7 @@ is wrong right now? Go to [Troubleshooting](troubleshooting.md).
 | You want to | Go to |
 | --- | --- |
 | Fix a wrong number | [Corrections](#corrections) |
+| Take back a number you cannot replace | [Withdraw a value](#withdraw-a-value) |
 | Hold a metric, or get a stuck feed going | [Freezes](#freezes) |
 | Add, remove or change a metric | [Methodology changes](#methodology-changes) |
 | Change the signing key | [Rotate the signing key](deploying.md#rotate-the-signing-key) |
@@ -123,7 +124,8 @@ cadf requests
 - **`cadf correct`** asks for a correction of one snapshot, by its `as_of`. Put the source right first: the service
   computes the named series again, under the same release rule, and publishes them as a new revision
   ([below](#corrections)). Nobody types a value. A request is refused
-  when that snapshot was never published, or has another request open.
+  when that snapshot was never published, or has another request open. `--withdraw` takes the value back and gives none
+  ([below](#withdraw-a-value)).
 - **`cadf freeze`** holds a series, or every series with a `--tag`, at its last released value, from
   the next snapshot decided on. A frozen series is not asked of its source, so a freeze also gets a feed
   going whose snapshot is stuck on a broken source. The freeze is public: items under it name a
@@ -167,7 +169,25 @@ flowchart LR
 
 **A correction is refused when the rule would hold the series** instead of releasing it: a frozen series, a snapshot in which its
 schedule releases nothing, or inputs the rule holds. A held value is the previous release, so publishing it would replace the
-value with older data. To correct a value that later snapshots repeat, correct the snapshot that released it.
+value with older data. To correct a value that later snapshots repeat, correct the snapshot that released it. A value released
+before the metric had its present `lag` cannot be released again under it either: withdraw it.
+
+### Withdraw a value
+
+When a published value is wrong and there is no right one to give, take it back:
+
+```sh
+cadf correct 2027-01-05 --series example-warehouse/shipped --withdraw \
+  --reason "counted another client's boxes" --author ops@example.com
+```
+
+- The correction says `withdrawn` in place of a value. Readers then use the release before it, and a flow has a gap.
+- It asks no source and passes no rule, so it also works for a frozen metric.
+- Later snapshots do not give the value again, and the ones that repeat it are taken back with it. The next release is as usual.
+- To give a right value later, correct the same snapshot again without `--withdraw`.
+- The withdrawn item stays in the archive and keeps verifying.
+
+**Readers need 0.22** (specification 0.6) first: an older one refuses the withdrawal and holds that revision back.
 
 <details>
 <summary>Holds around a corrected flow, retries, and the library's queue</summary>

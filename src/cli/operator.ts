@@ -161,7 +161,7 @@ async function correctionProblems(
 const correct: Command = {
   name: "correct",
   summary: "ask the running service to publish a correction of one snapshot",
-  help: `usage: cadf correct <as_of> --series <key> [--series <key>]... --reason <text> --author <who>
+  help: `usage: cadf correct <as_of> --series <key> [--series <key>]... [--withdraw] --reason <text> --author <who>
 
 Asks for a correction of the snapshot with this as_of (YYYY-MM-DDTHH:MM:SSZ; a date alone
 is its midnight UTC): the service computes the named series again
@@ -169,8 +169,13 @@ from the sources, passes them through the same release rules, and publishes them
 revision that replaces the old items. It also releases what came too late for the snapshot: a
 metric it held or left out. Put the source right first. The value is never given here.
 
+With --withdraw it publishes that the values are taken back and gives none: for a value that is
+wrong with no right one to put in its place. Readers then use the release before it. Later
+snapshots do not give the value again; another correction, without --withdraw, does.
+
   --series <key>     a series to correct (required; repeatable): a metric key, or key:name=value
                      with its dimensions; when two assets share those, the full series key
+  --withdraw         take the values back instead of computing them again
 ${PERSON_HELP}
 
 ${FILED_HELP}
@@ -182,6 +187,7 @@ Example:
       ...STATE_OPTION,
       ...PERSON_OPTIONS,
       series: { type: "string", multiple: true },
+      withdraw: { type: "boolean" },
     });
     const [given, ...rest] = positionals;
     if (given === undefined || rest.length > 0)
@@ -208,7 +214,8 @@ Example:
     }
     const problems = await inState(service, () => correctionProblems(service, asOf));
     if (problems.length > 0) return refuse(out, problems);
-    return file(service, { kind: "correct", feedId, asOf, series, reason, author }, out);
+    const withdraw = values.withdraw === true;
+    return file(service, { kind: "correct", feedId, asOf, series, withdraw, reason, author }, out);
   },
 };
 
@@ -337,7 +344,7 @@ function subjectOf(r: OperatorRequest | RefusedRequest): string {
   if ("targetKind" in r) return `${r.kind} ${r.targetKind === "tag" ? "tag " : ""}${r.target}`;
   // In a refused file that a person wrote, any member can have any type.
   if (!("series" in r) || !Array.isArray(r.series)) return r.kind;
-  return `correct ${r.asOf} ${r.series.join(", ")}`;
+  return `${r.withdraw ? "withdraw" : "correct"} ${r.asOf} ${r.series.join(", ")}`;
 }
 
 function section(title: string, lines: readonly string[]): string {
@@ -347,7 +354,7 @@ function section(title: string, lines: readonly string[]): string {
 function correctionLine(r: CorrectionRequest): string {
   const outcome = `${r.status}${r.revision === null ? "" : `, revision ${r.revision}`}`;
   const why = r.error === null ? "" : `\n    refused: ${r.error}`;
-  return `${r.id}  ${r.asOf} ${r.series.join(", ")}  ${outcome}  (${r.requestedBy}: ${r.reason})${why}`;
+  return `${r.id}  ${r.asOf} ${r.series.join(", ")}${r.withdraw ? " (withdraw)" : ""}  ${outcome}  (${r.requestedBy}: ${r.reason})${why}`;
 }
 
 function textOf(listing: Listing, methodology: Methodology): string {

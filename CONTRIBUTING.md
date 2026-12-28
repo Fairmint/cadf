@@ -133,8 +133,9 @@ counts things MAY end in `_count`; keys registered before this rule (such as
 A change to the standard is listed in [`CHANGELOG.md`](CHANGELOG.md), under "The standard", and updates the date in
 the header of [`spec/SPEC.md`](spec/SPEC.md).
 
-A version of the same major only adds ([SPEC 13](spec/SPEC.md#13-versions)): a reader of 0.5 must go on reading. A change
-that makes a valid document invalid, or changes what one means, needs a new major: say so in the pull request. Every normative change comes with schema,
+A version of the same major is meant to add only ([SPEC 13](spec/SPEC.md#13-versions)). A change
+that makes a valid document invalid, or changes what one means, needs a clear reason before 1.0 and a new major after it: say so in the pull request, and
+in the changelog what readers and publishers have to do. Every normative change comes with schema,
 vector and test updates in the same pull request, and `spec/VERIFY.md` stays in step with
 `spec/SPEC.md`.
 

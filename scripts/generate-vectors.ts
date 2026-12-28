@@ -129,10 +129,6 @@ function merkleVectors() {
     description:
       "leaf = SHA-256(0x00 || salt || data); node = SHA-256(0x01 || left || right); a list of n > 1 leaves splits at the largest power of two below n (RFC 6962), no duplication. The empty tree's root is SHA-256(''). Tree n uses the first n leaves. Paths run from the leaf up; `side` is where the sibling sits.",
     leaves: leafInputs,
-    padding_leaf: {
-      salt: label("merkle/padding/0"),
-      leaf_hash: leafHash(label("merkle/padding/0"), new Uint8Array(0)),
-    },
     trees,
   };
 }
@@ -219,13 +215,7 @@ async function snapshotVectors() {
     ),
   ];
   const salts = items.map((it) => label(`snapshot/${it.item_id}/salt`));
-  const paddingSalts = Array.from({ length: 8 - items.length }, (_, i) =>
-    label(`snapshot/${AS_OF}/padding/${i}`),
-  );
-  const commitment = commitItems(
-    items.map((it, i) => ({ item: it, salt: salts[i] as string })),
-    paddingSalts,
-  );
+  const commitment = commitItems(items.map((it, i) => ({ item: it, salt: salts[i] as string })));
   const declaration = {
     contract_id: `00${label("snapshot/contract-id/r1")}`,
     update_id: `1220${label("snapshot/update-id/r1")}`,
@@ -269,7 +259,7 @@ async function snapshotVectors() {
   };
   const snapshot = {
     description:
-      "One root-mode snapshot of seven illustrative items (three equity-aggregate metrics, one of them a flow, and four example.com extension metrics, one of them a flow held by its freeze), padded to 8 leaves. Leaves are ordered by item_id (UTF-8 bytes), padding last. hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
+      "One root-mode snapshot of seven illustrative items (three equity-aggregate metrics, one of them a flow, and four example.com extension metrics, one of them a flow held by its freeze). Leaves are ordered by item_id (UTF-8 bytes). hashed_text is the RFC 8785 text of the item without evidence.anchor and signature. Each served item is stamped with its anchor and signed: signature = Ed25519(key, ASCII signing_domain || 0x00 || canonical item without signature). non_canonical_base64 lists encodings that a lenient decoder reads as the same bytes as `canonical` but that set an unused padding bit: a verifier must reject each (SPEC 1).",
     signing_domain: ITEM_SIGNATURE_DOMAIN,
     key: keyBlock,
     methodology: { file: "spec/examples/methodology.json", sha256: mSha },
@@ -287,11 +277,6 @@ async function snapshotVectors() {
       hashed_text: l.hashed_text,
       leaf_hash: l.leaf_hash,
       inclusion_path: l.inclusion_path,
-    })),
-    padding: commitment.padding.map((p, i) => ({
-      leaf_index: String(commitment.leaves.length + i),
-      salt: p.salt,
-      leaf_hash: p.leaf_hash,
     })),
     served_items: served.map((s) => ({
       item: s,
@@ -653,7 +638,6 @@ function examples(b: Built): void {
         },
         log_proof: logProof(0),
         consistency_proof: null,
-        padding_leaves: b.commitment.padding.map((p) => p.leaf_hash),
         items: b.served,
       },
       {
@@ -675,7 +659,6 @@ function examples(b: Built): void {
         },
         log_proof: logProof(1),
         consistency_proof: consistencyProof(logLeaves, 1, 2),
-        padding_leaves: [],
         items: [b.cServed],
       },
     ],

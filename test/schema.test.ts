@@ -120,7 +120,7 @@ describe("history log members", () => {
   };
   const archive = (s: Record<string, any>) => ({
     ...read("spec/examples/archive.json"),
-    spec_version: "0.5",
+    spec_version: "0.6",
     snapshots: [s],
   });
   const withLog = (s: Record<string, any>) => {

@@ -33,6 +33,7 @@ export function storeWith(store: Store, overrides: Partial<Store>): Store {
     loadSnapshot: (k) => store.loadSnapshot(k),
     saveStep: (k, s, o) => store.saveStep(k, s, o),
     loadPreviousRelease: (f, m, d) => store.loadPreviousRelease(f, m, d),
+    latestWithdrawal: (f, m, d) => store.latestWithdrawal(f, m, d),
     discardCompute: (k) => store.discardCompute(k),
     latestDecided: (f) => store.latestDecided(f),
     listSnapshots: (f, from, through) => store.listSnapshots(f, from, through),

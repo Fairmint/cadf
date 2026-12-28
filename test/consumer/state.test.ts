@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { type FollowState, followFeed, ItemStore } from "../../src/consumer/index.js";
-import type { CadfItem } from "../../src/core/types.js";
+import { type CadfItem, SPEC_VERSION } from "../../src/core/types.js";
 import { BASE } from "./publisher.js";
 
 function fixture<T>(name: string): T {
@@ -18,7 +18,10 @@ describe("follow state version 4", () => {
 
   it("loads and writes back the same JSON, its recorded heads included", () => {
     const feed = followFeed(BASE, { state: saved });
-    expect(JSON.parse(JSON.stringify(feed.toJSON()))).toEqual(saved);
+    expect(JSON.parse(JSON.stringify(feed.toJSON()))).toEqual({
+      ...saved,
+      store: { ...saved.store, spec_version: SPEC_VERSION },
+    });
     expect(feed.feedId).toBe("example-equity");
     expect(saved.heads.map((h) => h.size)).toEqual(["2"]);
   });
@@ -56,7 +59,25 @@ describe("item store state version 4", () => {
   const store = fixture<FollowState>("follow-state-v4.json").store;
 
   it("loads and writes back the same JSON", () => {
-    expect(JSON.parse(JSON.stringify(ItemStore.fromJSON(store).toJSON()))).toEqual(store);
+    expect(JSON.parse(JSON.stringify(ItemStore.fromJSON(store).toJSON()))).toEqual({
+      ...store,
+      spec_version: SPEC_VERSION,
+    });
+  });
+
+  it("checks a rejected copy again only when a reader of another version rejected it", () => {
+    const [entry] = store.items;
+    if (!entry) throw new Error("expected an item");
+    const rejected = {
+      item: entry.item,
+      status: "rejected" as const,
+      since: "2027-01-02T00:00:00.000Z",
+      signed: true,
+    };
+    const from = (state: object) => ItemStore.fromJSON({ version: 4, items: [rejected], ...state });
+    expect(from({}).pending()).toHaveLength(1);
+    expect(from({ spec_version: "0.5" }).pending()).toHaveLength(1);
+    expect(from({ spec_version: SPEC_VERSION }).rejected()).toHaveLength(1);
   });
 
   it("refuses an unknown version and a malformed state with a clear error", () => {
@@ -91,7 +112,7 @@ describe("item store state version 4", () => {
       keys: [{ ...key, note: "not a field of a key" }],
     };
     const held = ItemStore.fromJSON(state);
-    const before = structuredClone({ ...state, keys: [key] });
+    const before = structuredClone({ ...state, spec_version: SPEC_VERSION, keys: [key] });
     expect(held.toJSON()).toEqual(before);
     const spoil = (list: readonly object[] = []) => {
       for (const entry of list)

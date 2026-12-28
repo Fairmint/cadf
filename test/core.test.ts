@@ -14,7 +14,6 @@ import {
   leafHash,
   makeItemId,
   merkleRoot,
-  paddingLeafHash,
   parseStrictJson,
   rootFromPath,
   sha256Hex,
@@ -130,7 +129,6 @@ describe("Merkle tree", () => {
     expect(() => rootFromPath(ls[4] as string, garbage as typeof p)).toThrow(/left or right/);
     expect(() => inclusionPath(ls, 5)).toThrow();
     expect(() => leafHash("00", utf8("x"))).toThrow(/salt/);
-    expect(paddingLeafHash(salt("p"))).toBe(leafHash(salt("p"), new Uint8Array(0)));
   });
 });
 
@@ -183,11 +181,8 @@ describe("items", () => {
       sampleItem("equity/a", "1"),
       sampleItem("equity/c", "3"),
     ];
-    const c = commitItems(
-      items.map((item, i) => ({ item, salt: salt(`i${i}`) })),
-      [salt("pad")],
-    );
-    expect(c.tree_size).toBe(4);
+    const c = commitItems(items.map((item, i) => ({ item, salt: salt(`i${i}`) })));
+    expect(c.tree_size).toBe(3);
     expect(c.leaves.map((l) => l.item_id)).toEqual(items.map((i) => i.item_id).sort());
     const signer = ed25519SeedSigner("k1", fromHex(salt("seed")));
     const pub = await signer.publicKey();

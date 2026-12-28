@@ -1,5 +1,5 @@
 {
-  "description": "Item ids and leaf order with dimensions, a full-mode declaration's entries, and items a verifier must refuse. `item_ids`: SPEC 3.6's id for a feed, metric, asset, dimensions, as_of and revision, the dimensions given in no particular order. `snapshot`: one full-mode snapshot of eight items under `methodology`, and two padding leaves. Leaves are in order of item_id by UTF-8 bytes (SPEC 5.3), where `2` sorts before `:` and `:` before `_`, whatever a locale's collation says; `entries` are the declaration's `items` in that order (SPEC 5.6), padding last. `key.key_id` is SPEC 7's id for the feed and the public key. Every one of `served_items` passes VERIFY 'Check an item' steps 1 to 8, 10 and 11 with `key` and `methodology`. `accepts`: more items that pass the same steps. `rejects`: items that fail exactly the `steps` named (an item that fails step 1 is not read further; step 3 computes the leaf that step 4 folds; step 9 needs the archive and is not run). Unless the name says otherwise, the publisher committed and signed the item as it stands, so its leaf, path and signature are valid.",
+  "description": "Item ids and leaf order with dimensions, a full-mode declaration's entries, and items a verifier must refuse. `item_ids`: SPEC 3.6's id for a feed, metric, asset, dimensions, as_of and revision, the dimensions given in no particular order. `snapshot`: one full-mode snapshot of eight items under `methodology`. Leaves are in order of item_id by UTF-8 bytes (SPEC 5.3), where `2` sorts before `:` and `:` before `_`, whatever a locale's collation says; `entries` are the declaration's `items` in that order (SPEC 5.6). `key.key_id` is SPEC 7's id for the feed and the public key. Every one of `served_items` passes VERIFY 'Check an item' steps 1 to 8, 10 and 11 with `key` and `methodology`. `accepts`: more items that pass the same steps. `rejects`: items that fail exactly the `steps` named (an item that fails step 1 is not read further; step 3 computes the leaf that step 4 folds; step 9 needs the archive and is not run). Unless the name says otherwise, the publisher committed and signed the item as it stands, so its leaf, path and signature are valid.",
   "feed_id": "example-items",
   "key": {
     "key_id": "example-items-ed25519-5cf396027d030280",
@@ -14,7 +14,7 @@
   "methodology": {
     "name": "item-vectors-0.1",
     "feed_id": "example-items",
-    "spec_version": "0.5",
+    "spec_version": "0.6",
     "description": "Methodology of the item vectors: points with no, one and two dimensions, the entries in no particular order.",
     "metrics": [
       {
@@ -142,7 +142,7 @@
       }
     ]
   },
-  "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+  "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
   "item_ids": [
     {
       "feed_id": "example-items",
@@ -281,8 +281,8 @@
   "snapshot": {
     "as_of": "2027-01-01T00:00:00Z",
     "revision": "1",
-    "root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-    "tree_size": "10",
+    "root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+    "tree_size": "8",
     "declaration": {
       "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
       "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
@@ -290,28 +290,24 @@
       "mode": "full"
     },
     "entries": [
-      "a888e168e6dbd945af66a5dc2ca8ea9bb3b3c704e11b4447bc269841454b38cb:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"class_type\":\"all\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=all:2027-01-01T00:00:00Z\",\"metric\":\"equity-aggregate/shares_outstanding\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"shares\",\"value\":\"700\"}",
-      "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"class_type\":\"common\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z\",\"metric\":\"equity-aggregate/shares_outstanding\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"shares\",\"value\":\"800\"}",
-      "db51ec91dae20664f16791e127893a55efe171b918cdd444463ad303f4e8119d:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"class_type\":\"preferred\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=preferred:2027-01-01T00:00:00Z\",\"metric\":\"equity-aggregate/shares_outstanding\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"shares\",\"value\":\"100\"}",
-      "45c6c6ea293f473f06a2174925392fca9640246d076b0d7488eb58c4ec9ce8e9:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count2:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count2\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"400\"}",
-      "10b88a707cbd9fee02e7eb8df21f898b6aa25ad07dae1d068f0f319b171abd37:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"300\"}",
-      "d7b632081c290a8ee0d07b117d324a36c15fb7839f08b7dfe2270b90b0fdc714:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"line\":\"basic\",\"region\":\"north\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count:registry-scoped/example%3Aall-registers:line=basic,region=north:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"200\"}",
-      "558687cf8a7939c96c30bb290df4d00a7b2202fd5581fe138d77f7197ed71d6b:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"line\":\"basic\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count:registry-scoped/example%3Aall-registers:line=basic:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"600\"}",
-      "2c5e2932675598d6d987cf3b0ac2e1053eaa5475260488708db7156fb96e6527:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count_new:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count_new\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"500\"}",
-      "87b7d82b82138ea2460352b1cdac29db84acb812312e959478238dc4aa52755c:",
-      "29303a6885bdb46d298ffba6c7e439958269ca573746afdbd50deb9dadbf4ed3:"
+      "a888e168e6dbd945af66a5dc2ca8ea9bb3b3c704e11b4447bc269841454b38cb:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"class_type\":\"all\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=all:2027-01-01T00:00:00Z\",\"metric\":\"equity-aggregate/shares_outstanding\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"shares\",\"value\":\"700\"}",
+      "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"class_type\":\"common\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z\",\"metric\":\"equity-aggregate/shares_outstanding\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"shares\",\"value\":\"800\"}",
+      "db51ec91dae20664f16791e127893a55efe171b918cdd444463ad303f4e8119d:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"class_type\":\"preferred\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=preferred:2027-01-01T00:00:00Z\",\"metric\":\"equity-aggregate/shares_outstanding\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"shares\",\"value\":\"100\"}",
+      "45c6c6ea293f473f06a2174925392fca9640246d076b0d7488eb58c4ec9ce8e9:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count2:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count2\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"400\"}",
+      "10b88a707cbd9fee02e7eb8df21f898b6aa25ad07dae1d068f0f319b171abd37:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"300\"}",
+      "d7b632081c290a8ee0d07b117d324a36c15fb7839f08b7dfe2270b90b0fdc714:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"line\":\"basic\",\"region\":\"north\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count:registry-scoped/example%3Aall-registers:line=basic,region=north:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"200\"}",
+      "558687cf8a7939c96c30bb290df4d00a7b2202fd5581fe138d77f7197ed71d6b:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{\"line\":\"basic\"},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count:registry-scoped/example%3Aall-registers:line=basic:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"600\"}",
+      "2c5e2932675598d6d987cf3b0ac2e1053eaa5475260488708db7156fb96e6527:{\"as_of\":\"2027-01-01T00:00:00Z\",\"asset\":{\"asset_class\":\"equity\",\"id\":\"example:all-registers\",\"id_scheme\":\"registry-scoped\"},\"dimensions\":{},\"evidence\":{\"methodology\":\"https://feed.example.com/methodology/item-vectors-0.1\",\"methodology_sha256\":\"45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb\"},\"feed_id\":\"example-items\",\"item_id\":\"example-items:example.com/widgets_count_new:registry-scoped/example%3Aall-registers:all:2027-01-01T00:00:00Z\",\"metric\":\"example.com/widgets_count_new\",\"privacy\":{\"aggregation\":\"publisher\",\"suppression\":\"none\"},\"profile\":\"equity-aggregate/0.1\",\"release\":{\"released_at\":\"2027-01-01T00:31:10Z\",\"value_as_of\":\"2027-01-01T00:00:00Z\"},\"unit\":\"count\",\"value\":\"500\"}"
     ],
     "leaf_hashes": [
-      "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
-      "aa1378f957382a30f834e94e7a4677ad60adcb2eb8d50cb7ffb94b523bbd60b7",
-      "a33a10ffd793d50be14d068fdeb4b21dd235905626c781f3f5dcce416c86bb29",
-      "f90ce9f6bf1e8c71a4d1c95fc0be8fef2b5ccfae55cb91b97d1955c3150d114a",
-      "ae7703850628d76354c7b0498838973628c46cc54584dcc7e3b9ea3c327624bc",
-      "dd39e8c92414a9b2971d6f6a6f195b4156509e398cef214e886fd4f59ca8bea3",
-      "97d05b590fb52a7f24bd6caccddc395a3c1e8c39ed8123d332fb74d820c9d292",
-      "7cc0ca9d5e68144f9ae90d6eba440d3da2998cb8a32f8a3828d4a79d1816f015",
-      "378fa77d335aa0aa20695ddb0204e61fb613e5d175427ad52f4e7cf0d9811580",
-      "c4c3aa4a2b39944a6666569c2fcdc201e6fb525015400a6bab0daf4d43e10801"
+      "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
+      "14abe61916332aeb7fdfe718257176f12f8415a7454b63b4e741f0c1a73af28a",
+      "28ac6148f40a65f25dd59bc33122a21ebde1b29f1fdfe939154b946b375cf258",
+      "36efcc38a0d52738375f7405a94c9fdef45b647b45f9e0f9eb54b7e727e89692",
+      "b8aa121af0e378dd289d200b4807643b49545479d05a0c2fc3794533634f6671",
+      "26ee88c9635c988c01155cab45c7e0716c4b95a9861c2d4fbab47d288d8d6b71",
+      "156c4165d95d3c481afddbad51e1c37b5358e04ccef8b146ea66549e9266c07e",
+      "4797ec3ec91faf2955a3f545787cdadcfc8315ed371898bacee2fc862b2e0e24"
     ],
     "served_items": [
       {
@@ -341,31 +337,27 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "0",
               "leaf_salt": "a888e168e6dbd945af66a5dc2ca8ea9bb3b3c704e11b4447bc269841454b38cb",
               "inclusion_path": [
                 {
-                  "hash": "aa1378f957382a30f834e94e7a4677ad60adcb2eb8d50cb7ffb94b523bbd60b7",
+                  "hash": "14abe61916332aeb7fdfe718257176f12f8415a7454b63b4e741f0c1a73af28a",
                   "side": "right"
                 },
                 {
-                  "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                  "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                   "side": "right"
                 },
                 {
-                  "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                  "side": "right"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                  "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                   "side": "right"
                 }
               ]
@@ -374,10 +366,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "7w/0dgJU4iz4jZp0bz7aYuRsR/8BMCfpfp+56N+x7XeTqL9Wn/0NGBQNqnw6/RQ5yU7lEx9utEHnewrv5u4ZCg=="
+            "sig": "W5fPWeHKVA1beotu8EJnG6RJPJBh7ryW8sgFzgxVALOE9YF8DBsCscV6e/6TPBIDb1Y3lBCCygfytJ3+8h1VAg=="
           }
         },
-        "signing_input_sha256": "0f44cd7df0e30f9bdce4c9bc14c8a0975654f5c392d616f10c7f658e772f7127"
+        "signing_input_sha256": "1cc18166f57a186157bda05a3c9412b1003a582ebec7763aaea081b93533a9b4"
       },
       {
         "item": {
@@ -406,31 +398,27 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "1",
               "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
               "inclusion_path": [
                 {
-                  "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                  "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                   "side": "left"
                 },
                 {
-                  "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                  "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                   "side": "right"
                 },
                 {
-                  "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                  "side": "right"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                  "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                   "side": "right"
                 }
               ]
@@ -439,10 +427,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "2PANkduUFir34sxkaHzwDq2Ke2PY9qmIwmavHK0Dfrj0tVFTaTi8EXNBHsoD6AZ2kYSeyap6bhIJ2mMovbg3Dw=="
+            "sig": "xpk/hvxHXl/ky131D//MKnC2Jqc1x3+idiuAvFM9P+jRsgExl0u9CcR2MKc7fYCZt4P7Qlnc9dJdV91NjXh7CQ=="
           }
         },
-        "signing_input_sha256": "06a7fa4cb6db98f8f8c0aba8d749c26ac719c2f4423540463b5c2c7905d2bd64"
+        "signing_input_sha256": "e755edbd968db50692345a732ca878f89fee95b9102baff1b0a0af3cf21c4535"
       },
       {
         "item": {
@@ -471,31 +459,27 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "2",
               "leaf_salt": "db51ec91dae20664f16791e127893a55efe171b918cdd444463ad303f4e8119d",
               "inclusion_path": [
                 {
-                  "hash": "f90ce9f6bf1e8c71a4d1c95fc0be8fef2b5ccfae55cb91b97d1955c3150d114a",
+                  "hash": "36efcc38a0d52738375f7405a94c9fdef45b647b45f9e0f9eb54b7e727e89692",
                   "side": "right"
                 },
                 {
-                  "hash": "e1a9e39d87f691d853f083c7ca2f2bf4e6adc8256787f14ef1b7f825cde4c0b4",
+                  "hash": "b294099f9cda25813a88adc26a3a7479929fb609d97874f1c5d5a51cc11ad7f7",
                   "side": "left"
                 },
                 {
-                  "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                  "side": "right"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                  "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                   "side": "right"
                 }
               ]
@@ -504,10 +488,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "44ybc1xWApat1t3EobUC+2WdFDt47R9ipo/Mj0jjv8Fyyv3YqecZxtHH+6q9pdhjTeGtTviDcix775CJ+XUrAg=="
+            "sig": "qYg1ZLnLF5zb0FZSr0sjefmYrzHwDw3Z6/qc55pL0TliBbxX0GaqROkAwyJdUpPdk4BKueHhurBTWT410rGYCw=="
           }
         },
-        "signing_input_sha256": "210009a4de60105a5b0601da182b2c8063d3ecc5b488a49c8bcb7f69946c37da"
+        "signing_input_sha256": "70a94fb3e60b952482f842dda827cf912e19d35d866fefe476fb1060638b354f"
       },
       {
         "item": {
@@ -534,31 +518,27 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "3",
               "leaf_salt": "45c6c6ea293f473f06a2174925392fca9640246d076b0d7488eb58c4ec9ce8e9",
               "inclusion_path": [
                 {
-                  "hash": "a33a10ffd793d50be14d068fdeb4b21dd235905626c781f3f5dcce416c86bb29",
+                  "hash": "28ac6148f40a65f25dd59bc33122a21ebde1b29f1fdfe939154b946b375cf258",
                   "side": "left"
                 },
                 {
-                  "hash": "e1a9e39d87f691d853f083c7ca2f2bf4e6adc8256787f14ef1b7f825cde4c0b4",
+                  "hash": "b294099f9cda25813a88adc26a3a7479929fb609d97874f1c5d5a51cc11ad7f7",
                   "side": "left"
                 },
                 {
-                  "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                  "side": "right"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                  "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                   "side": "right"
                 }
               ]
@@ -567,10 +547,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "2cbcNBq86u42kfvJEheS9f7KjVYEo7agUTSJR+16YQjk/XgmWRcI2m1rofkGWiZgTX33FZ7SwPSI3aCNXY2wDg=="
+            "sig": "OJ3M5ntM2QcCGrF7qZ8sb8R+dQu6ct35ViIHU5jVJ83a0fhbZIQDHKl+uxOGy5pmOU2Cpuc2jkFPH1K1TrSoDA=="
           }
         },
-        "signing_input_sha256": "336516a3268b4ba80d7c07735bba8c2b3678cb7317e96b640364441eae434245"
+        "signing_input_sha256": "3edd0610651b9cffd222001a65af988df819f14809c851624306d344dc7da69d"
       },
       {
         "item": {
@@ -597,32 +577,28 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "4",
               "leaf_salt": "10b88a707cbd9fee02e7eb8df21f898b6aa25ad07dae1d068f0f319b171abd37",
               "inclusion_path": [
                 {
-                  "hash": "dd39e8c92414a9b2971d6f6a6f195b4156509e398cef214e886fd4f59ca8bea3",
+                  "hash": "26ee88c9635c988c01155cab45c7e0716c4b95a9861c2d4fbab47d288d8d6b71",
                   "side": "right"
                 },
                 {
-                  "hash": "57a6f0923cbc7ecff75b9fdd9922c4800593f529b17fbac696b35931bf6f6da2",
+                  "hash": "65b6b4d05402de2bd327ee6b684fff0dd13ccc9e4a95fd7936dcae3d10fbf778",
                   "side": "right"
                 },
                 {
-                  "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                  "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                   "side": "left"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                  "side": "right"
                 }
               ]
             }
@@ -630,10 +606,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "Y/fYaCI3jDt3f/T1PbwspxUrW6iT6N5XZMaJjLasKPGZ3keagssA83RlAtwKWMUfHG5L+TlctZqF1MHP7T/JBQ=="
+            "sig": "C5hOhcRUQi+gfCWu6W2GgcK78Q/4aq4r05+/8JT7I//cH1CP8PrH3cfdOPrylfE13ilcJkPL6cttgeyLjAY8AQ=="
           }
         },
-        "signing_input_sha256": "5628d3123c4fa78ee3ef2e7741d8be64bc5de1d7a22f1cfaaed1e2f8c5bf6d88"
+        "signing_input_sha256": "cef418e01af5c52bbcac4c01a1601f2caff9b3529035db14cf869fa4123f5d5c"
       },
       {
         "item": {
@@ -663,32 +639,28 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "5",
               "leaf_salt": "d7b632081c290a8ee0d07b117d324a36c15fb7839f08b7dfe2270b90b0fdc714",
               "inclusion_path": [
                 {
-                  "hash": "ae7703850628d76354c7b0498838973628c46cc54584dcc7e3b9ea3c327624bc",
+                  "hash": "b8aa121af0e378dd289d200b4807643b49545479d05a0c2fc3794533634f6671",
                   "side": "left"
                 },
                 {
-                  "hash": "57a6f0923cbc7ecff75b9fdd9922c4800593f529b17fbac696b35931bf6f6da2",
+                  "hash": "65b6b4d05402de2bd327ee6b684fff0dd13ccc9e4a95fd7936dcae3d10fbf778",
                   "side": "right"
                 },
                 {
-                  "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                  "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                   "side": "left"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                  "side": "right"
                 }
               ]
             }
@@ -696,10 +668,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "cKG+OCRiSMckfgMDHSGSMgdPrjvn6WuHxy92c9z9+iQGhlwqZXX8IUVu7P37MJo/gicWzzbuner6uFLDEjzuDg=="
+            "sig": "VTw80x6G3hMieme7OFf55BW4oD3dFNpJ+GDXg7M5pkBuolfG+2C1uij03XA00isZL9XNgm9A6Q5wwUQmlmb7Cg=="
           }
         },
-        "signing_input_sha256": "1b22f501ff774f2a58a5533c99226893a9c68e0de8a8e6005e3a7c133a5a4eaf"
+        "signing_input_sha256": "6e49cd4610b0b81133c32f57151a15a8ab9d235e9cab6eb79a5606400e284064"
       },
       {
         "item": {
@@ -728,32 +700,28 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "6",
               "leaf_salt": "558687cf8a7939c96c30bb290df4d00a7b2202fd5581fe138d77f7197ed71d6b",
               "inclusion_path": [
                 {
-                  "hash": "7cc0ca9d5e68144f9ae90d6eba440d3da2998cb8a32f8a3828d4a79d1816f015",
+                  "hash": "4797ec3ec91faf2955a3f545787cdadcfc8315ed371898bacee2fc862b2e0e24",
                   "side": "right"
                 },
                 {
-                  "hash": "74231f69a0244423751b4a823bbf0f7f453faedbe906585c58f94ffcd99ae5db",
+                  "hash": "a221d397f8f1a87907410033323e68693c999f2ca329d8f5eb2e8ed56cb4bb19",
                   "side": "left"
                 },
                 {
-                  "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                  "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                   "side": "left"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                  "side": "right"
                 }
               ]
             }
@@ -761,10 +729,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "fWZnlL0mlRnJ2Y0danynfoFraPXtyu/dJMkf6f6EZ63TNAjMLchr5lHXrbOZ6O54zL9+PQ2rT4T8smaHoCR4Cw=="
+            "sig": "R1+I+fLx5UyVk4vwbn0+1w7wkNo7XguHvh6/6NvHRsxNRPhiYqBMgxYqh/YSCzacVjzhUaw6Hkx1Y71m86UTAA=="
           }
         },
-        "signing_input_sha256": "4080f011bbef0c4494746b55f2f103837f68666285d4061c1424ed2fe414416a"
+        "signing_input_sha256": "0106f9d47f26236bd85858705b1f19dee1c25a368750b895317b0051ed52a104"
       },
       {
         "item": {
@@ -791,32 +759,28 @@
           },
           "evidence": {
             "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-            "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+            "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
             "anchor": {
               "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
               "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
               "record_time": "2027-01-01T00:31:40Z",
               "mode": "full",
-              "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-              "tree_size": "10",
+              "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+              "tree_size": "8",
               "leaf_index": "7",
               "leaf_salt": "2c5e2932675598d6d987cf3b0ac2e1053eaa5475260488708db7156fb96e6527",
               "inclusion_path": [
                 {
-                  "hash": "97d05b590fb52a7f24bd6caccddc395a3c1e8c39ed8123d332fb74d820c9d292",
+                  "hash": "156c4165d95d3c481afddbad51e1c37b5358e04ccef8b146ea66549e9266c07e",
                   "side": "left"
                 },
                 {
-                  "hash": "74231f69a0244423751b4a823bbf0f7f453faedbe906585c58f94ffcd99ae5db",
+                  "hash": "a221d397f8f1a87907410033323e68693c999f2ca329d8f5eb2e8ed56cb4bb19",
                   "side": "left"
                 },
                 {
-                  "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                  "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                   "side": "left"
-                },
-                {
-                  "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                  "side": "right"
                 }
               ]
             }
@@ -824,10 +788,10 @@
           "signature": {
             "key_id": "example-items-ed25519-5cf396027d030280",
             "alg": "ed25519",
-            "sig": "1u7HaCABXeV1b5mIasf/TX26BORvkmK+r0LZuOc29fMDi0b9fWcd36f5ORctgrJfd+qttvDgqHKtzT4GrZfhCg=="
+            "sig": "cfYlSUIQ2DbBWZhiG4Nnfhz7xvBozFplJHYAYXDS2y5sNJYvFAns6tERrepYmfG9HEHWD36UJXVOmJwT08szBQ=="
           }
         },
-        "signing_input_sha256": "a052f3149ebec0f680c139ea0dfc44a190739ffcb78ae72e3bdf6b1d160a9ef7"
+        "signing_input_sha256": "40aadf938d53273637f3c12cba9e38caa47d29188f0dc20068d9c83c9b3ac646"
       }
     ]
   },
@@ -861,31 +825,27 @@
         "note": "unaudited",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "720004e49faa8ed43ec4318d91b41706c038b9a1a7febeca5836b9ed3ac1de53",
-            "tree_size": "10",
+            "merkle_root": "c85ca826ed122c7e087379355c27e6575f19b4e5db1c0b20fa1b1aae9d9b2db2",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -894,7 +854,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "o/lK3FcNrkjmaxmC6Pf0NMc8uMTJRDsViampbzgig73+3+yL5lnOxDQwEouRbI6topeHAgLJxD45IYXOLKm+CA=="
+          "sig": "N8+9rg0pK05BdVW0r4j9X0zDueLtevzRWgkBFFT5A7tVJ6pSJlL4bP0qfYVGV3Hi9gAJ2qKKOEBhDdQwB2utAg=="
         }
       }
     },
@@ -926,31 +886,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "239762e944a6ac76a185cc73cd5c38d08ccac1caf8a29f55fd53b48d5f2181bd",
-            "tree_size": "10",
+            "merkle_root": "810597862ccaad77b4d4beb660a815ecd695aa15a911d0466dfdae7e6f242753",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -959,7 +915,69 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "i1ENYqlCwdzIQyy2793dM/hxOQRwoI6bvh+siTEN4v+WmKcQbA9mtOEFuW2aPtGZB9KbIXV42Gbg+rlnyr0nAw=="
+          "sig": "ZA1w9sgClVZ+5PgtQmMU2ceahJWQH3QLn5iwNBLkYV1g0r1m15+otLlrVV1jwyCDv+mNNTqU0G9cadEUx6q+Dw=="
+        }
+      }
+    },
+    {
+      "name": "a withdrawal",
+      "item": {
+        "item_id": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z:r2",
+        "feed_id": "example-items",
+        "profile": "equity-aggregate/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "equity-aggregate/shares_outstanding",
+        "unit": "shares",
+        "as_of": "2027-01-01T00:00:00Z",
+        "dimensions": {
+          "class_type": "common"
+        },
+        "release": {
+          "value_as_of": "2027-01-01T00:00:00Z",
+          "released_at": "2027-01-01T00:31:10Z"
+        },
+        "privacy": {
+          "aggregation": "publisher",
+          "suppression": "none"
+        },
+        "replaces": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z",
+        "withdrawn": true,
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
+          "anchor": {
+            "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
+            "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
+            "record_time": "2027-01-01T00:31:40Z",
+            "mode": "full",
+            "merkle_root": "7bce2d2fe7810031ccc150d31713ec74ed9a0ef79156c173c033b3422b890605",
+            "tree_size": "8",
+            "leaf_index": "1",
+            "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
+            "inclusion_path": [
+              {
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
+                "side": "left"
+              },
+              {
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
+                "side": "right"
+              },
+              {
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
+                "side": "right"
+              }
+            ]
+          }
+        },
+        "signature": {
+          "key_id": "example-items-ed25519-5cf396027d030280",
+          "alg": "ed25519",
+          "sig": "i5wPOpBZzg5xqhXVZj+GKwXTchx2Uk+5gxNmwfufmJARwAzH3dm7L6xRnX8fAu9+tHkeQ4xhBrhQwBi2+dhGCA=="
         }
       }
     }
@@ -994,31 +1012,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-            "tree_size": "10",
+            "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1027,7 +1041,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "2PANkduUFir34sxkaHzwDq2Ke2PY9qmIwmavHK0Dfrj0tVFTaTi8EXNBHsoD6AZ2kYSeyap6bhIJ2mMovbg3Dw=="
+          "sig": "xpk/hvxHXl/ky131D//MKnC2Jqc1x3+idiuAvFM9P+jRsgExl0u9CcR2MKc7fYCZt4P7Qlnc9dJdV91NjXh7CQ=="
         },
         "note": "unaudited"
       }
@@ -1061,31 +1075,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "d1cf1d25ff7c097e0c8cdaba5aab6fe793eef554efa6908b4d9366ddf83bf575",
-            "tree_size": "10",
+            "merkle_root": "6869b74206ce405d28645a4665053293ce7ca29d35e2a85a427750407f7f2e53",
+            "tree_size": "8",
             "leaf_index": "0",
             "leaf_salt": "d320cf26c76b8465e78179ace5e58b86f1958ee08b6d00e283e1d03b8257dce4",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "right"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1094,7 +1104,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "C8JTp+TmCecs9oCEQyPYGt8GMAE7+t0rCK3jpIXJOaZjAWS4L9lFXt2MrviWBVnnINthQu2X3qXL/ZfqK8yOAg=="
+          "sig": "0/UUSGY8ORMYn4SzMPVlLoAHP0y9pp63gzq1vecv/u65PQ8wFjQJPrsWM1uEOEJ7e9/mgbvSS088onBlC+wZAA=="
         }
       }
     },
@@ -1127,31 +1137,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "c405a4804b2a60114b2985d41ea58302ebb5d52e6640b4135b1ffb623453f41b",
-            "tree_size": "10",
+            "merkle_root": "affb54404d1f9dd2e6304a546166e17e21a433163951dadd3b14cace1f7b620d",
+            "tree_size": "8",
             "leaf_index": "2",
             "leaf_salt": "9cc6fa53fcdf97f06b9a9e9f25d28c79ae7d3d6ebe78983a657d1702fcc3b3ed",
             "inclusion_path": [
               {
-                "hash": "f90ce9f6bf1e8c71a4d1c95fc0be8fef2b5ccfae55cb91b97d1955c3150d114a",
+                "hash": "36efcc38a0d52738375f7405a94c9fdef45b647b45f9e0f9eb54b7e727e89692",
                 "side": "right"
               },
               {
-                "hash": "aaef5b31cdbf1c1c85caa45e8b57f8f31286013f4ae341f07baeb795ae82065c",
+                "hash": "7a8026fa8ec476ee5c3babc3385e8129033dbae329d032cf3657c6cecc9e6c4d",
                 "side": "left"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1160,7 +1166,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "Z2OeCt0LnPKKxthT+iIqA09dANAd4BnzrchtM3TeCm46YKKj7LeRma1276r6abNLSkmQRD4dqSk/OS9x5AexDQ=="
+          "sig": "FwPJ0yP8Vz9cbX/4IClSsWbtQQEmwGBEZH2PJ30VC1Q9dijYwt4ZA2WzeOFVtX1AwUI/tE94n4RfaPai2pA8AQ=="
         }
       }
     },
@@ -1193,31 +1199,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-            "tree_size": "10",
+            "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1226,7 +1228,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "2PANkduUFir34sxkaHzwDq2Ke2PY9qmIwmavHK0Dfrj0tVFTaTi8EXNBHsoD6AZ2kYSeyap6bhIJ2mMovbg3Dw=="
+          "sig": "xpk/hvxHXl/ky131D//MKnC2Jqc1x3+idiuAvFM9P+jRsgExl0u9CcR2MKc7fYCZt4P7Qlnc9dJdV91NjXh7CQ=="
         }
       }
     },
@@ -1259,31 +1261,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "d5fae7f6d307255ba1075990b57ecbb375f3cb9170d6be245193160b5f806573",
-            "tree_size": "10",
+            "merkle_root": "e7c82c72ba524a61d56e0ab00ab8e1095b9f5b7e46ed1350e23f4e3f2529086e",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1292,7 +1290,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "GPuGm/6/zNVceM5yYSowqZTuEnJxGHYQ4q3RfYLvaMrNEw0tO0ikdmYRIvsfvhrQEmsP5b47XDITXs2oOo3ABQ=="
+          "sig": "zqprkcBFqrst+RqreorqWstyB6SEMzqjgJeY0r4D0j9a7FrthcN4Qv0IzMFF0EZO3yQ0St9C2EZZBNzB2FbDCw=="
         }
       }
     },
@@ -1325,31 +1323,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "c9eeaa8f3cf31f8a5f573d13389743ff695577f50884f0c119668aa8f30e2575",
-            "tree_size": "10",
+            "merkle_root": "e090eca6d0b1b71346ab9842a36941b3f52060c95788c94cfd4a88302a8f2c6c",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1358,7 +1352,195 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "RhZ5Gi1o7EJEjMGl9JiuXIjnXP8q7G6X+3oS7kLz7W88hIcob4AFsKv6Oy5fNDlxODEiq28Tf76sMIN6s+t8Cw=="
+          "sig": "aKJbqlMHnkLDsY6IbIc2QmdIDoRo45Or33qkLwL/jGRymPxFWO3ldhDsYM9FpWI20uvrgSENuzAFC+1BuMoMDw=="
+        }
+      }
+    },
+    {
+      "name": "an item without a value that is no withdrawal",
+      "steps": ["1"],
+      "item": {
+        "item_id": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z:r2",
+        "feed_id": "example-items",
+        "profile": "equity-aggregate/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "equity-aggregate/shares_outstanding",
+        "unit": "shares",
+        "as_of": "2027-01-01T00:00:00Z",
+        "dimensions": {
+          "class_type": "common"
+        },
+        "release": {
+          "value_as_of": "2027-01-01T00:00:00Z",
+          "released_at": "2027-01-01T00:31:10Z"
+        },
+        "privacy": {
+          "aggregation": "publisher",
+          "suppression": "none"
+        },
+        "replaces": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z",
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
+          "anchor": {
+            "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
+            "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
+            "record_time": "2027-01-01T00:31:40Z",
+            "mode": "full",
+            "merkle_root": "6a1788544f773945c6d1503aa08b9ce927201671baadafc6601980364a31cfff",
+            "tree_size": "8",
+            "leaf_index": "1",
+            "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
+            "inclusion_path": [
+              {
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
+                "side": "left"
+              },
+              {
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
+                "side": "right"
+              },
+              {
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
+                "side": "right"
+              }
+            ]
+          }
+        },
+        "signature": {
+          "key_id": "example-items-ed25519-5cf396027d030280",
+          "alg": "ed25519",
+          "sig": "0efRGMgUWxglHXLZ9dSeUeqVaXvjZ4abx525PSoFY8RgBAoFig8r2BiE8iIaDX0qE+JFLKkkT3OuGpnwHTwFBA=="
+        }
+      }
+    },
+    {
+      "name": "a withdrawal that gives a value",
+      "steps": ["1"],
+      "item": {
+        "item_id": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z:r2",
+        "feed_id": "example-items",
+        "profile": "equity-aggregate/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "equity-aggregate/shares_outstanding",
+        "value": "800",
+        "unit": "shares",
+        "as_of": "2027-01-01T00:00:00Z",
+        "dimensions": {
+          "class_type": "common"
+        },
+        "release": {
+          "value_as_of": "2027-01-01T00:00:00Z",
+          "released_at": "2027-01-01T00:31:10Z"
+        },
+        "privacy": {
+          "aggregation": "publisher",
+          "suppression": "none"
+        },
+        "replaces": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z",
+        "withdrawn": true,
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
+          "anchor": {
+            "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
+            "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
+            "record_time": "2027-01-01T00:31:40Z",
+            "mode": "full",
+            "merkle_root": "f102ebed8ca800178010783f8a3916efc6cc3e179f3ad512972f05eec9794ffd",
+            "tree_size": "8",
+            "leaf_index": "1",
+            "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
+            "inclusion_path": [
+              {
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
+                "side": "left"
+              },
+              {
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
+                "side": "right"
+              },
+              {
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
+                "side": "right"
+              }
+            ]
+          }
+        },
+        "signature": {
+          "key_id": "example-items-ed25519-5cf396027d030280",
+          "alg": "ed25519",
+          "sig": "JH9TL4WVbU66s63f5wEW4L2cgfopz6laAfyXNj9vqEykobDb1+YqEXWKwAX6GMjW9PHsTg3mceLDKUtvWGXFAw=="
+        }
+      }
+    },
+    {
+      "name": "a withdrawal that replaces nothing",
+      "steps": ["1"],
+      "item": {
+        "item_id": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z:r2",
+        "feed_id": "example-items",
+        "profile": "equity-aggregate/0.1",
+        "asset": {
+          "id_scheme": "registry-scoped",
+          "id": "example:all-registers",
+          "asset_class": "equity"
+        },
+        "metric": "equity-aggregate/shares_outstanding",
+        "unit": "shares",
+        "as_of": "2027-01-01T00:00:00Z",
+        "dimensions": {
+          "class_type": "common"
+        },
+        "release": {
+          "value_as_of": "2027-01-01T00:00:00Z",
+          "released_at": "2027-01-01T00:31:10Z"
+        },
+        "privacy": {
+          "aggregation": "publisher",
+          "suppression": "none"
+        },
+        "withdrawn": true,
+        "evidence": {
+          "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
+          "anchor": {
+            "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
+            "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
+            "record_time": "2027-01-01T00:31:40Z",
+            "mode": "full",
+            "merkle_root": "0db30064365d5175a5fb9df0edb7cfce7787443fdf594c84739b2f38449572ef",
+            "tree_size": "8",
+            "leaf_index": "1",
+            "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
+            "inclusion_path": [
+              {
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
+                "side": "left"
+              },
+              {
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
+                "side": "right"
+              },
+              {
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
+                "side": "right"
+              }
+            ]
+          }
+        },
+        "signature": {
+          "key_id": "example-items-ed25519-5cf396027d030280",
+          "alg": "ed25519",
+          "sig": "6KcjHT/NNSkQqcTU5F9HhV2Xz2j7/MgiPoOmEQyXDTMdU94yxWPfvPbxfPBnTOOzpDBGb/6jVvfgJDSIPO4+Cg=="
         }
       }
     },
@@ -1391,31 +1573,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "d42b17fefe140e64f56013c31c8cf34b248ef5312c8109827c6ea56adb4e8718",
-            "tree_size": "10",
+            "merkle_root": "a514654071417249a94ebac1888081d55b5f7bd7c28a5284b1b8724d2d7efd0c",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "b1b10dca35d8df41725a05e5c1f122e4bd20898e8612a088a158a52ae376eba4",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1424,7 +1602,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "y6QHzBf3tbKxQWQV3lMjoM/nxv87FE/lcughrgkDR0fi682+phaZsKbhh/RRM0XDAEpIYoL80KqUnNG6fxVKAg=="
+          "sig": "FZG3G/dx9vQYixF+02ylL/KGiE3C7oPr0qNLSkkQDeb77Zgh/u5DU/JZ17/bZjqFJQmDKLtKKiv5C0CWC6G+BQ=="
         }
       }
     },
@@ -1458,32 +1636,28 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "2cb1d6ec5ba87a6fa4d6d83a97fcfb02c6b996b780c6d58b92ce891d79050702",
-            "tree_size": "10",
+            "merkle_root": "abcef26a599431a9dd550defcba3c1f29b4ec86fd2e5532a0208d0635946ae81",
+            "tree_size": "8",
             "leaf_index": "6",
             "leaf_salt": "2a3d0c3970636833d15a5ad6b36eaadae2b4439554abe63d13d0a567137f103f",
             "inclusion_path": [
               {
-                "hash": "7cc0ca9d5e68144f9ae90d6eba440d3da2998cb8a32f8a3828d4a79d1816f015",
+                "hash": "4797ec3ec91faf2955a3f545787cdadcfc8315ed371898bacee2fc862b2e0e24",
                 "side": "right"
               },
               {
-                "hash": "17779720204f2ec28454aa8f7a64cb164c51831f72082ffa165a02d8d1da2a6a",
+                "hash": "83e7a0792e7bdec94f462c0dd1aba7cc75faed67c48e77327cb3e5d21c4a9cc7",
                 "side": "left"
               },
               {
-                "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                 "side": "left"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                "side": "right"
               }
             ]
           }
@@ -1491,7 +1665,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "0D/iePbArJihLw4HiZS+9pSF55eRpuCTKJYdZAyeYdC/dngCPsMF9/mXziB/5LGflnf46ETf1DaKyUsLYKtTAQ=="
+          "sig": "ACKu2UND0ue0Vo1LYbnRi/jiGohlqytSAnv8A2+cqt6dFq/l4eGtkP72AZcTs1Sp9t1aioAS9XKCgdQ8ECPqDA=="
         }
       }
     },
@@ -1525,32 +1699,28 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "d70433f1ff213a1ff79fbb8b958f34ce409050269a4bb1f019cf08e83463ee35",
-            "tree_size": "10",
+            "merkle_root": "0819649be46e14fa79a4da4fbc175c624dcee31b2c29c0291029264eaea5375d",
+            "tree_size": "8",
             "leaf_index": "6",
             "leaf_salt": "97e263a6be0d0a611b3fdb6989ceb213f0ba306d85bcdf4e634dcb60d2cdcd69",
             "inclusion_path": [
               {
-                "hash": "7cc0ca9d5e68144f9ae90d6eba440d3da2998cb8a32f8a3828d4a79d1816f015",
+                "hash": "4797ec3ec91faf2955a3f545787cdadcfc8315ed371898bacee2fc862b2e0e24",
                 "side": "right"
               },
               {
-                "hash": "17779720204f2ec28454aa8f7a64cb164c51831f72082ffa165a02d8d1da2a6a",
+                "hash": "83e7a0792e7bdec94f462c0dd1aba7cc75faed67c48e77327cb3e5d21c4a9cc7",
                 "side": "left"
               },
               {
-                "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                 "side": "left"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                "side": "right"
               }
             ]
           }
@@ -1558,7 +1728,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "y7q1ac4iw0zlYotqlyIANOrLUs0I2GHBkKRmMfI+gkoO0mEr9IE8ISEgUGVdzenU0kMKENIhTiQnuEUmGUnnDw=="
+          "sig": "LTeyYD7LuoCSCNYDWNA7CZEBce27gHO75t2WJEkvfvV7vMBrskEkrC9XrTRv6Y+UbV4NWMaaaPddj3rMyZ0VBQ=="
         }
       }
     },
@@ -1592,31 +1762,27 @@
         "replaces": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "eb18c2bf18c0f0fd582e0c0b15978a82096f97ada9d9363ab2e9c0e3e9325b69",
-            "tree_size": "10",
+            "merkle_root": "cabd1e456387aee49d0cc967ae509d4bab43a1fcfcf41214bd1f45769b8c2319",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1625,7 +1791,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "Z3KcC+ew+bs5CeDNSSgXfG/NdJ1BlJNN1uh96pwqGx8KKE0j8WouZvXhBs/Rn+tYvsis0dI3hcJm7Lr77F5BAQ=="
+          "sig": "IuahT0WmUOHFaLVD+Zjunx5TiWODr0zQs2lzb7zUVBEwjWhUab4sY1MLwM4bLpF44GRKQ83xfjKgYgmN3OSRBQ=="
         }
       }
     },
@@ -1659,31 +1825,27 @@
         "replaces": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2026-12-31T00:00:00Z",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "5cd75a3bdd2c2ce1c76112d696de7147042d3d8a3f92241a979238a13ad373c8",
-            "tree_size": "10",
+            "merkle_root": "a39ee987d0cfb4103c7ce9c7399c600a04dcfaf46425c7d7753902af2107c7e6",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1692,7 +1854,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "8eMUg1X5I3kbjV5gqXCSxtbmppGiKrc1TyB3bUwPLe7+A1RyXFmF6yrGGueQF24Bd+lj4tpcB6760eBP9Cw4DQ=="
+          "sig": "ceNqb83AhlfeMYaY23NhTK4Lgp4n3lBtnlYrGlLu/oQ4eMp2SSCljR94VSVcOTkjgBZl5OwZjvuZXX109MsfAQ=="
         }
       }
     },
@@ -1726,31 +1888,27 @@
         "replaces": "example-items:equity-aggregate/shares_outstanding:registry-scoped/example%3Aall-registers:class_type=common:2027-01-01T00:00:00Z:r1",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "4ffdee2e637e10ce83884b005bbc7618acb5e506a99b6e28f3e9c8db2de572d1",
-            "tree_size": "10",
+            "merkle_root": "677ee21d986d120ad4ec0d6313338b8ffcb7f9cbfc91265e1e3395d94019bba8",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "16d5070371270e72740699d456ebcaee96d5eddfc9ee3801a1acd4ba0f09549b",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1759,7 +1917,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "6RPQgItrkOb/dpqVfJjlUgK9MwPtfsYylQGFBOI17ZckP2084smf76rqjQrl6Dd92MYYD/gkY0znI3KeN8cRDg=="
+          "sig": "PTU1lKeFxGsUd0idaDeVKXCaZQd7Ptsmpr8ezV93fO2o2Cz8YfPeH3JMnQ0nTYvBreJ/o30viIqFVLY1TtOTCA=="
         }
       }
     },
@@ -1792,31 +1950,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-            "tree_size": "10",
+            "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1825,7 +1979,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "2PANkduUFir34sxkaHzwDq2Ke2PY9qmIwmavHK0Dfrj0tVFTaTi8EXNBHsoD6AZ2kYSeyap6bhIJ2mMovbg3Dw=="
+          "sig": "xpk/hvxHXl/ky131D//MKnC2Jqc1x3+idiuAvFM9P+jRsgExl0u9CcR2MKc7fYCZt4P7Qlnc9dJdV91NjXh7CQ=="
         }
       }
     },
@@ -1858,31 +2012,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-            "tree_size": "10",
+            "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1891,7 +2041,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "V5Ji1DfDbEmavrbiOxAetfh8PoIkZNphRZBJT5CjToVJ7pf4q6ClIUB78b+GCyD3ER4BuMPDIYgAdkAJJPINAg=="
+          "sig": "QoGo6ArIXR0z639RXTkBHZAgJeRUjaTBLkBlB0txQQOand57anFdPcEPG5M0ZDHWIPUDbqFGGMtQtQEJsyatAA=="
         }
       }
     },
@@ -1924,31 +2074,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
-            "tree_size": "10",
+            "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
+            "tree_size": "8",
             "leaf_index": "2",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -1957,7 +2103,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "UqZq9ESmczVyy4qQrqWTuAc70rB6KYlilwMZbi5pij8kmW1Nx11g1bQ5YE8rSFNj4ZwlCtsq12p/0xDEXKixCA=="
+          "sig": "10GVQipvB163kA4cBQBugAK8HGLBN2GOzHLHPu2w7FMa1AYjaTDecHpEs0BnDzlIaMf2xDDml7xDfJy48MXWCg=="
         }
       }
     },
@@ -1990,31 +2136,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "05d078d5f9916e76922dbf4795f146213a43d330b65808f0df99b5afa386803f",
+            "merkle_root": "036be4054df7907b1a6963adf6ed88c9dbc08b7a617a0e9e564a788a085cb055",
             "tree_size": "100",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -2023,7 +2165,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "JAHDzlnCW3zyNujgsQ8fGa2PhJLfHryf7d39PTs2WxlPbGcH9lmeQ8ic6peE+QF42ZioeZuzMZFdJNQ8H+JmCQ=="
+          "sig": "pHmhIHNu8pY2GBrs8aQOuZqmTkfmRohDVDP6ImujAdI/fVTeSoEhaPf5BbCzO51Ef6jX7c9wc0h08ayEjCDyBQ=="
         }
       }
     },
@@ -2056,31 +2198,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "282e6c01616fa292a6f2c320993020a8ba6919bc39d086816aff64de3054875d",
-            "tree_size": "10",
+            "merkle_root": "05361d643f11e9a249b8497cd527e4451056f571589fbe9f7634300d76745ec1",
+            "tree_size": "8",
             "leaf_index": "2",
             "leaf_salt": "9cc6fa53fcdf97f06b9a9e9f25d28c79ae7d3d6ebe78983a657d1702fcc3b3ed",
             "inclusion_path": [
               {
-                "hash": "f90ce9f6bf1e8c71a4d1c95fc0be8fef2b5ccfae55cb91b97d1955c3150d114a",
+                "hash": "36efcc38a0d52738375f7405a94c9fdef45b647b45f9e0f9eb54b7e727e89692",
                 "side": "right"
               },
               {
-                "hash": "aaef5b31cdbf1c1c85caa45e8b57f8f31286013f4ae341f07baeb795ae82065c",
+                "hash": "7a8026fa8ec476ee5c3babc3385e8129033dbae329d032cf3657c6cecc9e6c4d",
                 "side": "left"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -2089,7 +2227,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "MoJWt+SfZYD3P7i88GZhBMxA3r+jnz9b4e9dBik9WM4ZYdlUQfcrlDOEcOes0prKZGuT11i4Sy9eo3IjK1ALDA=="
+          "sig": "nTLFiNSGuJ3uoal4dkDcTkkhdKFACTeKnkOin5/kO4Jgoy7IwJ1EXnR612nyi8KeFPlkI1EslkGUgx9H4InbDA=="
         }
       }
     },
@@ -2123,32 +2261,28 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "8745bdcef7fbef2b823c35543e390fc166e50c5e5dc135764fd576087332a83a",
-            "tree_size": "10",
+            "merkle_root": "a4e5fe3f91c3f5ee8818b6a635c04030c3bf56bf4e291b35bdf87d7b42b0e188",
+            "tree_size": "8",
             "leaf_index": "5",
             "leaf_salt": "34b0cdaddf5d6696a710e04522f22ef8d9d2ade70de53cf99df8c604259c6ee0",
             "inclusion_path": [
               {
-                "hash": "ae7703850628d76354c7b0498838973628c46cc54584dcc7e3b9ea3c327624bc",
+                "hash": "b8aa121af0e378dd289d200b4807643b49545479d05a0c2fc3794533634f6671",
                 "side": "left"
               },
               {
-                "hash": "57a6f0923cbc7ecff75b9fdd9922c4800593f529b17fbac696b35931bf6f6da2",
+                "hash": "65b6b4d05402de2bd327ee6b684fff0dd13ccc9e4a95fd7936dcae3d10fbf778",
                 "side": "right"
               },
               {
-                "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                 "side": "left"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                "side": "right"
               }
             ]
           }
@@ -2156,7 +2290,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "8WpAup8Ho4l7mXzaO0rI1fu21GCIZS2UrZeXLBti37C16zPRWbUGyDJmHJN9o5wcNRJFg0eZtNmc64CV5J/hAg=="
+          "sig": "+D4YH9vDzz6NqaPemdtDUJ8xY/vk/IScm2sIY3XgirHn3lp5XOtn75P5VgcS5aG/YhjvZsIRuucItvrtAZJ0Cg=="
         }
       }
     },
@@ -2189,32 +2323,28 @@
         "period_end": "2027-01-01T00:00:00Z",
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "18567b97a60475154323926f1ac4c677369aee2eb3a7fd874676e43c288bdd30",
-            "tree_size": "10",
+            "merkle_root": "53f902c0131b07282566d422d0c151ea10c791def3f6eca9647a9fca8a495d5f",
+            "tree_size": "8",
             "leaf_index": "4",
             "leaf_salt": "10b88a707cbd9fee02e7eb8df21f898b6aa25ad07dae1d068f0f319b171abd37",
             "inclusion_path": [
               {
-                "hash": "dd39e8c92414a9b2971d6f6a6f195b4156509e398cef214e886fd4f59ca8bea3",
+                "hash": "26ee88c9635c988c01155cab45c7e0716c4b95a9861c2d4fbab47d288d8d6b71",
                 "side": "right"
               },
               {
-                "hash": "57a6f0923cbc7ecff75b9fdd9922c4800593f529b17fbac696b35931bf6f6da2",
+                "hash": "65b6b4d05402de2bd327ee6b684fff0dd13ccc9e4a95fd7936dcae3d10fbf778",
                 "side": "right"
               },
               {
-                "hash": "88797c3ac7da41e7db5899345155733b8f6cace2f653dbe9690764b1d7f2416b",
+                "hash": "0220c9e65d0517e21f6909cebf5d666a71a807ccf4b34d63394a53127f53d7fd",
                 "side": "left"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
-                "side": "right"
               }
             ]
           }
@@ -2222,7 +2352,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "eEn6aH87xlC9bjqom5GGfKjvRPlgH4+el0E4Co48rN7k/bzI1dEMy8sxc5DiIYcRBdS5EivlqugYE38ZSqN1Cg=="
+          "sig": "DsrZkMBKLFs1mJG/+OCaJ4h0QuBFQEq+WvoZq+ki0ooI2rOEadWzcpOUUlFvmKYetnyiur7eDfHJfneTw3wPBw=="
         }
       }
     },
@@ -2255,31 +2385,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "3c28babcb1c593b78467bd3d74ab4d1e03fa3698b8ddac9d5ad5918cf88ea34a",
-            "tree_size": "10",
+            "merkle_root": "768dc85294b8b544131312aad4aa2fa4a225dcb5899e49adcdf5eef8ef6c990f",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -2288,7 +2414,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "G2QAl1MmU4dCn1sD+k5unoudf5cqHORmJNsMMY3+uGDJw+ooapBjbtP+8dJBxjJtkL1Sxe8WmD0cEMXJihpzCQ=="
+          "sig": "2atFrklnBYhhZttxr8PWgnDTdZmISqOAG6uQGgqn9Yk9MRuH8tL2vwi2sou0lB2VAcMT7Et8gznQZeft7MF0AA=="
         }
       }
     },
@@ -2321,31 +2447,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "a70abc2affc422264bc489e1b77d30f09145892a5ea29b2c0d98ccacd2f5255b",
-            "tree_size": "10",
+            "merkle_root": "d1c026aec58a7fb2158b16f6d38811cb4ff7c68f45d00c24bdc912b310561617",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -2354,7 +2476,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "UqoTyUWkg+1sNo3lpiuyWXaYyUHQ6h1lf7S3TwJQSxTHa042iCn+ZbknNeYt6RfslzS7MqSUOontwEyzwEP5Cw=="
+          "sig": "ouFeoIu5k3zKPj5Sbt3UDcQQbTKYVVYVPmQDK0wL75yOOQxh0dmgChMnuGTTh2I7kX5domC3mKTJCAvJvHdTCQ=="
         }
       }
     },
@@ -2387,31 +2509,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "db15e6a54a1fbebfd6b15e333e72cbcfe27e53da6b9de5db2debc996a7bf565e",
-            "tree_size": "10",
+            "merkle_root": "caa61eb0ddaa909579eda9c29c5c6a9e533d93b9ede57d48e45c5674246ab4de",
+            "tree_size": "8",
             "leaf_index": "1",
             "leaf_salt": "9e4e63684532c25e19453847471056ded184252741b6f8d2dc6a84b2d5ac4d9c",
             "inclusion_path": [
               {
-                "hash": "9ccc9de938830afddc24771b75878bbd56ab276babc9d2ec60a859c2a40ff12b",
+                "hash": "e2b6db1c9d11191ee30b8b2908671046d27cebb288f349083052ed459154ec92",
                 "side": "left"
               },
               {
-                "hash": "e558ab4200a8f8d8bdcc7d1494b7db091317869d2918c1b27696d7de536c83b6",
+                "hash": "7909a0af1087fbc232c8c7b2a78d226147bff1898206a6e27da1f8b55fd6a8b5",
                 "side": "right"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -2420,7 +2538,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "dZ+xYiq85Ah4hPMDpIfytPMfdDXhHgOS0iW6oo3RFwwJaRrdQdpdiVqi+WZj/q9p+lI7pa6VjpHMOiZ6C7srBg=="
+          "sig": "pX7qqZ6lw+uBQqDuQs2J79F9I4i/AWJcXbP7C4OWXQ25PSOa2ofX5ger35IQNruSXvRqJP0waCTJh9A7OToXCg=="
         }
       }
     },
@@ -2453,31 +2571,27 @@
         },
         "evidence": {
           "methodology": "https://feed.example.com/methodology/item-vectors-0.1",
-          "methodology_sha256": "986061d71f380a953108b5199c712135a3cd0b53a004d701e3c278a46c291390",
+          "methodology_sha256": "45b1082fe6d20ee72c8dbfdb198474acfb2e039db815b3dc6241530c981f79cb",
           "anchor": {
             "contract_id": "00d49ad8217f86248a2cb2a92f10ef152527f805be6958b2b79ba06e9cc5b86313",
             "update_id": "1220c6bd142ac6895bc97623647a5f76d3b829e982b27d3b8dd76ff8d6509d4d8104",
             "record_time": "2027-01-01T00:31:40Z",
             "mode": "full",
-            "merkle_root": "065e16181c3b7c7f74ceae8a1602b06e34114cf4e36b38f563a7e27ffad885f3",
-            "tree_size": "10",
+            "merkle_root": "2243445078aef2cb77db1569ca28b75a27cd30f4c7bf94452facdaf4b9ee0549",
+            "tree_size": "8",
             "leaf_index": "2",
             "leaf_salt": "135c036b46a9fa9016ab4ba029080dfe77506ce1e70b260cab411f9d074f393d",
             "inclusion_path": [
               {
-                "hash": "f90ce9f6bf1e8c71a4d1c95fc0be8fef2b5ccfae55cb91b97d1955c3150d114a",
+                "hash": "36efcc38a0d52738375f7405a94c9fdef45b647b45f9e0f9eb54b7e727e89692",
                 "side": "right"
               },
               {
-                "hash": "aaef5b31cdbf1c1c85caa45e8b57f8f31286013f4ae341f07baeb795ae82065c",
+                "hash": "7a8026fa8ec476ee5c3babc3385e8129033dbae329d032cf3657c6cecc9e6c4d",
                 "side": "left"
               },
               {
-                "hash": "bc31b943960e5a4942dc0cd2178ee5d90becf765bd4dcd6fc5c030b686125a9d",
-                "side": "right"
-              },
-              {
-                "hash": "84044ec3949f86938cfdba04db20702d6da3e2a1f73a7f6fc5d3266202dcd87c",
+                "hash": "87d6be099dfd5e2355379b45145fce66bd373e76fa2e76994d9b894c3e5537c8",
                 "side": "right"
               }
             ]
@@ -2486,7 +2600,7 @@
         "signature": {
           "key_id": "example-items-ed25519-5cf396027d030280",
           "alg": "ed25519",
-          "sig": "ssCpYI/iWlLj4f+mp/lattvqU0wxEdaRQva1oAKeFQsbvrDTDFwjBqnaCankz2gE+T74ZawXKr2iBLU7xYfKAA=="
+          "sig": "ux3yrH+AgGmHI4heKkrln99/DbD93Cb4VPzc2uA/p8bfANPHbGtJNpLDtJUypF9PWvhRPOwnG7z6LBeafPPaBQ=="
         }
       }
     }

@@ -48,6 +48,7 @@ export type {
   FeedDocument,
   LogDocument,
   SigningKey,
+  ValueItem,
 } from "../core/types.js";
 export { START_CURSOR } from "../internal/protocol.js";
 export type { Methodology, MethodologyMetric } from "../publisher/types.js";
@@ -102,6 +103,7 @@ export {
   latestBySeries,
   seriesOf,
   sumFlow,
+  withoutWithdrawn,
 } from "./series.js";
 export {
   ITEM_CSV_COLUMNS,

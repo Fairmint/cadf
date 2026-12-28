@@ -7,12 +7,12 @@
 import {
   type DiscoveryDocument,
   type DiscoveryFeed,
+  READS_VERSIONS,
   readsSpecVersion,
   type SigningKey,
-  SPEC_VERSION,
 } from "../core/types.js";
 import { DISCOVERY_PATH } from "../internal/protocol.js";
-import { parseDocument } from "../validate/schemas.js";
+import { readDocument, unknownValues } from "../validate/schemas.js";
 import { isJsonDocumentUrl, trimTrailingSlashes } from "../validate/text-scan.js";
 import { ConsumerError, type FetchOptions, getJson, isJsonObject } from "./http.js";
 
@@ -50,11 +50,11 @@ export async function discover(baseUrl: string, options?: FetchOptions): Promise
   const served = isJsonObject(got.value) ? got.value.spec_version : undefined;
   if (typeof served === "string" && !readsSpecVersion(served))
     throw new ConsumerError(
-      `${url} serves spec_version ${served}; this consumer reads ${SPEC_VERSION} and the later versions of the same major`,
+      `${url} serves spec_version ${served}; this consumer reads ${READS_VERSIONS}`,
       url,
       200,
     );
-  const parsed = parseDocument("discovery", got.value);
+  const parsed = readDocument("discovery", got.value);
   if (!parsed.ok)
     throw new ConsumerError(
       `${url} is not a valid discovery document: ${parsed.problems.join("; ")}`,
@@ -88,13 +88,24 @@ export function selectFeed(discovery: Discovery, feedId?: string): DiscoveryFeed
         `${discovery.url} lists ${feeds.length} feeds (${feeds.map((f) => f.feed_id).join(", ")}); name one`,
         discovery.url,
       );
-    return only;
+    return readable(only, discovery.url);
   }
   const feed = feeds.find((f) => f.feed_id === feedId);
   if (!feed)
     throw new ConsumerError(
       `${discovery.url} lists no feed ${feedId}; it lists ${feeds.map((f) => f.feed_id).join(", ") || "none"}`,
       discovery.url,
+    );
+  return readable(feed, discovery.url);
+}
+
+/** `feed`, unless its entry holds a value this version does not know (SPEC.md 13). */
+function readable(feed: DiscoveryFeed, url: string): DiscoveryFeed {
+  const unknown = unknownValues("discoveryFeed", feed);
+  if (unknown.length > 0)
+    throw new ConsumerError(
+      `this version cannot read feed ${feed.feed_id}: ${unknown.join("; ")}`,
+      url,
     );
   return feed;
 }

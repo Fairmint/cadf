@@ -11,7 +11,7 @@
  *     console.table(feed.latest());
  *     save(feed.toJSON());
  */
-import type { CadfItem, DiscoveryFeed } from "../core/types.js";
+import type { DiscoveryFeed, ValueItem } from "../core/types.js";
 import { type CnsEntry, cnsBindingProblems } from "../internal/cns.js";
 import { withMissingScheme } from "../internal/request.js";
 import { type ExpectedPublisher, expectedPublisherErrors } from "../validate/expect.js";
@@ -106,9 +106,9 @@ export interface FollowedFeed {
    * The newest verified value of each series (`latestBySeries(items())`): for a
    * flow, its newest period at its latest revision.
    */
-  latest(): CadfItem[];
-  /** Every effective item: verified, not conflicted, corrections applied. */
-  items(): CadfItem[];
+  latest(): ValueItem[];
+  /** Every value in effect: verified, not conflicted, corrections and withdrawals applied. */
+  items(): ValueItem[];
   /** The state to save and pass back as `state`. */
   toJSON(): FollowState;
 }
@@ -326,11 +326,11 @@ class Follower implements FollowedFeed {
     ];
   }
 
-  latest(): CadfItem[] {
+  latest(): ValueItem[] {
     return latestBySeries(this.store.items());
   }
 
-  items(): CadfItem[] {
+  items(): ValueItem[] {
     return this.store.items();
   }
 

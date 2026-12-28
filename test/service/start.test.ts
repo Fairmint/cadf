@@ -21,6 +21,7 @@ import { startService } from "../../src/service/service.js";
 import { validateFeed } from "../../src/validate/index.js";
 import { parseProfile } from "../../src/validate/profiles.js";
 import { EXAMPLE, fetchAt, type TestService, testService } from "../helpers/service.js";
+import { downOnceAnchored } from "../helpers/signer.js";
 
 const services: TestService[] = [];
 afterEach(async () => {
@@ -192,8 +193,7 @@ describe("the signing key", () => {
     const seed = new Uint8Array(32).fill(1);
     const key = await ed25519SeedSigner("", seed).publicKey();
     const inner = ed25519SeedSigner(signingKeyIdFor("coffee", key), seed);
-    const signer = { ...inner, sign: () => Promise.reject(new Error("the KMS is down")) };
-    signer.publicKey = () => inner.publicKey();
+    const signer = downOnceAnchored(inner);
     expect(await (await s.start({ signer })).sweep()).toBeNull();
     await s.stop();
 
@@ -350,8 +350,7 @@ describe("the signing key", () => {
     const s = service();
     const seed = new Uint8Array(32).fill(2);
     const inner = ed25519SeedSigner("coffee-key-2", seed);
-    const signer = { ...inner, sign: () => Promise.reject(new Error("the KMS is down")) };
-    signer.publicKey = () => inner.publicKey();
+    const signer = downOnceAnchored(inner);
     await (await s.start()).sweep();
     await s.stop();
     const configuredKeys = retiredIn(await refusal(s, { signer }));
@@ -436,8 +435,7 @@ describe("the signing key", () => {
     await expect(s.start({ signer: another })).rejects.toThrow(/is the id of another key/);
 
     // Nor does a newest day that is anchored and not signed hide it.
-    const down = { ...signer, sign: () => Promise.reject(new Error("the KMS is down")) };
-    down.publicKey = () => signer.publicKey();
+    const down = downOnceAnchored(signer);
     s.clock.set("2026-12-05T00:30:00Z");
     expect(await (await s.start({ signer: down })).sweep()).toBeNull();
     await s.stop();
@@ -448,8 +446,7 @@ describe("the signing key", () => {
     const s = service();
     const seed = new Uint8Array(32).fill(1);
     const signer = ed25519SeedSigner("coffee-key", seed);
-    const down = { ...signer, sign: () => Promise.reject(new Error("the KMS is down")) };
-    down.publicKey = () => signer.publicKey();
+    const down = downOnceAnchored(signer);
     expect(await (await s.start({ signer: down })).sweep()).toBeNull();
     await s.stop();
     s.clock.set("2026-12-04T01:30:00Z");

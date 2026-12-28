@@ -5,7 +5,7 @@ import type { DeclarationArgs } from "../../src/publisher/types.js";
 const ARGS: DeclarationArgs = {
   feed_id: "example-equity",
   as_of: "2026-12-01T00:00:00Z",
-  spec_version: "0.5",
+  spec_version: "0.6",
   profiles: ["equity-aggregate/0.1"],
   methodology_sha256: "a".repeat(64),
   mode: "root",

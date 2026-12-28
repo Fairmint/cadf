@@ -49,7 +49,7 @@ function activeHead(
       observers: [],
       feedId: log.feed_id,
       asOf: own?.as_of ?? "",
-      specVersion: "0.5",
+      specVersion: "0.6",
       profiles: ["equity-aggregate/0.1"],
       methodologyHash: "",
       mode: "Root",

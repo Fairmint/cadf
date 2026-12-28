@@ -31,6 +31,7 @@ import {
   valueDate,
 } from "../lib/format";
 import {
+  chartValue,
   type FlowBarRow,
   flowBars,
   type Point,
@@ -235,7 +236,7 @@ function FlowChart({ points, unit }: { points: readonly Point[]; unit: string })
         tickFormatter: (date: string) => formatStartTick(date.split("/")[0] ?? date),
       }}
       yAxisProps={{
-        domain: zeroBasedDomain(points.filter((p) => p.effective).map((p) => Number(p.item.value))),
+        domain: zeroBasedDomain(points.flatMap((p) => chartValue(p) ?? [])),
         tickFormatter: (n: number) => compactValue(n, unit),
         width: 56,
         allowDecimals: unit !== "count",
@@ -287,7 +288,7 @@ export function MetricDetail({
               // One x value per instant, labeled without the year.
               date: p.item.release.value_as_of,
               fullDate: formatValueInstant(p.item.release.value_as_of),
-              value: p.effective ? Number(p.item.value) : null,
+              value: chartValue(p),
               // The exact decimal for the tooltip: Number() rounds large values.
               exact: p.item.value,
             }))}
@@ -298,9 +299,9 @@ export function MetricDetail({
             tooltipProps={{
               content: ({ payload }) => {
                 const row = payload?.[0]?.payload as
-                  | { fullDate: string; value: number | null; exact: string }
+                  | { fullDate: string; value: number | null; exact: string | undefined }
                   | undefined;
-                if (!row || row.value === null) return null;
+                if (row?.exact === undefined || row.value === null) return null;
                 return <ChartTip when={row.fullDate} exact={row.exact} unit={unit} />;
               },
             }}
@@ -309,9 +310,7 @@ export function MetricDetail({
               tickFormatter: (instant: string) => formatValueTick(instant),
             }}
             yAxisProps={{
-              domain: zeroBasedDomain(
-                points.filter((p) => p.effective).map((p) => Number(p.item.value)),
-              ),
+              domain: zeroBasedDomain(points.flatMap((p) => chartValue(p) ?? [])),
               tickFormatter: (n: number) => compactValue(n, unit),
               width: 56,
               allowDecimals: unit !== "count",

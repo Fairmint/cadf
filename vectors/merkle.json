@@ -47,10 +47,6 @@
       "leaf_hash": "86ebe7b36ef8ee3d974789132c72a7c5b5e748e6400dc97d01f20814f11437aa"
     }
   ],
-  "padding_leaf": {
-    "salt": "9b3a653e5865125ff07c589c753a96762fcf0f6b1705174ac6acc5c55fd4666f",
-    "leaf_hash": "c09e4a999269eb7ab94c2babce70697f5f647b0df32773798cdb3a74540cb971"
-  },
   "trees": [
     {
       "tree_size": "0",

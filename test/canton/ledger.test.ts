@@ -68,7 +68,7 @@ describe("CantonDeclarationLedger", () => {
       observers: [],
       feedId: "example-equity",
       asOf: "2026-12-01T00:00:00Z",
-      specVersion: "0.5",
+      specVersion: "0.6",
       profiles: ["equity-aggregate/0.1"],
       methodologyHash: "a".repeat(64),
       mode: "Full",

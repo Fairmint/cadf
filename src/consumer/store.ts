@@ -40,7 +40,7 @@
  */
 import { HASH_HEX_RE, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize, type JsonValue } from "../core/canonical-json.js";
-import type { CadfItem, SigningKey } from "../core/types.js";
+import { type CadfItem, type SigningKey, SPEC_VERSION, type ValueItem } from "../core/types.js";
 import { addSeconds, secondsBetween } from "../rules/schedule.js";
 import { parseRevision } from "../validate/checks.js";
 import {
@@ -51,7 +51,7 @@ import {
 } from "../validate/keys.js";
 import { parseDocument } from "../validate/schemas.js";
 import { isJsonObject, type JsonObject } from "./http.js";
-import { latestBySeries } from "./series.js";
+import { itemSeriesKey, latestBySeries, takenBackBy } from "./series.js";
 
 /** What a verification said about a copy; see the module comment. */
 export type CopyStatus = "verified" | "pending" | "rejected";
@@ -110,6 +110,11 @@ export interface AddResult {
 /** The serialized state of an `ItemStore` (`toJSON`). */
 export interface ItemStoreState {
   readonly version: 4;
+  /**
+   * The specification version of the reader that saved it. A reader of another
+   * one checks the rejected copies again, once: it may know what they say.
+   */
+  readonly spec_version?: string;
   readonly items: readonly {
     readonly item: JsonObject;
     readonly status: CopyStatus;
@@ -608,19 +613,41 @@ export class ItemStore {
    * are not verified are ignored), not conflicted, not replaced by a
    * correction held in the store, and not an earlier revision of a metric
    * and `as_of` that a verified later revision exists for (SPEC.md 8: each item
-   * replaced by its latest correction). An id replaced by a conflicted
-   * correction is not effective either: its current value is unknown.
+   * replaced by its latest correction), and not taken back by a withdrawal. An
+   * id replaced by a conflicted correction is not effective either: its current
+   * value is unknown. A withdrawal is here, though it has no value: `items()`
+   * leaves it out.
    */
   effective(): VerifiedCopy[] {
     const isRetired = this.retiredTest();
+    const isTakenBack = takenBackBy(this.withdrawals());
+    return this.single().filter((c) => !isRetired(c.itemId) && !isTakenBack(c.item));
+  }
+
+  /** Per id held in full, the one verified copy; an id in conflict has none. */
+  private single(): VerifiedCopy[] {
     const out: VerifiedCopy[] = [];
     for (const [id, copies] of this.copies) {
       const verified = copies.filter((c): c is VerifiedCopy => c.status === "verified");
       const [only] = verified;
-      if (!only || verified.length !== 1 || this.compacted.has(id) || isRetired(id)) continue;
-      out.push(only);
+      if (only && verified.length === 1 && !this.compacted.has(id)) out.push(only);
     }
     return out;
+  }
+
+  /** Every withdrawal held, also one after which the value was given again: what it took back stays so. */
+  private withdrawals(): CadfItem[] {
+    // Of an id in conflict too: the publisher signed it, and the value stays in doubt.
+    return this.verified().flatMap((c) => (c.item.withdrawn ? [c.item] : []));
+  }
+
+  /**
+   * The ids of the items held in full that a withdrawal took back: the one it
+   * replaces, and the holds of the same release in other snapshots.
+   */
+  withdrawnIds(): Set<string> {
+    const isTakenBack = takenBackBy(this.withdrawals());
+    return new Set(this.single().flatMap((c) => (isTakenBack(c.item) ? [c.itemId] : [])));
   }
 
   /** Tells the ids a held correction, or a verified later revision, took out of effect. */
@@ -670,19 +697,21 @@ export class ItemStore {
    * (`SyncResult.newlyEffective`) and before `toJSON`: a dropped value is gone.
    *
    * Kept in full: every pending and rejected copy, both copies of a conflict,
-   * the newest value of each series, also when it is older (`latestBySeries`),
+   * the two newest releases of each series, also when they are older (the
+   * newest can be withdrawn later), every withdrawal and what it took back,
    * the first item received, every item signed with a key that is not
    * recorded yet (`syncFeed` records them, `recordKeys` does without it), and
    * the recorded keys. Each snapshot's declaration and root is
    * kept once. So a store that was compacted takes the same
    * decisions as one that was not: which copy is a replay, which ids conflict,
    * and what a correction retires. `effective()` and everything read from it
-   * lack the dropped values.
+   * lack the dropped values. One thing it cannot tell: that a dropped item
+   * repeated a release that is withdrawn later. `effectiveIds()` still has it.
    */
   compact({ keepDays }: CompactOptions): number {
     if (!Number.isInteger(keepDays) || keepDays < 1)
       throw new TypeError(`keepDays must be a whole number, 1 or more, not ${keepDays}`);
-    const effective = this.items();
+    const effective = this.effective().map((c) => c.item);
     const newest = effective
       .map((i) => i.as_of)
       .sort()
@@ -691,7 +720,16 @@ export class ItemStore {
     const seconds = Math.min(keepDays * 86_400, secondsBetween(EARLIEST, newest));
     const cutoff = addSeconds(newest, -seconds);
     const older = effective.filter((i) => i.as_of <= cutoff);
-    const keep = new Set(latestBySeries(older).map((i) => i.item_id));
+    const newestOf = new Map(
+      latestBySeries(older).map((i) => [itemSeriesKey(i), i.release.value_as_of]),
+    );
+    const before = older.filter((i) => i.release.value_as_of !== newestOf.get(itemSeriesKey(i)));
+    const keep = new Set([
+      ...[...latestBySeries(older), ...latestBySeries(before), ...this.withdrawals()].map(
+        (i) => i.item_id,
+      ),
+      ...this.withdrawnIds(),
+    ]);
     // The items of a key not recorded yet are what tells it from one a host lists under its id.
     const nameOf = (feedId: string, keyId: string) => JSON.stringify([feedId, keyId]);
     const known = new Set(this.recordedKeys.map((k) => nameOf(k.feed_id, k.key_id)));
@@ -723,9 +761,14 @@ export class ItemStore {
     this.compactedAnchors.set(`${contract_id} ${merkle_root}`, { contract_id, merkle_root });
   }
 
-  /** The effective items, typed (`effective()` without the copy metadata). */
-  items(): CadfItem[] {
-    return this.effective().map((c) => c.item);
+  /**
+   * The values in effect: the items of `effective()`, typed, without the
+   * withdrawals.
+   */
+  items(): ValueItem[] {
+    return this.effective()
+      .map((c) => c.item)
+      .filter((i): i is ValueItem => i.value !== undefined);
   }
 
   [restoreStore](state: ItemStoreState): void {
@@ -746,6 +789,7 @@ export class ItemStore {
   toJSON(): ItemStoreState {
     return {
       version: 4,
+      spec_version: SPEC_VERSION,
       items: [...this.copies.values()]
         .flat()
         .map((c) =>
@@ -765,7 +809,7 @@ export class ItemStore {
 
   /**
    * A store from `toJSON` output: the same copies and statuses. Copies are not checked again: the state is trusted as the
-   * store wrote it.
+   * store wrote it. Only the rejected copies of a reader of another specification version become pending.
    */
   static fromJSON(state: ItemStoreState): ItemStore {
     const fail = (why: string): never => {
@@ -800,8 +844,12 @@ export class ItemStore {
           ? entry.status
           : null;
       if (status === null) return fail("an item entry has no status");
+      const again = status === "rejected" && state.spec_version !== SPEC_VERSION;
       const since = typeof entry.since === "string" ? entry.since : new Date().toISOString();
-      if (store.addCopy(entry.item, status, entry.signed === true, since).outcome === "invalid")
+      if (
+        store.addCopy(entry.item, again ? "pending" : status, entry.signed === true, since)
+          .outcome === "invalid"
+      )
         return fail("an item entry holds no item");
     }
     return store;

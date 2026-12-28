@@ -58,7 +58,6 @@ export {
   leafHash,
   merkleRoot,
   type PathStep,
-  paddingLeafHash,
   rootFromPath,
   type Side,
   verifyInclusion,
@@ -115,4 +114,5 @@ export {
   SPEC_VERSION,
   TIMESTAMP_RE,
   UINT_RE,
+  type ValueItem,
 } from "./types.js";

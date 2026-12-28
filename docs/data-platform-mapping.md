@@ -57,7 +57,7 @@ import pandas as pd
 
 items = pd.read_csv("cadf-items.csv", dtype=str, keep_default_na=False)
 retired = pd.read_csv("cadf-retired.csv", dtype=str)["item_id"]
-items = items[~items["item_id"].isin(retired)]  # leaves the items in effect
+items = items[~items["item_id"].isin(retired) & (items["value"] != "")]  # leaves the values in effect
 items = items.assign(
     value=items["value"].map(Decimal),
     revision=items["revision"].astype(int),
@@ -141,7 +141,7 @@ as `NULL`.
 | `feed_id`, `profile` | text | `feed_id`, `profile` (for example `equity-aggregate/0.1`; `NULL` when the metric is in no profile) |
 | `asset_id_scheme`, `asset_id`, `asset_admin`, `asset_class`, `asset_name`, `asset_symbol` | text | `asset` |
 | `metric` | text | `metric` (for example `equity-aggregate/holders_count`) |
-| `value` | numeric, no float | `value`, a decimal string ([Numbers](#numbers)) |
+| `value` | numeric, no float | `value`, a decimal string ([Numbers](#numbers)). `NULL` on a withdrawal: the row takes back the value of the one it `replaces` ([Corrections](#corrections-and-revisions)) |
 | `unit` | text | `unit` |
 | `as_of` | timestamptz | `as_of`, the snapshot instant |
 | `revision` | integer | 1 as first published, 2 and up for a correction |
@@ -171,7 +171,7 @@ create table cadf_item (
   asset_name text,
   asset_symbol text,
   metric text not null,
-  value numeric not null,
+  value numeric, -- null on a withdrawal
   unit text not null,
   as_of timestamptz not null,
   revision integer not null,
@@ -211,7 +211,7 @@ re-verify or show the evidence itself.
 
 ### `cadf_effective`: the rows in effect
 
-A corrected row stays in the table, so read values through these views, which leave it out
+A corrected or withdrawn row stays in the table, so read values through these views, which leave it out
 ([Corrections](#corrections-and-revisions)). The other SQL on this page reads them, so create them first:
 
 <!-- sql: cadf_effective -->
@@ -222,9 +222,15 @@ select * from (
     partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit, as_of
     order by revision desc
   ) as revision_rank
-  from cadf_item i
+  from (
+    -- When the release was last withdrawn, if it was: also before a value was given again.
+    select c.*, max(case when value is null then released_at end) over (
+      partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit, value_as_of
+    ) as withdrawn_at
+    from cadf_item c
+  ) i
   where not exists (select 1 from cadf_retired r where r.item_id = i.item_id)
-) ranked where revision_rank = 1;
+) ranked where revision_rank = 1 and (withdrawn_at is null or released_at > withdrawn_at);
 
 -- Points: a level per snapshot. Flows are in cadf_flow_period.
 create view cadf_metric_value as
@@ -364,11 +370,16 @@ correction changes history, so reload dependent aggregates, and keep the replace
 audit trail of what the platform showed before. The files are only appended to, and a correction
 arrives as a new row, so nothing needs deleting.
 
-One case removes a row from use without a replacement: the publisher signed an item's id again with
-different content, and neither copy is effective again. A file cannot withdraw a row it already
-holds, so the id is in `cadf-retired.csv`, with those of the corrected rows, and the view leaves
-it out. Without that table the ranking still applies corrections, but a withdrawn value would stay. In
-TypeScript, persist `noLongerEffective` from each sync, or compare `feed.store.verified()` with
+**A withdrawal** is a correction with no `value`: the publisher takes the value back and gives none. It takes back every
+row of the series with its `value_as_of` that was released no later, so also the later snapshots that repeat the value. The views
+leave these rows and the withdrawal out, and a flow has a gap there.
+
+One case removes a row from use without a new row: the publisher signed an item's id again with
+different content, and neither copy is effective again. A file cannot take out a row it already
+holds, so the id is in `cadf-retired.csv`, with those of the corrected and withdrawn rows, and the view leaves
+it out. Without that table the views still apply corrections and the withdrawals in the table, but such a value would stay. In
+TypeScript, persist `noLongerEffective` from each sync: it lists all of these, but for
+[one case in a compacted state](consuming-advanced.md#making-the-state-smaller). Or compare `feed.store.verified()` with
 `feed.items()`.
 
 The newest value of each series, as `cadf export --latest` prints it:
@@ -379,8 +390,8 @@ create view cadf_latest as
 select * from (
   select e.*, row_number() over (
     partition by feed_id, asset_id_scheme, asset_id, asset_admin, metric, dimensions, unit
-    -- A flow's newest period at its latest release; a point's newest snapshot.
-    order by period_start desc, case when period_start is not null then released_at end desc, as_of desc
+    -- The newest release, at its latest correction, from the newest snapshot that carries it.
+    order by value_as_of desc, released_at desc, as_of desc
   ) as age_rank
   from cadf_effective e
 ) ranked where age_rank = 1;

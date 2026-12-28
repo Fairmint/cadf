@@ -89,7 +89,7 @@ the snapshot fails with `ledger_answer_invalid` ([Troubleshooting](troubleshooti
 - **Service.** The host can delay or drop your declarations. It cannot change one.
 - **Failures.** A signature stays valid for about a day, and each retry signs again. So a declaration or an observer change
   that the host reported as failed can still reach the ledger, even twice. Everything it writes this way is something your
-  service decided. After a failed observer change, wait a day before you decide otherwise.
+  service decided. An observer change that lands late is recorded, and the next snapshot sets the observers you configured.
 - **What it shows you.** The active declarations come from the host.
 - **Its software.** The one participant that hosts a party confirms for it. One that ran altered software could write
   a declaration without your key. It could not make a feed that passes: the items are signed with your other key.

@@ -2,7 +2,7 @@
 
 [Docs](README.md) › Compatibility
 
-CADF has four version numbers. They move separately. All are 0.x and may change at any time: see
+CADF has four version numbers. They move separately. All are 0.x and may still change: see
 [`CHANGELOG.md`](../CHANGELOG.md) for changes.
 
 | Version | Names | Where you see it |
@@ -16,6 +16,7 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 
 | `@fairmint/cadf` | Specification | `cadf-declaration` | Signatures |
 | --- | --- | --- | --- |
+| 0.22 | 0.6 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.21 | 0.5 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.20 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
 | 0.19 | 0.4 | 0.6.0 | Ed25519, ML-DSA-65 |
@@ -27,15 +28,17 @@ CADF has four version numbers. They move separately. All are 0.x and may change 
 | 0.13 | 0.3 | 0.6.0 | Ed25519 |
 | 0.12 | 0.3 | 0.5.0 | Ed25519 |
 
-- **A reader and a feed.** From specification 0.5 on, a reader reads every later version of the same major, and ignores the
+- **A reader and a feed.** 0.22 reads feeds of 0.5 and 0.6, and 0.21 reads a 0.6 feed until its first withdrawal. From
+  then on it refuses the whole archive of that snapshot: one that has the snapshot already goes on to show the withdrawn value, and one that
+  has not gets none of its items. A reader goes on to read later versions of the same major, and ignores the
   members it does not know ([SPEC 13](../spec/SPEC.md#13-versions)). It refuses another major, and 0.4 and earlier, with a
   message that names both versions. A feed keeps its id and its log when it moves to a later version.
 - **Signatures.** 0.13 and earlier refuse a discovery document that lists an ML-DSA-65 key.
 - **The contract** matters to a publisher, to its observers, and to whoever checks on the ledger. A plain
   reader over HTTPS does not need it. 0.6.0 is not an upgrade of 0.5.0:
   [a feed starts a new log](history-log.md#retiring-a-release-that-is-not-an-upgrade).
-- **Saved data.** 0.21 starts anew: a feed of specification 0.5 is a new feed, with a new feed id, a new store and a new
-  consumer state, for the last time. So did 0.19. 0.20 reads what 0.19 saved, and 0.18 what 0.14 to 0.17 saved.
+- **Saved data.** 0.22 goes on from what 0.21 saved, in the publisher and in the consumer. 0.21 starts anew: a feed of specification 0.5 is a new feed, with a new feed id, a new store and a new
+  consumer state. So did 0.19. 0.20 reads what 0.19 saved, and 0.18 what 0.14 to 0.17 saved.
 
 ## Upgrading
 

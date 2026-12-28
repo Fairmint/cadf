@@ -4,7 +4,7 @@
  * (`../validate/checks.ts`). An item is verified only when every check
  * passes: its signature under a discovery key valid at its anchor's record
  * time, its inclusion in the root its anchor names, and its methodology,
- * fetched from the URL it cites, hashing to the hash it carries.
+ * found by the hash it carries.
  */
 import { sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
@@ -24,12 +24,14 @@ import {
   unservedEntryErrors,
 } from "../validate/log.js";
 import {
+  type CitedMethodology,
+  findMethodology,
   type MethodologyRead,
   methodologyProblems,
   ownItemChecks,
 } from "../validate/own-checks.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "../validate/profiles.js";
-import { parseDocument } from "../validate/schemas.js";
+import { parseDocument, readDocument } from "../validate/schemas.js";
 import { archiveUrl, type Discovery } from "./discovery.js";
 import { type FetchOptions, getJson } from "./http.js";
 
@@ -47,7 +49,7 @@ function check(problems: readonly string[]): Check {
   return { status: problems.length === 0 ? "pass" : "fail", problems };
 }
 
-/** A methodology fetched from the URL items cite, with its hash (SPEC.md 10), or why it could not be read. */
+/** A methodology as fetched, with its hash (SPEC.md 10), or why it could not be read. */
 export type MethodologyFetch = MethodologyRead;
 
 /** Options of a `MethodologyCache`. */
@@ -65,21 +67,52 @@ export interface MethodologyCacheOptions extends FetchOptions {
  */
 export class MethodologyCache {
   private readonly docs = new Map<string, Promise<MethodologyFetch>>();
+  /** What `find` found, by the hash and the URL an item cites. */
+  private readonly found = new Map<string, Promise<MethodologyFetch>>();
 
   constructor(private readonly options: MethodologyCacheOptions = {}) {}
 
   get(url: string): Promise<MethodologyFetch> {
-    const held = this.docs.get(url);
+    return this.hold(
+      this.docs,
+      url,
+      () => this.load(url),
+      (m) => m.ok,
+    );
+  }
+
+  /**
+   * The methodology an item cites (`item.evidence`): the copy beside
+   * `methodologyUrl` (discovery's `methodology_url` for the feed) when it has
+   * the cited hash, else the document at the cited URL, whatever its hash.
+   */
+  find(cited: CitedMethodology, methodologyUrl: string): Promise<MethodologyFetch> {
+    return this.hold(
+      this.found,
+      `${cited.methodology_sha256} ${cited.methodology}`,
+      () => findMethodology(cited, methodologyUrl, (url) => this.get(url)),
+      (m) => m.ok && m.sha256 === cited.methodology_sha256,
+    );
+  }
+
+  /** What `docs` holds under `key`, or `load`'s result, held while `keep` says so. */
+  private hold(
+    docs: Map<string, Promise<MethodologyFetch>>,
+    key: string,
+    load: () => Promise<MethodologyFetch>,
+    keep: (m: MethodologyFetch) => boolean,
+  ): Promise<MethodologyFetch> {
+    const held = docs.get(key);
     if (held) return held;
-    const doc = this.load(url).then((m) => {
-      if (!m.ok && this.docs.get(url) === doc) this.docs.delete(url);
+    const doc = load().then((m) => {
+      if (!keep(m) && docs.get(key) === doc) docs.delete(key);
       return m;
     });
-    this.docs.set(url, doc);
+    docs.set(key, doc);
     const max = this.options.maxEntries ?? 100;
-    for (const oldest of this.docs.keys()) {
-      if (this.docs.size <= max) break;
-      this.docs.delete(oldest);
+    for (const oldest of docs.keys()) {
+      if (docs.size <= max) break;
+      docs.delete(oldest);
     }
     return doc;
   }
@@ -88,7 +121,7 @@ export class MethodologyCache {
     try {
       const got = await getJson(url, this.options);
       if (!got) return { ok: false, problem: `${url} answered 304 to an unconditional request` };
-      const parsed = parseDocument("methodology", got.value);
+      const parsed = readDocument("methodology", got.value);
       if (!parsed.ok)
         return {
           ok: false,
@@ -231,7 +264,7 @@ export async function verifyItem(raw: unknown, context: VerifyContext): Promise<
     feedId: context.feed.feed_id,
     keys: context.discovery.keys,
     profiles: profilesFor(context.profiles),
-    methodology: (url) => context.methodologies.get(url),
+    methodology: (cited) => context.methodologies.find(cited, context.feed.methodology_url),
   });
   const warnings = own.profile.warnings;
   const checks = {
@@ -266,7 +299,7 @@ export interface SnapshotVerification {
   readonly problems: readonly string[];
   /**
    * The snapshot's own checks (revision chain, correction, root rebuilt from
-   * the items and padding leaves, log entry and proofs, every item of the feed) and the bindings of
+   * the items, log entry and proofs, every item of the feed) and the bindings of
    * its archived items whose own checks passed.
    */
   readonly snapshotProblems: readonly string[];
@@ -319,7 +352,7 @@ export async function readArchive(
   try {
     const got = await getJson(url, options);
     if (!got) return unread(`${url} answered 304 to an unconditional request`);
-    const parsed = parseDocument("archive", got.value);
+    const parsed = readDocument("archive", got.value);
     return parsed.ok
       ? { url, asOf, archive: parsed.value, problem: null }
       : unread(`${url}: ${parsed.problems.map((p) => `schema: ${p}`).join("; ")}`);
@@ -335,7 +368,7 @@ type ArchiveContext = Pick<VerifyContext, "discovery"> &
 /**
  * VERIFY.md "Check a snapshot" for one `as_of` of `feed` (its
  * `archive_url_template` from discovery): the document's feed id and `as_of`,
- * the revision chain, each root rebuilt from its items and padding leaves,
+ * the revision chain, each root rebuilt from its items,
  * every archived item checked in full as `verifyItem` does for `feed` and
  * bound to the snapshot that holds it, and, for every item in `bind` (items
  * from the feed's pages), that the archive holds the same item under the

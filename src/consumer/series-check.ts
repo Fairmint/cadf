@@ -1,6 +1,6 @@
 /**
  * What the verified items of a feed say against each other (VERIFY "Check the
- * series", S1 to S5): above all, a released value that changed with no
+ * series"): above all, a released value that changed with no
  * correction. Each item is genuine, so none is held back; which of them is
  * right only the publisher can say. The checks that need the methodology (S6
  * and S7) are left to `cadf validate`.
@@ -55,7 +55,9 @@ function findingsIn(
  * `feedId`, each once: those the items held before had already are left out.
  * `unresolved` are the entries of the log whose snapshot this reader lacks,
  * `archives` those read in this sync: the pages read so far may end in the
- * middle of a snapshot.
+ * middle of a snapshot. `knownSize` is the log's size as this reader last
+ * recorded it: an entry below it that was read only now was missing before, and
+ * may have been the reason that a problem could not be told.
  */
 export function newSeriesProblems(
   store: ItemStore,
@@ -64,6 +66,7 @@ export function newSeriesProblems(
   unresolved: readonly string[],
   archives: readonly ArchiveVerification[],
   added: ReadonlySet<string>,
+  knownSize: number,
 ): string[] {
   if (added.size === 0) return [];
   // Only the publisher can sign a copy, so a host cannot turn the check off with made-up ones.
@@ -93,7 +96,9 @@ export function newSeriesProblems(
   const news = new Set([...added].map(snapshotOf));
   const old = items.filter((i) => !news.has(snapshotOf(i.item_id)));
   // As the log was: a snapshot whose new correction is missing would count as not read.
-  const entries = log.entries.filter((e) => !news.has(`${e.as_of} r${e.revision}`));
+  const entries = log.entries.filter(
+    (e, i) => i < knownSize || !news.has(`${e.as_of} r${e.revision}`),
+  );
   const before = new Set(findingsIn(old, entries, unread).map(text));
   return found.filter((f) => !before.has(f));
 }

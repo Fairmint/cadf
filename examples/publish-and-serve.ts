@@ -98,7 +98,7 @@ const methodology = parseMethodology(
   JSON.stringify({
     name: "coffee-0.1",
     feed_id: "coffee",
-    spec_version: "0.5",
+    spec_version: "0.6",
     description: "Coffee in our warehouses, and coffee shipped from them since the last snapshot.",
     freeze_tags: [],
     metrics: [
@@ -186,7 +186,6 @@ await runThrough(
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 0,
       methodologyUrl: feedUrls(baseUrl, methodology.feed_id).methodology,
       schedule: { every, from: feedStart },
     },
