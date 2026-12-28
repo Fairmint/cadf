@@ -177,6 +177,9 @@ describe("externalPartyLedger", () => {
   it("does not take another transaction for the one it signed", async () => {
     const lies = [
       { externalTransactionHash: "ab".repeat(32) },
+      { externalTransactionHash: undefined },
+      { externalTransactionHash: "no hash" },
+      { events: undefined },
       { events: [{ CreatedEvent: { contractId: `00${"ab".repeat(32)}` } }] },
     ];
     for (const executed of lies) {

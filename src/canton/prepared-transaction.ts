@@ -85,6 +85,8 @@ export interface DecodedTransaction {
   nodes: DecodedNode[];
   inputContracts: ReadonlyArray<{ content: PreparedInputContract; proto: ProtoCreate }>;
   preparationTimeMicros: bigint;
+  /** Whether it bounds the ledger time, which no declaration does. */
+  boundsLedgerTime: boolean;
   globalKeyMappings: number;
 }
 
@@ -93,7 +95,11 @@ function refuse(code: SigningRefusalCode, detail: string): never {
 }
 
 export function decodeEveryNode(preparedTransaction: string): DecodedTransaction {
-  const prepared = PreparedTransaction.fromBinary(Buffer.from(preparedTransaction, "base64"));
+  const prepared = PreparedTransaction.fromBinary(
+    Buffer.from(preparedTransaction, "base64"),
+    // The hash may cover a field that this reader does not know: the two packages can differ in version.
+    { readUnknownField: "throw" },
+  );
   const { transaction, metadata } = prepared;
   if (transaction === undefined || metadata === undefined)
     return refuse("undecodable", "it has no transaction or no metadata");
@@ -121,6 +127,9 @@ export function decodeEveryNode(preparedTransaction: string): DecodedTransaction
     nodes,
     inputContracts,
     preparationTimeMicros: decoded.metadata.preparationTimeMicros,
+    boundsLedgerTime:
+      metadata.minLedgerEffectiveTime !== undefined ||
+      metadata.maxLedgerEffectiveTime !== undefined,
     globalKeyMappings: metadata.globalKeyMapping.length,
   };
 }
@@ -202,11 +211,14 @@ export function firstDifference(actual: unknown, expected: unknown, path = ""): 
   return here;
 }
 
+/** A contract id: a version byte and at least a 32-byte hash. The participant may add a suffix. */
+const CONTRACT_ID = /^00[0-9a-f]{64}([0-9a-f]{2})*$/;
+
 /** Holds a create, or an input contract (which Canton states as one), to its parties and its package. */
 function checkContract(
   what: string,
   proto: ProtoCreate,
-  content: Pick<PreparedInputContract, "packageName" | "templateId" | "argument">,
+  content: Pick<PreparedInputContract, "contractId" | "packageName" | "templateId">,
   expected: { party: string; packageId: string; observers: readonly string[] },
 ): void {
   checkTemplate(what, content, expected.packageId);
@@ -216,6 +228,7 @@ function checkContract(
     expected.party,
     ...expected.observers,
   ]);
+  if (!CONTRACT_ID.test(content.contractId)) refuse("contract", `${what} has no contract id`);
   if (proto.key !== undefined) refuse("contract", `${what} has a contract key`);
 }
 
@@ -357,6 +370,7 @@ export async function checkPreparedTransaction(
       "metadata",
       `it was prepared ${Math.round(skewMs / 1000)}s away from this machine's clock`,
     );
+  if (decoded.boundsLedgerTime) refuse("metadata", "it bounds the ledger time");
   if (decoded.globalKeyMappings > 0) refuse("contract", "it resolves contract keys");
   if (creates !== null && creates.publisher !== party)
     refuse("arguments", "the declaration's publisher is not the signing party");
@@ -393,6 +407,8 @@ export async function checkPreparedTransaction(
   if (child === undefined || children.length !== 1 || children[0] !== child.nodeId)
     return refuse("nodes", "the created declaration is not the one child of the exercise");
   const createdContractId = checkCreate(child, expected, creates);
+  if (createdContractId === exercise.contractId)
+    refuse("contract", "the created declaration has the id of the consumed one");
   if (
     result !== undefined &&
     (result.sum.oneofKind !== "contractId" || result.sum.contractId !== createdContractId)

@@ -22,7 +22,7 @@ party's key itself. The key stays with you: only its public half and its signatu
 
   new-key <file>  make a key and write its seed to a new file that only you can read; prints the
                   public key. It never writes over a file. Back the seed up: a lost one can't be
-                  made again, and the party is lost with it
+                  made again, and the party is lost with it. Make one for each network
   show-key        print the public key and the fingerprint of the seed in ${PARTY_KEY_ENV.seed}
   create <name>   create the party <name>::<fingerprint> on the participant and print its id. What
                   the participant is about to register is checked before the key signs it

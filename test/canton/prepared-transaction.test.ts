@@ -219,6 +219,13 @@ type Change = [what: string, reason: string, change: (p: PreparedTransaction) =>
 
 const ANY: Change[] = [
   [
+    "a bound on the ledger time",
+    "metadata",
+    (p) => {
+      metadataOf(p).maxLedgerEffectiveTime = BigInt(NOW) * 1000n;
+    },
+  ],
+  [
     "a second root",
     "nodes",
     (p) => {
@@ -257,6 +264,13 @@ const ANY: Change[] = [
 ];
 /** On the created declaration, a root or the child of a choice. */
 const CREATED: Change[] = [
+  [
+    "a short id",
+    "contract",
+    (p) => {
+      createOf(p).contractId = "00";
+    },
+  ],
   ["another Merkle root", "arguments", (p) => setText(field(createOf(p).argument, "merkleRoot"))],
   ["another log root", "arguments", (p) => setText(field(createOf(p).argument, "history", "root"))],
   ["another feed", "arguments", (p) => setText(field(createOf(p).argument, "feedId"))],
@@ -475,7 +489,7 @@ it("refuses bytes that are no transaction", async () => {
   }
 });
 
-it("refuses a transaction with a field this version does not know", async () => {
+it("reads no transaction with a field it does not know, whatever computed the hash", async () => {
   const { preparedTransaction } = await prepare(create);
   // Field 99, a varint: what a later Canton could add.
   const bytes = Buffer.concat([
@@ -489,6 +503,7 @@ it("refuses a transaction with a field this version does not know", async () => 
   await expect(checkPreparedTransaction(answer, expectation(create))).rejects.toBeInstanceOf(
     SigningRefusedError,
   );
+  expect(() => decodeEveryNode(answer.preparedTransaction)).toThrow(/unknown field/i);
 });
 
 it("reads a real participant's transaction, child node included, and recomputes its hash", async () => {

@@ -72,7 +72,9 @@ None of it is secret. **Never give anyone the party's seed**, the host included.
    npx cadf validate https://feed.example.com --since start --ledger
    ```
 
-Try it on DevNet first, with a `feed_id` and a key of its own.
+Try it on DevNet first, with a `feed_id` of its own. **Use another party key on each network:** what the key signs to
+create the party names no network, so the host could create the same party on another one. Compare the synchronizer id with
+a source other than the host, such as another validator of the network.
 
 ## What is checked before the key signs
 
@@ -85,6 +87,9 @@ the snapshot fails with `ledger_answer_invalid` ([Troubleshooting](troubleshooti
 ## What you still trust the host with
 
 - **Service.** The host can delay or drop your declarations. It cannot change one.
+- **Failures.** A signature stays valid for about a day, and each retry signs again. So a declaration or an observer change
+  that the host reported as failed can still reach the ledger, even twice. Everything it writes this way is something your
+  service decided. After a failed observer change, wait a day before you decide otherwise.
 - **What it shows you.** The active declarations come from the host.
 - **Its software.** The one participant that hosts a party confirms for it. One that ran altered software could write
   a declaration without your key. It could not make a feed that passes: the items are signed with your other key.

@@ -90,7 +90,7 @@ its removal.
 > [!CAUTION]
 > After a run stops or times out in an observer change, keep the observers as they are until a run succeeds, or wait a few minutes before
 > you set them back. A snapshot planned while such a change is under way can never be anchored (`ledger_head_inactive`), and the feed must
-> start a new log.
+> start a new log. When you [hold your party's key yourself](own-party-key.md), wait a day instead: the signed change stays valid that long.
 
 <details>
 <summary>How an interrupted change is resumed</summary>

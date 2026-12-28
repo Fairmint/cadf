@@ -3,7 +3,7 @@
  * external party in Canton's terms. The participant prepares each transaction, this checks it and signs its
  * hash, and the participant submits it. The key never leaves the publisher.
  */
-import { fromBase64, fromHex, sha256, toBase64, toHex } from "../core/bytes.js";
+import { fromBase64, fromHex, HASH_HEX_RE, sha256, toBase64, toHex } from "../core/bytes.js";
 import { ed25519Verify, type Signer } from "../core/signing.js";
 import { DECLARATION_RELEASES } from "../internal/protocol.js";
 import { errorText, isRecord } from "../internal/util.js";
@@ -87,30 +87,37 @@ export async function partySignature(signer: PartySigner, publicKey: Uint8Array,
   };
 }
 
+/** A transaction's hash as the participant states it, hex or base64, in lowercase hex; null when it is none. */
+function statedHash(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (HASH_HEX_RE.test(value.toLowerCase())) return value.toLowerCase();
+  try {
+    return toHex(fromBase64(value));
+  } catch {
+    return null;
+  }
+}
+
 /** What the participant says it did must be what was signed. */
 function assertExecuted(answer: unknown, hash: string, createdContractId: string | null): void {
   const transaction = isRecord(answer) ? answer.transaction : undefined;
   if (!isRecord(transaction)) return; // The anchor refuses an answer without one.
-  const external = transaction.externalTransactionHash;
   const wrong = (what: string) =>
     new LedgerAnchorError(`the participant answered with ${what} than the one signed`, {
       code: "ledger_answer_invalid",
     });
-  if (typeof external === "string" && external !== "") {
-    const stated = /^[0-9a-f]{64}$/i.test(external)
-      ? external.toLowerCase()
-      : toHex(fromBase64(external));
-    if (stated !== hash) throw wrong("another transaction");
-  }
-  if (createdContractId === null || !Array.isArray(transaction.events)) return;
+  if (statedHash(transaction.externalTransactionHash) !== hash) throw wrong("another transaction");
+  if (createdContractId === null) return;
   // The ledger completes the id by a suffix; what comes before it is fixed by the signed transaction.
-  const same = transaction.events.some(
-    (e) =>
-      isRecord(e) &&
-      isRecord(e.CreatedEvent) &&
-      typeof e.CreatedEvent.contractId === "string" &&
-      e.CreatedEvent.contractId.startsWith(createdContractId),
-  );
+  const same =
+    Array.isArray(transaction.events) &&
+    transaction.events.some(
+      (e) =>
+        isRecord(e) &&
+        isRecord(e.CreatedEvent) &&
+        typeof e.CreatedEvent.contractId === "string" &&
+        e.CreatedEvent.contractId.startsWith(createdContractId),
+    );
   if (!same) throw wrong("another declaration");
 }
 
@@ -121,6 +128,10 @@ function assertExecuted(answer: unknown, hash: string, createdContractId: string
  * the one action must be the one asked for, on the pinned `cadf-declaration` release, and the declaration it
  * creates must be the publisher's in every field. Anything else throws a {@link SigningRefusedError}, and nothing
  * is signed.
+ *
+ * A signed transaction stays valid for about a day, and every attempt signs a new one: what bounds the time and
+ * the command id's use is not part of the hash. So an attempt that the participant reported as failed can still
+ * reach the ledger, also beside a later attempt of the same command.
  *
  * What it cannot check: the participant that hosts the party can delay or drop a transaction, and a participant
  * that runs altered software could act for the party by itself, when it is the only one that hosts it. The items
