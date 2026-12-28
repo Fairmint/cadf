@@ -202,6 +202,7 @@ async function checkLoggedDeclaration(
   if (head.status === "confirmed" && cid === log.head.contract_id) {
     const errors = declarationMatchErrors(head.found, entry.snapshot, d, methodologyOf(s, entry));
     s.r.expect("ledger", cid, errors, "the head matches its snapshot");
+    s.ledgerItemsRead.add(cid);
     if (errors.length === 0)
       s.anchor(entry, "anchored", "it is the head, active on the ledger", "declaration");
     else s.anchor(entry, "not_anchored", `the head does not match it: ${errors.join("; ")}`);
@@ -229,6 +230,7 @@ async function checkLoggedDeclaration(
   }
   for (const w of "warnings" in lookup ? (lookup.warnings ?? []) : []) s.r.warn("ledger", cid, w);
   if (lookup.status === "active") {
+    s.ledgerItemsRead.add(cid);
     // The head is the feed's one active declaration (SPEC 6). This contract is that head when
     // the ids match: a failed head check must not also call it "not the head".
     const isHead = cid === log.head.contract_id;
@@ -277,6 +279,7 @@ async function checkLoggedDeclaration(
   if (!fetcher.readsArchived) return;
   if (lookup.status === "archived" && lookup.declaration) {
     const found = { ...lookup, declaration: lookup.declaration };
+    s.ledgerItemsRead.add(cid);
     const errors = [
       ...declarationMatchErrors(found, entry.snapshot, d, methodologyOf(s, entry)),
       ...prefixErrors(log, cid, lookup.declaration, "its history"),

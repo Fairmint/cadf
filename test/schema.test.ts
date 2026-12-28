@@ -316,4 +316,21 @@ describe("JSON Schema subset validator", () => {
     // Comparing each pair would take minutes.
     expect(performance.now() - started).toBeLessThan(5000);
   });
+
+  it("stops at 100 problems, and an unknown value never hides another problem", () => {
+    const r = new SchemaRegistry();
+    const id = "https://x.invalid/many";
+    r.add({ $id: id, type: "array", uniqueItems: true, items: { type: "string", maxLength: 1 } });
+    const errors = r.validate(
+      id,
+      Array.from({ length: 100_000 }, () => 1),
+    );
+    expect(errors).toHaveLength(101);
+    expect(errors.at(-1)).toEqual({ path: "$", message: "has more problems than are listed" });
+    const list = "https://x.invalid/list";
+    r.add({ $id: list, type: "array", items: { enum: ["a"] } });
+    const mixed = r.validate(list, [...Array.from({ length: 150 }, () => "later"), 1]);
+    expect(mixed).toHaveLength(151);
+    expect(mixed.filter((e) => !e.unknownValue).map((e) => e.path)).toEqual(["$[150]"]);
+  });
 });

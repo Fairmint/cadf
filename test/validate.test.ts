@@ -710,6 +710,24 @@ describe("a publisher run passes validation", () => {
     expect(r.stats.declarations).toBe(declarations);
   });
 
+  it("says that it did not decode the created-event blobs it did not read from the ledger", async () => {
+    const { model, declarations } = await publisherRunModel("full");
+    const notes = async (ledger: boolean) => {
+      const r = await validate(model, { ledger });
+      expect(r.ok).toBe(true);
+      return r.findings.filter((f) => f.check === "declaration" && f.status === "skip");
+    };
+    expect(await notes(false)).toMatchObject([
+      { message: expect.stringMatching(new RegExp(`blob of ${declarations} full-mode snapshot`)) },
+    ]);
+    // This ledger still holds the head, whose items it compares, and no archived declaration.
+    expect(await notes(true)).toMatchObject([
+      { message: expect.stringContaining(`blob of ${declarations - 1} full-mode`) },
+    ]);
+    const root = await validate((await publisherRunModel("root")).model, {});
+    expect(root.findings.some((f) => f.check === "declaration")).toBe(false);
+  });
+
   it("fails a full-mode declaration whose entries differ from the served items", async () => {
     const { model } = await publisherRunModel("full");
     const entry = must(model.ledger.get(headSnapshot(model).declaration.contract_id));

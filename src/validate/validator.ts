@@ -137,7 +137,10 @@ export async function validateFeed(options: ValidateOptions): Promise<Validation
     if (options.ledger) await checkLedger(s, options.ledger);
     else s.r.skip("ledger", s.baseUrl, "not requested (--ledger)");
     // After the ledger check, which may read archives again.
-    for (const feed of feeds) checkSeries(s, feed);
+    for (const feed of feeds) {
+      checkSeries(s, feed);
+      reportUnreadBlobs(s, feed);
+    }
     s.throwIfAborted();
     recordVerifiedHeads(s);
     for (const feed of feeds) coverage.push(coverageOf(s, feed));
@@ -235,6 +238,27 @@ async function checkFeed(s: Session, feed: DiscoveryFeed): Promise<void> {
   }
   // Archives add items too: check every copy this feed's walk and archives served.
   await checkItems(s, feed);
+}
+
+/**
+ * VERIFY "Check a snapshot" step 5: this validator does not decode created-event
+ * blobs, and says so once for the full-mode snapshots whose items it did not
+ * read from the ledger either. Their roots were rebuilt from the archive.
+ */
+function reportUnreadBlobs(s: Session, feed: DiscoveryFeed): void {
+  const unread = [...s.declarations.values()].filter(
+    ({ feedId, snapshot: { declaration: d } }) =>
+      feedId === feed.feed_id &&
+      d.mode === "full" &&
+      d.created_event_blob !== null &&
+      !s.ledgerItemsRead.has(d.contract_id),
+  );
+  if (unread.length > 0)
+    s.r.skip(
+      "declaration",
+      feed.feed_id,
+      `the created-event blob of ${unread.length} full-mode snapshot(s) was not decoded, so nothing is said of the items in it`,
+    );
 }
 
 /**

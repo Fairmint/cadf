@@ -285,10 +285,10 @@ export interface SyncResult {
   /** Ids of held copies that were not verified and passed in this sync. */
   readonly upgraded: readonly string[];
   /**
-   * What the items verified in this sync say against the others of their
+   * What the items read in this sync say against the others of their
    * series (VERIFY "Check the series"): above all, a released value
    * that changed with no correction. Each is listed once, and is worth a
-   * warning. Both items stay in effect and `ok` does not count them: each is
+   * warning. Verified items stay in effect and `ok` does not count them: each is
    * the publisher's own, and only the publisher can say which is right. Empty
    * too when it was not checked: without `checkArchive`, and for a
    * reader that did not start at the feed's first item.
@@ -667,6 +667,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const undo = options.onEvent ? store.toJSON() : null;
   const newlyConflicted: string[] = [];
   const upgraded: string[] = [];
+  /** The bytes of the copies first verified or rejected in this sync. */
+  const newlyRead = new Set<string>();
   const now = Date.now();
   const keep = (
     raw: JsonValue,
@@ -674,16 +676,19 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     problems: readonly string[],
     archiveWasChecked: boolean,
   ): SyncedItem => {
+    const held = heldCopy(store, verification);
     const status =
       checked && waitsForLog(raw, verification, store, checked.comparison?.log ?? null, now)
         ? "pending"
-        : statusOf(verification, problems, heldCopy(store, verification), now);
+        : statusOf(verification, problems, held, now);
     const added = store.add(raw, {
       status,
       signed: verification.checks.signature.status === "pass",
     });
     if (added.newlyConflicted && added.itemId !== null) newlyConflicted.push(added.itemId);
     if (added.upgraded && added.itemId !== null) upgraded.push(added.itemId);
+    if (status !== "pending" && held?.status !== status && verification.canonical !== null)
+      newlyRead.add(verification.canonical);
     return {
       raw,
       verification,
@@ -728,11 +733,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const after = store.effective();
   const afterIds = store.effectiveIds();
-  const verifiedNow = [...synced, ...fromArchive].flatMap(({ ok, added }) =>
-    ok && added.itemId !== null && (added.outcome !== "replay" || added.upgraded)
-      ? [added.itemId]
-      : [],
-  );
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
   const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
@@ -787,7 +787,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
             checked.comparison.log,
             state.unresolved ?? [],
             checked.accepted,
-            new Set(verifiedNow),
+            newlyRead,
             Number(largestRecordedHead(options.heads ?? [], feed.feed_id)?.size ?? 0),
           )
         : [],

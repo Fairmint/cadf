@@ -4,7 +4,7 @@
  * by id, declarations by feed and contract id, archives by feed and `as_of`).
  * Also the two HTTP checks every document fetch goes through.
  */
-import { canonicalize, type JsonValue, parseStrictJson } from "../core/canonical-json.js";
+import { canonicalize, type JsonValue, parseCountedJson } from "../core/canonical-json.js";
 import {
   type ArchiveSnapshot,
   type CadfItem,
@@ -18,6 +18,7 @@ import {
   htmlHint,
   isInvalidUrlError,
   isRetryStatus,
+  maxValuesOf,
   requestErrorText,
 } from "../internal/request.js";
 import { errorText, itemIdOf } from "../internal/util.js";
@@ -105,6 +106,8 @@ export class Session {
   readonly keys = new Map<string, { key: SigningKey; raw: Uint8Array | null }>();
   /** The discovery document's keys by id, as the item checks take them. */
   readonly publishedKeys = new Map<string, SigningKey>();
+  /** The declarations whose full-mode items a ledger read compared with the archive. */
+  readonly ledgerItemsRead = new Set<string>();
   readonly stats = { pages: 0, items: 0, snapshots: 0, declarations: 0, archives: 0 };
   discovery: DiscoveryDocument | null = null;
   /** The publisher base URL that `/keys/<id>` is under. */
@@ -251,7 +254,11 @@ export class Session {
     }
     let value: JsonValue;
     try {
-      value = parseStrictJson(res.body, opts.numbers ? { numbers: opts.numbers } : {});
+      value = parseCountedJson(
+        res.body,
+        opts.numbers ? { numbers: opts.numbers } : {},
+        maxValuesOf(res.body.length),
+      ).value;
     } catch (e) {
       this.r.fail(
         check,

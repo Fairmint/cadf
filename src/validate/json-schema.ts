@@ -99,6 +99,25 @@ function codePointLength(s: string): number {
   return [...s].length;
 }
 
+/** Problems named in one document. Past them, its arrays and members are not read further. */
+const MAX_PROBLEMS = 100;
+
+/** The errors of one document, and whether they are enough to stop at. */
+class ErrorList {
+  readonly all: SchemaError[] = [];
+  private others = 0;
+
+  push(error: SchemaError): void {
+    // A value of a later version may be no reason to refuse the document: it never hides one that is.
+    if (!error.unknownValue) this.others++;
+    this.all.push(error);
+  }
+
+  get isFull(): boolean {
+    return this.others >= MAX_PROBLEMS;
+  }
+}
+
 export class SchemaRegistry {
   private readonly byId = new Map<string, Schema>();
 
@@ -152,12 +171,13 @@ export class SchemaRegistry {
     return { schema, baseId: targetId };
   }
 
-  /** Validates `value` against the schema registered as `id`. */
+  /** Validates `value` against the schema registered as `id`; at about 100 problems it stops. */
   validate(id: string, value: unknown): SchemaError[] {
-    const errors: SchemaError[] = [];
+    const errors = new ErrorList();
     const { schema, baseId } = this.resolve(id, id);
     this.run(schema, value, "$", baseId, errors);
-    return errors;
+    if (errors.isFull) errors.push({ path: "$", message: "has more problems than are listed" });
+    return errors.all;
   }
 
   /**
@@ -225,7 +245,7 @@ export class SchemaRegistry {
     value: unknown,
     path: string,
     baseId: string,
-    errors: SchemaError[],
+    errors: ErrorList,
   ): void {
     if (schema === true) return;
     if (schema === false) {
@@ -237,9 +257,9 @@ export class SchemaRegistry {
       errors.push({ path, message });
     };
     const sub = (child: Schema, v: unknown, p: string): SchemaError[] => {
-      const errs: SchemaError[] = [];
+      const errs = new ErrorList();
       this.run(child, v, p, baseId, errs);
-      return errs;
+      return errs.all;
     };
 
     if (typeof s.$ref === "string") {
@@ -301,6 +321,7 @@ export class SchemaRegistry {
         fail(`more than ${s.maxProperties} members`);
       }
       for (const k of keys) {
+        if (errors.isFull) break;
         const childPath = `${path}.${k}`;
         let matched = false;
         if (Object.hasOwn(props, k)) {
@@ -329,9 +350,10 @@ export class SchemaRegistry {
     if (t === "array") {
       const arr = value as unknown[];
       if (s.items !== undefined) {
-        arr.forEach((v, i) => {
+        for (const [i, v] of arr.entries()) {
+          if (errors.isFull) break;
           this.run(s.items as Schema, v, `${path}[${i}]`, baseId, errors);
-        });
+        }
       }
       if (typeof s.minItems === "number" && arr.length < s.minItems) {
         fail(`fewer than ${s.minItems} items`);
@@ -343,6 +365,7 @@ export class SchemaRegistry {
         // One pass: a hostile page can hold very many items. Each repeat names the first.
         const first = new Map<string, number>();
         for (const [j, item] of arr.entries()) {
+          if (errors.isFull) break;
           const key = equalityKey(item);
           const i = first.get(key);
           if (i === undefined) first.set(key, j);

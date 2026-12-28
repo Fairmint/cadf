@@ -87,6 +87,8 @@ says where in the log the reader began; every item signed with a key that is not
 - `latest()` is the same, with two exceptions. When both releases kept of a series are withdrawn, it has no value until the
   next release. And when the publisher signed two different items under every id that
   is kept of a series, `latest()` has no value for it, where a whole state goes back to an older one.
+- `seriesProblems` compares new items with what is kept only: a value that differs from a dropped one is not named.
+  `cadf validate` reads the whole feed.
 
 ## Limits, retries, cancelling and progress
 
@@ -99,7 +101,7 @@ asked for. Any other status is an answer and is not asked again.
 | --- | --- | --- |
 | `timeoutMs` | 30,000 | One try, body included |
 | `retries`, `maxRetryDelayMs` | 2, 30,000 | Tries after the first, and the wait before each |
-| `maxBodyBytes` | 64 MiB | One response body, after decompression |
+| `maxBodyBytes` | 64 MiB | One response body, after decompression. It may hold about 2 million JSON values |
 | `maxPages` | 1,000 | Feed pages per sync |
 | `maxLogPages` | 1,000 | Log pages per read, 10 million entries |
 | `concurrency` | 6 | Archives read at once |
@@ -107,7 +109,7 @@ asked for. Any other status is an answer and is not asked again.
 A first read of a long feed asks for one archive per `as_of`. On a host with a strict rate limit, or in
 a job with a time limit, pass a small `maxPages` (and `concurrency: 1`): each sync then reads that
 many pages and the archives of their items, and keeps what it verified. Save the state after each,
-and go on until `complete`.
+and go on until `complete`. To bound its memory, a sync also stops there after about 130,000 items (256 MiB of pages).
 
 Every request has a deadline, 30 seconds by default (`timeoutMs`; `Infinity` for none), body
 included, even with a `fetch` that ignores the abort signal. Pass `signal` to cancel, for example when a component

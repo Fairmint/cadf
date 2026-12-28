@@ -393,6 +393,22 @@ describe("validateFeed on a feed with a log", () => {
       );
     });
 
+    it("stops at 1,000 items that are not valid", async () => {
+      const { publisher, run } = setup();
+      publisher.model.pageSize = 5_000;
+      const junk = Array.from({ length: 3_000 }, () => ({ value: "1" }));
+      publisher.model.items = [...publisher.model.items, ...junk];
+      const report = await run();
+      expect(report.ok).toBe(false);
+      const refused = findings(report, "feed.schema");
+      expect(refused).toContainEqual(
+        expect.stringMatching(/not read further: 1000 items are not valid$/),
+      );
+      // Once in the newest page, once in the walk from the start.
+      const named = refused.filter((f) => f.includes("is not a valid served item"));
+      expect(named).toHaveLength(2 * 1000);
+    });
+
     it("names each item with no item_id by its place, never two by one id", async () => {
       const { publisher, run } = setup();
       publisher.model.items = [...publisher.model.items, { value: "1" }, { value: "2" }];

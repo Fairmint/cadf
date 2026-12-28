@@ -11,6 +11,14 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- `seriesProblems` also names a contradiction next to an item that fails its own checks, as `cadf validate` does.
+- A reader and `cadf validate` limit what one response may hold to about 2 million JSON values, and a reader takes a feed page of at
+  most 262,144 entries (more when `maxBodyBytes` allows more). One sync reads about 130,000 items (256 MiB of pages), then returns `complete: false`: sync again, as after `maxPages`.
+- `cadf validate` names at most about 100 problems of one document, and stops reading a feed page after 1,000 items that are not valid.
+- `cadf validate` says when it did not decode the created-event blobs of full-mode snapshots.
+- The ledger check through disclosure says so when Canton 3.4 or 3.7 answers that the publisher's participant has not vetted the
+  package, instead of failing with the ledger's error.
+
 ## 0.22.0
 
 **Specification 0.6: a publisher can take a value back**, and some rules are simpler or fairer. A feed goes on with its id, its log
