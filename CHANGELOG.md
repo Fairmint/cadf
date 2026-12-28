@@ -11,6 +11,9 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- The demo names the asset when a feed has one metric for several assets, and describes each series by its own
+  methodology entry.
+
 ## 0.21.0
 
 **Specification 0.5: a feed outlives its format.** From this version on, a feed keeps its id and its log when it moves to

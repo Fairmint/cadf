@@ -18,8 +18,9 @@ import {
   type JsonObject,
   type MethodologyFetch,
 } from "@fairmint/cadf/consumer";
-import { canonicalize } from "@fairmint/cadf/core";
+import { assetText, canonicalize } from "@fairmint/cadf/core";
 import {
+  assetLabel,
   describeMetric,
   dimensionsLabel,
   formatPeriod,
@@ -226,6 +227,15 @@ export function buildSeries(
     }
     return candidates.reduce((held, p) => (wins(p, held, replacesOf) ? p : held));
   };
+  // The assets each metric is served for, usable copies only: a failed one may name another.
+  const assetsOf = new Map<string, Set<string>>();
+  for (const { byDate } of groups.values()) {
+    for (const { item, effective } of [...byDate.values()].flat()) {
+      if (!effective) continue;
+      const assets = assetsOf.get(item.metric) ?? new Set<string>();
+      assetsOf.set(item.metric, assets.add(assetText(item.asset)));
+    }
+  }
   // The methodology's metric order, then by key.
   const order = new Map<string, number>();
   const series = [...groups].map(([key, { unit, byDate }]) => {
@@ -241,11 +251,16 @@ export function buildSeries(
     const first = (points.find((p) => p.effective) ?? points[0]).item;
     const fetched = methodologies.get(first.evidence.methodology);
     const methodology = fetched?.ok ? fetched.methodology : null;
-    const info = describeMetric(first.metric, methodology);
+    const info = describeMetric(first.metric, methodology, first);
     const dims = dimensionsLabel(first.dimensions);
     const at = methodology?.metrics.findIndex((m) => m.key === first.metric) ?? -1;
     order.set(key, at === -1 ? Number.MAX_SAFE_INTEGER : at);
-    const named = (name: string) => (dims === "all" ? name : `${name} (${dims})`);
+    // One metric of several assets (SPEC 3.5): the name says which asset.
+    const parts = [
+      ...((assetsOf.get(first.metric)?.size ?? 0) > 1 ? [assetLabel(first.asset)] : []),
+      ...(dims === "all" ? [] : [dims]),
+    ];
+    const named = (name: string) => (parts.length === 0 ? name : `${name} (${parts.join(", ")})`);
     return {
       key,
       kind: periodKey(first) === null ? ("point" as const) : ("flow" as const),

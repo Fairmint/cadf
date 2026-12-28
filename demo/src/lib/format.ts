@@ -4,6 +4,7 @@
  * show exactly what a public consumer sees.
  */
 import type { CadfItem, MethodologyFetch } from "@fairmint/cadf/consumer";
+import { assetText } from "@fairmint/cadf/core";
 
 type Methodology = Extract<MethodologyFetch, { ok: true }>["methodology"];
 
@@ -187,13 +188,36 @@ export function humanizeKey(metric: string): string {
 /**
  * A metric's readable name and description from the methodology the item
  * cites. A description that opens with `Name: ` gives the name, and the rest
- * is the description.
+ * is the description. One key can have an entry per asset and per dimension
+ * value (SPEC 3.5): `series` picks the item's own, and without it the first
+ * entry of the key answers.
  */
-export function describeMetric(metric: string, methodology: Methodology | null): MetricInfo {
-  const description = methodology?.metrics.find((m) => m.key === metric)?.description ?? null;
+export function describeMetric(
+  metric: string,
+  methodology: Methodology | null,
+  series?: Pick<CadfItem, "asset" | "dimensions">,
+): MetricInfo {
+  const entries = methodology?.metrics.filter((m) => m.key === metric) ?? [];
+  const own = series && entries.find((m) => m.asset && sameSeries(m, series));
+  const description = (own ?? entries[0])?.description ?? null;
   const lead = description ? /^([^:.]{3,48}):\s+/.exec(description) : null;
   if (!description || !lead?.[1]) return { name: humanizeKey(metric), description };
   return { name: lead[1], description: capitalize(description.slice(lead[0].length)) || null };
+}
+
+function sameSeries(
+  entry: Pick<CadfItem, "asset"> & { dimensions?: Readonly<Record<string, string>> },
+  item: Pick<CadfItem, "asset" | "dimensions">,
+): boolean {
+  return (
+    assetText(entry.asset) === assetText(item.asset) &&
+    dimensionsLabel(entry.dimensions ?? {}) === dimensionsLabel(item.dimensions)
+  );
+}
+
+/** What a reader calls the asset: its symbol, else its name, else its id. */
+export function assetLabel(asset: CadfItem["asset"]): string {
+  return asset.symbol ?? asset.name ?? asset.id;
 }
 
 /** `key=value` pairs sorted by key, or `all` (the item id's `<dims>`, SPEC 3.6). */
