@@ -23,6 +23,8 @@ The machine-readable list is [`profile.json`](profile.json).
 or `all` for the sum of the venues it covers. `all` is not the whole market:
 the methodology says what it leaves out.
 
+Only spot trades count: derivatives, such as perpetuals, are never in it.
+
 A trade SHOULD be counted once, by the value of one side; when a venue's own
 figure counts otherwise, the methodology says so. When two assets of the
 feed are traded for each other, the trade is in the volume of both, so the
@@ -49,5 +51,5 @@ The publisher's methodology states:
 - for each venue, the source of the figure and how it is computed;
 - how a trade is valued in dollars, and which stablecoins count as one
   dollar;
-- whether private and request-for-quote trades and derivatives are in;
+- whether private and request-for-quote spot trades are in;
 - what happens to trades that a venue reports after the figure is published.
