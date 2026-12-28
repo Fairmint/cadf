@@ -1,7 +1,7 @@
 import { Sparkline } from "@mantine/charts";
 import { Box, Card, Text } from "@mantine/core";
 import { formatValue, plural, valueDate } from "../lib/format";
-import { heldLine, type Series, sparklineValues } from "../lib/series";
+import { heldLine, latestValue, type Series, sparklineValues } from "../lib/series";
 import { PROBLEM_COLOR } from "../theme";
 
 /**
@@ -17,7 +17,7 @@ export function MetricCard({
   latest: string | undefined;
   onOpen: () => void;
 }) {
-  const latest = series.points.filter((p) => p.effective && !p.item.withdrawn).at(-1)?.item;
+  const latest = latestValue(series);
   const failed = series.points.filter((p) => !p.effective);
   const dateLine = heldLine(series, feedLatest);
   const notVerified =

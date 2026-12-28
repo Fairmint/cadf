@@ -300,6 +300,11 @@ export function buildSeries(
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1));
 }
 
+/** The series' newest usable value; a withdrawal gives none. */
+export function latestValue(series: Series): Point["item"] | undefined {
+  return series.points.filter((p) => p.effective && !p.item.withdrawn).at(-1)?.item;
+}
+
 /**
  * The card's date line for a series' newest usable value, or null when it says
  * nothing: the value is held, or it is older than the feed's newest
@@ -307,7 +312,7 @@ export function buildSeries(
  * names its period (SPEC 9.6).
  */
 export function heldLine(series: Series, feedLatest: string | undefined): string | null {
-  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  const latest = latestValue(series);
   if (!latest) return null;
   const held = heldState(latest, series.snapshots).held;
   const stale = feedLatest !== undefined && Date.parse(latest.as_of) < Date.parse(feedLatest);
@@ -320,7 +325,7 @@ export function heldLine(series: Series, feedLatest: string | undefined): string
 
 /** True when the series' newest usable value repeats an earlier release. */
 export function heldNow(series: Series): boolean {
-  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  const latest = latestValue(series);
   return latest !== undefined && heldState(latest, series.snapshots).held === true;
 }
 
