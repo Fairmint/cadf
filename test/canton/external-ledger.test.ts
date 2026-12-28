@@ -181,6 +181,7 @@ describe("externalPartyLedger", () => {
       { externalTransactionHash: "no hash" },
       { events: undefined },
       { events: [{ CreatedEvent: { contractId: `00${"ab".repeat(32)}` } }] },
+      { events: [{ CreatedEvent: null }] },
     ];
     for (const executed of lies) {
       const { api } = await publisher({ executed });

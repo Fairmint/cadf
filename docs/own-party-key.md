@@ -132,8 +132,12 @@ These requests of the Ledger JSON API v2 are all that `cadf` makes, so a host ca
 | `POST /v2/parties/external/generate-topology`, `POST /v2/parties/external/allocate` | `cadf party create`, once |
 | `GET /v2/state/ledger-end` | The host's time (the `Date` header) and the newest offset |
 | `POST /v2/state/active-contracts` | The party's active declarations |
+| `POST /v2/events/events-by-contract-id` | `cadf validate --ledger`, and each reader's check: the declarations of the log |
 | `POST /v2/updates/update-by-offset` | Finding out whether a declaration whose answer was lost is there |
 | `POST /v2/interactive-submission/prepare`, `POST /v2/interactive-submission/executeAndWaitForTransaction` | Each declaration |
+
+The host gives the user behind these requests the right to act as the party, or has you name that user in
+`CADF_LEDGER_USER_ID` before `cadf party create`.
 
 An error must keep Canton's own code in the body (`DUPLICATE_COMMAND`, `CONTRACT_NOT_FOUND`): `cadf` recovers by it. The
 participant must have vetted [the contract package](deploying.md#get-the-dar).

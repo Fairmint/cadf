@@ -34,6 +34,8 @@ Environment:
   ${PARTY_KEY_ENV.synchronizerId}  the synchronizer to create it on (create)
   ${LEDGER_ENV.url}     the participant's Ledger JSON API v2 (create), with the
                                credentials cadf validate --ledger takes (cadf validate --help)
+  ${LEDGER_ENV.userId}          the participant user that gets the right to act as the party (create),
+                               when the host does not grant it
 
 Exit codes:
   0  done
@@ -89,6 +91,7 @@ async function create(
   const url = required(env, LEDGER_ENV.url);
   const synchronizerId = required(env, PARTY_KEY_ENV.synchronizerId);
   const signer = signerFrom(env);
+  const userId = env[LEDGER_ENV.userId]?.trim();
   let token: ReturnType<typeof tokenFromEnv>;
   try {
     token = tokenFromEnv(env);
@@ -104,6 +107,7 @@ async function create(
       synchronizerId,
       participantId,
       ...(token ? { token } : {}),
+      ...(userId ? { userId } : {}),
     });
     out.stdout(`${party}\n`);
     return 0;

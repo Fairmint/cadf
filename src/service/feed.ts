@@ -1,6 +1,7 @@
 /** One feed of the service: the checks before it is published or served, its job, and what its routes answer from. */
-import { LEDGER_ENV } from "../cli-env.js";
+import { LEDGER_ENV, PARTY_KEY_ENV, partyKeyFromEnv } from "../cli-env.js";
 import { toBase64 } from "../core/bytes.js";
+import { ed25519SeedSigner } from "../core/signing.js";
 import type { SigningKey } from "../core/types.js";
 import { isoSeconds } from "../internal/time.js";
 import {
@@ -86,6 +87,9 @@ export async function prepareFeed(
   const feedId = methodology.feed_id;
   const signer = options.signer ?? (await seedSignerOf(config, feedId));
   const publicKey = toBase64(await signer.publicKey());
+  const partyKey = demo || options.ledger ? null : partyKeyFromEnv(options.env);
+  if (partyKey && publicKey === toBase64(await ed25519SeedSigner("", partyKey.seed).publicKey()))
+    throw new Error(`${PARTY_KEY_ENV.seed} must be another key than the one that signs the items`);
   const active: ActiveKey = { keyId: signer.keyId, alg: signer.alg, publicKey };
   const configuredKeys = [
     ...(config.retiredKeysFile ? readRetiredKeys(nodeFiles, config.retiredKeysFile) : []),

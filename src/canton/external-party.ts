@@ -16,13 +16,15 @@ import {
 } from "./json-api-ledger.js";
 
 export interface CreateExternalPartyOptions
-  extends Pick<JsonApiLedgerOptions, "url" | "token" | "fetchImpl" | "timeoutMs">,
+  extends Pick<JsonApiLedgerOptions, "url" | "token" | "userId" | "fetchImpl" | "timeoutMs">,
     SynchronizerOptions {
   /** The first part of the party id: letters, digits, `-` and `_`. */
   name: string;
   signer: PartySigner;
   /** The id of the participant that is to host the party, `<name>::1220...`, from whoever runs it. */
   participantId: string;
+  /** The identity provider the caller's user belongs to, when it is not the participant's default one. */
+  identityProviderId?: string;
 }
 
 /** The party `name` makes with this key, `<name>::<fingerprint>`: the same on every network. */
@@ -37,10 +39,13 @@ export function externalPartyId(name: string, publicKey: Uint8Array): string {
  * before the key signs, that must be this party, with this key alone, hosted by `participantId` alone, which
  * confirms its transactions but cannot submit for it.
  *
+ * `userId` names the participant user that gets the right to act as the party; without it, whoever runs the
+ * participant grants that right.
+ *
  * It needs `/v2/parties/external/generate-topology` and `/v2/parties/external/allocate` of the Ledger JSON API.
  */
 export async function createExternalParty(options: CreateExternalPartyOptions): Promise<string> {
-  const { name, signer, synchronizerId, participantId } = options;
+  const { name, signer, synchronizerId, participantId, userId } = options;
   const { verifyPartyOnboardingTopology } = await withPeers(
     () => import("./prepared-transaction.js"),
   );
@@ -78,7 +83,8 @@ export async function createExternalParty(options: CreateExternalPartyOptions): 
 
   const allocated = await call("/v2/parties/external/allocate", {
     synchronizer: synchronizerId,
-    identityProviderId: "",
+    identityProviderId: options.identityProviderId ?? "",
+    ...(userId ? { userId } : {}),
     onboardingTransactions: transactions.map((transaction) => ({ transaction })),
     multiHashSignatures: [await partySignature(signer, publicKey, fromHex(verified.multiHash))],
   });

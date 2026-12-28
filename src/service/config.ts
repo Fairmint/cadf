@@ -257,7 +257,12 @@ export function readServiceConfig(
     } catch (e) {
       problems.push(errorText(e));
     }
-    if (seedText?.toLowerCase() === text(PARTY_KEY_ENV.seed)?.toLowerCase() && seedText)
+    // `prepareFeed` compares the key of a signer the host gives.
+    if (
+      !provided.signer &&
+      seedText !== undefined &&
+      seedText.toLowerCase() === text(PARTY_KEY_ENV.seed)?.toLowerCase()
+    )
       problems.push(`${PARTY_KEY_ENV.seed} must be another key than ${SERVICE_ENV.signingSeed}`);
   }
 

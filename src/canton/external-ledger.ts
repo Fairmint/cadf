@@ -100,24 +100,27 @@ function statedHash(value: unknown): string | null {
 
 /** What the participant says it did must be what was signed. */
 function assertExecuted(answer: unknown, hash: string, createdContractId: string | null): void {
-  const transaction = isRecord(answer) ? answer.transaction : undefined;
-  if (!isRecord(transaction)) return; // The anchor refuses an answer without one.
-  const wrong = (what: string) =>
-    new LedgerAnchorError(`the participant answered with ${what} than the one signed`, {
+  const invalid = (what: string) =>
+    new LedgerAnchorError(`the participant answered with ${what}`, {
       code: "ledger_answer_invalid",
     });
+  const wrong = (what: string) => invalid(`${what} than the one signed`);
+  const transaction = isRecord(answer) ? answer.transaction : undefined;
+  if (!isRecord(transaction)) throw invalid("no transaction");
   if (statedHash(transaction.externalTransactionHash) !== hash) throw wrong("another transaction");
   if (createdContractId === null) return;
   // The ledger completes the id by a suffix; what comes before it is fixed by the signed transaction.
+  // It creates one contract, so a second one is not part of it, and the anchor could take that one for ours.
+  const events = Array.isArray(transaction.events) ? transaction.events : [];
+  const created = events.flatMap((e) =>
+    isRecord(e) && "CreatedEvent" in e ? [e.CreatedEvent] : [],
+  );
+  const [event] = created;
   const same =
-    Array.isArray(transaction.events) &&
-    transaction.events.some(
-      (e) =>
-        isRecord(e) &&
-        isRecord(e.CreatedEvent) &&
-        typeof e.CreatedEvent.contractId === "string" &&
-        e.CreatedEvent.contractId.startsWith(createdContractId),
-    );
+    created.length === 1 &&
+    isRecord(event) &&
+    typeof event.contractId === "string" &&
+    event.contractId.startsWith(createdContractId);
   if (!same) throw wrong("another declaration");
 }
 

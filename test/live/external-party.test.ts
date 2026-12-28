@@ -53,7 +53,17 @@ describe.skipIf(!LEDGER_URL)("an external party's declarations", { timeout: 60_0
     await expect(
       createExternalParty({ ...setup, participantId: `other::1220${"0".repeat(64)}` }),
     ).rejects.toThrow(/does not match/);
-    party = await createExternalParty({ ...setup, participantId });
+    const fetchImpl: typeof fetch = (input, init) => {
+      sent.push({ path: new URL(String(input)).pathname, body: String(init?.body) });
+      return fetch(input, init);
+    };
+    party = await createExternalParty({ ...setup, participantId, userId: USER, fetchImpl });
+    // The sandbox's Canton is too old to grant the user its right; it ignores the field.
+    expect(sent.at(-1)).toMatchObject({
+      path: "/v2/parties/external/allocate",
+      body: expect.stringContaining(`"userId":"${USER}"`),
+    });
+    sent = [];
     expect(party).toBe(externalPartyId("external-publisher", await signer.publicKey()));
   });
 
