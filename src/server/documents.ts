@@ -116,7 +116,6 @@ export function buildArchive(
         },
         log_proof: log.log_proof,
         consistency_proof: log.consistency_proof,
-        padding_leaves: s.paddingLeafHashes,
         items: s.items,
       };
     }),
@@ -190,7 +189,7 @@ function xml(text: string): string {
 }
 
 function entryTitle(item: CadfItem): string {
-  return `${item.metric}: ${item.value} ${item.unit}`;
+  return `${item.metric}: ${item.withdrawn ? "withdrawn" : `${item.value} ${item.unit}`}`;
 }
 
 /** `2026-12-09`, or `2026-12-09 06:00` when the instant is not a midnight. All times are UTC. */
@@ -207,6 +206,7 @@ function entrySummary(item: CadfItem): string {
       ? `from ${instantText(from)} to ${instantText(to)} UTC, end excluded`
       : `as of ${instantText(item.release.value_as_of)} UTC`;
   const rules = item.privacy?.suppression ? ` Rules: ${item.privacy.suppression}.` : "";
+  if (item.withdrawn) return `${metric}: the value ${when} is withdrawn.`;
   return `${metric} = ${value} ${unit} ${when}.${rules}`;
 }
 

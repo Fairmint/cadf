@@ -105,7 +105,54 @@ it("the views read an export with corrections as the consumer reads the feed", a
   }
 });
 
-it("a held flow counts once, a held point once per release, and a withdrawn id never", async () => {
+it("the views leave out a withdrawn value, and what repeated it, until it is given again", async () => {
+  const feed = await createTestFeed({ snapshots: 4 });
+  serve(feed);
+  const file = (name: string) => join(dir, name);
+  const argv = ["export", feed.baseUrl, "--state", file("state"), "--out", file("items.csv")];
+  argv.push("--retired", file("retired.csv"));
+  const read = (name: string) => rowsOf(readFileSync(file(name), "utf8"));
+  const reader: FollowedFeed = followFeed(feed.baseUrl, { fetch: feed.fetch });
+  const POINT = "example.com/issuers_count";
+  const FLOW = "equity-aggregate/shares_issued";
+  const agree = async () => {
+    expect((await cadf(argv)).code).toBe(0);
+    await reader.sync();
+    for (const ids of [read("retired.csv"), []]) {
+      const db = database(read("items.csv"), ids);
+      expect(db.ids("select item_id from cadf_effective").sort()).toEqual(idsOf(reader.items()));
+      expect(db.ids("select item_id from cadf_latest").sort()).toEqual(idsOf(reader.latest()));
+      const flows = reader.items().filter((i) => i.metric === FLOW);
+      expect(db.ids("select item_id from cadf_flow_period").sort()).toEqual(
+        idsOf(flowPeriods(flows).map((p) => p.item)),
+      );
+    }
+    // Without the views: the rows with a value whose id is not retired.
+    const retired = new Set(read("retired.csv").map(([id]) => id));
+    const value = ITEM_CSV_COLUMNS.indexOf("value");
+    const left = read("items.csv").filter((row) => row[value] !== null && !retired.has(row[0]));
+    expect(left.map(([id]) => id).sort()).toEqual(idsOf(reader.items()));
+  };
+  await agree();
+  const before = reader.items().length;
+  await feed.withdraw("2027-01-04T00:00:00Z", POINT);
+  await feed.withdraw("2027-01-02T00:00:00Z", FLOW);
+  await agree();
+  expect(reader.items()).toHaveLength(before - 2);
+  await feed.publish();
+  await feed.correct("2027-01-02T00:00:00Z", FLOW, "9000");
+  await agree();
+  // Released on the first day and repeated since: the withdrawal takes every row of it, for good.
+  const HELD = "equity-aggregate/holders_count";
+  await feed.withdraw("2027-01-01T00:00:00Z", HELD);
+  await agree();
+  expect(reader.latest().some((i) => i.metric === HELD)).toBe(false);
+  await feed.correct("2027-01-01T00:00:00Z", HELD, "17000");
+  await agree();
+  expect(reader.items().filter((i) => i.metric === HELD)).toHaveLength(1);
+});
+
+it("a held flow counts once, a held point once per release, and a retired id never", async () => {
   const feed = await createTestFeed({ snapshots: 3 });
   const items = feed.items();
   const last = items.filter((i) => i.as_of.startsWith("2027-01-03T00:00:00Z"));
@@ -115,10 +162,10 @@ it("a held flow counts once, a held point once per release, and a withdrawn id n
     item_id: i.item_id.replace("2027-01-03T00:00:00Z", "2027-01-04T00:00:00Z"),
     as_of: "2027-01-04T00:00:00Z",
   }));
-  const [withdrawn] = held as [CadfItem];
+  const [retired] = held as [CadfItem];
   const rows = [...items, ...held].map((i) => cells(itemCsvRow(i)));
-  const db = database(rows, [[withdrawn.item_id]]);
-  const effective = [...items, ...held].filter((i) => i !== withdrawn);
+  const db = database(rows, [[retired.item_id]]);
+  const effective = [...items, ...held].filter((i) => i !== retired);
   expect(db.ids("select item_id from cadf_effective").sort()).toEqual(idsOf(effective));
   expect(db.ids("select item_id from cadf_latest").sort()).toEqual(
     idsOf(latestBySeries(effective)),

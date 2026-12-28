@@ -19,7 +19,7 @@ import {
 } from "./checks.js";
 import { checkItemProfile, type ProfileCheck, type ProfileDefinition } from "./profiles.js";
 
-/** A methodology read from the URL an item cites, with its hash, or why it could not be read. */
+/** A methodology an item cites as read, with its hash, or why it could not be read. */
 export type MethodologyRead =
   | { readonly ok: true; readonly methodology: Methodology; readonly sha256: string }
   | { readonly ok: false; readonly problem: string };
@@ -56,7 +56,45 @@ export interface OwnCheckContext {
   readonly feedId: string;
   readonly keys: ReadonlyMap<string, SigningKey>;
   readonly profiles: ReadonlyMap<string, ProfileDefinition>;
-  readonly methodology: (url: string) => Promise<MethodologyRead>;
+  readonly methodology: (cited: CitedMethodology) => Promise<MethodologyRead>;
+}
+
+/** What an item says of its methodology: where it was served, and the hash that identifies it. */
+export type CitedMethodology = Pick<CadfItem["evidence"], "methodology" | "methodology_sha256">;
+
+/**
+ * The URL of the publisher's own copy of the methodology at `cited`: the same
+ * file name beside discovery's `methodology_url`. The two are one URL unless
+ * the publisher moved. Null when `cited` names no file.
+ */
+function copyUrl(cited: string, methodologyUrl: string): string | null {
+  try {
+    const { pathname, search } = new URL(cited);
+    const name = pathname.slice(pathname.lastIndexOf("/") + 1);
+    return name === "" ? null : new URL(`./${name}${search}`, methodologyUrl).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The methodology an item cites. Its hash identifies it, so any copy with
+ * that hash is it (VERIFY "Check an item" step 7): the one beside discovery's
+ * `methodology_url` first, which a move to another domain keeps, then the one at
+ * the URL in the item.
+ */
+export async function findMethodology(
+  cited: CitedMethodology,
+  methodologyUrl: string,
+  readCopy: (url: string) => Promise<MethodologyRead>,
+  read = readCopy,
+): Promise<MethodologyRead> {
+  const copy = copyUrl(cited.methodology, methodologyUrl);
+  if (copy !== null && copy !== cited.methodology) {
+    const m = await readCopy(copy);
+    if (m.ok && m.sha256 === cited.methodology_sha256) return m;
+  }
+  return read(cited.methodology);
 }
 
 export async function ownItemChecks(item: CadfItem, context: OwnCheckContext): Promise<OwnChecks> {
@@ -106,7 +144,7 @@ async function methodologyChecks(
   item: CadfItem,
   context: OwnCheckContext,
 ): Promise<{ checks: NonNullable<OwnChecks["methodology"]>; period: string[] | null }> {
-  const m = await context.methodology(item.evidence.methodology);
+  const m = await context.methodology(item.evidence);
   if (!m.ok) return { checks: { unreadable: m.problem, document: [], item: [] }, period: null };
   const hash = methodologyHashErrors(item, m.sha256);
   if (hash.length > 0)

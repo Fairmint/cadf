@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.5/archive.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.6/archive.schema.json",
   "title": "CADF archive document (/<feed_id>/archive/<as_of>)",
   "type": "object",
   "required": [
@@ -196,12 +196,6 @@
                 "type": "null"
               }
             ]
-          },
-          "padding_leaves": {
-            "type": "array",
-            "items": {
-              "$ref": "common.schema.json#/$defs/hash"
-            }
           },
           "items": {
             "type": "array",

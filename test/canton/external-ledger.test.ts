@@ -27,7 +27,7 @@ const creates: CreateArguments = {
   observers: [],
   feedId: "example-feed",
   asOf: "2026-01-01T00:00:00Z",
-  specVersion: "0.5",
+  specVersion: "0.6",
   profiles: [],
   methodologyHash: "44".repeat(32),
   mode: "Root",

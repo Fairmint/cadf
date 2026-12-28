@@ -120,7 +120,7 @@ export function ledgerOf(feed: TestFeed): DeclarationFetcher & { asked: string[]
           observers: [],
           feedId: log.feed_id,
           asOf: snapshot?.as_of ?? "",
-          specVersion: "0.5",
+          specVersion: "0.6",
           profiles: ["equity-aggregate/0.1"],
           methodologyHash: snapshot?.methodology_sha256 ?? "",
           mode: "Root",

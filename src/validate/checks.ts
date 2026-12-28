@@ -23,6 +23,7 @@ import type { Methodology, MethodologyMetric } from "../publisher/types.js";
 import { seriesKey, seriesKeyOf } from "../rules/engine.js";
 import { isInstant } from "../rules/schedule.js";
 import { bundledProfiles, type ProfileDefinition } from "./profiles.js";
+import { unknownValues } from "./schemas.js";
 
 /** Parses `<base>[:rN]` item ids, where `<base>` ends in the snapshot's `as_of`. */
 export function parseRevision(
@@ -117,6 +118,9 @@ export function itemSignatureErrors(
   if (!key) return [`signing key ${keyId} is not published in discovery (missing key)`];
   if (signature.alg !== key.alg)
     return [`signature alg ${signature.alg} is not key ${keyId}'s alg ${key.alg}`];
+  const unknown = unknownValues("signingKey", key);
+  if (unknown.length > 0)
+    return [`this version cannot read signing key ${keyId}: ${unknown.join("; ")}`];
   const raw = signingKeyBytes(key);
   if (!raw) return [`signing key ${keyId} has an unusable public key`];
   if (!verifyItemSignature(item, raw)) return [`bad signature: does not verify under key ${keyId}`];
@@ -176,7 +180,9 @@ export interface MethodologyDocumentOptions {
  * A methodology document names the feed (when `options.feedId` is given),
  * lists each series, a metric key with its asset and dimensions, once (an item could
  * not say which entry it follows otherwise), and its entries pass VERIFY
- * "Check an item" step 7's checks M1 to M3 (`methodologyRuleErrors`).
+ * "Check an item" step 7's checks M1 to M3 (`methodologyRuleErrors`). An entry
+ * with a value this version does not know is left to the items that follow it
+ * (`methodologyErrors`).
  */
 export function methodologyDocumentErrors(
   m: Methodology,
@@ -191,7 +197,8 @@ export function methodologyDocumentErrors(
     if (series.has(key)) errors.push(`series ${key} is listed twice`);
     series.add(key);
   }
-  return [...errors, ...methodologyRuleErrors(m, options.profiles)];
+  const known = (entry: unknown) => unknownValues("methodologyMetric", entry).length === 0;
+  return [...errors, ...methodologyRuleErrors(m, options.profiles, known)];
 }
 
 function isRecord(value: unknown): value is { readonly [key: string]: unknown } {
@@ -214,11 +221,13 @@ function isRecord(value: unknown): value is { readonly [key: string]: unknown } 
 export function methodologyRuleErrors(
   value: unknown,
   profiles: ReadonlyMap<string, ProfileDefinition> = bundledProfiles(),
+  /** The entries to check: every one by default. */
+  checked: (entry: unknown) => boolean = () => true,
 ): string[] {
   const metrics = isRecord(value) && Array.isArray(value.metrics) ? value.metrics : [];
   const entries = metrics.filter(isRecord);
   const errors: string[] = [];
-  for (const metric of entries) {
+  for (const metric of entries.filter(checked)) {
     const key = String(metric.key);
     const kind = metric.kind;
     if (kind !== "point" && kind !== "flow") {
@@ -246,7 +255,7 @@ export function methodologyRuleErrors(
     if (typeof by === "string") {
       const named = entries.filter((x) => x.key === by);
       if (named.length === 0) errors.push(`${key}: threshold_by names unknown metric ${by}`);
-      else if (named.some((x) => x.kind !== "point"))
+      else if (named.some((x) => x.kind !== "point" && checked(x)))
         errors.push(`${key}: threshold_by names the flow ${by}`);
     }
   }
@@ -276,6 +285,9 @@ const SOURCE_MEMBERS = ["provider", "license"] as const;
 export function methodologyErrors(item: CadfItem, m: Methodology): string[] {
   const metric = methodologyEntry(item, m);
   if (!metric) return [`${seriesKeyOf(item)} is not a series of methodology ${m.name}`];
+  const unknown = unknownValues("methodologyMetric", metric);
+  if (unknown.length > 0)
+    return [`this version cannot read the entry of methodology ${m.name}: ${unknown.join("; ")}`];
   const errors: string[] = [];
   for (const [name, stated, expected] of [
     ["unit", item.unit, metric.unit],
@@ -344,15 +356,16 @@ export function itemPeriodErrors(
  * the item it replaces, so that the latest `released_at` is the latest
  * revision, and keeps its `value_as_of` and period. One with a later
  * `value_as_of` releases what was missing when the item it replaces repeated an
- * earlier release; that it did takes the series (`seriesProblems`, S4).
+ * earlier release; that it did takes the series (`seriesProblems`, S4). A
+ * withdrawal takes back what it replaces, so it always keeps them.
  */
 export function correctionKeepErrors(
-  item: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
+  item: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release" | "withdrawn">,
   replaced: Pick<CadfItem, "item_id" | "period_start" | "period_end" | "release">,
 ): string[] {
   const errors: string[] = [];
   if (
-    item.release.value_as_of <= replaced.release.value_as_of &&
+    (item.withdrawn || item.release.value_as_of <= replaced.release.value_as_of) &&
     (item.release.value_as_of !== replaced.release.value_as_of ||
       item.period_start !== replaced.period_start ||
       item.period_end !== replaced.period_end)
@@ -371,8 +384,8 @@ export function correctionKeepErrors(
 /**
  * VERIFY "Check a snapshot" steps 2 and 3: every item belongs to the
  * snapshot (declaration, key, methodology hash, `as_of`, revision), and the
- * tree rebuilt from the items in item id order and the padding leaves has
- * the declaration's size and root, each item at its `leaf_index`.
+ * tree rebuilt from the items in item id order has the declaration's size and
+ * root, each item at its `leaf_index`.
  */
 export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
   const errors: string[] = [];
@@ -411,17 +424,15 @@ export function snapshotRootErrors(s: ArchiveSnapshot): string[] {
       errors.push(`${item.item_id}: ${errorText(e)}`);
     }
   }
-  // Not spread into one call: a tree can have more padding than a call takes arguments.
-  for (const leaf of s.padding_leaves ?? []) leaves.push(leaf);
   if (String(leaves.length) !== s.declaration.tree_size) {
     errors.push(
-      `items and padding make ${leaves.length} leaves; the declaration says tree_size ${s.declaration.tree_size}`,
+      `the items make ${leaves.length} leaves; the declaration says tree_size ${s.declaration.tree_size}`,
     );
   } else if (errors.length === 0) {
     const root = merkleRoot(leaves);
     if (root !== s.declaration.merkle_root) {
       errors.push(
-        `root rebuilt from the items and padding is ${root}; the declaration says ${s.declaration.merkle_root}`,
+        `root rebuilt from the items is ${root}; the declaration says ${s.declaration.merkle_root}`,
       );
     }
   }

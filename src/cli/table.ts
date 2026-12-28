@@ -28,7 +28,7 @@ const COLUMNS: readonly Column[] = [
         .join(","),
     when: (items) => items.some((i) => Object.keys(i.dimensions).length > 0),
   },
-  { title: "value", of: (i) => i.value },
+  { title: "value", of: (i) => i.value ?? "" },
   { title: "unit", of: (i) => i.unit },
   {
     title: "period",

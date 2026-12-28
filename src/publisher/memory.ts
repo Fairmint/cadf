@@ -10,7 +10,7 @@
  */
 import { HASH_HEX_RE, sha256Hex, toBase64, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
-import type { DeclarationHistory } from "../core/types.js";
+import type { DeclarationHistory, HashedItem } from "../core/types.js";
 import { seriesKeyOf } from "../rules/engine.js";
 import { ArchiveConflictError, type CadfErrorCode } from "./errors.js";
 import { isSnapshotComplete } from "./run.js";
@@ -18,11 +18,11 @@ import {
   type ActiveDeclaration,
   type ArchiveWriter,
   type Clock,
-  type DecideOutput,
   type DeclarationArgs,
   type DeclarationRef,
   type LedgerClient,
   type LogRecord,
+  type MetricDecision,
   type ObserverChange,
   type PreviousRelease,
   type SnapshotKey,
@@ -307,48 +307,65 @@ export class MemoryStore implements Store {
     );
   }
 
+  /**
+   * The effective decision for a series in each snapshot before `before`, oldest
+   * first: that of the latest revision that decided it.
+   */
+  private effectiveDecisions(
+    feedId: string,
+    metricKey: string,
+    before: string,
+  ): { as_of: string; decision: MetricDecision; item: HashedItem | undefined }[] {
+    const byAsOf = new Map<
+      string,
+      { as_of: string; decision: MetricDecision; item: HashedItem | undefined }
+    >();
+    // In order of `as_of`, then of revision.
+    for (const { key, decide, anchor } of this.sorted(feedId)) {
+      if (key.as_of >= before || !decide) continue;
+      // A correction counts once anchored: a hold recorded after it repeats it, one before it does not.
+      if (key.revision > 1 && !anchor) continue;
+      const decision = decide.decisions.find((d) => d.metric_key === metricKey);
+      if (!decision) continue;
+      const item = decide.items.find((i) => seriesKeyOf(i) === metricKey);
+      byAsOf.set(key.as_of, { as_of: key.as_of, decision, item });
+    }
+    return [...byAsOf.values()];
+  }
+
   async loadPreviousRelease(
     feedId: string,
     metricKey: string,
     before: string,
   ): Promise<PreviousRelease | null> {
-    const bySnapshot = new Map<string, { decide: DecideOutput }[]>();
-    for (const s of this.sorted(feedId)) {
-      if (s.key.as_of >= before || !s.decide) continue;
-      // A correction counts once anchored: a hold recorded after it repeats it, one before it does not.
-      if (s.key.revision > 1 && !s.anchor) continue;
-      bySnapshot.set(s.key.as_of, [...(bySnapshot.get(s.key.as_of) ?? []), { decide: s.decide }]);
-    }
-    const effective = (asOf: string, revisions: { decide: DecideOutput }[]) => {
-      // Effective decision: the latest revision that decided this series.
-      let found: PreviousRelease | null = null;
-      for (const { decide } of revisions) {
-        const decision = decide.decisions.find((d) => d.metric_key === metricKey);
-        if (!decision) continue;
-        if (decision.action !== "release" || decision.published_value === null) {
-          found = null;
-          continue;
-        }
-        const item = decide.items.find((i) => seriesKeyOf(i) === metricKey);
-        if (!item) throw new Error(`release of ${metricKey} on ${asOf} has no item`);
-        found = {
-          metric_key: metricKey,
-          as_of: asOf,
-          published_value: decision.published_value,
-          value_as_of: item.release.value_as_of,
-          released_at: item.release.released_at,
-          ...(decision.counted ? { counted: structuredClone(decision.counted) } : {}),
-          ...(item.period_start !== undefined ? { period_start: item.period_start } : {}),
-          ...(item.period_end !== undefined ? { period_end: item.period_end } : {}),
-        };
-      }
-      return found;
+    const last = this.effectiveDecisions(feedId, metricKey, before)
+      .filter(({ decision }) => decision.action === "release" && decision.published_value !== null)
+      .at(-1);
+    if (!last) return null;
+    const { as_of, decision, item } = last;
+    if (!item) throw new Error(`release of ${metricKey} on ${as_of} has no item`);
+    return {
+      metric_key: metricKey,
+      as_of,
+      published_value: decision.published_value as string,
+      value_as_of: item.release.value_as_of,
+      released_at: item.release.released_at,
+      ...(decision.counted ? { counted: structuredClone(decision.counted) } : {}),
+      ...(item.period_start !== undefined ? { period_start: item.period_start } : {}),
+      ...(item.period_end !== undefined ? { period_end: item.period_end } : {}),
     };
-    const releases = [...bySnapshot.entries()]
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([asOf, revisions]) => effective(asOf, revisions))
-      .filter((r): r is PreviousRelease => r !== null);
-    return releases.at(-1) ?? null;
+  }
+
+  async latestWithdrawal(
+    feedId: string,
+    metricKey: string,
+    before: string,
+  ): Promise<string | null> {
+    const withdrawn = this.effectiveDecisions(feedId, metricKey, before).flatMap(
+      ({ decision, item }) =>
+        decision.action === "withdraw" && item ? [item.release.value_as_of] : [],
+    );
+    return withdrawn.sort().at(-1) ?? null;
   }
 }
 

@@ -5,7 +5,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { flowPeriods, latestBySeries, sumFlow } from "../src/consumer/series.js";
+import { flowPeriods, latestBySeries, sumFlow, withoutWithdrawn } from "../src/consumer/series.js";
 import {
   type CadfItem,
   canonicalize,
@@ -117,9 +117,6 @@ describe("Merkle vectors", () => {
       return l.leaf_hash;
     },
   );
-  it("padding leaf hashes the salt with empty data", () => {
-    expect(leaf(v.padding_leaf.salt, Buffer.alloc(0))).toBe(v.padding_leaf.leaf_hash);
-  });
   for (const t of v.trees) {
     it(`tree of ${t.tree_size}`, () => {
       const ls = leaves.slice(0, Number(t.tree_size));
@@ -149,11 +146,7 @@ describe("snapshot vector", () => {
       expect(canonicalize(l.hashed_item)).toBe(l.hashed_text);
       expect(leaf(l.salt, Buffer.from(l.hashed_text, "utf8"))).toBe(l.leaf_hash);
     }
-    for (const p of v.padding) expect(leaf(p.salt, Buffer.alloc(0))).toBe(p.leaf_hash);
-    const all = [
-      ...v.leaves.map((l: { leaf_hash: string }) => l.leaf_hash),
-      ...v.padding.map((p: { leaf_hash: string }) => p.leaf_hash),
-    ];
+    const all = v.leaves.map((l: { leaf_hash: string }) => l.leaf_hash);
     expect(String(all.length)).toBe(v.tree_size);
     expect(mth(all)).toBe(v.root);
     v.leaves.forEach((l: { inclusion_path: unknown }, i: number) => {
@@ -423,7 +416,7 @@ describe("series vectors", () => {
   it("cover every check", () => {
     expect(covered(v.methodology_checks)).toEqual(["M1", "M2", "M3", "M4"]);
     expect(covered(v.item_checks)).toEqual(["I1", "I2", "I3", "I4", "step 10"]);
-    expect(covered(v.series_checks)).toEqual(["S1", "S2", "S3", "S4", "S5", "S6", "S7"]);
+    expect(covered(v.series_checks)).toEqual(["S1", "S3", "S4", "S5", "S6", "S7"]);
   });
 
   for (const c of v.methodology_checks as {
@@ -475,12 +468,17 @@ describe("series vectors", () => {
   for (const c of v.reading_checks as {
     name: string;
     items: CadfItem[];
-    latest: string;
+    latest: string | null;
+    in_effect: string[];
     periods?: { period_start: string; period_end: string; value: string }[];
     sums?: { from: string; to: string; value: string | null }[];
   }[])
     it(`reading: ${c.name}`, () => {
-      expect(latestBySeries(c.items).map((i) => i.item_id)).toEqual([c.latest]);
+      expect(latestBySeries(c.items).map((i) => i.item_id)).toEqual(
+        c.latest === null ? [] : [c.latest],
+      );
+      const current = c.items.filter((i) => !c.items.some((o) => o.replaces === i.item_id));
+      expect(withoutWithdrawn(current, c.items).map((i) => i.item_id)).toEqual(c.in_effect);
       if (c.periods)
         expect(flowPeriods(c.items).map(({ item: _item, ...p }) => p)).toEqual(c.periods);
       for (const sum of c.sums ?? []) {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.5/log.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.6/log.schema.json",
   "title": "CADF log document (/<feed_id>/log)",
   "description": "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
   "type": "object",

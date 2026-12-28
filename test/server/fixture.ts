@@ -82,7 +82,6 @@ export async function publishedFeed(feedId?: string, keyId?: string): Promise<Fe
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 16,
       methodologyUrl: urls.methodology,
       observers: [],
       schedule: { every: "P1D", from: FEED_START },

@@ -3,7 +3,7 @@
 export const SCHEMAS: Readonly<Record<string, unknown>> = {
   "archive.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/archive.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/archive.schema.json",
     title: "CADF archive document (/<feed_id>/archive/<as_of>)",
     type: "object",
     required: ["spec_version", "feed_id", "as_of", "snapshots"],
@@ -192,12 +192,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
                 },
               ],
             },
-            padding_leaves: {
-              type: "array",
-              items: {
-                $ref: "common.schema.json#/$defs/hash",
-              },
-            },
             items: {
               type: "array",
               items: {
@@ -211,7 +205,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "common.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/common.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/common.schema.json",
     title: "CADF 0.x shared definitions",
     $comment:
       "Each $id resolves to a copy of this file on the demo site. The validator never fetches them: it uses the copies bundled with the package.",
@@ -436,27 +430,40 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
               "Standard padded base64 of the raw signature: 64 bytes for ed25519, 3309 bytes for ml-dsa-65 (SPEC.md section 7).",
           },
         },
-        if: {
-          properties: {
-            alg: {
-              const: "ed25519",
+        allOf: [
+          {
+            if: {
+              properties: {
+                alg: {
+                  const: "ed25519",
+                },
+              },
+            },
+            then: {
+              properties: {
+                sig: {
+                  pattern: "^[A-Za-z0-9+/]{86}==$",
+                },
+              },
             },
           },
-        },
-        then: {
-          properties: {
-            sig: {
-              pattern: "^[A-Za-z0-9+/]{86}==$",
+          {
+            if: {
+              properties: {
+                alg: {
+                  const: "ml-dsa-65",
+                },
+              },
+            },
+            then: {
+              properties: {
+                sig: {
+                  pattern: "^[A-Za-z0-9+/]{4412}$",
+                },
+              },
             },
           },
-        },
-        else: {
-          properties: {
-            sig: {
-              pattern: "^[A-Za-z0-9+/]{4412}$",
-            },
-          },
-        },
+        ],
       },
       signingKey: {
         type: "object",
@@ -490,27 +497,40 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
             ],
           },
         },
-        if: {
-          properties: {
-            alg: {
-              const: "ed25519",
+        allOf: [
+          {
+            if: {
+              properties: {
+                alg: {
+                  const: "ed25519",
+                },
+              },
+            },
+            then: {
+              properties: {
+                public_key: {
+                  pattern: "^[A-Za-z0-9+/]{43}=$",
+                },
+              },
             },
           },
-        },
-        then: {
-          properties: {
-            public_key: {
-              pattern: "^[A-Za-z0-9+/]{43}=$",
+          {
+            if: {
+              properties: {
+                alg: {
+                  const: "ml-dsa-65",
+                },
+              },
+            },
+            then: {
+              properties: {
+                public_key: {
+                  pattern: "^[A-Za-z0-9+/]{2603}=$",
+                },
+              },
             },
           },
-        },
-        else: {
-          properties: {
-            public_key: {
-              pattern: "^[A-Za-z0-9+/]{2603}=$",
-            },
-          },
-        },
+        ],
       },
       meta: {
         type: "object",
@@ -568,7 +588,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "discovery.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/discovery.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/discovery.schema.json",
     title: "CADF discovery document (/.well-known/canton-asset-feed.json)",
     type: "object",
     required: [
@@ -717,7 +737,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "feed.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/feed.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/feed.schema.json",
     title: "CADF feed document (/feed.json)",
     type: "object",
     required: [
@@ -778,7 +798,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "item.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/item.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/item.schema.json",
     title: "CADF item",
     description:
       "One immutable observation of one metric. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow carries period_start and period_end, a point neither. What a schema cannot say (SPEC.md sections 3 and 4) is checked as VERIFY.md 'Check an item' describes.",
@@ -788,7 +808,6 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       "feed_id",
       "asset",
       "metric",
-      "value",
       "unit",
       "as_of",
       "dimensions",
@@ -798,6 +817,18 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
     dependentRequired: {
       period_start: ["period_end"],
       period_end: ["period_start"],
+    },
+    if: {
+      required: ["withdrawn"],
+    },
+    then: {
+      required: ["replaces"],
+      properties: {
+        value: false,
+      },
+    },
+    else: {
+      required: ["value"],
     },
     properties: {
       item_id: {
@@ -819,6 +850,11 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
       },
       value: {
         $ref: "common.schema.json#/$defs/decimal",
+      },
+      withdrawn: {
+        const: true,
+        description:
+          "On a correction that takes a value back and gives none. The item then has no value.",
       },
       unit: {
         $ref: "common.schema.json#/$defs/unit",
@@ -960,7 +996,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "log.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/log.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/log.schema.json",
     title: "CADF log document (/<feed_id>/log)",
     description:
       "A feed's history log (SPEC.md sections 5.7 and 9.5): the active declaration (the head) and one page of log entries, in order. $defs/consistency is the /<feed_id>/log/consistency document.",
@@ -1126,7 +1162,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "methodology.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/methodology.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/methodology.schema.json",
     title: "CADF methodology file",
     description:
       "What a feed publishes and by which rules. Its SHA-256 over RFC 8785 canonical JSON goes into every item and declaration.",
@@ -1354,7 +1390,7 @@ export const SCHEMAS: Readonly<Record<string, unknown>> = {
   },
   "profile.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    $id: "https://fairmint.github.io/cadf/schema/0.5/profile.schema.json",
+    $id: "https://fairmint.github.io/cadf/schema/0.6/profile.schema.json",
     title: "CADF profile (machine-readable part)",
     type: "object",
     required: ["profile", "version", "status", "kind", "metrics"],

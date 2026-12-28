@@ -300,7 +300,7 @@ async function checkLoggedDeclaration(
 
 /** The methodology the snapshot names, when this run read it. */
 function methodologyOf(s: Session, entry: DeclarationEntry) {
-  return s.methodologies.get(entry.snapshot.methodology_url)?.methodology;
+  return s.citedMethodology(entry.feedId, entry.snapshot.methodology_sha256)?.methodology;
 }
 
 function which(entry: DeclarationEntry): string {

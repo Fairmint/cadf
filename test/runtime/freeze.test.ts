@@ -68,15 +68,15 @@ function change(over: Partial<FreezeChange> = {}): FreezeChange {
 const REPLAY = {
   tag_customer: {
     name: "example-equity-0.1.freeze-d33c407faa49",
-    hash: "d2b0f8426fc601d88d5fa11067ff4a999e66a5377c1b1edca58f3049184cda57",
+    hash: "ec1e920e68b30d00d680f1b1b0b7410a71970cce5a506031e0af23b19472decc",
   },
   series_onboarded: {
     name: "example-equity-0.1.freeze-002958ff493a",
-    hash: "c8923e11082c109e04af1b12d4e58fd02d7c514654655b65d47140560870daa0",
+    hash: "f4f39dc0b7a7dae97d9f55721c0fa63f3b9053231fe052885c17307e4ff8bc14",
   },
   both: {
     name: "example-equity-0.1.freeze-0a96a6232c97",
-    hash: "4f157e21581e004a2353633cb9f97c351de1946851a67875c6080000888a767f",
+    hash: "415e6b8773bfb943bc61e825ba78bcbee2415100ee1e9593bb23133276f17d13",
   },
 };
 
@@ -411,7 +411,7 @@ describe("job replay under a freeze", () => {
     expect(frozen[0]?.command_id).toBe("cadf-example-equity-2026-06-16T00:00:00Z-r1");
     expect(frozen.at(-1)?.command_id).toBe("cadf-example-equity-2026-06-04T00:00:00Z-r2");
     expect(sha256Hex(utf8(canonicalize(decls)))).toBe(
-      "1ed35e273335128e37eda85c6cf1bf4980e62571c8b92000d83679fe8292a7e3",
+      "3540f5d3cbb826e58e78fb371e5de7d0a2dfdd3b645288d782c5eb155caed8f6",
     );
   }, 60_000);
 });

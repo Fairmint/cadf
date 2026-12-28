@@ -6,7 +6,7 @@ import type { SignatureAlgorithm } from "./algorithms.js";
 import type { PathStep } from "./merkle.js";
 
 /** The specification version this library writes. */
-export const SPEC_VERSION = "0.5";
+export const SPEC_VERSION = "0.6";
 
 /**
  * Whether this library reads documents of `version`: its own and every later one with the same
@@ -18,6 +18,14 @@ export function readsSpecVersion(version: string): boolean {
   // 0.5 is the first version this holds for.
   return m !== null && Number(m[1]) === major && Number(m[2]) >= Math.min(minor ?? 0, 5);
 }
+
+/** Whether `version` (`major.minor`, the same major) is later than this package's. */
+export function isLaterSpecVersion(version: string): boolean {
+  return Number(version.split(".")[1]) > Number(SPEC_VERSION.split(".")[1]);
+}
+
+/** What `readsSpecVersion` accepts, in words. */
+export const READS_VERSIONS = "0.5 and the later versions of the same major";
 
 /** A decimal string: optional minus, digits, optional fraction. No exponent, no plus sign, no `-0`. */
 export const DECIMAL_RE = /^(?:0|-?(?:0\.[0-9]*[1-9]|[1-9][0-9]*(?:\.[0-9]*[1-9])?))$/;
@@ -147,7 +155,10 @@ export interface CadfItem {
   profile?: string;
   asset: Asset;
   metric: string;
-  value: string;
+  /** Absent on a withdrawal, and only there: see `withdrawn`. */
+  value?: string;
+  /** On a correction that takes back the value it replaces and gives none (SPEC.md section 8). */
+  withdrawn?: true;
   unit: string;
   as_of: string;
   /** Flows only: the start of the period the value covers, included. */
@@ -163,6 +174,9 @@ export interface CadfItem {
   replaces?: string;
   signature?: ItemSignature;
 }
+
+/** An item that states a value: every one but a withdrawal. */
+export type ValueItem = CadfItem & { value: string };
 
 /** An item as committed: no `evidence.anchor`, no `signature`. */
 export type HashedItem = Omit<CadfItem, "signature" | "evidence"> & {
@@ -287,8 +301,6 @@ export interface ArchiveSnapshot {
    * log; `null` only for the feed's first declaration (`log_index` 0).
    */
   consistency_proof: string[] | null;
-  /** Leaf hashes of padding leaves, in leaf order after the items; absent when there are none. */
-  padding_leaves?: string[];
   items: CadfItem[];
 }
 

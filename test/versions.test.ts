@@ -1,5 +1,6 @@
 /** SPEC.md 13: a later version of the same major adds members, and this one reads past them. */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { followFeed } from "../src/consumer/index.js";
 import { canonicalize } from "../src/core/index.js";
@@ -8,6 +9,7 @@ import { nodeFiles } from "../src/service/files.js";
 import { profilesWith } from "../src/service/start-checks.js";
 import { methodologyErrors } from "../src/validate/checks.js";
 import { parseProfile, validateFeed } from "../src/validate/index.js";
+import { cadf } from "./cli/run.js";
 import {
   buildSnapshot,
   discoveryFor,
@@ -19,6 +21,7 @@ import {
   type SnapshotSpec,
   startFixtureServer,
 } from "./fixtures/feed-server.js";
+import { EXAMPLE, fetchAt, testService } from "./helpers/service.js";
 
 let server: FixtureServer;
 beforeAll(async () => {
@@ -73,8 +76,8 @@ describe("a feed that moves to a later version", () => {
     expect(report.ok).toBe(true);
     const warnings = report.findings.filter((f) => f.status === "warn").map((f) => f.message);
     expect(warnings).toEqual([
-      expect.stringMatching(/colour: not in spec_version 0\.5, and ignored/),
-      expect.stringMatching(/confidence: not in spec_version 0\.5/),
+      expect.stringMatching(/colour: not in spec_version 0\.6, and ignored/),
+      expect.stringMatching(/confidence: not in spec_version 0\.6/),
     ]);
 
     // The signature covers a member this version cannot read.
@@ -147,4 +150,52 @@ it("a publisher's own methodology has no unknown member: it is a mistake", () =>
   const typo = { ...fixtureMethodology(), freeze_tag: ["a"] };
   expect(() => parseMethodology(JSON.stringify(typo))).toThrow(MethodologyError);
   expect(() => parseMethodology(JSON.stringify(typo))).toThrow(/freeze_tag is not a member/);
+});
+
+it("a feed moves from 0.5 to 0.6 in place: same id and log, and its 0.5 values can be corrected", async () => {
+  const s = testService();
+  const methodology = (name: string, spec_version: string) => {
+    const file = join(s.dir, `${name}.json`);
+    const example = JSON.parse(readFileSync(join(EXAMPLE, "methodology.json"), "utf8"));
+    writeFileSync(file, JSON.stringify({ ...example, name, spec_version }));
+    s.config.methodologyFile = file;
+  };
+  try {
+    methodology("coffee-0.1", "0.5");
+    let running = await s.start();
+    await running.sweep();
+    const fetch: typeof globalThis.fetch = (input, init) => fetchAt(running.url)(input, init);
+    const feed = followFeed("http://feed.test", { fetch });
+    await feed.sync();
+    await s.stop();
+
+    methodology("coffee-0.2", "0.6");
+    running = await s.start();
+    const [first, second] = ["2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z"] as const;
+    const series = "example-warehouse/stock:grade=premium";
+    for (const [asOf, withdraw] of [
+      [first, false],
+      [second, true],
+    ] as const) {
+      s.clock.advance(1_000);
+      const who = ["--reason", "test", "--author", "ops@example.com"];
+      const argv = [asOf, "--series", series, ...(withdraw ? ["--withdraw"] : []), ...who];
+      const { code } = await cadf(["correct", ...argv, "--state-dir", s.config.stateDir]);
+      expect(code).toBe(0);
+      expect((await running.sweep())?.correction).toMatchObject({ status: "done", revision: 2 });
+    }
+    s.clock.set("2026-12-05T00:30:00Z");
+    expect((await running.sweep())?.snapshots).toHaveLength(1);
+
+    // A reader that knew the feed goes on from what it saved.
+    const next = followFeed("http://feed.test", { fetch, state: feed.toJSON() });
+    expect(await next.sync()).toMatchObject({ ok: true, blocked: [], rejected: 0 });
+    const versions = s.ledger.declarations.map((d) => d.args.spec_version);
+    expect(versions).toEqual(["0.5", "0.5", "0.5", "0.6", "0.6", "0.6"]);
+    const profiles = [parseProfile(readFileSync(join(EXAMPLE, "profile.json"), "utf8"))];
+    const report = await validateFeed({ baseUrl: "http://feed.test", fetch, profiles });
+    expect(report.findings.filter((f) => ["fail", "warn"].includes(f.status))).toEqual([]);
+  } finally {
+    await s.stop();
+  }
 });

@@ -1,6 +1,6 @@
-# Canton Asset Data Feed (CADF) 0.5
+# Canton Asset Data Feed (CADF) 0.6
 
-Status: **draft**, 2026-12-24. [Section 13](#13-versions) says what a later
+Status: **draft**, 2026-12-28. [Section 13](#13-versions) says what a later
 version may change, and the [changelog](../CHANGELOG.md) what each one did.
 
 A CADF feed is a set of signed metric observations that one publisher (a
@@ -71,7 +71,7 @@ An item as served:
 | `asset` | yes | What the value is about: `id_scheme` and `id` (section 3.4), optional `admin`, `asset_class`, `name` and `symbol` |
 | `metric` | yes | Metric key (section 3.2) |
 | `profile` | for a profile key | Profile and version, for example `equity-aggregate/0.1` |
-| `value` | yes | Decimal string |
+| `value` | yes, except on a withdrawal | Decimal string |
 | `unit` | yes | The value's unit: any text of 1 to 64 characters, such as `count`, `usd` or `kg` |
 | `as_of` | yes | The instant the snapshot describes (section 3.1) |
 | `period_start`, `period_end` | flows only | The period `[period_start, period_end)` the value covers (section 3.3) |
@@ -82,6 +82,7 @@ An item as served:
 | `source` | no | `provider` and `license` when the publisher is not the origin of the data |
 | `meta` | no | Members of your own (section 3.7) |
 | `replaces` | on a correction | The `item_id` it corrects (section 8) |
+| `withdrawn` | on a withdrawal | `true`, in place of `value`: the publisher takes back the value of the item in `replaces` (section 8) |
 | `signature` | yes | `key_id`, `alg` (`ed25519` or `ml-dsa-65`), `sig` (section 7) |
 
 A reader ignores any other member (section 13). The JSON Schema is
@@ -252,9 +253,10 @@ correction of the snapshot that held the metric or left it out (section 8).
 One release of a series is identified by its `value_as_of`. Every item that
 repeats it carries the same value. It changes only through a correction
 (section 8), and a hold published after the correction repeats the corrected
-value. From one `as_of` to the next, `value_as_of` never goes back. When a
-reader holds several values for one `value_as_of`, the one with the latest
-`released_at` is current.
+value. When a reader holds several items for one `value_as_of`, the one with
+the latest `released_at` is current; when that one is a withdrawal, there is
+no value for that instant. The latest value of a series is the current one
+with the newest `value_as_of`.
 
 ### 4.3 Release rules
 
@@ -305,23 +307,20 @@ an item from live data.
 ### 5.2 Leaves
 
 ```text
-leaf_hash    = SHA-256( 0x00 || salt || hashed_bytes )
-padding_leaf = SHA-256( 0x00 || salt )
+leaf_hash = SHA-256( 0x00 || salt || hashed_bytes )
 ```
 
 - `salt` is 32 bytes from a CSPRNG, fresh and independent for every leaf,
   revealed only with its item (`evidence.anchor.leaf_salt`).
 - 0x00 and 0x01 are the RFC 6962 domain-separation prefixes for leaves and
   interior nodes, so a leaf can never be read as a node.
-- A **padding leaf** has empty item bytes. A publisher for whom the item
-  count is sensitive MAY pad a tree with padding leaves. Hashed bytes are
-  never empty (they start with `{`), so a padding leaf cannot be confused
-  with an item.
+- Every leaf is an item. A snapshot's archive serves each of them (section
+  9.4), so the number of items is `tree_size`.
 
 ### 5.3 Leaf order
 
-Item leaves are ordered by `item_id`, ascending by the bytes of its UTF-8
-encoding. Padding leaves follow all item leaves. `leaf_index` counts from 0.
+Leaves are ordered by `item_id`, ascending by the bytes of its UTF-8
+encoding. `leaf_index` counts from 0.
 
 ### 5.4 Tree
 
@@ -361,7 +360,7 @@ leaves, so a path cannot be replayed for another position.
   off-ledger.
 - **Full mode**: the declaration also carries one entry per leaf, in leaf
   order: the salt in hex, a colon, and the hashed bytes as text
-  (`<salt>:<canonical item>`; a padding leaf is `<salt>:`). Every observer
+  (`<salt>:<canonical item>`). Every observer
   of the contract can then recompute the root from the contract alone.
 
 ### 5.7 History log
@@ -555,7 +554,7 @@ The anchor is:
 | `contract_id`, `update_id`, `record_time` | Of the declaration's create. The declaration is later archived; the anchor still names it |
 | `mode` | `root` or `full` |
 | `merkle_root` | The root |
-| `tree_size` | Number of leaves including padding, decimal string |
+| `tree_size` | Number of leaves, one per item of the snapshot, decimal string |
 | `leaf_index` | This item's leaf index, decimal string |
 | `leaf_salt` | This item's salt |
 | `inclusion_path` | Section 5.5 |
@@ -649,8 +648,14 @@ revision** with the same `as_of`:
   was said about an instant or a period, never which one it was. The one
   exception is a held item, which a new release can replace: a value that
   came too late for the snapshot.
+- An item that **withdraws** a value has `withdrawn` `true` and no `value`. It
+  is for a value that is wrong when there is no right one to give. It has
+  `replaces`, and the `value_as_of` and period of what it replaces.
 - An item that **adds** a series that every earlier revision left out has no
-  `replaces`.
+  `replaces`. It can only state something new: when another snapshot already
+  released a value for that `value_as_of`, that value changes through a
+  correction of its item, and the item added repeats the release as a hold
+  does.
 - The effective items of a snapshot are the revision 1 items, each replaced
   by its latest correction. The superseded items stay served and keep
   verifying.
@@ -658,9 +663,16 @@ revision** with the same `as_of`:
   published after it that repeats this release has the corrected value and
   its `released_at` (section 4.2).
 
-The series still agrees with itself after a correction: `value_as_of` never
-goes back, and no periods overlap. When a later snapshot already released the
-value, or a part of the period, that snapshot is the one to correct.
+**After a withdrawal** the publisher states nothing for that instant or
+period. Every item of the series with that `value_as_of` that was released no
+later than the withdrawal is taken back with it, the holds of later snapshots
+included. The release before it is then the latest one, and a flow has a gap.
+The publisher MAY give a value for it again, with a later `released_at`. The
+items taken back stay so.
+
+The series still agrees with itself after a correction, and no periods
+overlap. When a later snapshot already released the value, or a part of the
+period, that snapshot is the one to correct.
 
 ## 9. Documents and routes
 
@@ -669,7 +681,7 @@ under one base URL, which can serve several feeds. The discovery document,
 the methodology versions and the signing keys are the publisher's and are
 served once, at the base URL; each feed's pages, Atom feed, archive and log
 are under the feed's own path. Discovery, feed pages, archives, logs and
-methodology files carry `spec_version`, `0.5` in this version (section 13).
+methodology files carry `spec_version`, `0.6` in this version (section 13).
 The reference layout is:
 
 | Route | Scope | Returns | Schema |
@@ -695,8 +707,8 @@ is the reference layout, which the reference server implements and a
 publisher SHOULD follow; a publisher MAY place the feed routes elsewhere,
 and the discovery document then says where. The discovery document is
 always at `/.well-known/canton-asset-feed.json` under the base URL, and the
-signing keys at `/keys/<key_id>` under it. A methodology version is at the
-URL that items name in `evidence.methodology`.
+signing keys at `/keys/<key_id>` under it. A methodology version is found by
+its hash (section 10).
 
 **Before the first declaration** a feed is already in discovery, and its
 methodology and the signing keys are served. Its feed page has no items, with
@@ -790,7 +802,7 @@ after the snapshot it corrects.
 | `feed/updated` | `generated_at` |
 | `entry/id` | `item_id` |
 | `entry/updated` | `as_of`, for points and flows alike |
-| `entry/title`, `entry/summary` | Human-readable metric, value and unit; for a point, `release.value_as_of`; for a flow, its period |
+| `entry/title`, `entry/summary` | Human-readable metric, value and unit, or that the value is withdrawn; for a point, `release.value_as_of`; for a flow, its period |
 | `entry/category` | `asset.asset_class`, when there is one, and `metric` |
 | `entry/link rel=alternate` | Methodology URL |
 | `entry/content type=application/json` | The full served item, canonical JSON |
@@ -808,8 +820,8 @@ that `as_of` in every revision, superseded ones included, in revision order.
 A server also accepts an `as_of` whose colons are percent-encoded. Each snapshot has its revision, `as_of`,
 methodology URL and hash, signing key id, the declaration reference
 (contract id, update id, record time, mode, root, tree size, created-event
-blob, `supersedes`), the leaf hashes of its padding leaves
-(`padding_leaves`, absent when there are none), and its served items. From an archive entry anyone can rebuild the tree and check its root.
+blob, `supersedes`), and its served items, every one of them. From an archive
+entry anyone can rebuild the tree and check its root.
 
 The declaration reference MAY also carry `template_id`, the declaration's
 template id in package-id form (`<package id>:Cadf.Declaration:CadfDeclaration`),
@@ -884,12 +896,13 @@ corrections publish new revisions of it (section 8).
 
 - **One value per period.** Group a series' flow items by period. The
   period's amount is the `value` of its item with the latest
-  `release.released_at` (section 4.2).
+  `release.released_at` (section 4.2). When that item is a withdrawal, the
+  period has no amount.
 - **Add distinct periods only.** A reader MUST NOT add a series' items by
   `as_of`: that counts a held period once per snapshot.
 - **Gaps are not zero.** Time that no period covers has no stated amount:
-  the publisher left it out, has not released it yet, or the reader does not
-  hold it.
+  the publisher left it out, withdrew it or has not released it yet, or the
+  reader does not hold it.
 - **Ranges.** A range that starts or ends inside a period cannot be read
   from the feed: periods are never split.
 
@@ -927,6 +940,14 @@ the feed, and a name is never reused for different content under the same
 base URL, whichever of its feeds it belongs to. Adding,
 removing or retuning a metric is a new methodology version, and its new hash
 shows the change in every later declaration.
+
+An item cites its methodology by hash, and `evidence.methodology` says where
+it was served when the item was signed. **A reader MAY use any copy with that
+hash**, since the hash fixes every byte. So a publisher can move to another
+base URL: it serves the same files there, under the same names, and a reader
+that starts from the new discovery document looks for the file name of
+`evidence.methodology` beside the feed's `methodology_url`, and then at
+`evidence.methodology` itself.
 
 ## 11. Profiles
 
@@ -971,7 +992,8 @@ See [`profiles/TEMPLATE.md`](profiles/TEMPLATE.md).
    shape against `leaf_index` and `tree_size`.
 4. Verify `signature` with the key named by `key_id` from discovery or
    `/keys/<key_id>`.
-5. Fetch the methodology the item names and check its hash. Its entry for
+5. Fetch the methodology the item names and check its hash (section 10 says
+   where to look). Its entry for
    the item's metric gives the kind (section 3.3): the item carries a period
    exactly when the kind is `flow`, and `release.value_as_of` is then
    `period_end`.
@@ -1015,10 +1037,13 @@ access to the publisher's records recomputes a value.
 
 `spec_version` is `<major>.<minor>`. From 0.5 on:
 
-- A version with the **same major** only adds: optional members, routes and
-  allowed values. A document that was valid stays valid, and what it means
-  does not change. So a reader of 0.5 reads every later 0.x feed.
-- A change that would break such a reader is a **new major**.
+- A version with the **same major** is meant to add only: optional members,
+  routes and allowed values. A document that was valid stays valid, and what it
+  means does not change.
+- A change that would stop such a reader from reading a feed is a **new major**.
+- Before 1.0, a version MAY also take out or correct a rule that turned out to
+  be wrong. The [changelog](../CHANGELOG.md) says so, and what readers and
+  publishers have to do.
 
 A reader MUST refuse another major, and MUST ignore a member it does not
 know. It still hashes and signs over it: the leaf and the signature cover the
@@ -1028,9 +1053,17 @@ whole item. A publisher's own members go in `meta` (section 3.7).
 major included. Its earlier documents stay as they were served, and each
 declaration says which version its snapshot follows (`specVersion`).
 
-A value of a kind this version does not know, such as another `alg` or `mode`,
-fails the checks that need it. A publisher that starts to use a new one gives
-its readers time to upgrade. The declaration package is such a value (section 15).
+**A value that a reader does not know**, such as another `alg`, `mode` or
+`kind`, is no reason to refuse the document. The reader refuses the entry that
+holds it (a signing key, a feed, a methodology entry, an item) and what depends
+on that entry, and reads the rest. A publisher that starts to use a new value
+gives its readers time to upgrade. A withdrawal (section 8) is one: a reader of
+0.5 refuses the archive that holds it, and gets no item of that `as_of` from
+then on. One that read the snapshot before goes on with the withdrawn value. The
+declaration package is another (section 15).
+
+**0.6 took out** the padding leaves of 0.5, which said nothing to a reader. A
+snapshot that was published with them does not verify under this version.
 
 ## 14. Test vectors
 
@@ -1183,7 +1216,7 @@ A guarantee marked publisher trust has no check that can fail.
 | The head's log root is the root of the feed's snapshot roots in order, and every served snapshot has its entry in it | Validator, rebuilt from the log document and the archive | [VERIFY, Check the log](VERIFY.md#check-the-log), steps 1 to 3 |
 | An item is unaltered, in its snapshot root, in the log, signed by a key valid at its anchor time, and under the methodology it names | Validator, from the public routes | Section 12, [VERIFY, Check an item](VERIFY.md#check-an-item) |
 | Each item's id (section 3.6), its metric, dimensions, unit, aggregation, asset and source against its methodology entry (section 10), its profile's vocabulary and disclosure rules (section 11), its kind and period against its methodology entry (section 3.3), its release block (section 4.1: `value_as_of` not after `as_of`; `as_of` and `released_at` not after the anchor's `record_time`), and each snapshot's correction chain (section 8) | Validator, per item and snapshot | [VERIFY, Check an item](VERIFY.md#check-an-item) and [Check a snapshot](VERIFY.md#check-a-snapshot) |
-| A series agrees with itself over time: one value per release until a correction, no period overlaps another, `value_as_of` never goes back, kind and unit stay | Validator, over the snapshots it read | [VERIFY, Check the series](VERIFY.md#check-the-series), S1 to S5 |
+| A series agrees with itself over time: one value per release until a correction, no period overlaps another, kind and unit stay | Validator, over the snapshots it read | [VERIFY, Check the series](VERIFY.md#check-the-series), S1 to S5 |
 | New releases keep the public parts of their rule (`schedule`, `lag`, `freeze`, `round_down`, `never_decrease`) and `series_start` | Validator, over the snapshots it read | [VERIFY, Check the series](VERIFY.md#check-the-series), S6 and S7 |
 | No active declaration of the feed other than the head is visible to the reader (any one fails) | Reader only. An observer sees only the declarations that name it, so only a reader with the publisher's own read access can rule out another one | [VERIFY, route A](VERIFY.md#route-a-as-the-publisher-or-an-observer), step 4 |
 | No snapshot was dropped or changed since an earlier read | Whoever recorded an earlier head and still checks it; Canton alone after pruning does not | [VERIFY, Check the log](VERIFY.md#check-the-log), step 4 |

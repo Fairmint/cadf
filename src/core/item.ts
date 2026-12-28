@@ -2,14 +2,7 @@
 import { ALGORITHM_SIZES, isSignatureAlgorithm } from "./algorithms.js";
 import { fromBase64, toBase64, utf8 } from "./bytes.js";
 import { canonicalize } from "./canonical-json.js";
-import {
-  inclusionPath,
-  leafHash,
-  merkleRoot,
-  type PathStep,
-  paddingLeafHash,
-  verifyInclusion,
-} from "./merkle.js";
+import { inclusionPath, leafHash, merkleRoot, type PathStep, verifyInclusion } from "./merkle.js";
 import { type Signer, verifySignature } from "./signing.js";
 import {
   type Anchor,
@@ -129,16 +122,14 @@ export interface Commitment {
   root: string;
   tree_size: number;
   leaves: CommittedLeaf[];
-  padding: { salt: string; leaf_hash: string }[];
 }
 
 /**
  * Commits a snapshot's items: sorts them by item id, hashes each with its
- * salt, appends padding leaves, and returns the root with each item's path.
+ * salt, and returns the root with each item's path.
  */
 export function commitItems(
   entries: readonly { item: HashedItem | CadfItem; salt: string }[],
-  paddingSalts: readonly string[] = [],
 ): Commitment {
   const sorted = [...entries].sort((a, b) => compareItemIds(a.item.item_id, b.item.item_id));
   for (let i = 1; i < sorted.length; i++) {
@@ -155,8 +146,7 @@ export function commitItems(
       leaf_hash: leafHash(salt, utf8(text)),
     };
   });
-  const padding = paddingSalts.map((salt) => ({ salt, leaf_hash: paddingLeafHash(salt) }));
-  const all = [...prepared.map((p) => p.leaf_hash), ...padding.map((p) => p.leaf_hash)];
+  const all = prepared.map((p) => p.leaf_hash);
   return {
     root: merkleRoot(all),
     tree_size: all.length,
@@ -165,13 +155,12 @@ export function commitItems(
       leaf_index: i,
       inclusion_path: inclusionPath(all, i),
     })),
-    padding,
   };
 }
 
-/** Full-mode declaration entry for one leaf: `<salt hex>:<canonical item>` (empty item for padding). */
-export function fullModeEntry(saltHex: string, hashedTextOrEmpty: string): string {
-  return `${saltHex}:${hashedTextOrEmpty}`;
+/** Full-mode declaration entry for one leaf: `<salt hex>:<canonical item>`. */
+export function fullModeEntry(saltHex: string, itemText: string): string {
+  return `${saltHex}:${itemText}`;
 }
 
 /** Stamps the anchor on an item. The hashed form is unchanged. */

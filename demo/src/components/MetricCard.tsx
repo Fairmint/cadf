@@ -17,7 +17,7 @@ export function MetricCard({
   latest: string | undefined;
   onOpen: () => void;
 }) {
-  const latest = series.points.filter((p) => p.effective).at(-1)?.item;
+  const latest = series.points.filter((p) => p.effective && !p.item.withdrawn).at(-1)?.item;
   const failed = series.points.filter((p) => !p.effective);
   const dateLine = heldLine(series, feedLatest);
   const notVerified =

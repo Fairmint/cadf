@@ -63,7 +63,6 @@ export function feedEnv(
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 4,
       methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: [],
       schedule: { every: "P1D", from: FEED_START },

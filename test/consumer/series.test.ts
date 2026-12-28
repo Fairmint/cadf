@@ -107,6 +107,19 @@ describe("a released value that changed with no correction", () => {
     ]);
   });
 
+  it("is named once the snapshot that hid it from view is read, on a later sync", async () => {
+    // Anchored late, the second day comes last. Until it is read, it could hold the correction.
+    const other = {
+      ...release(2, "1"),
+      values: [{ metric: "example.com/issuers_count", value: "1" }],
+    };
+    const restated = hold(3, 1, "120", { releasedAt: releasedOn(3) });
+    await serve([release(1, "100"), restated, { ...other, recordTime: "2027-01-04T00:00:10Z" }], 2);
+    const { problems, feed } = await read(null, 1);
+    expect(problems).toEqual([expect.stringMatching(/restates .*, and no correction does/)]);
+    expect((await read(feed.toJSON())).problems).toEqual([]);
+  });
+
   it("is not named again when a correction of another metric joins its snapshot", async () => {
     const other = { metric: "example.com/issuers_count", value: "1" };
     const second = hold(2, 1, "120");

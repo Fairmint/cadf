@@ -27,6 +27,7 @@ import {
   type Methodology,
   type MetricSource,
   type MetricValue,
+  methodologyHash,
   type PublisherContext,
   PublisherError,
   parseMethodology,
@@ -60,7 +61,7 @@ function widgets(
   return {
     name: opts.name ?? "widgets-0.1",
     feed_id: FEED,
-    spec_version: "0.5",
+    spec_version: "0.6",
     description: "Widgets in stock and widgets shipped.",
     freeze_tags: [],
     metrics: [
@@ -137,7 +138,6 @@ function makeEnv(methodology: Methodology, feedStart = "2027-03-02T00:00:00Z"): 
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 0,
       methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
     },
     adapters: {
@@ -1000,5 +1000,171 @@ describe("checkMethodology refuses flow rules that only points have", () => {
     expect(checkMethodology({ ...m, metrics: holders })).toEqual([
       "equity-aggregate/holders_count: kind flow is not the profile's point (equity-aggregate/0.1)",
     ]);
+  });
+});
+
+describe("withdrawing a value", () => {
+  const D2 = "2027-03-02T00:00:00Z";
+  const D3 = "2027-03-03T00:00:00Z";
+  const D4 = "2027-03-04T00:00:00Z";
+  const D5 = "2027-03-05T00:00:00Z";
+  const itemOf = (env: Env, metric: string, asOf: string, revision = 1) =>
+    env.store
+      .list(FEED)
+      .find((s) => s.key.as_of === asOf && s.key.revision === revision)
+      ?.sign?.items.find((i) => i.metric === metric);
+  const withdraw = (env: Env, asOf: string, names: string[], revision?: number) => {
+    env.clock.advance(1_000);
+    return runCorrection(env.ctx, asOf, names, {
+      withdraw: true,
+      ...(revision === undefined ? {} : { revision }),
+    });
+  };
+  const seriesErrors = (env: Env, methodologies = [env.ctx.methodology]) => {
+    const archives = new Map<string, SeriesSnapshot[]>();
+    for (const s of env.store.list(FEED))
+      if (s.sign)
+        archives.set(s.key.as_of, [
+          ...(archives.get(s.key.as_of) ?? []),
+          { revision: String(s.key.revision), items: s.sign.items },
+        ]);
+    return seriesProblems({
+      archives,
+      asOfs: [...archives.keys()],
+      methodology: (_url, hash) => methodologies.find((m) => methodologyHash(m) === hash) ?? null,
+    }).errors;
+  };
+
+  it("publishes an item that replaces the value and gives none, asking no source", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, D2, D3);
+    env.requests.length = 0;
+    env.ctx.adapters.sources = {};
+    const { status, key } = await withdraw(env, D3, [POINT, FLOW]);
+    expect([status, key.revision]).toEqual(["published", 2]);
+    expect(env.requests).toEqual([]);
+    for (const metric of [POINT, FLOW]) {
+      const was = must(itemOf(env, metric, D3));
+      const item = must(itemOf(env, metric, D3, 2));
+      expect(item.withdrawn).toBe(true);
+      expect(item).not.toHaveProperty("value");
+      expect(item.replaces).toBe(was.item_id);
+      expect(item.release.value_as_of).toBe(was.release.value_as_of);
+      expect(periodOf(item)).toBe(periodOf(was));
+      expect(validateDocument("servedItem", item)).toEqual([]);
+    }
+    expect(seriesErrors(env)).toEqual([]);
+  });
+
+  it("is not undone by a later snapshot; the flow keeps the gap", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, D2, D3);
+    await withdraw(env, D3, [POINT, FLOW]);
+    // Same day again, seen from the next one: nothing new up to the withdrawn instant.
+    await runDays(env, D4, D5);
+    expect(
+      flowItems(env)
+        .filter((i) => i.value !== undefined)
+        .map(periodOf),
+    ).toEqual([
+      "2027-03-01/2027-03-02",
+      "2027-03-02/2027-03-03",
+      "2027-03-03/2027-03-04",
+      "2027-03-04/2027-03-05",
+    ]);
+    expect(seriesErrors(env)).toEqual([]);
+  });
+
+  it("makes a snapshot with nothing due repeat the release before the withdrawn one", async () => {
+    const env = makeEnv(
+      methodologyOf({ schedule: { every: "P1D", from: "2027-03-01T00:00:00Z" } }),
+    );
+    await runDays(env, D2, D3);
+    await withdraw(env, D3, [FLOW]);
+    env.clock.set("2027-03-03T12:01:00Z");
+    await runSnapshot(env.ctx, "2027-03-03T12:00:00Z");
+    const held = must(itemOf(env, FLOW, "2027-03-03T12:00:00Z"));
+    expect(periodOf(held)).toBe("2027-03-01/2027-03-02");
+    const { value_as_of, released_at } = must(itemOf(env, FLOW, D2)).release;
+    expect(held.release).toMatchObject({ value_as_of, released_at });
+    expect(seriesErrors(env)).toEqual([]);
+  });
+
+  it("holds nothing when the only release is withdrawn", async () => {
+    const env = makeEnv(
+      methodologyOf({ schedule: { every: "P1D", from: "2027-03-01T00:00:00Z" } }),
+    );
+    await runDays(env, D2, D2);
+    await withdraw(env, D2, [FLOW]);
+    env.clock.set("2027-03-02T12:01:00Z");
+    await runSnapshot(env.ctx, "2027-03-02T12:00:00Z");
+    expect(itemOf(env, FLOW, "2027-03-02T12:00:00Z")).toBeUndefined();
+    expect(itemOf(env, POINT, "2027-03-02T12:00:00Z")?.value).toBe("500");
+    // The next period starts after the withdrawn one.
+    await runDays(env, D3, D3);
+    expect(periodOf(itemOf(env, FLOW, D3))).toBe("2027-03-02/2027-03-03");
+    expect(seriesErrors(env)).toEqual([]);
+  });
+
+  it("gives the value again only through another correction, of the same period", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, D2, D3);
+    await withdraw(env, D3, [FLOW]);
+    env.amounts.set("2027-03-02", "12");
+    env.clock.advance(1_000);
+    const { key } = await runCorrection(env.ctx, D3, [FLOW]);
+    expect(key.revision).toBe(3);
+    const again = must(itemOf(env, FLOW, D3, 3));
+    expect([again.value, periodOf(again), again.replaces]).toEqual([
+      "12",
+      "2027-03-02/2027-03-03",
+      itemOf(env, FLOW, D3, 2)?.item_id,
+    ]);
+    await runDays(env, D4, D4);
+    expect(periodOf(itemOf(env, FLOW, D4))).toBe("2027-03-03/2027-03-04");
+    expect(seriesErrors(env)).toEqual([]);
+  });
+
+  it("withdraws a frozen metric, which no correction can recompute", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, D2, D2);
+    const before = env.ctx.methodology;
+    env.ctx.methodology = methodologyOf({ freeze: true }, { name: "widgets-0.2" });
+    env.clock.advance(1_000);
+    await expect(runCorrection(env.ctx, D2, [FLOW])).rejects.toThrow(/is frozen/);
+    expect((await withdraw(env, D2, [FLOW])).status).toBe("published");
+    await runDays(env, D3, D3);
+    expect(itemOf(env, FLOW, D3)).toBeUndefined();
+    expect(seriesErrors(env, [before, env.ctx.methodology])).toEqual([]);
+  });
+
+  it("refuses what the snapshot did not release, and what is withdrawn already", async () => {
+    const weekly = { schedule: { every: "P7D", from: "2027-03-02T00:00:00Z" } } as const;
+    const env = makeEnv(methodologyOf(weekly));
+    await runDays(env, D2, D3);
+    await expect(withdraw(env, D3, [FLOW])).rejects.toThrow(
+      /its item repeats an earlier release; correct the snapshot that released it/,
+    );
+    const other = makeEnv(methodologyOf());
+    await runDays(other, D2, D2);
+    await withdraw(other, D2, [FLOW]);
+    await expect(withdraw(other, D2, [FLOW])).rejects.toThrow(/is withdrawn already/);
+  });
+
+  it("is finished as what it was begun as", async () => {
+    const env = makeEnv(methodologyOf());
+    await runDays(env, D2, D2);
+    const { ledger } = env.ctx.adapters;
+    env.ctx.adapters.ledger = ledgerWith(ledger, {
+      advanceDeclaration: () => Promise.reject(new Error("the participant is down")),
+    });
+    await expect(withdraw(env, D2, [FLOW])).rejects.toThrow("the participant is down");
+    env.ctx.adapters.ledger = ledger;
+    await expect(runCorrection(env.ctx, D2, [FLOW])).rejects.toThrow(/withdraws them; resume it/);
+    expect((await withdraw(env, D2, [FLOW], 2)).status).toBe("published");
+    expect((await withdraw(env, D2, [FLOW], 2)).status).toBe("exists");
+    await expect(runCorrection(env.ctx, D2, [FLOW], { revision: 2 })).rejects.toThrow(
+      /withdraws them/,
+    );
   });
 });

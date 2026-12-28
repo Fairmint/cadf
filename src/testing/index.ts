@@ -112,6 +112,11 @@ export interface TestFeed {
    */
   correct(asOf: string, metric: string, value: string): Promise<CadfItem[]>;
   /**
+   * Withdraws `metric` in the snapshot at `asOf` and returns the item that says so. A consumer
+   * sees the value go, with none in its place.
+   */
+  withdraw(asOf: string, metric: string): Promise<CadfItem[]>;
+  /**
    * Serves `itemId` changed from now on, in its feed page and its archive,
    * with its signature untouched, as a compromised server or cache would.
    * `edit` defaults to changing the value. A follower that already read the
@@ -201,8 +206,8 @@ function exampleSources(numberOf: (asOf: string) => number, overrides: Map<strin
 /**
  * Publishes `snapshots` snapshots of the example feed and serves it. Use `fetch` (no
  * port, works in a browser) or `listen` (a real local server) to read it,
- * `publish` to publish more, `correct` to publish a correction and
- * `tamper` to serve an altered item.
+ * `publish` to publish more, `correct` to publish a correction, `withdraw` to take a value
+ * back and `tamper` to serve an altered item.
  */
 export async function createTestFeed(options: TestFeedOptions = {}): Promise<TestFeed> {
   const snapshots = options.snapshots ?? 3;
@@ -245,7 +250,6 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 8,
       methodologyUrl: feedUrls(baseUrl, feedId).methodology,
       schedule,
     },
@@ -340,6 +344,10 @@ export async function createTestFeed(options: TestFeedOptions = {}): Promise<Tes
       overrides.set(`${metric}@${asOf}`, value);
       tick(clock.now().toISOString());
       return itemsOf(await runCorrection(ctx, asOf, [metric]));
+    },
+    async withdraw(asOf, metric) {
+      tick(clock.now().toISOString());
+      return itemsOf(await runCorrection(ctx, asOf, [metric], { withdraw: true }));
     },
     tamper(itemId, edit = changedValue) {
       tampered.set(itemId, edit);

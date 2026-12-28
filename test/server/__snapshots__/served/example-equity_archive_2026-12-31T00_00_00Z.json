@@ -5,25 +5,25 @@
     {
       "as_of": "2026-12-31T00:00:00Z",
       "consistency_proof": [
-        "87c0aeab4362a7d3b32d677591400a7741af40d6dc7fc9d6eceb506db1d9f214",
-        "fcf4376b357a6171c252f6baa67589a28a0e4c554a6e4d1dbb56eef873dfb79f",
-        "2ce40dbc254b34c0f5e790b772397ff3f2a7c1f808f77f0cc898574ad95ee939"
+        "8687461a8453330bc27ba6213d32ec4a401ce3ecd528a89970d2480838cc0794",
+        "4866187a89dccbeeb1ff9c1ed612a022ee34188fe37690b63c3f7b7e44c3e518",
+        "a3aa33051a05396b17be693fa5245e4f317adad85d66606245e5392180d23d24"
       ],
       "declaration": {
-        "contract_id": "00685064733e0785b202ffe36128077aebc3324c718760cd660d09d40eb5eab9c9",
-        "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwYWRlM2VmMzZmMzlmZjhkYWM3YjVhMzdkNzk2YmY1ZGMzYTQ1MmQxYmMwODdjYjUyNDMxYzI0MWFlZDMwYzA1NyIsInJvb3QiOiIyODNhYzdmZTQyN2Y4MGQxMTM3YjY2YmJmNGE4NWRmN2NjOWRmYmY5ZjljMzZmN2Q4ODQyMzNiMzAzZGZkZmQ4Iiwic2l6ZSI6IjQifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6IjQwYmQ0NmNkOWYxMmVjZjFkM2U2M2E2YmY4ZjIyODhiY2U4NjE4NTU0ZTQ1ZjZiZjZiYTE4MDFjMjFlZTE4Y2QiLCJtZXRob2RvbG9neV9zaGEyNTYiOiJhYWYyZTMzOWI0MDhlMzBmMDE0ZjIyYWU1OTMzNjI3NjRiZDdiODVmOTcyYmRjZGU1NGMxMWRhMjIxNzUyOGQ2IiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHktYWdncmVnYXRlLzAuMSJdLCJyZXZpc2lvbiI6IjEiLCJzaWduaW5nX2tleV9pZCI6ImV4YW1wbGUtZXF1aXR5LWVkMjU1MTktZGJjMjk4MjUxYzUxMzIxYiIsInNwZWNfdmVyc2lvbiI6IjAuNSIsInN1cGVyc2VkZXMiOm51bGx9",
+        "contract_id": "00747ad05f258be9793b95917e90f43e12ebc27bac134857fcbdb7b078db71a0f1",
+        "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwMGE0YjdmNDQ3NjA0ZTJkMWRhYTk2MzYyYzNlOTgxYWNkNGUxZTZhZDUzNDY1MWVhNmEwMmRkNmU1ZTVhNGRkNCIsInJvb3QiOiIxZTBkNzc4NDViNTllODk0Yjk5MDFiOGJlM2IwNzRjYWM4NWFhOWE3ZWM5YWNjNjBlNDI5ZmE3MmMxMDU3MjZlIiwic2l6ZSI6IjQifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6Ijc5ZTllMjhmMmRhOWUzNTE2MzdiMjk0YzE2M2EwODg4NGIxN2ZiODFkMmM0MWMxZGJiNmU0NjZjMzViMGU4MWYiLCJtZXRob2RvbG9neV9zaGEyNTYiOiIwMTBmYjVmY2JmZTYxZDdlMWNmNTdkZmEwNTZhYjI1MzlmNDI5OTcxMGJhNWIwNTUzNGU1NTJkYzdhNzc1MTUyIiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHktYWdncmVnYXRlLzAuMSJdLCJyZXZpc2lvbiI6IjEiLCJzaWduaW5nX2tleV9pZCI6ImV4YW1wbGUtZXF1aXR5LWVkMjU1MTktZGJjMjk4MjUxYzUxMzIxYiIsInNwZWNfdmVyc2lvbiI6IjAuNiIsInN1cGVyc2VkZXMiOm51bGx9",
         "history": {
-          "previous": "00ade3ef36f39ff8dac7b5a37d796bf5dc3a452d1bc087cb52431c241aed30c057",
-          "root": "283ac7fe427f80d1137b66bbf4a85df7cc9dfbf9f9c36f7d884233b303dfdfd8",
+          "previous": "000a4b7f447604e2d1daa96362c3e981acd4e1e6ad534651ea6a02dd6e5e5a4dd4",
+          "root": "1e0d77845b59e894b9901b8be3b074cac85aa9a7ec9acc60e429fa72c105726e",
           "size": "4"
         },
         "log_index": "3",
-        "merkle_root": "40bd46cd9f12ecf1d3e63a6bf8f2288bce8618554e45f6bf6ba1801c21ee18cd",
+        "merkle_root": "79e9e28f2da9e351637b294c163a08884b17fb81d2c41c1dbb6e466c35b0e81f",
         "mode": "root",
         "record_time": "2027-01-03T00:31:00Z",
         "supersedes": null,
-        "tree_size": "16",
-        "update_id": "12202f73a23a9a36a1e30380ed3585623a137fb8a509a6acf305660cec38d24f4b67"
+        "tree_size": "4",
+        "update_id": "1220b07124d544c6bfa32b198583e71eff489cfb7c823ea1a12c44b246b328de9c03"
       },
       "items": [
         {
@@ -36,35 +36,27 @@
           "dimensions": {},
           "evidence": {
             "anchor": {
-              "contract_id": "00685064733e0785b202ffe36128077aebc3324c718760cd660d09d40eb5eab9c9",
+              "contract_id": "00747ad05f258be9793b95917e90f43e12ebc27bac134857fcbdb7b078db71a0f1",
               "inclusion_path": [
                 {
-                  "hash": "10f6ad79dca64a6f413c7b2ec5bf718d331c68528c63dd5e5b26a42409ca0443",
+                  "hash": "c447dcfa9b3ca6c030165a59644c18f431cf88d4c606e3292fb2873464173b19",
                   "side": "right"
                 },
                 {
-                  "hash": "5b5de6754f4a1b1e2b9ec51a6ef890b31c482d9ce2444dd76ecbca681004a7ea",
-                  "side": "right"
-                },
-                {
-                  "hash": "91161656ee1c7ebfa35fbc3c6ebda8fece3798495cae171a8067c23e04f901d8",
-                  "side": "right"
-                },
-                {
-                  "hash": "3cd5fa86ba1ca4de9c2571b8202f44da4ba30a8b464f357c994d9d71ad1723bf",
+                  "hash": "c4cf4a5b63f8e1dcefddff67257a33f018b9d84b86d03925386cf36e10cb010a",
                   "side": "right"
                 }
               ],
               "leaf_index": "0",
-              "leaf_salt": "ab7d90e6402e370ddc4ee2e90883e5d06e12b38a4d56bf755179ddb077aa6230",
-              "merkle_root": "40bd46cd9f12ecf1d3e63a6bf8f2288bce8618554e45f6bf6ba1801c21ee18cd",
+              "leaf_salt": "fed3436fc39fb5ab8d78fcb7288e2ab9d626d0b70826409b07fe762a4ba275be",
+              "merkle_root": "79e9e28f2da9e351637b294c163a08884b17fb81d2c41c1dbb6e466c35b0e81f",
               "mode": "root",
               "record_time": "2027-01-03T00:31:00Z",
-              "tree_size": "16",
-              "update_id": "12202f73a23a9a36a1e30380ed3585623a137fb8a509a6acf305660cec38d24f4b67"
+              "tree_size": "4",
+              "update_id": "1220b07124d544c6bfa32b198583e71eff489cfb7c823ea1a12c44b246b328de9c03"
             },
             "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
-            "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6"
+            "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152"
           },
           "feed_id": "example-equity",
           "item_id": "example-equity:equity-aggregate/holders_count:registry-scoped/example%3Aall-registers:all:2026-12-31T00:00:00Z",
@@ -82,7 +74,7 @@
           "signature": {
             "alg": "ed25519",
             "key_id": "example-equity-ed25519-dbc298251c51321b",
-            "sig": "Fi2VRH4RXbWuNWg8gmux1B9C2j8slWsZ3GkGXj8uxa5S8n88Nw1MHahXweZlsXT1Wj5KqVMr5P9eotgVVwJFDg=="
+            "sig": "DLLHQG5rsputFHXztL9UikK6E4r9+tiY3QSUUdRm2FolNG3W77sMzSKCc6IqSg7d6166BtmTF4bZa5JGWyE6Dg=="
           },
           "unit": "count",
           "value": "4000"
@@ -97,35 +89,27 @@
           "dimensions": {},
           "evidence": {
             "anchor": {
-              "contract_id": "00685064733e0785b202ffe36128077aebc3324c718760cd660d09d40eb5eab9c9",
+              "contract_id": "00747ad05f258be9793b95917e90f43e12ebc27bac134857fcbdb7b078db71a0f1",
               "inclusion_path": [
                 {
-                  "hash": "8050b24f57a968c409864e0556ab9001d03b1cd706e5b9b6eacea13aa111b508",
+                  "hash": "2477050d5720c6d996f63a95bcede6fa02488bbc11e2af4fdf9b4f8453be29bc",
                   "side": "left"
                 },
                 {
-                  "hash": "5b5de6754f4a1b1e2b9ec51a6ef890b31c482d9ce2444dd76ecbca681004a7ea",
-                  "side": "right"
-                },
-                {
-                  "hash": "91161656ee1c7ebfa35fbc3c6ebda8fece3798495cae171a8067c23e04f901d8",
-                  "side": "right"
-                },
-                {
-                  "hash": "3cd5fa86ba1ca4de9c2571b8202f44da4ba30a8b464f357c994d9d71ad1723bf",
+                  "hash": "c4cf4a5b63f8e1dcefddff67257a33f018b9d84b86d03925386cf36e10cb010a",
                   "side": "right"
                 }
               ],
               "leaf_index": "1",
-              "leaf_salt": "f6d26cc1d60c7104a027218aa9019234a1832f73db7ea1a7ab4753dc652dad62",
-              "merkle_root": "40bd46cd9f12ecf1d3e63a6bf8f2288bce8618554e45f6bf6ba1801c21ee18cd",
+              "leaf_salt": "17dc494ceefc129ecb38e0b2c2efea9948f36e51738f72949f6706790a870a5e",
+              "merkle_root": "79e9e28f2da9e351637b294c163a08884b17fb81d2c41c1dbb6e466c35b0e81f",
               "mode": "root",
               "record_time": "2027-01-03T00:31:00Z",
-              "tree_size": "16",
-              "update_id": "12202f73a23a9a36a1e30380ed3585623a137fb8a509a6acf305660cec38d24f4b67"
+              "tree_size": "4",
+              "update_id": "1220b07124d544c6bfa32b198583e71eff489cfb7c823ea1a12c44b246b328de9c03"
             },
             "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
-            "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6"
+            "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152"
           },
           "feed_id": "example-equity",
           "item_id": "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2026-12-31T00:00:00Z",
@@ -142,7 +126,7 @@
           "signature": {
             "alg": "ed25519",
             "key_id": "example-equity-ed25519-dbc298251c51321b",
-            "sig": "bli+xnFRZZE4Fo0e141QUuJnUptKF+AMe7UEy8gP8JRGDY8C4s3p5ZtP4g32q/pGsHx3JYybY7J5U59EysTcBQ=="
+            "sig": "uyO//3uDS8Hv+gAQXLduIz31tziWZcAoj38fXvJctQcF3re7XO0sla9I3x2nZTEFpXafwAct+PJ2GpuR8ClmBA=="
           },
           "unit": "count",
           "value": "44"
@@ -157,35 +141,27 @@
           "dimensions": {},
           "evidence": {
             "anchor": {
-              "contract_id": "00685064733e0785b202ffe36128077aebc3324c718760cd660d09d40eb5eab9c9",
+              "contract_id": "00747ad05f258be9793b95917e90f43e12ebc27bac134857fcbdb7b078db71a0f1",
               "inclusion_path": [
                 {
-                  "hash": "94cde5d76e74d784b6da36e589600101ff12a96e341f6b3a8d77dddb6ff4f417",
+                  "hash": "7b23808e80ebd30b30dc456d941f54740a53224b0cb9548a6d7e019945f547a7",
                   "side": "right"
                 },
                 {
-                  "hash": "4de07c87952c9239b7d1a535a7abc0187e60964c98aac69684d6aee1f96ae7ca",
+                  "hash": "936dd1a3ef782e55d12ee51619b364c5006299ef1654bcb2dc7b4c9cff7077ae",
                   "side": "left"
-                },
-                {
-                  "hash": "91161656ee1c7ebfa35fbc3c6ebda8fece3798495cae171a8067c23e04f901d8",
-                  "side": "right"
-                },
-                {
-                  "hash": "3cd5fa86ba1ca4de9c2571b8202f44da4ba30a8b464f357c994d9d71ad1723bf",
-                  "side": "right"
                 }
               ],
               "leaf_index": "2",
-              "leaf_salt": "1594301c1f5bd7af562c3c215ab025b0981f10fed445a99da314c0f29b0d3dfb",
-              "merkle_root": "40bd46cd9f12ecf1d3e63a6bf8f2288bce8618554e45f6bf6ba1801c21ee18cd",
+              "leaf_salt": "d04fc4b38ba9eb7b94ce58af4209a814cbff05e2ae8189675d5355c530b9c310",
+              "merkle_root": "79e9e28f2da9e351637b294c163a08884b17fb81d2c41c1dbb6e466c35b0e81f",
               "mode": "root",
               "record_time": "2027-01-03T00:31:00Z",
-              "tree_size": "16",
-              "update_id": "12202f73a23a9a36a1e30380ed3585623a137fb8a509a6acf305660cec38d24f4b67"
+              "tree_size": "4",
+              "update_id": "1220b07124d544c6bfa32b198583e71eff489cfb7c823ea1a12c44b246b328de9c03"
             },
             "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
-            "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6"
+            "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152"
           },
           "feed_id": "example-equity",
           "item_id": "example-equity:example.com/products_count:registry-scoped/example%3Aall-registers:all:2026-12-31T00:00:00Z",
@@ -202,7 +178,7 @@
           "signature": {
             "alg": "ed25519",
             "key_id": "example-equity-ed25519-dbc298251c51321b",
-            "sig": "eFaMsqvjr6ZC5KNQK8CgGjA3Adzv1FLFgpfeyY8Xaoow1u2IFeiAhJ/6cyJ/DcMlzclSJq27CyLbtBi+8oTWDg=="
+            "sig": "KhpbijwPHYNfaBk1VBiBz2H7wn65zmi14kU7CVieGrbzHHYDCxLCuaaVeKxH0md/WjzJbh5tmAKWb8ebl44/AQ=="
           },
           "unit": "count",
           "value": "1"
@@ -217,35 +193,27 @@
           "dimensions": {},
           "evidence": {
             "anchor": {
-              "contract_id": "00685064733e0785b202ffe36128077aebc3324c718760cd660d09d40eb5eab9c9",
+              "contract_id": "00747ad05f258be9793b95917e90f43e12ebc27bac134857fcbdb7b078db71a0f1",
               "inclusion_path": [
                 {
-                  "hash": "b945ba026257eee14783b5922b16b08a9f0b9dcd734d84f51f4416cbc4b8d5b2",
+                  "hash": "0de680a40117854c1f751a869add9cd80569340b31cb765ad630c5c98003c643",
                   "side": "left"
                 },
                 {
-                  "hash": "4de07c87952c9239b7d1a535a7abc0187e60964c98aac69684d6aee1f96ae7ca",
+                  "hash": "936dd1a3ef782e55d12ee51619b364c5006299ef1654bcb2dc7b4c9cff7077ae",
                   "side": "left"
-                },
-                {
-                  "hash": "91161656ee1c7ebfa35fbc3c6ebda8fece3798495cae171a8067c23e04f901d8",
-                  "side": "right"
-                },
-                {
-                  "hash": "3cd5fa86ba1ca4de9c2571b8202f44da4ba30a8b464f357c994d9d71ad1723bf",
-                  "side": "right"
                 }
               ],
               "leaf_index": "3",
-              "leaf_salt": "45d3d08180ffb62d79375c0c4b1a3a7bb9d55fb7b9fabc22808a6e83a5bfffca",
-              "merkle_root": "40bd46cd9f12ecf1d3e63a6bf8f2288bce8618554e45f6bf6ba1801c21ee18cd",
+              "leaf_salt": "e88eaba4b898d561109c7045c93ab736ef763d49fa6c9d733195d2826188bc66",
+              "merkle_root": "79e9e28f2da9e351637b294c163a08884b17fb81d2c41c1dbb6e466c35b0e81f",
               "mode": "root",
               "record_time": "2027-01-03T00:31:00Z",
-              "tree_size": "16",
-              "update_id": "12202f73a23a9a36a1e30380ed3585623a137fb8a509a6acf305660cec38d24f4b67"
+              "tree_size": "4",
+              "update_id": "1220b07124d544c6bfa32b198583e71eff489cfb7c823ea1a12c44b246b328de9c03"
             },
             "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
-            "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6"
+            "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152"
           },
           "feed_id": "example-equity",
           "item_id": "example-equity:example.com/registers_count:registry-scoped/example%3Aall-registers:all:2026-12-31T00:00:00Z",
@@ -262,72 +230,58 @@
           "signature": {
             "alg": "ed25519",
             "key_id": "example-equity-ed25519-dbc298251c51321b",
-            "sig": "F0Vn3i5S7ej5bNnr2a94ESPBDhUxu0Nz51lKTzIogx/XhxzssQ6RMATEVVKKtDT38iganW5G5AjVJVa8QK61Bw=="
+            "sig": "NgUePhCsL50V6XeNuIROzPY/wbu9CK+Mq+bFdz++Io+u4tNYIxFtZlhOt8Fu1nJET6LEDf4MjWFHzoMcHu0YDQ=="
           },
           "unit": "count",
           "value": "40"
         }
       ],
       "log_proof": {
-        "head_root": "821544140e4e96711b0de481565244cf47fba5ed9ce6ea82d100c77402d84caa",
+        "head_root": "8125f8c01373bfc8a178288b4553deec30abe0a5441b247953b27a4826bf1cf0",
         "head_size": "8",
         "inclusion_path": [
           {
-            "hash": "87c0aeab4362a7d3b32d677591400a7741af40d6dc7fc9d6eceb506db1d9f214",
+            "hash": "8687461a8453330bc27ba6213d32ec4a401ce3ecd528a89970d2480838cc0794",
             "side": "left"
           },
           {
-            "hash": "2ce40dbc254b34c0f5e790b772397ff3f2a7c1f808f77f0cc898574ad95ee939",
+            "hash": "a3aa33051a05396b17be693fa5245e4f317adad85d66606245e5392180d23d24",
             "side": "left"
           },
           {
-            "hash": "f14e4c1759eda766d8ffbf89e0997cf87e43c5095d3f4fd070b4d46885d926cd",
+            "hash": "602a87e0f22c07a315d524a8805560d279eca82f5a30cf61bd36a8c61ed52850",
             "side": "right"
           }
         ]
       },
-      "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6",
+      "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152",
       "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
-      "padding_leaves": [
-        "97c16a9ee968a4d19d38a261740f5cba8e6d7edcbd2078c7f27cb48d449f503d",
-        "f5031028eec9e6f19cbcd011124ad8c9fbdc2f7f84a0bdd2dbd38e670cf85a07",
-        "2c66044808b9cd090a5fca863da3285d272ad4a3af3e58596349b4125f5c59dd",
-        "fbbd9c959ddbd0fbcfb859be1380e5b2b7702ff41246e593484d59d572dbeaab",
-        "71b61050fc0fc30abc54376f07cbf99faaf926d6dc2214274637bf0ac878edac",
-        "7bc03da3a4a167ed822fa01491e29693ec59448f8073e99e587a20207f9ef810",
-        "bfca2043206898cd8316b7150a83923b2e08ca924f50217031cbe3251ffebd2c",
-        "2747affd3a2fb1ce5b706824467f82cd710d3bd19896fb9765b6b5bbe8ce2916",
-        "c0c68fdcba6d170600f9dc456788876a25faac01bb9437cd5fdd18b264e7fcea",
-        "0fd6972ce919eeb580f21de39e0f54e466d46f76c3fb154f892aea314cb3718e",
-        "e5ccbd47ff63a7c21ae104054832f760243717fe9f023ced3d6b0ed3c135af9d",
-        "074e36a87e810c676cfac0e07cb754e3c89fcbc0cb94534233cb0697f820896f"
-      ],
       "revision": "1",
       "signing_key_id": "example-equity-ed25519-dbc298251c51321b"
     },
     {
       "as_of": "2026-12-31T00:00:00Z",
       "consistency_proof": [
-        "41e10159806f05610cfed5fa5a44f5241f875e04a3f78ab3269950c2f9762e78",
-        "0af9ec376cc12d8a611bd41341c37c8cb4c9a107b4720f14d5af175d046bcc5f",
-        "2cf441684038580b72b498d4512dcf3586d8bf34edd24c3f686016a441d7df07",
-        "283ac7fe427f80d1137b66bbf4a85df7cc9dfbf9f9c36f7d884233b303dfdfd8"
+        "f766abcabcf871be59a07bbdd6e6a1ecf5a4008c661c10d1ce7218dd96dbfb3a",
+        "74904b68695c406c82ec203ec9a0daca8670d011808356db8395ff980900b2d9",
+        "a11c423de14a93c3fafaf34f5ff0227612bf24946c7e8a065d9608875383ae1f",
+        "1e0d77845b59e894b9901b8be3b074cac85aa9a7ec9acc60e429fa72c105726e"
       ],
       "declaration": {
-        "contract_id": "0050f184c12e33df456f455825333c3fcd527ed7c81fdae9576fbad547d96c3843",
-        "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwNjkzM2NhYzJkOGY3ZmZiNjdlN2RjNDI3NTUyOTc4MWZjNzkwY2QyY2QzMGVkOTQyNzI4ODQ2MzRkZjFhZWQ3ZCIsInJvb3QiOiI4MjE1NDQxNDBlNGU5NjcxMWIwZGU0ODE1NjUyNDRjZjQ3ZmJhNWVkOWNlNmVhODJkMTAwYzc3NDAyZDg0Y2FhIiwic2l6ZSI6IjgifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6IjIwN2Y3YjI5ZGIwZTZkNTg1Yzg0NDBhMzY2NjM3MmY3MDQxOWU4MmM3ZGJhZGE4Njc4YWUyYTU1Zjg3ZTU4NTgiLCJtZXRob2RvbG9neV9zaGEyNTYiOiJhYWYyZTMzOWI0MDhlMzBmMDE0ZjIyYWU1OTMzNjI3NjRiZDdiODVmOTcyYmRjZGU1NGMxMWRhMjIxNzUyOGQ2IiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHktYWdncmVnYXRlLzAuMSJdLCJyZXZpc2lvbiI6IjIiLCJzaWduaW5nX2tleV9pZCI6ImV4YW1wbGUtZXF1aXR5LWVkMjU1MTktZGJjMjk4MjUxYzUxMzIxYiIsInNwZWNfdmVyc2lvbiI6IjAuNSIsInN1cGVyc2VkZXMiOiIwMDY4NTA2NDczM2UwNzg1YjIwMmZmZTM2MTI4MDc3YWViYzMzMjRjNzE4NzYwY2Q2NjBkMDlkNDBlYjVlYWI5YzkifQ==",
+        "contract_id": "0062149704c5904cbc8dd52e0c5c46040505c5df8a833ef3a111e0dac2630104d3",
+        "created_event_blob": "eyJhc19vZiI6IjIwMjYtMTItMzFUMDA6MDA6MDBaIiwiZmVlZF9pZCI6ImV4YW1wbGUtZXF1aXR5IiwiaGlzdG9yeSI6eyJwcmV2aW91cyI6IjAwZjliZWJhNDE2MTI2OTc1MzBmNzk4YzUyM2Q2MzVhOTg3NjU3NWMwN2JmOGZkYjI4ZDRlZGUwMWQ2MjNlNjFmOCIsInJvb3QiOiI4MTI1ZjhjMDEzNzNiZmM4YTE3ODI4OGI0NTUzZGVlYzMwYWJlMGE1NDQxYjI0Nzk1M2IyN2E0ODI2YmYxY2YwIiwic2l6ZSI6IjgifSwiaXRlbXMiOltdLCJtZXJrbGVfcm9vdCI6IjdiNDM4ODk5OWM0ZTAxMjAxOGJlNDQzZTMxNTI4NTM5ZWFhN2RiYzM5ZTI0ZjJiNTNlY2JjMDBhYmVkMTMzMzQiLCJtZXRob2RvbG9neV9zaGEyNTYiOiIwMTBmYjVmY2JmZTYxZDdlMWNmNTdkZmEwNTZhYjI1MzlmNDI5OTcxMGJhNWIwNTUzNGU1NTJkYzdhNzc1MTUyIiwibW9kZSI6InJvb3QiLCJvYnNlcnZlcnMiOltdLCJwcm9maWxlcyI6WyJlcXVpdHktYWdncmVnYXRlLzAuMSJdLCJyZXZpc2lvbiI6IjIiLCJzaWduaW5nX2tleV9pZCI6ImV4YW1wbGUtZXF1aXR5LWVkMjU1MTktZGJjMjk4MjUxYzUxMzIxYiIsInNwZWNfdmVyc2lvbiI6IjAuNiIsInN1cGVyc2VkZXMiOiIwMDc0N2FkMDVmMjU4YmU5NzkzYjk1OTE3ZTkwZjQzZTEyZWJjMjdiYWMxMzQ4NTdmY2JkYjdiMDc4ZGI3MWEwZjEifQ==",
         "history": {
-          "previous": "006933cac2d8f7ffb67e7dc4275529781fc790cd2cd30ed94272884634df1aed7d",
-          "root": "821544140e4e96711b0de481565244cf47fba5ed9ce6ea82d100c77402d84caa",
+          "previous": "00f9beba41612697530f798c523d635a9876575c07bf8fdb28d4ede01d623e61f8",
+          "root": "8125f8c01373bfc8a178288b4553deec30abe0a5441b247953b27a4826bf1cf0",
           "size": "8"
         },
         "log_index": "7",
-        "merkle_root": "207f7b29db0e6d585c8440a3666372f70419e82c7dbada8678ae2a55f87e5858",
+        "merkle_root": "7b4388999c4e012018be443e31528539eaa7dbc39e24f2b53ecbc00abed13334",
         "mode": "root",
         "record_time": "2027-01-03T01:31:00Z",
-        "supersedes": "00685064733e0785b202ffe36128077aebc3324c718760cd660d09d40eb5eab9c9",
-        "tree_size": "16",
-        "update_id": "122020591909c434129e4c057d307f77ddf9d1b6c13db6981244faa217a9afc3e226"
+        "supersedes": "00747ad05f258be9793b95917e90f43e12ebc27bac134857fcbdb7b078db71a0f1",
+        "tree_size": "1",
+        "update_id": "122010a34e6d6e88af1acba22c986e0fad717c17c04c25da15fd5788887e746c1b1d"
       },
       "items": [
         {
@@ -340,35 +294,18 @@
           "dimensions": {},
           "evidence": {
             "anchor": {
-              "contract_id": "0050f184c12e33df456f455825333c3fcd527ed7c81fdae9576fbad547d96c3843",
-              "inclusion_path": [
-                {
-                  "hash": "75c586733716b594ddf2927aad4d8d67c7715e90d2b51b85f981ad9644cbb64d",
-                  "side": "right"
-                },
-                {
-                  "hash": "9ebe1c0efae6c37d78b20040fa98fb0aead10ee16f49a72d63480299dcfdfe40",
-                  "side": "right"
-                },
-                {
-                  "hash": "b4fce75247a35794d7d202a66d2b39816ebb57375b170cb39da371e6972ecb97",
-                  "side": "right"
-                },
-                {
-                  "hash": "831f3e619288a242afa439f3b427359cae8243402c72e1cbc7c6b8e5d183ffb0",
-                  "side": "right"
-                }
-              ],
+              "contract_id": "0062149704c5904cbc8dd52e0c5c46040505c5df8a833ef3a111e0dac2630104d3",
+              "inclusion_path": [],
               "leaf_index": "0",
-              "leaf_salt": "ddcb89614f428199ee64353515bdd3f49f6c530c7e0f2ccb79b225bf4b837315",
-              "merkle_root": "207f7b29db0e6d585c8440a3666372f70419e82c7dbada8678ae2a55f87e5858",
+              "leaf_salt": "7c05daf8e4fb1f34d658c436ed96e1b6eb93eef0517d3adac4caee7a9132f75b",
+              "merkle_root": "7b4388999c4e012018be443e31528539eaa7dbc39e24f2b53ecbc00abed13334",
               "mode": "root",
               "record_time": "2027-01-03T01:31:00Z",
-              "tree_size": "16",
-              "update_id": "122020591909c434129e4c057d307f77ddf9d1b6c13db6981244faa217a9afc3e226"
+              "tree_size": "1",
+              "update_id": "122010a34e6d6e88af1acba22c986e0fad717c17c04c25da15fd5788887e746c1b1d"
             },
             "methodology": "https://feed.example/cadf/methodology/example-equity-0.1",
-            "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6"
+            "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152"
           },
           "feed_id": "example-equity",
           "item_id": "example-equity:example.com/issuers_count:registry-scoped/example%3Aall-registers:all:2026-12-31T00:00:00Z:r2",
@@ -386,52 +323,35 @@
           "signature": {
             "alg": "ed25519",
             "key_id": "example-equity-ed25519-dbc298251c51321b",
-            "sig": "FEBJYwbNdWlocvVoL5b/VhjUWoUgvNOHNVdILfc5jp1LLK8+8Gol/53IPC0jk4I5+iOaf5J5+TN3stMHp5ifAQ=="
+            "sig": "m6nc01WKRaI3kckgXjKmgqFM2CrI1urfDXyxankGnKTcD86Ida4EU4u8Z3+0UKnOszV2DPlVMK5qz9k7Gya9Dw=="
           },
           "unit": "count",
           "value": "44"
         }
       ],
       "log_proof": {
-        "head_root": "821544140e4e96711b0de481565244cf47fba5ed9ce6ea82d100c77402d84caa",
+        "head_root": "8125f8c01373bfc8a178288b4553deec30abe0a5441b247953b27a4826bf1cf0",
         "head_size": "8",
         "inclusion_path": [
           {
-            "hash": "41e10159806f05610cfed5fa5a44f5241f875e04a3f78ab3269950c2f9762e78",
+            "hash": "f766abcabcf871be59a07bbdd6e6a1ecf5a4008c661c10d1ce7218dd96dbfb3a",
             "side": "left"
           },
           {
-            "hash": "2cf441684038580b72b498d4512dcf3586d8bf34edd24c3f686016a441d7df07",
+            "hash": "a11c423de14a93c3fafaf34f5ff0227612bf24946c7e8a065d9608875383ae1f",
             "side": "left"
           },
           {
-            "hash": "283ac7fe427f80d1137b66bbf4a85df7cc9dfbf9f9c36f7d884233b303dfdfd8",
+            "hash": "1e0d77845b59e894b9901b8be3b074cac85aa9a7ec9acc60e429fa72c105726e",
             "side": "left"
           }
         ]
       },
-      "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6",
+      "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152",
       "methodology_url": "https://feed.example/cadf/methodology/example-equity-0.1",
-      "padding_leaves": [
-        "75c586733716b594ddf2927aad4d8d67c7715e90d2b51b85f981ad9644cbb64d",
-        "f8ac4c6dd9ddfc634085b8a75c71d472c10284446161fd38bcc46c1ad2ff7cd5",
-        "8aed6edf1ff151f3e7b566b30dc3776dbf4e5b53efb11ff87b25c304ced022b2",
-        "debeba035571bf75b5eb489e1701b3e32482f7af119195c1f6f6d9e0af8e3906",
-        "c5ba69d50a118fd13073c16c8be585c34b78dae12162f3457f053123bf33b455",
-        "1b785e75a31cc5c4a3c56474d88ef3b5ccc970a2e5bf360500dc6ceeeb90d5d6",
-        "788ac3858ace79cb8743f58f488d7499d1f43d1d49d03c8abd601eff85199720",
-        "a6c3acc68494f4cb4ef8662a7e04aca036f808356d6f56721d1e30ae7eb92118",
-        "d17c959497b9e3dac7b945a66070baf07c0756d325deedb9f86070de7760b15a",
-        "0afd055a8e8402dceaf5a0c38d2e1a2028d25c68d303051e0e5f50f1555f3d42",
-        "e98d5de7ef46a62164ac920712d142d1152394987f39f1a5460ba45b9d00baf2",
-        "8a076a10e9f694ff9bcc8a4d731d40b3d898ade7d5216c35559801fa12c7398c",
-        "92f811b1e4b4b47f4590ad4268158987286071821b5e9a2e098bf3b42b423f35",
-        "05358f378f1cc53974eb6e2e0b94ad54bd322b51001652c4c875bb072839f50c",
-        "6153f86fe3e327aef7a1cb28893263029df981c12ff815bd3aad10196780276d"
-      ],
       "revision": "2",
       "signing_key_id": "example-equity-ed25519-dbc298251c51321b"
     }
   ],
-  "spec_version": "0.5"
+  "spec_version": "0.6"
 }

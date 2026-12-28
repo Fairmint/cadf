@@ -52,6 +52,8 @@ const ASSERTIONS = new Set([
 export interface SchemaError {
   path: string;
   message: string;
+  /** Set when the value is a string that a closed list (`enum`) does not name: a later version may. */
+  unknownValue?: true;
 }
 
 function typeOf(v: unknown): string {
@@ -254,7 +256,11 @@ export class SchemaRegistry {
       }
     }
     if (Array.isArray(s.enum) && !s.enum.some((e) => deepEqual(e, value))) {
-      fail(`must be one of ${JSON.stringify(s.enum)}`);
+      errors.push({
+        path,
+        message: `must be one of ${JSON.stringify(s.enum)}`,
+        ...(t === "string" ? { unknownValue: true as const } : {}),
+      });
     }
     if ("const" in s && !deepEqual(s.const, value)) fail(`must equal ${JSON.stringify(s.const)}`);
 

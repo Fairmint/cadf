@@ -29,7 +29,7 @@ const DISCOVERY_PATH = "/.well-known/canton-asset-feed.json";
 
 function page(over: Record<string, JsonValue>): string {
   return canonicalize({
-    spec_version: "0.5",
+    spec_version: "0.6",
     feed_id: "example-equity",
     publisher: example("feed.json").publisher as JsonValue,
     network: "devnet",

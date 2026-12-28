@@ -68,7 +68,7 @@ function methodology(): Methodology {
     JSON.stringify({
       name: "on-change-1",
       feed_id: "warehouse",
-      spec_version: "0.5",
+      spec_version: "0.6",
       description: "Coffee in a warehouse, published when it changes.",
       metrics: [
         {
@@ -114,7 +114,6 @@ async function onChangeFeed(sources: Record<string, MetricSource>, m = methodolo
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 4,
       methodologyUrl: (name) => `${BASE}/methodology/${name}`,
     },
     adapters: {

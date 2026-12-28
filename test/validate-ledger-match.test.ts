@@ -55,8 +55,8 @@ describe("declarationMatchErrors", () => {
     const against = (spec_version: string) =>
       declarationMatchErrors(found, snapshot, model.discovery, { spec_version });
     expect(against(found.declaration.specVersion)).toEqual([]);
-    expect(against("0.6")).toEqual([
-      `specVersion ${found.declaration.specVersion} is not 0.6, that of the snapshot's methodology`,
+    expect(against("0.7")).toEqual([
+      `specVersion ${found.declaration.specVersion} is not 0.7, that of the snapshot's methodology`,
     ]);
   });
 

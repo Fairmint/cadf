@@ -23,27 +23,27 @@
   },
   "evidence": {
     "methodology": "https://feed.example.com/methodology/example-equity-0.1",
-    "methodology_sha256": "aaf2e339b408e30f014f22ae593362764bd7b85f972bdcde54c11da2217528d6",
+    "methodology_sha256": "010fb5fcbfe61d7e1cf57dfa056ab2539f4299710ba5b05534e552dc7a775152",
     "anchor": {
       "contract_id": "00fb3d420dd5fceebb34d42aace05082be82e978a9368589da535d90a937d84d42",
       "update_id": "1220f47045a1653d1384955b04f0d3762586cc8f6c76742072702a62f76a0f69e6db",
       "record_time": "2027-01-01T00:31:40Z",
       "mode": "root",
-      "merkle_root": "4d61e9bad287c385c5de208df749c2a77d57a066ca6bdc2b873debcc5adbaf2a",
-      "tree_size": "8",
+      "merkle_root": "d68d6499a722e84b5c96f975db50832c92e171b55480c14743515c7ef1f8456c",
+      "tree_size": "7",
       "leaf_index": "0",
       "leaf_salt": "1ccd3b727a50307d5aaf0227c10144dc581ffb7d6ba0c9559594bd53a06fb5c5",
       "inclusion_path": [
         {
-          "hash": "e8728a1594468001c327064c34ad52a75d7ce8990b488c798f54db96d9a3260e",
+          "hash": "3ffa29c787f16ea306c19995538876a87de1385d87d90ebfa15d2d331fc03cdf",
           "side": "right"
         },
         {
-          "hash": "f060ff62c2ee84d0e0ae3e35e3c88bf0ccb8787dcf60470a4f14feda6b571252",
+          "hash": "821b5c33eb8cfbcf3902e20e3fb8143d4dbd3d31568474e9a576c6cac8b44a90",
           "side": "right"
         },
         {
-          "hash": "eabc843b866c2ba7e501d63698e8f8a2923495b74656236277fd56bbcc525aef",
+          "hash": "eede8211cf007516388e91ad916c476ee8b3c063584cf5b34495e59c0b346e0c",
           "side": "right"
         }
       ]
@@ -52,6 +52,6 @@
   "signature": {
     "key_id": "cadf-test-vector-key-0",
     "alg": "ed25519",
-    "sig": "xozFFANUxZsggsK4G9V59Pv5FjBXoJ/pFS4NUfb7Z+3MlErR4L1VjfFyhHyxwnZLWIo00GwEs7mfyj5Bp2dYCw=="
+    "sig": "XQu+78usOx9ZaKok373U0r/THhpgPOQiApu/u7ocD6HSTHq26Dw641YDyE9gR2kUwwI3BHpIyyoqKUEDfLGYAQ=="
   }
 }

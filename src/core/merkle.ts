@@ -28,14 +28,9 @@ function checkSalt(saltHex: string): Uint8Array {
   return fromHex(saltHex);
 }
 
-/** Leaf hash of an item's hashed bytes. Pass empty bytes for a padding leaf. */
+/** Leaf hash of an item's hashed bytes. */
 export function leafHash(saltHex: string, itemBytes: Uint8Array): string {
   return toHex(sha256(Uint8Array.of(LEAF_PREFIX), checkSalt(saltHex), itemBytes));
-}
-
-/** Leaf hash of a padding leaf (SPEC.md, "Padding"). */
-export function paddingLeafHash(saltHex: string): string {
-  return leafHash(saltHex, new Uint8Array(0));
 }
 
 export function nodeHash(leftHex: string, rightHex: string): string {

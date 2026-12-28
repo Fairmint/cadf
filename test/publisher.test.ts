@@ -39,6 +39,7 @@ import { decideMetric, isScheduled } from "../src/rules/index.js";
 import { validateDocument } from "../src/validate/index.js";
 import { ledgerWith, logMethodsOf } from "./helpers/delegate.js";
 import { EXAMPLE_ASSET } from "./helpers/feed.js";
+import { isTrial } from "./helpers/signer.js";
 import { addDays, at, daysBetween } from "./helpers/time.js";
 
 function must<T>(value: T | null | undefined): T {
@@ -111,7 +112,6 @@ function makeEnv(
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 8,
       methodologyUrl: (name) => `https://feed.example.test/methodology/${name}`,
       observers: [],
       schedule: { every: "P1D", from: FEED_START },
@@ -165,7 +165,9 @@ describe("end-to-end snapshot (in memory)", () => {
     const env = makeEnv();
     const good = env.signer.sign;
     const { signer } = env.ctx.adapters;
-    Object.assign(signer, { sign: async () => new Uint8Array(64) });
+    Object.assign(signer, {
+      sign: async (m: Uint8Array) => (isTrial(m) ? good(m) : new Uint8Array(64)),
+    });
     const error = await runSnapshot(env.ctx, "2027-01-01T00:00:00Z").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SignatureInvalidError);
     expect(error).not.toBeInstanceOf(PublisherError);
@@ -182,6 +184,39 @@ describe("end-to-end snapshot (in memory)", () => {
     const r = await runSnapshot(env.ctx, "2027-01-01T00:00:00Z");
     expect(r.status).toBe("published");
     expect(r.state.anchor).toEqual(saved?.anchor);
+  });
+
+  it("writes nothing to the ledger while the signer cannot sign the snapshot", async () => {
+    const env = makeEnv();
+    const day = "2027-01-01T00:00:00Z";
+    const { signer } = env.ctx.adapters;
+    for (const sign of [
+      () => Promise.reject(new Error("message too long")),
+      async () => new Uint8Array(64),
+    ]) {
+      Object.assign(signer, { sign });
+      const error = await runSnapshot(env.ctx, day).catch((e: unknown) => e);
+      expect(errorContext(error)).toMatchObject({ step: "sign" });
+      expect(env.ledger.declarations).toEqual([]);
+      expect(await env.store.loadLog("example-equity")).toEqual([]);
+    }
+    // Nothing names the key yet, so another one can publish the day.
+    const next = ed25519SeedSigner("test-key-2", new Uint8Array(32).fill(8));
+    let longest = 0;
+    env.ctx.adapters.signer = {
+      keyId: next.keyId,
+      alg: next.alg,
+      publicKey: () => next.publicKey(),
+      sign: (m) => {
+        if (isTrial(m)) longest = m.length;
+        // The trial is no shorter than what the snapshot needs signed (the memory ledger's
+        // contract ids are shorter than Canton's).
+        expect(m.length).toBeLessThanOrEqual(longest);
+        return next.sign(m);
+      },
+    };
+    expect((await runSnapshot(env.ctx, day)).status).toBe("published");
+    expect(longest).toBeGreaterThan(0);
   });
 
   it("signs with a signer that may not read its public key", async () => {
@@ -219,7 +254,7 @@ describe("end-to-end snapshot (in memory)", () => {
         (v) => v.metric_key === `example.com/transactions_count:${EXAMPLE_ASSET}`,
       ),
     ).toBe(false);
-    expect(must(r.state.commit).tree_size).toBe(8);
+    expect(must(r.state.commit).tree_size).toBe(6);
     await checkServed(env, items, must(r.state.commit).root);
 
     const valuation = must(byMetric(items, "equity-aggregate/valuation_usd"));
@@ -235,7 +270,7 @@ describe("end-to-end snapshot (in memory)", () => {
     expect(valuation.privacy?.suppression).toBe(
       "round_down-100000000; never_decrease; large_change_holdout; max_share-0.3",
     );
-    expect(BigInt(valuation.value) % 100_000_000n).toBe(0n);
+    expect(BigInt(must(valuation.value)) % 100_000_000n).toBe(0n);
     expect(must(byMetric(items, "example.com/products_count")).value).toBe("1");
 
     // One declaration with the deterministic command id and the snapshot's root.
@@ -252,7 +287,7 @@ describe("end-to-end snapshot (in memory)", () => {
     expect(sha256Hex(utf8(mText))).toBe(methodologyHash(env.ctx.methodology));
     const snap = JSON.parse(must(env.archive.text(archiveSnapshotKey(r.key)))) as ArchiveSnapshot;
     const doc: ArchiveDocument = {
-      spec_version: "0.5",
+      spec_version: "0.6",
       feed_id: "example-equity",
       as_of: "2027-01-01T00:00:00Z",
       snapshots: [snap],
@@ -267,7 +302,7 @@ describe("end-to-end snapshot (in memory)", () => {
   });
 
   it("full mode puts one entry per leaf in the declaration", async () => {
-    const env = makeEnv({ config: { mode: "full", padToTreeSize: 0 } });
+    const env = makeEnv({ config: { mode: "full" } });
     const r = await runSnapshot(env.ctx, "2027-01-01T00:00:00Z");
     const entries = must(env.ledger.declarations[0]).args.items;
     expect(entries).toHaveLength(must(r.state.commit).tree_size);
@@ -327,6 +362,7 @@ function crashAfter(step: StepName) {
       loadSnapshot: (k) => inner.loadSnapshot(k),
       loadPreviousRelease: (f, m, d) => inner.loadPreviousRelease(f, m, d),
       listSnapshots: (f, a, b) => inner.listSnapshots(f, a, b),
+      latestWithdrawal: (f, m, d) => inner.latestWithdrawal(f, m, d),
       discardCompute: (k) => inner.discardCompute(k),
       latestDecided: (f) => inner.latestDecided(f),
       ...logMethodsOf(inner),
@@ -532,7 +568,7 @@ describe("400-day replay", () => {
             value_as_of: prevValuation.release.value_as_of,
             released_at: prevValuation.release.released_at,
           });
-        expect(BigInt(must(v).value) >= BigInt(prevValuation.value)).toBe(true);
+        expect(BigInt(must(must(v).value)) >= BigInt(must(prevValuation.value))).toBe(true);
         prevValuation = v;
       }
       const iss = must(byMetric(items, "example.com/issuers_count"));
@@ -600,7 +636,7 @@ describe("corrections", () => {
         ) as ArchiveSnapshot,
     );
     const doc: ArchiveDocument = {
-      spec_version: "0.5",
+      spec_version: "0.6",
       feed_id: "example-equity",
       as_of: "2027-01-01T00:00:00Z",
       snapshots: snaps,
@@ -677,6 +713,7 @@ describe("corrections", () => {
       latestDecided: (f) => store.latestDecided(f),
       saveStep: (k, s, o) => store.saveStep(k, s, o),
       ...logMethodsOf(store),
+      latestWithdrawal: (f, m, d) => store.latestWithdrawal(f, m, d),
       async loadPreviousRelease(f, m, d) {
         if (refuse && d === "2027-01-01T00:00:00Z") throw new Error("refused at decide");
         return store.loadPreviousRelease(f, m, d);
@@ -965,6 +1002,7 @@ describe("overlapping runs", () => {
       openSnapshot: (k, s) => env.store.openSnapshot(k, s),
       loadSnapshot: (k) => env.store.loadSnapshot(k),
       loadPreviousRelease: (f, m, d) => env.store.loadPreviousRelease(f, m, d),
+      latestWithdrawal: (f, m, d) => env.store.latestWithdrawal(f, m, d),
       listSnapshots: (f, a, b) => env.store.listSnapshots(f, a, b),
       discardCompute: (k) => env.store.discardCompute(k),
       latestDecided: (f) => env.store.latestDecided(f),

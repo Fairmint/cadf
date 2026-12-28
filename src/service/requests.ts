@@ -29,6 +29,8 @@ export interface CorrectionOperatorRequest extends RequestBase {
   kind: "correct";
   asOf: string;
   series: string[];
+  /** Withdraw the values instead of computing them again. */
+  withdraw?: boolean;
 }
 
 export interface FreezeOperatorRequest extends RequestBase {
@@ -104,6 +106,8 @@ function parseRequest(id: string, value: Record<string, unknown>): OperatorReque
   if (r.kind === "correct") {
     if (!isText(r.asOf) || !Array.isArray(r.series) || !r.series.every(isText))
       throw new Error("the correction has no as_of or no series");
+    if (r.withdraw !== undefined && typeof r.withdraw !== "boolean")
+      throw new Error("the correction's withdraw is not true or false");
   } else if (r.kind === "freeze" || r.kind === "unfreeze") {
     if ((r.targetKind !== "series" && r.targetKind !== "tag") || !isText(r.target))
       throw new Error("the freeze has no target");
@@ -175,8 +179,11 @@ async function applyRequest(targets: RequestTargets, request: OperatorRequest): 
   const { feedId, reason, author } = request;
   if (request.kind === "correct") {
     if (!corrections) throw new Error("this service's host keeps its own correction requests");
-    const { asOf, series } = request;
-    await corrections.request({ feedId, asOf, series, reason, requestedBy: author }, request.id);
+    const { asOf, series, withdraw = false } = request;
+    await corrections.request(
+      { feedId, asOf, series, withdraw, reason, requestedBy: author },
+      request.id,
+    );
     return;
   }
   if (!freezes) throw new Error("this service's host keeps its own freezes");

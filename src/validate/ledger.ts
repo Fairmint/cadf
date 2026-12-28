@@ -20,8 +20,8 @@ import {
   type DeclarationHistory,
   type DiscoveryDocument,
   type LogHead,
+  READS_VERSIONS,
   readsSpecVersion,
-  SPEC_VERSION,
 } from "../core/types.js";
 import { sameInstant } from "../internal/time.js";
 import { errorText, isRecord } from "../internal/util.js";
@@ -316,9 +316,7 @@ export function signatoryErrors(
 function specVersionErrors(x: LedgerDeclaration): string[] {
   return readsSpecVersion(x.specVersion)
     ? []
-    : [
-        `specVersion ${x.specVersion}; this validator reads ${SPEC_VERSION} and the later versions of the same major`,
-      ];
+    : [`specVersion ${x.specVersion}; this validator reads ${READS_VERSIONS}`];
 }
 
 function historyText(h: DeclarationHistory | null): string {
@@ -453,7 +451,7 @@ export function declarationMatchErrors(
     const expected = sorted.map((it) =>
       fullModeEntry(it.evidence.anchor?.leaf_salt ?? "", hashedText(it)),
     );
-    if (canonicalize(x.items.slice(0, expected.length)) !== canonicalize(expected))
+    if (canonicalize(x.items) !== canonicalize(expected))
       errors.push("full-mode items differ from the served items");
     try {
       const leaves = x.items.map((e) => {

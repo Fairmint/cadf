@@ -58,7 +58,7 @@ flowchart LR
 | Result | Means |
 | --- | --- |
 | `newlyEffective` | Items that became usable in this sync. Forward these to your database or queue |
-| `noLongerEffective` | Ids no longer in effect: a correction replaced them, or the publisher signed two items under one id |
+| `noLongerEffective` | Ids no longer in effect: a correction replaced them, a withdrawal took them back, or the publisher signed two items under one id |
 | `complete` | `false` when there are more pages: sync again |
 | `ok` | `false` when something is held back, and `blocked` says why ([what to do](#when-something-is-missing)) |
 
@@ -116,6 +116,10 @@ most ([all of them](../spec/SPEC.md#3-items)):
 | `release.value_as_of` | The instant the value describes; for a flow, its `period_end`. It is earlier than `as_of` when the value has a lag or is held |
 | `release.next_release_not_before` | When there is a schedule: when to expect the next release, at the earliest. A correction can come sooner |
 | `replaces` | On a correction: the item it replaces |
+| `withdrawn` | `true` on a withdrawal, which has no `value`: the publisher takes back the value it replaces |
+
+A **withdrawal** is in `newlyEffective`, and every value it took back in `noLongerEffective`, so that a database can drop them. `latest()` and `items()` leave it out, with the
+values it took back: they hold only items with a `value`.
 
 A **held** value repeats the last release, with its old `value_as_of`. It means "not released since", never "no
 activity" ([SPEC 4.2](../spec/SPEC.md#42-held-values)). A metric can also be missing from a snapshot: that says nothing
@@ -199,7 +203,7 @@ A sync that finds nothing to show does not throw. Its result says which of these
 | `ok` false | Items arrived and are held back (`pending`), or the archive does not give one the pages left out or altered; `blocked` says why, each reason once | Usually sync again: what is held or missing is checked again on every sync |
 | `rejected` above 0 | A copy's own bytes failed a check (`store.rejected()`). It is never used, and `ok` does not count it | Look at `items[].problems`: the publisher, or something between you and it, altered it |
 | `conflicted` above 0 | The publisher signed two items under one id, and neither is used | Tell the publisher |
-| `seriesProblems` not empty | The publisher signed values that contradict each other, such as another value for the same instant with no correction. Both stay usable, and `ok` does not count it | Show a warning, and ask the publisher which is right |
+| `seriesProblems` not empty | The publisher signed values that contradict each other, such as another value for the same instant with no correction that names it. Both stay usable, and `ok` does not count it | Show a warning, and ask the publisher which is right |
 | `stale` not null | The pages are behind the feed's log, or the host is behind Canton ([Detecting a stale feed](trust.md#detect-a-stale-feed)) | Alert when it stays for more than a few minutes |
 | `complete` false | `maxPages` stopped the poll | Sync again |
 
@@ -242,6 +246,10 @@ await feed.sync();
 await testFeed.correct("2027-01-01T00:00:00Z", "example.com/issuers_count", "45");
 const { newlyEffective, noLongerEffective } = await feed.sync(); // one item each
 
+// A withdrawal takes the value back and gives none.
+await testFeed.withdraw("2027-01-02T00:00:00Z", "example.com/issuers_count");
+await feed.sync();
+
 // An altered item is never used.
 const [altered] = await testFeed.publish(); // the next snapshot's items
 if (altered) testFeed.tamper(altered.item_id); // served altered from now on
@@ -279,7 +287,7 @@ await sink.write(newlyEffective);
 ```
 
 `csvFileSink` writes the flat columns `ITEM_CSV_COLUMNS`, `jsonlFileSink` one canonical item per line. For another
-destination, implement `ItemSink` with `itemCsvRow` or `itemJsonlLine`. A correction is a new row, and the replaced row
+destination, implement `ItemSink` with `itemCsvRow` or `itemJsonlLine`. A correction is a new row, a withdrawal is one with no value, and the replaced row
 stays: [Load a warehouse](data-platform-mapping.md) has the tables and views.
 
 **Next:** [what verification proves](trust.md), and how to confirm a feed on Canton. Reference:

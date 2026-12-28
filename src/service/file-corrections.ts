@@ -14,7 +14,10 @@ const FORMAT = 1;
 
 /** Every request in `file`, oldest first, for a person or a tool that only reads. */
 export function readCorrections(file: string, ops: FileOps = nodeFiles): CorrectionRequest[] {
-  return readRecords<CorrectionRequest>(ops, file, FORMAT, "requests");
+  return readRecords<CorrectionRequest>(ops, file, FORMAT, "requests").map((r) => ({
+    ...r,
+    withdraw: r.withdraw === true,
+  }));
 }
 
 /**

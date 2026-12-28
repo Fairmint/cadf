@@ -160,7 +160,7 @@ jobs:
           key: cadf-heads-${{ github.run_id }}
           restore-keys: cadf-heads-
       - run: >
-          npx --yes @fairmint/cadf@0.21 validate "$FEED_URL"
+          npx --yes @fairmint/cadf@0.22 validate "$FEED_URL"
           --since start --min-items 1 --timeout 1200 --state cadf-heads.json --json > cadf-report.json
         env:
           FEED_URL: https://feed.example.com
@@ -178,7 +178,7 @@ jobs:
 
 The heads are saved when the check fails too: only heads that verified are in the file. A cache can be
 evicted, and then the job starts from no recorded head; keep the file somewhere durable when a rebuilt
-history matters to you. The version is pinned to 0.21 because a minor version may change the checks.
+history matters to you. The version is pinned to 0.22 because a minor version may change the checks.
 
 ## cadf export
 
@@ -212,7 +212,7 @@ line with the number of rows.
 | `--format <format>` | `jsonl` (the default): the item's canonical JSON on one line. `csv`: the flat columns of [the mapping](data-platform-mapping.md#cadf_item-one-row-per-item-key-item_id), with a header. `table`: aligned text to read, with a few columns; do not parse it |
 | `--out <file>` | Keep a file that holds every verified item. The format is `csv` when the name ends in `.csv` and `--format` is not given. With `--latest` the file is replaced on each run |
 | `--state <file>` | What was read so far, so that the next run goes on from there. Created when missing |
-| `--retired <file>` | With `--state`: the ids of the items no longer in effect, as a CSV with the column `item_id`, replaced on each run ([Corrections](#corrections-and-withdrawn-items)) |
+| `--retired <file>` | With `--state`: the ids of the items no longer in effect, as a CSV with the column `item_id`, replaced on each run ([Corrections](#corrections-and-withdrawals)) |
 | `--keep-days <n>` | With `--state`: keep the newest n days of values in the state, and only an id and a hash of older items ([The size of the state file](#the-size-of-the-state-file)) |
 | `--party <party-id>` | Refuse a feed whose discovery names another publisher party |
 | `--network <name>` | Refuse a feed on another network |
@@ -228,7 +228,7 @@ line with the number of rows.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Every item read is verified and written |
-| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused or withdrew an item, the publisher signed values that contradict each other, the pages are behind the feed's log, or (with `--ledger`) the host is behind Canton. stderr says which |
+| 1 | The rows written are verified, but the feed holds more: items are held back until a later run, this run refused an item, the publisher signed two items under one id or values that contradict each other, the pages are behind the feed's log, or (with `--ledger`) the host is behind Canton. stderr says which |
 | 2 | A usage error, or a file or stdout could not be written |
 | 3 | The feed could not be read: no answer, not a CADF feed, `--timeout`, or another publisher than the one asked for. Rows written before it stay; run again |
 | 141 | The program reading stdout closed it (`cadf export ... \| head`). The state is not saved for rows it may not have read |
@@ -266,7 +266,7 @@ Do not run two exports on the same files at once; in cron, wrap the command in `
 `--out`, `--state` and `--retired` follow links: the file a link names is written, and the link stays. Each
 needs a regular file of its own, and none can be a `--profile` file.
 
-### Corrections and withdrawn items
+### Corrections and withdrawals
 
 Rows are only appended, so the output is a log:
 
@@ -274,23 +274,27 @@ Rows are only appended, so the output is a log:
   naming the row it corrects. The corrected row stays in a file. Read the row with the highest `revision`
   ([a view that does](data-platform-mapping.md#cadf_effective-the-rows-in-effect)). A run that reads an item and its
   correction together writes only the correction, so `replaces` can name an id that is in no row.
-- **A withdrawn item** has no replacement: the publisher signed two different items under one id, or under
+- **A withdrawal** is a correction whose `value` is empty in the CSV, and that has `withdrawn` in the JSONL: the publisher
+  takes the value back and gives none. Later snapshots that repeat the value are taken back too. stderr lists it under
+  `withdrawn`, and the exit code stays 0.
+- **A contradicted item**: the publisher signed two different items under one id, or under
   the id of its correction, and the value is unknown. The run that finds it lists the id on stderr
-  under `withdrawn` and exits 1. This should never happen; tell the publisher.
+  under `contradicted` and exits 1. This should never happen; tell the publisher.
 
-`--retired <file>` holds both kinds of id, so that a loader needs no rule of its own: the rows whose
-`item_id` is not in it are the effective items. It is written after the rows and before the state. Only
+`--retired <file>` holds the ids of the corrected, withdrawn and contradicted rows, so that a loader needs no rule of its own: the
+rows that have a value, and whose `item_id` is not in it, are the values in effect. It is written after the rows and before the state. Only
 a reader that kept its items can tell that an item changed, so it needs `--state`.
 
 ### The size of the state file
 
 The state holds every item read, and is read and written whole on each run. For a feed of 20 items a day that
 is 14 MB after one year and 71 MB after five (46 and 229 MB when it is signed with ML-DSA-65).
-`--keep-days 90` keeps the values of the newest 90 days, the newest value of each series and the first item, and an
+`--keep-days 90` keeps the values of the newest 90 days, the two newest older releases of each series and the first item, and an
 id and a hash of every other item: about 9 MB after five years (17 MB with ML-DSA-65).
 
-What the run prints and its exit code stay the same, `--retired` included:
-[what a smaller state still detects](consuming-advanced.md#making-the-state-smaller). But the old values are gone from
+What the run prints and its exit code stay the same. `--retired` leaves out an old row that repeats a value withdrawn later, so read
+the rows through the [views](data-platform-mapping.md#cadf_effective-the-rows-in-effect):
+[what a smaller state still detects](consuming-advanced.md#making-the-state-smaller). The old values are gone from
 the state, so it is only for new rows on stdout and for `--latest`. A run with `--out` or `--format table`, which
 writes every item, refuses the option, and a state it was used on.
 
@@ -359,14 +363,15 @@ For a publisher whose party is on someone else's participant and who keeps the p
 ## Operating a running service
 
 ```text
-cadf correct <as_of> --series <key>... --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
+cadf correct <as_of> --series <key>... [--withdraw] --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
 cadf freeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
 cadf unfreeze <series> --reason <text> --author <who> [--state-dir <dir>] [--feed <feed_id>]
 cadf requests [--state-dir <dir>] [--feed <feed_id>] [--json]
 ```
 
 - **`cadf correct`** asks for a correction of one snapshot, by its `as_of` (a date alone means its midnight UTC): the service computes the named series again from the
-  sources and publishes them as a new revision. Put the source right first; the value is never given here.
+  sources and publishes them as a new revision. Put the source right first; the value is never given here. With `--withdraw`
+  it takes the values back and gives none ([Withdraw a value](operating.md#withdraw-a-value)).
 - **`cadf freeze`** holds a series at its last released value, and **`cadf unfreeze`** lifts that. The items
   name a methodology version that states the freeze, so it is public.
 - **`cadf requests`** shows the requests that wait, the files among them it cannot read, those refused and why,
@@ -380,6 +385,7 @@ the machine that holds the volume, as the user the service runs as: it must be a
 | Option | Effect |
 | --- | --- |
 | `--series <key>` | A series to correct, as the methodology lists it (repeatable). With dimensions: `key:name=value` |
+| `--withdraw` | For `correct`: take the values back instead of computing them again |
 | `--tag <tag>` | For `freeze` and `unfreeze`: every series that carries this tag, instead of one series |
 | `--reason <text>` | Why. Kept in the state directory, never published |
 | `--author <who>` | Who asks. Kept with it |

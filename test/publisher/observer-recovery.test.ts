@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { CantonDeclarationLedger } from "../../src/canton/index.js";
 import {
+  archiveSnapshotKey,
   errorContext,
   type LedgerClient,
   type LogRecord,
@@ -15,6 +16,7 @@ import {
   runSnapshot,
   runThrough,
 } from "../../src/publisher/index.js";
+import { buildLog, logMembersFinder, MemoryFeedReader, servedLog } from "../../src/server/index.js";
 import { ledgerWith, storeWith } from "../helpers/delegate.js";
 import { FakeLedger, PUBLISHER } from "../helpers/fake-canton-ledger.js";
 import { FEED_START, feedEnv } from "../helpers/feed.js";
@@ -33,7 +35,7 @@ async function started(observers: string[]) {
   const store = new MemoryStore();
   const fake = new FakeLedger();
   const ledger = new CantonDeclarationLedger({ api: fake, publisherParty: PUBLISHER });
-  const { ctx } = feedEnv(store, { ledger: () => ledger });
+  const { ctx, archive } = feedEnv(store, { ledger: () => ledger });
   const observe = (next: string[]) => {
     ctx.config.observers = next;
   };
@@ -45,7 +47,7 @@ async function started(observers: string[]) {
   // Every retry comes later than the participant deduplicates commands.
   fake.dedupExpired = true;
   const firstEntry = async () => must((await store.loadLog(FEED))[0]);
-  return { store, fake, ledger, ctx, observe, wrap, firstEntry };
+  return { store, fake, archive, ledger, ctx, observe, wrap, firstEntry };
 }
 type Env = Awaited<ReturnType<typeof started>>;
 
@@ -83,6 +85,29 @@ async function checkRecorded(env: Env): Promise<void> {
     const created = must(env.fake.created.find((c) => c.contractId === change.contract_id));
     expect(created.commandId).toBe(change.command_id);
     head = change.contract_id;
+  }
+}
+
+/** Each archived and served snapshot names the history its own declaration has on the ledger, and the head its observers. */
+async function checkArchived(env: Env): Promise<void> {
+  const served = servedLog(
+    FEED,
+    must(await MemoryFeedReader.fromStore(env.store, FEED).feedLog(FEED)),
+  );
+  const membersOf = logMembersFinder(served);
+  const publisher = { partyId: PUBLISHER, displayName: "Example", cnsName: null };
+  const { head } = buildLog({ served, publisher, network: "devnet" });
+  const newest = must(env.fake.created.find((c) => c.contractId === head.contract_id)).args;
+  expect(head.history).toEqual(newest.history);
+  expect(head.observers).toEqual(newest.observers);
+  const log = await env.store.loadLog(FEED);
+  for (const { key, contract_id } of log) {
+    const created = must(env.fake.created.find((c) => c.contractId === contract_id));
+    const text = must(env.archive.text(archiveSnapshotKey(key)));
+    const { declaration } = JSON.parse(text) as { declaration: { history: unknown } };
+    expect(declaration.history).toEqual(created.args.history);
+    const snapshot = { asOf: key.as_of, revision: key.revision, contractId: must(contract_id) };
+    expect(membersOf(snapshot).history).toEqual(created.args.history);
   }
 }
 
@@ -157,6 +182,71 @@ describe("an observer change whose reply was lost", () => {
     expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
     expect(observersOf(await env.firstEntry())).toEqual([["obs-a"]]);
     await checkRecorded(env);
+  });
+});
+
+describe("an observer change that lands after the next snapshot was planned", () => {
+  /** The second day is planned, and only then does the ledger take the change to `changed`. */
+  async function late(env: Env, changed: string[], anchorReply: "lost" | "kept" = "kept") {
+    let submit: (() => Promise<unknown>) | null = null;
+    env.observe(changed);
+    env.wrap({
+      changeObservers: (current, declaration, next, id) => {
+        submit = () => env.ledger.changeObservers(current, declaration, next, id);
+        return Promise.reject(new Error("socket hang up"));
+      },
+    });
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
+    // The operator sets the observers back, so the next plan makes no change.
+    env.observe(changed.length > 0 ? [] : ["obs-a"]);
+    env.wrap({
+      advanceDeclaration: async (current, next, id) => {
+        if (submit) {
+          await must(submit)();
+          submit = null;
+        } else if (anchorReply === "lost") {
+          anchorReply = "kept";
+          env.fake.loseNextReply = true;
+        }
+        return env.ledger.advanceDeclaration(current, next, id);
+      },
+    });
+  }
+
+  it.each<["an addition" | "a removal", string[], string[]]>([
+    ["an addition", [], ["obs-a"]],
+    ["a removal", ["obs-a"], []],
+  ])("anchors on the copy that %s made", async (_name, first, changed) => {
+    const env = await started(first);
+    await late(env, changed);
+    expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
+    expect(observersOf(await env.firstEntry())).toEqual([changed]);
+    await checkRecorded(env);
+    await checkArchived(env);
+    // The day keeps the copy's observers; the day after has the configured ones.
+    await runThrough(env.ctx, day(2));
+    const active = await env.ledger.activeDeclarations(FEED);
+    expect(active.map((d) => [d.history?.size, d.observers])).toEqual([["3", first]]);
+    await checkArchived(env);
+  });
+
+  it("goes on when the reply of that anchor is lost too", async () => {
+    const env = await started([]);
+    await late(env, ["obs-a"], "lost");
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("socket hang up");
+    expect((await secondDay(env))?.anchor).toBeUndefined();
+    env.ctx.adapters.ledger = env.ledger;
+    expect((await runSnapshot(env.ctx, day(1))).status).toBe("published");
+    await runThrough(env.ctx, day(2));
+    await checkRecorded(env);
+    await checkArchived(env);
+  });
+
+  it("leaves the plan as it is when nothing replaced the head", async () => {
+    const env = await started([]);
+    env.wrap({ advanceDeclaration: () => Promise.reject(new Error("the participant is down")) });
+    await expect(runSnapshot(env.ctx, day(1))).rejects.toThrow("the participant is down");
+    expect(observersOf(await env.firstEntry())).toEqual([]);
   });
 });
 

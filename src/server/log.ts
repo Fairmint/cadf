@@ -107,6 +107,21 @@ function checkLog(feedId: string, log: PublishedLog): ServedLog {
   return served;
 }
 
+/**
+ * An entry's `history` as its declaration has it. A publisher saves its plan
+ * once, and an observer change that landed after it replaced the declaration
+ * the plan names: `previous` is the newest one of the entry before.
+ */
+function historyOf(served: ServedLog, entry: PublishedLogEntry): DeclarationHistory {
+  const before = served.log.entries[entry.logIndex - 1];
+  const newest = before?.observerChanges?.at(-1);
+  if (newest === undefined || entry.history.previous === newest) return entry.history;
+  const replaced = [before?.contractId, ...(before?.observerChanges ?? [])];
+  return replaced.some((id) => id === entry.history.previous)
+    ? { ...entry.history, previous: newest }
+    : entry.history;
+}
+
 /** A page of log entries: `limit` entries from `start`. */
 export interface LogPage {
   start: number;
@@ -151,7 +166,7 @@ export function buildLog(args: {
       record_time: h.recordTime,
       mode: h.mode,
       merkle_root: head.merkleRoot,
-      history: head.history,
+      history: historyOf(served, head),
       created_event_blob: h.createdEventBlob,
       // The log is new, so no older reader refuses these; the archive's opt-in does not apply.
       ...(h.templateId ? { template_id: h.templateId } : {}),
@@ -227,7 +242,7 @@ function logMembers(served: ServedLog, entry: PublishedLogEntry): LogMembers {
   const i = entry.logIndex;
   return {
     log_index: String(i),
-    history: entry.history,
+    history: historyOf(served, entry),
     log_proof: {
       head_size: head.history.size,
       head_root: head.history.root,

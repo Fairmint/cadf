@@ -1,6 +1,6 @@
 # Verifying a CADF feed
 
-Status: **draft**, for CADF 0.5 ([`SPEC.md`](SPEC.md)).
+Status: **draft**, for CADF 0.6 ([`SPEC.md`](SPEC.md)).
 
 This page is the verification methodology: what anyone can check about a
 CADF feed, what an observer of the declarations can add, and how a reviewer
@@ -69,7 +69,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
    (section 1). Validate against
    [`schema/item.schema.json`](schema/item.schema.json)`#/$defs/served`.
    A member the schema does not name is no failure (section 13); the
-   reference validator warns of it, since it can also be a mistake.
+   reference validator warns of it, since it can also be a mistake. An item
+   has a `value` or is a withdrawal: `withdrawn` `true`, with `replaces` and
+   no `value`.
 2. **Check the id.** `feed_id` is the feed's, and `item_id` follows section
    3.6 for its `feed_id`, `metric`, `asset`, `dimensions` and `as_of`.
    For `replaces` (section 8):
@@ -113,10 +115,13 @@ content of an Atom entry, never its text) and the publisher's signing keys
    listed fails only the items it signed.
 7. **Check the methodology** (section 10). Only for an item whose signature
    verified, so an unsigned item cannot make a verifier request an arbitrary
-   URL: fetch `evidence.methodology`;
-   `SHA-256(canonical(methodology))` must equal
-   `evidence.methodology_sha256`, its `feed_id` must be the item's feed
-   (check this for every feed whose items cite the URL, even one already
+   URL: find the file whose
+   `SHA-256(canonical(methodology))` is
+   `evidence.methodology_sha256`. Look for the last path segment of
+   `evidence.methodology` beside the `methodology_url` of the feed in discovery,
+   then at `evidence.methodology` itself; a copy with another hash there is not
+   the file. When neither has it, the check fails. Its `feed_id` must be the item's feed
+   (check this for every feed whose items cite the file, even one already
    read for another feed):
    `methodology feed_id <x> is not <feed>`. The item's **entry** is the one
    of its series (section 3.5); when there is none:
@@ -133,6 +138,9 @@ content of an Atom entry, never its text) and the publisher's signing keys
    | `source` | `source`: `provider` and `license` the same | `source differs from the methodology's` |
 
    A member that one of them leaves out, the other leaves out too.
+
+   An entry with a value that this version does not know (another `kind`, for
+   example) fails the items of its series and no others (SPEC section 13).
 
    The methodology itself must validate against
    [`schema/methodology.schema.json`](schema/methodology.schema.json) and
@@ -167,7 +175,8 @@ content of an Atom entry, never its text) and the publisher's signing keys
      `value_as_of <v> is not the end of period <s>/<e>`.
    - **I4.** An item with `replaces` has the `value_as_of` and the period of
      the item it replaces, from the same archive, or a later `value_as_of`
-     when that one was a held item (S4 checks that it was):
+     when that one was a held item (S4 checks that it was). A withdrawal always
+     has those of the item it replaces:
      `correction <id> changed the value_as_of or period of <replaced>`; and
      its `release.released_at` is after the replaced item's:
      `correction <id> was released at <t>, not after <replaced> at <p>`.
@@ -326,10 +335,10 @@ reference layout). For each snapshot in it:
    the root commits to every item it holds, so an item of another feed
    fails the snapshot, not only that item.
 3. **Rebuild the root.** Compute each item's leaf hash, order the leaves by
-   `item_id` ascending by UTF-8 bytes (section 5.3), append the
-   `padding_leaves` hashes, and compute the RFC 6962 root with the split of
-   section 5.4 (odd leaves are never duplicated). It must equal
-   `declaration.merkle_root`, and the leaf count must equal `tree_size`.
+   `item_id` ascending by UTF-8 bytes (section 5.3), and compute the RFC 6962
+   root with the split of section 5.4 (odd leaves are never duplicated). It
+   must equal `declaration.merkle_root`, and the number of items must equal
+   `tree_size`.
    Each item's `leaf_index` must be its position in that order.
 4. **Check the revisions** (section 8). The archive's snapshots are
    revisions 1, 2 and so on, in order. Each has at least one item, no
@@ -725,20 +734,27 @@ outcome 4 as a failed lookup (`ledger lookup failed`) naming the error code.
 ## Check the series
 
 What the items of one series (SPEC section 3.5) say together (SPEC sections
-3.3 and 4). Take the snapshots read in the order of
-their `as_of`, each in the order of its revisions. A **new release** is an
-item that is not a correction and whose `value_as_of` no earlier item of the
-series has.
+3.3, 4 and 8). Take the items of every snapshot read, all revisions included.
+
+- A **version** is the items with one `value_as_of` and one `released_at`. The
+  versions of a `value_as_of` are in the order of their `released_at`.
+- A version **is taken back** by a withdrawal of the same `value_as_of` that was
+  released no earlier.
+- A **new release** is the first version of its `value_as_of`, or the one after
+  a withdrawal, unless it is a withdrawal itself. It can be in a first revision
+  or in a later one.
+- The **release before** a new release is the newest earlier `value_as_of` that
+  had a value when the new one was released, at the version current then. A
+  version released in the same second counts either way.
 
 | Check | What must hold |
 | --- | --- |
 | S1 | Items with the same `value_as_of` and `released_at` have the same `value` and the same period |
-| S2 | `value_as_of` does not go back from one snapshot to the next, in their first revisions |
-| S3 | The periods of a flow do not overlap. A gap is not a failure |
-| S4 | An item that has an earlier item's `value_as_of` has its `released_at` too, or that of a correction. So a released value changes only through a correction. An item with another `value_as_of` than the one it `replaces` replaces a held item |
-| S5 | Every item has the same kind (a period or none) and the same `unit` |
+| S3 | The periods of a flow do not overlap, each `value_as_of` taken at its latest version and those withdrawn aside. A gap is not a failure |
+| S4 | A version after the first of its `value_as_of`, unless it follows a withdrawal, holds a correction: an item that `replaces` one with the same `value_as_of`. So a released value changes only through a correction that names it, and never through an item added. An item with another `value_as_of` than the one it `replaces` replaces a held item |
+| S5 | Every item that is not taken back has the same kind (a period or none) and the same `unit` |
 | S6 | A new release keeps the rule of the methodology it cites: `value_as_of` is on the `schedule`, is at least `lag` before `as_of`, and the metric is not frozen. It describes nothing before `series_start` |
-| S7 | The value of a new release is a multiple of `round_down`, or an earlier value of the series. Under `never_decrease` it is not below the release before it, as that stood when this one was released |
+| S7 | The value of a new release is a multiple of `round_down`, or the value of the release before it. Under `never_decrease` it is not below that value |
 
 A metric that a snapshot leaves out breaks no check.
 
@@ -746,13 +762,16 @@ What was not read breaks no check either. S4, S6 and S7 need the log (section
 9.5), which lists every snapshot: leave them out for an item when a snapshot
 that was not read has an `as_of` from the item's `value_as_of` up to the
 item's own, since it could hold the release. Leave S7 out also when a
-snapshot between the release before it and the item was not read.
+snapshot between the release before it and the item was not read. A late
+snapshot can repeat a correction that a snapshot after it made: judge S4 for it
+once that one is read too.
 
 The per-contributor parts cannot be checked from the public feed
 ([Recompute a value](#recompute-a-value)).
 
 [`../vectors/series.json`](../vectors/series.json) has series that break each
-check.
+check. S2, that `value_as_of` never goes back, was a check until 0.5: a snapshot
+that comes late is valid (SPEC section 3.1).
 
 ## Read flows
 
@@ -760,7 +779,8 @@ A consumer that adds flow amounts follows SPEC section 9.6:
 
 1. Group a series' flow items by `(period_start, period_end)`.
 2. For each period, use the `value` of the item with the latest
-   `release.released_at`.
+   `release.released_at`. When that one is a withdrawal, the period has no
+   amount.
 3. Add the amounts of distinct periods only. Never add items by `as_of`.
 4. Time that no period covers has no stated amount. It is not zero.
 
@@ -782,7 +802,8 @@ snapshot and every series, and never recomputes:
 
 A frozen series is held whatever its true value, so the reference publisher
 does not run its source and decides it with no true value: its record has
-no true value, inputs or contributors for that snapshot. The one exception
+no true value, inputs or contributors for that snapshot. Nor does a withdrawal
+have any: a person decided it, and no rule. The one exception
 is a frozen series that a series not frozen reads as its holdout's
 `threshold_by`; it is computed and stored as above.
 

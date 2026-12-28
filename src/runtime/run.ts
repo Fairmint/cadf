@@ -92,6 +92,8 @@ export interface CorrectionTask {
   id: string;
   asOf: string;
   series: string[];
+  /** The request withdraws the values and gives none (`CorrectionOptions.withdraw`). Default false. */
+  withdraw?: boolean;
   /** When it was requested: the operator freezes in force then apply. */
   requestedAt: Date;
   /** The revision `assign` recorded for it, once a run assigned one. */
@@ -390,7 +392,10 @@ async function waitsAfterRun(
       `correction ${task.asOf} r${revision}`,
     );
     const ctx = contextFor(deps, methodology);
-    const done = await runCorrection(ctx, task.asOf, task.series, { revision });
+    const done = await runCorrection(ctx, task.asOf, task.series, {
+      revision,
+      withdraw: task.withdraw === true,
+    });
     await queue.complete(task.id, done.key.revision);
     result.correction = { id: task.id, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));
@@ -476,7 +481,8 @@ async function resumeCorrection(
     const methodology = await methodologyOf(deps, task?.requestedAt ?? now, state, held);
     const ctx = contextFor(deps, methodology);
     const series = [...new Set((state?.decide?.items ?? []).map((i) => seriesKeyOf(i)))];
-    const done = await runCorrection(ctx, key.as_of, series, { revision: key.revision });
+    const withdraw = state?.decide?.items.some((i) => i.withdrawn) === true;
+    const done = await runCorrection(ctx, key.as_of, series, { revision: key.revision, withdraw });
     if (task && queue) await queue.complete(task.id, done.key.revision);
     result.correction = { id: task?.id ?? held, status: "done", revision: done.key.revision };
     deps.alerts.snapshot(snapshotReport(done.state), done.status, schedules(methodology));

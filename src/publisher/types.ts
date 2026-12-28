@@ -323,6 +323,8 @@ export type DecisionOutcome =
   | "rule_input_missing"
   /** Its last release states a time far ahead, which no item may repeat yet: no item in this snapshot. */
   | "release_time_ahead"
+  /** A correction took the released value back and gives none. */
+  | "withdrawn"
   /** Never released: no item in this snapshot. */
   | "absent";
 
@@ -330,7 +332,8 @@ export type DecisionOutcome =
 export interface MetricDecision {
   /** Series key: the metric key, plus `:<dims>` when the metric has dimensions (`seriesKey`). */
   metric_key: string;
-  action: "release" | "hold";
+  /** `withdraw`: a correction took the released value back and gives none. */
+  action: "release" | "hold" | "withdraw";
   /** Human-readable reason, for example `no newer value is due`. */
   reason: string;
   /** The true value the decision read, or null when there was none. */
@@ -364,7 +367,6 @@ export interface CommitOutput {
     hashed_text: string;
     leaf_hash: string;
   }[];
-  padding: { salt: string; leaf_hash: string }[];
 }
 
 /**
@@ -560,13 +562,23 @@ export interface Store {
    * before it is published. A correction (revision 2 or later) counts only
    * once its anchor step is saved: a hold repeats the latest revision recorded
    * on the ledger before it (SPEC.md 4.2), and a correction decided but not
-   * yet anchored, for example after a failure, is recorded after the hold.
+   * yet anchored, for example after a failure, is recorded after the hold. A
+   * snapshot whose effective decision is no release (a `hold`, or a
+   * correction's `withdraw`) is passed over for the one before it.
    */
   loadPreviousRelease(
     feedId: string,
     metricKey: string,
     before: string,
   ): Promise<PreviousRelease | null>;
+  /**
+   * The latest `value_as_of` the publisher withdrew for the series, in snapshots
+   * before `before`, or null: that of the item of a decision with the action
+   * `withdraw`, where that is the snapshot's effective decision for the series,
+   * read as in `loadPreviousRelease`. A later correction that gives the value
+   * again ends the withdrawal.
+   */
+  latestWithdrawal(feedId: string, metricKey: string, before: string): Promise<string | null>;
   /**
    * The latest `as_of` of the feed with a saved decide step (any revision), or
    * null. A new snapshot is decided only after every earlier one, since its
@@ -753,8 +765,6 @@ export interface Clock {
 export interface PublisherConfig {
   network: Network;
   mode: PublicationMode;
-  /** Pad every tree to at least this many leaves with padding leaves; 0 for none. */
-  padToTreeSize: number;
   /** The URL a methodology version is served at (`feedUrls(base, feedId).methodology`). */
   methodologyUrl: (name: string) => string;
   /**

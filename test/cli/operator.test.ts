@@ -1,11 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { operatorCommands } from "../../src/cli/operator.js";
+import { followFeed } from "../../src/consumer/index.js";
+import { seriesKeyOf } from "../../src/rules/index.js";
 import { MemoryCorrectionQueue, MemoryFreezeStore } from "../../src/runtime/index.js";
 import { waitingRequests } from "../../src/service/requests.js";
-import { type TestService, testService } from "../helpers/service.js";
+import { validateFeed } from "../../src/validate/index.js";
+import { parseProfile } from "../../src/validate/profiles.js";
+import { EXAMPLE, fetchAt, type TestService, testService } from "../helpers/service.js";
 import { smallMethodology } from "../helpers/small-feed.js";
 import { cadf as run } from "./run.js";
 
@@ -79,6 +83,32 @@ describe("cadf correct", () => {
     expect(refused).toMatchObject({ code: 1, stdout: "" });
     expect(refused.stderr).toContain(why);
     expect(waitingRequests(dir)).toEqual([]);
+  });
+
+  it("withdraws a value with --withdraw, and readers of the feed drop it", async () => {
+    const { s, running, dir } = await published();
+    const feed = followFeed("http://feed.test", { fetch: fetchAt(running.url) });
+    await feed.sync();
+    const read = (asOf: string) =>
+      feed.store.items().find((i) => i.as_of === asOf && seriesKeyOf(i) === PREMIUM_KEY)?.value;
+    const [second, third] = ["2026-12-03T00:00:00Z", "2026-12-04T00:00:00Z"] as const;
+    expect([read(second), read(third)]).toEqual([expect.any(String), expect.any(String)]);
+    s.clock.advance(1_000);
+    const argv = [third, "--series", PREMIUM, "--withdraw", ...person, "--state-dir", dir];
+    expect(await cadf("correct", argv)).toMatchObject({ code: 0, stderr: "" });
+    expect((await cadf("requests", [], { CADF_STATE_DIR: dir })).stdout).toContain(
+      `withdraw ${third} `,
+    );
+    expect((await running.sweep())?.correction).toMatchObject({ status: "done", revision: 2 });
+    expect((await cadf("requests", [], { CADF_STATE_DIR: dir })).stdout).toContain("(withdraw)");
+    await feed.sync();
+    expect([read(second), read(third)]).toEqual([expect.any(String), undefined]);
+    const report = await validateFeed({
+      baseUrl: "http://feed.test",
+      fetch: fetchAt(running.url),
+      profiles: [parseProfile(readFileSync(join(EXAMPLE, "profile.json"), "utf8"))],
+    });
+    expect(report.findings.filter((f) => ["fail", "warn"].includes(f.status))).toEqual([]);
   });
 
   it("takes a date for its midnight, and refuses what is no time", async () => {

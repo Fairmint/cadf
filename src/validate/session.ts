@@ -9,6 +9,7 @@ import {
   type ArchiveSnapshot,
   type CadfItem,
   type DiscoveryDocument,
+  isLaterSpecVersion,
   type SigningKey,
   SPEC_VERSION,
 } from "../core/types.js";
@@ -24,14 +25,17 @@ import type { Methodology } from "../publisher/types.js";
 import { fetchHttpClient, type HttpClient, type HttpResponse } from "./http.js";
 import type { RecordedKey } from "./keys.js";
 import type { FeedLog, RecordedHead } from "./log.js";
+import type { MethodologyRead } from "./own-checks.js";
 import { bundledProfiles, type ProfileDefinition, profileRef } from "./profiles.js";
 import { type AnchorStatus, type CheckId, Reporter, type SnapshotAnchor } from "./report.js";
 import {
   type DocumentKind,
   type DocumentTypes,
   type ParsedKind,
-  parseDocument,
+  readDocument,
+  schemaProblem,
   unknownMembers,
+  validateDocument,
 } from "./schemas.js";
 import type { ValidateOptions } from "./validator.js";
 
@@ -85,6 +89,8 @@ export class Session {
   /** The snapshots each archive read served, by feed id, then `as_of`. */
   readonly archives = new Map<string, Map<string, readonly ArchiveSnapshot[]>>();
   readonly methodologies = new Map<string, MethodologyEntry>();
+  /** The methodologies the items of each feed cite, by hash, wherever a copy was read. */
+  private readonly citedMethodologies = new Map<string, MethodologyRead & { ok: true }>();
   /** Each feed's log, by feed id, once its document verified. */
   readonly logs = new Map<string, FeedLog>();
   /** The recorded heads, each feed's replaced by the head this run verified. */
@@ -188,6 +194,15 @@ export class Session {
    */
   throwIfAborted(): void {
     this.opts.signal?.throwIfAborted();
+  }
+
+  /** The methodology with the hash `sha256` that an item of the feed cites, once read. */
+  citedMethodology(feedId: string, sha256: string): (MethodologyRead & { ok: true }) | undefined {
+    return this.citedMethodologies.get(`${feedId} ${sha256}`);
+  }
+
+  setCitedMethodology(feedId: string, read: MethodologyRead & { ok: true }): void {
+    this.citedMethodologies.set(`${feedId} ${read.sha256}`, read);
   }
 
   /** One GET through the client. Throws when it got no answer, or the run was aborted. */
@@ -302,14 +317,40 @@ export class Session {
     kind: K,
     value: unknown,
   ): DocumentTypes[K] | null {
-    const p = parseDocument(kind, value);
+    const p = readDocument(kind, value);
     if (p.ok) {
-      this.r.pass(check, subject, "schema valid");
+      if (!this.unknownValuesIn(check, subject, kind, p.value))
+        this.r.pass(check, subject, "schema valid");
       this.warnUnknown(check, subject, kind, value);
       return p.value;
     }
     for (const problem of p.problems) this.r.fail(check, subject, `schema: ${problem}`);
     return null;
+  }
+
+  /**
+   * Reports the values in the entries of `document` that this version does not
+   * know: what depends on such an entry fails, and the rest is checked. An
+   * entry nothing depends on is only a warning in a later version's document.
+   * Those of an archive's items are left to the check of the items.
+   */
+  private unknownValuesIn(
+    check: CheckId,
+    subject: string,
+    kind: ParsedKind,
+    document: DocumentTypes[ParsedKind],
+  ): boolean {
+    if (kind !== "discovery" && kind !== "methodology") return false;
+    const problems = validateDocument(kind, document);
+    const { spec_version } = document as DiscoveryDocument | Methodology;
+    const later = isLaterSpecVersion(spec_version);
+    for (const e of problems) {
+      const text = `schema: ${schemaProblem(e)}`;
+      if (later && !e.path.startsWith("$.feeds["))
+        this.r.warn(check, subject, `${text}; written for spec_version ${spec_version}`);
+      else this.r.fail(check, subject, text);
+    }
+    return problems.length > 0;
   }
 
   /**

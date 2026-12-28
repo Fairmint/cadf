@@ -11,6 +11,41 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+## 0.22.0
+
+**Specification 0.6: a publisher can take a value back**, and some rules are simpler or fairer. A feed goes on with its id, its log
+and its saved state, and the Daml contract is unchanged ([Migrating](#migrating-to-0220)).
+
+### The standard
+
+- **A correction can withdraw a value** without giving another: `withdrawn: true` in place of `value`. Readers then use the
+  release before it, and a flow has a gap ([SPEC 8](spec/SPEC.md#8-corrections)).
+- **An item that a correction adds states something new.** A value that another snapshot already released changes only through a
+  correction that names it (S4).
+- **S2 is gone**: a snapshot that comes late may state an older value than the one before it, as SPEC 3.1 already allowed. SPEC,
+  VERIFY, the validator and the vectors now mean the same by a "new release", also in a correction, and S7 compares each release
+  with the one before it as that stood then.
+- **A value that a reader does not know** (a new `alg`, `mode` or `kind`) fails the entry that holds it and what depends on it, and
+  no longer the whole document.
+- **A methodology is found by its hash.** A copy beside the feed's `methodology_url` counts as well as the one at the item's URL, so a
+  publisher can move to another base URL and keep its history.
+- **Padding leaves are gone**: they gave a reader nothing. Every leaf is an item, and `tree_size` is their number.
+- SPEC 13 says that a version before 1.0 may also correct a rule that turned out to be wrong.
+
+### SDK and command line
+
+- `cadf correct --withdraw`, `CorrectionRequest.withdraw` and `runCorrection(..., { withdraw: true })` withdraw a value.
+- **A withdrawal is in `newlyEffective`**, with no `value`. `latest()`, `items()`, `latestBySeries` and `flowPeriods` leave it and what it took back
+  out, and return `ValueItem`s. `withoutWithdrawn` does the same for a list of your own.
+- `cadf export` writes a withdrawal as a row with an empty `value`, and lists what it took back in `--retired`. The
+  [views for a warehouse](docs/data-platform-mapping.md#cadf_effective-the-rows-in-effect) changed with it, and `cadf_latest` now
+  picks the newest release at its latest correction, as `latest()` does.
+- A compacted state keeps the two newest older releases of each series, so that one is left when the other is withdrawn.
+- **The publisher tries its signer before it writes to the ledger**: one more signature per snapshot. A signer that fails leaves
+  nothing half done, and can be replaced.
+- **An observer change that lands late** no longer stops a snapshot that was planned before it: the snapshot advances the
+  declaration that the change made, and the server lists it so.
+- `SyncResult.seriesProblems` also reports a problem that shows only when a snapshot missed earlier is read.
 - **A publisher can hold its Canton party's key itself**, on a participant that someone else runs
   ([guide](docs/own-party-key.md)). `cadf serve` signs with `CADF_LEDGER_PARTY_SEED` after it checked every action of the
   transaction the participant prepared, and `cadf party` makes the key and the party. In code: `externalPartyLedger`,
@@ -22,6 +57,23 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
   methodology entry.
 - **New profile `market` 0.1** (draft, `general`): `market/volume_traded`, an asset's spot volume in dollars per trading venue
   and in total, for any asset class. First publisher: Canton Venues, gold and silver.
+
+### Migrating to 0.22.0
+
+- **Readers first.** 0.21 reads a 0.6 feed until the first withdrawal. From then on it refuses the whole archive of that snapshot: a reader
+  that has the snapshot already goes on to show the withdrawn value, and one that has not gets none of its items. Upgrading
+  puts both right, and the saved state carries over.
+- **Readers in TypeScript:** `CadfItem.value` is optional, since a withdrawal has none. Drop the ids of
+  `noLongerEffective` from your database: a withdrawal can take back more than the item it `replaces`. In a warehouse, let the `value` column be null and take the new views.
+- **Publishers:** pin 0.22.0, and add a methodology version under a new name with `spec_version` `0.6`. Keep the feed id, the store and
+  the log. Remove `padToTreeSize` (`PublisherConfig`) if you set it. A snapshot already published with padding does not verify under 0.6,
+  and one still under way with padding has to be finished with 0.21 first.
+- **Your own `Store`:** add `latestWithdrawal`, let `loadPreviousRelease` pass over withdrawn releases, and expect
+  `saveObserverChange` while the next entry is already reserved. `CommitOutput` and the archive have no padding. Run `storeContract`.
+- **Your own `PublicFeedReader`:** `PublishedSnapshot.paddingLeafHashes` is gone. `PublishedLogHead.observers` are those of the
+  newest declaration, also when an observer change landed after the snapshot was planned; the server puts `history.previous`
+  right itself.
+- **Your own correction queue:** keep `withdraw` with the request.
 
 ## 0.21.0
 

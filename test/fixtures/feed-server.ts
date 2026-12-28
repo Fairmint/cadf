@@ -12,7 +12,6 @@ import { sha256Hex, toBase64, utf8 } from "../../src/core/bytes.js";
 import { canonicalize } from "../../src/core/canonical-json.js";
 import { commitItems, makeItemId, signItem, stampAnchor } from "../../src/core/item.js";
 import { type LogEntry, logRoot } from "../../src/core/log.js";
-import { paddingLeafHash } from "../../src/core/merkle.js";
 import { ed25519SeedSigner, type Signer } from "../../src/core/signing.js";
 import type {
   ArchiveSnapshot,
@@ -100,7 +99,6 @@ function publishedSnapshots(model: FeedModel): PublishedSnapshot[] {
       methodologySha256: s.methodology_sha256,
       merkleRoot: s.declaration.merkle_root,
       treeSize: Number(s.declaration.tree_size),
-      paddingLeafHashes: s.padding_leaves ?? [],
       contractId: s.declaration.contract_id,
       updateId: s.declaration.update_id,
       recordTime: s.declaration.record_time,
@@ -262,7 +260,7 @@ export function fixtureMethodology(extra: Methodology["metrics"] = []): Methodol
   return {
     name: "fixture-equity-0.1",
     feed_id: FEED_ID,
-    spec_version: "0.5",
+    spec_version: "0.6",
     description: "Validator fixture methodology.",
     freeze_tags: [],
     metrics: [
@@ -291,7 +289,6 @@ export interface SnapshotSpec {
     /** Members this version does not know, hashed and signed with the rest. */
     more?: Record<string, unknown>;
   }[];
-  padding?: number;
   signer?: Signer;
   /** The declaration's record time. Default: ten seconds after `releasedAt`'s. */
   recordTime?: string;
@@ -340,11 +337,7 @@ export async function buildSnapshot(
     };
   });
   const salt = (i: number) => sha256Hex(utf8(`salt:${spec.asOf}:${revision}:${i}`));
-  const paddingSalts = Array.from({ length: spec.padding ?? 2 }, (_, i) => salt(1000 + i));
-  const commitment = commitItems(
-    hashed.map((item, i) => ({ item, salt: salt(i) })),
-    paddingSalts,
-  );
+  const commitment = commitItems(hashed.map((item, i) => ({ item, salt: salt(i) })));
   const digest = sha256Hex(utf8(`${spec.asOf}:${revision}`));
   const decl = {
     contract_id: `00${digest}`,
@@ -377,7 +370,6 @@ export async function buildSnapshot(
       },
       log_proof: { head_size: "1", head_root: "0".repeat(64), inclusion_path: [] },
       consistency_proof: null,
-      padding_leaves: paddingSalts.map(paddingLeafHash),
       items,
     },
     ledger: {
@@ -385,7 +377,7 @@ export async function buildSnapshot(
       observers: [],
       feedId: FEED_ID,
       asOf: spec.asOf,
-      specVersion: "0.5",
+      specVersion: "0.6",
       profiles: ["equity-aggregate/0.1"],
       methodologyHash: mHash,
       mode: "Root",
@@ -406,7 +398,7 @@ export async function discoveryFor(
   keys: Signer[],
 ): Promise<DiscoveryDocument> {
   return {
-    spec_version: "0.5",
+    spec_version: "0.6",
     publisher: { party_id: PARTY, display_name: "Example Registry" },
     network: "devnet",
     feeds: [
@@ -492,7 +484,6 @@ export async function buildModel(base: string, opts: ModelOptions = {}): Promise
         }),
       },
     ],
-    padding: 3,
     signer,
   });
   const d3 = await buildSnapshot(base, m, {

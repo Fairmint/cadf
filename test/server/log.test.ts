@@ -97,7 +97,6 @@ async function historyFeed(args: {
     config: {
       network: "devnet",
       mode: args.mode ?? "root",
-      padToTreeSize: 8,
       methodologyUrl: feedUrls(BASE_URL, methodology.feed_id).methodology,
       observers: [],
       schedule: { every: "P1D", from: FEED_START },

@@ -84,18 +84,22 @@ export function suppressionString(rule: ReleaseRule, frozen: boolean): string {
 /**
  * The period a flow releases in the snapshot at `asOf`: from the end of its
  * last released period, or `series_start` before the first, to the instant
- * its rule allows. Null when there is nothing new.
+ * its rule allows. Null when there is nothing new. A withdrawn period
+ * (`RuleInput.withdrawnThrough`) stays a gap.
  */
 export function flowPeriod(
   metric: SeriesRef & Pick<MethodologyMetric, "rule" | "series_start">,
   asOf: string,
   previous: Pick<PreviousRelease, "period_end"> | null,
+  withdrawnThrough: string | null = null,
 ): Period | null {
-  const start = previous ? previous.period_end : metric.series_start;
-  if (start === undefined)
+  const released = previous ? previous.period_end : metric.series_start;
+  if (released === undefined)
     throw new Error(
       `flow ${seriesKey(metric)} has no ${previous ? "period_end in its last release" : "series_start"}`,
     );
+  const start =
+    withdrawnThrough !== null && withdrawnThrough > released ? withdrawnThrough : released;
   const end = valueInstant(ruleOf(metric), asOf);
   return end !== null && end > start ? { start, end } : null;
 }
@@ -144,12 +148,19 @@ export interface RuleInput {
   thresholdByValue: string | null;
   /** The series' latest release before `asOf`, or null. */
   previous: PreviousRelease | null;
+  /**
+   * The latest `value_as_of` the publisher withdrew (`Store.latestWithdrawal`),
+   * or null. A snapshot releases nothing up to it: only a correction gives a
+   * withdrawn value again. Default null.
+   */
+  withdrawnThrough?: string | null;
   /** The release decision time, `released_at` of a new release. */
   releasedAt: string;
 }
 
 export interface RuleResult {
-  decision: MetricDecision;
+  /** Never a `withdraw`: only a person's correction takes a value back. */
+  decision: MetricDecision & { action: "release" | "hold" };
   /** The item's `release` block, or null when the metric is absent. */
   release: Release | null;
   /** The item's `privacy.suppression`. */
@@ -280,7 +291,7 @@ interface Held {
  * or no item before the first.
  */
 export function decideMetric(input: RuleInput): RuleResult {
-  const { metric, frozen, asOf, value, previous } = input;
+  const { metric, frozen, asOf, value, previous, withdrawnThrough = null } = input;
   const rule = ruleOf(metric);
   const series = seriesKey(metric);
   const flow = metric.kind === "flow";
@@ -328,10 +339,14 @@ export function decideMetric(input: RuleInput): RuleResult {
   };
 
   if (frozen) return hold({ reason: "freeze: held at the last release", outcomes: ["frozen"] });
-  if (due === null || (previous && due <= previous.value_as_of))
+  /** Whether a value of `instant` is no news: released already, or withdrawn. */
+  const settled = (instant: string): boolean =>
+    (previous !== null && instant <= previous.value_as_of) ||
+    (withdrawnThrough !== null && instant <= withdrawnThrough);
+  if (due === null || settled(due))
     return hold({ reason: "no newer value is due", outcomes: ["not_due"] }, true);
   // A source may answer with an earlier level than asked, one released already included.
-  if (!value || trueValue === null || (previous && value.cutoff <= previous.value_as_of))
+  if (!value || trueValue === null || settled(value.cutoff))
     return hold({ reason: `no value for ${due}`, outcomes: ["no_value"] });
   if (flow && value.period_start === undefined)
     throw new Error(`the true value of flow ${series} has no period_start`);

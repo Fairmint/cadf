@@ -184,6 +184,60 @@ describe.skipIf(!LEDGER_URL)("cadf serve on Canton", { timeout: 120_000 }, () =>
     }, change);
   });
 
+  it("goes on when an observer change lands after the next snapshot was planned", async () => {
+    const own = {
+      CADF_STATE_DIR: join(dir, "late"),
+      CADF_PUBLISHER_PARTY: await newParty("publisher"),
+    };
+    type Call = Parameters<typeof fetch>;
+    const real = globalThis.fetch;
+    const isCommand = ([url]: Call) => String(url).includes("/v2/commands/");
+    const lost = () => {
+      throw new TypeError("fetch failed");
+    };
+
+    // The first snapshot is published, and the run ends before it plans the second.
+    let submits = 0;
+    vi.stubGlobal("fetch", async (...call: Call) => {
+      if (isCommand(call)) submits++;
+      else if (submits > 0 && String(call[0]).includes("/v2/state/active-contracts")) lost();
+      return real(...call);
+    });
+    await serve(async (sweep) => {
+      expect(sweep).toBe("failed");
+      expect(submits).toBe(1);
+    }, own);
+
+    // The change that adds the observer is under way when the run gives up.
+    let late: Call | null = null;
+    vi.stubGlobal("fetch", async (...call: Call) => {
+      if (!isCommand(call)) return real(...call);
+      late ??= call;
+      return lost();
+    });
+    const watched = { ...own, CADF_OBSERVERS: parties.observer };
+    await serve(async (sweep) => {
+      expect(sweep).toBe("failed");
+      expect(JSON.stringify(late)).toContain("CadfDeclaration_AddObservers");
+    }, watched);
+
+    // With the observer taken out again, the second snapshot is planned; then the change lands.
+    const landed: number[] = [];
+    vi.stubGlobal("fetch", async (...call: Call) => {
+      if (isCommand(call) && late) {
+        const change = late;
+        late = null;
+        landed.push((await real(...change)).status);
+      }
+      return real(...call);
+    });
+    await serve(async (sweep) => {
+      expect(sweep).toBe("ok");
+      expect(landed).toEqual([200]);
+      expect(await validate()).toMatchObject({ code: 0, problems: [] });
+    }, own);
+  });
+
   it("anchors and checks a feed in full mode", async () => {
     const full = { CADF_MODE: "full", CADF_STATE_DIR: join(dir, "full"), CADF_FEED_START: day(1) };
     const publisher = { CADF_PUBLISHER_PARTY: await newParty("publisher") };

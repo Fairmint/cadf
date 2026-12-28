@@ -145,7 +145,6 @@ export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
   const publisher: PublisherContext["config"] = {
     network: config.network,
     mode: config.mode,
-    padToTreeSize: 0,
     methodologyUrl: feedUrls(config.baseUrl, methodology.feed_id).methodology,
     observers: config.observers,
     publisherParty,

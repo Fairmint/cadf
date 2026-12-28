@@ -4,7 +4,8 @@
  * A person asks for a correction of one snapshot and names the series
  * to correct. That is an input only: the job claims the request through its
  * `CorrectionQueue` and runs `runCorrection`, which recomputes the series and
- * passes them through the same release rules as any other change. Whoever
+ * passes them through the same release rules as any other change, or, for a
+ * withdrawal, publishes that the values are taken back. Whoever
  * records the request never computes, decides or publishes a value.
  *
  * Where requests are kept is the publisher's business; this module is the
@@ -29,6 +30,8 @@ export interface CorrectionRequest {
   feedId: string;
   asOf: string;
   series: string[];
+  /** Whether it withdraws the values instead of publishing new ones. */
+  withdraw: boolean;
   reason: string;
   requestedBy: string;
   status: CorrectionStatus;
@@ -46,6 +49,8 @@ export interface NewCorrectionRequest {
   feedId: string;
   asOf: string;
   series: string[];
+  /** Withdraw the values and give none, instead of computing them again. Default false. */
+  withdraw?: boolean;
   reason: string;
   /** Who asked (the operator's email or another identity). Required. */
   requestedBy: string;
@@ -135,6 +140,7 @@ export class MemoryCorrectionQueue implements CorrectionQueue {
       feedId: checked.feedId,
       asOf: checked.asOf,
       series: checked.series,
+      withdraw: checked.withdraw === true,
       reason: checked.reason.trim(),
       requestedBy: checked.requestedBy.trim(),
       status: "pending",
@@ -217,7 +223,8 @@ export class MemoryCorrectionQueue implements CorrectionQueue {
 }
 
 function copyOf(request: CorrectionRequest): CorrectionRequest {
-  return { ...request, series: [...request.series] };
+  // A record from before version 0.22 does not say.
+  return { ...request, series: [...request.series], withdraw: request.withdraw === true };
 }
 
 function taskOf(request: CorrectionRequest): CorrectionTask {
@@ -225,6 +232,7 @@ function taskOf(request: CorrectionRequest): CorrectionTask {
     id: request.id,
     asOf: request.asOf,
     series: [...request.series],
+    withdraw: request.withdraw,
     requestedAt: new Date(request.createdAt),
     ...(request.revision === null ? {} : { revision: request.revision }),
   };

@@ -41,7 +41,7 @@ export function smallMethodology(): Methodology {
     JSON.stringify({
       name: "small-0.1",
       feed_id: "small",
-      spec_version: "0.5",
+      spec_version: "0.6",
       description: "A feed for tests.",
       metrics: [
         metric("example.com/parts", "point", "parts"),
@@ -75,7 +75,6 @@ export async function smallFeed(
     config: {
       network: "devnet",
       mode: "root",
-      padToTreeSize: 4,
       methodologyUrl: (name) => `https://feed.example/methodology/${name}`,
       observers: [],
       schedule: { every: "P1D", from: SMALL_START },

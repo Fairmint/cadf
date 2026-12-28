@@ -37,7 +37,6 @@ Leaf and node hashes and inclusion paths (sections 5.2, 5.4 and 5.5).
 | Member | Input | Expected |
 | --- | --- | --- |
 | `leaves` | `salt`, `data_utf8` | `leaf_hash` |
-| `padding_leaf` | `salt`, with no data | `leaf_hash` |
 | `trees` | The first `tree_size` leaves | `root`, and the `paths` of every leaf |
 
 ## `snapshot.json`
@@ -48,7 +47,7 @@ One root-mode snapshot, committed, anchored and signed with Ed25519
 | Member | Input | Expected |
 | --- | --- | --- |
 | `methodology` | The `file` it names | `sha256` of its canonical JSON |
-| `leaves`, `padding` | Each `hashed_item` and `salt` | `hashed_text`, `leaf_hash`, `leaf_index`, `inclusion_path`, and over all of them `root` and `tree_size` |
+| `leaves` | Each `hashed_item` and `salt` | `hashed_text`, `leaf_hash`, `leaf_index`, `inclusion_path`, and over all of them `root` and `tree_size` |
 | `served_items` | `item`, with `key` | It passes [Check an item](../spec/VERIFY.md#check-an-item), steps 1 to 6 (the file gives no validity for `key`: take it as valid at `record_time`); `signing_input_sha256` is the hash of the signed bytes |
 | `non_canonical_base64` | `value` in place of `field` | A verifier refuses it |
 
@@ -95,14 +94,14 @@ The history log (section 5.7).
 ## `series.json`
 
 Methodologies, items and series of points and flows (sections 3.3, 4, 8 and
-9.6). Every item cites one of the file's `methodologies` by its URL.
+9.6), withdrawals included. Every item cites one of the file's `methodologies` by its URL.
 
 | Member | Input | Expected |
 | --- | --- | --- |
 | `methodology_checks` | `methodology` | `errors` of M1 to M4, and their `checks` |
 | `item_checks` | `item`, `replaced` for a correction | `errors` of I1 to I4 and of step 10, and their `checks` |
-| `series_checks` | `archives` by `as_of`, and `as_ofs`: every snapshot the feed has | `errors` of S1 to S7, and their `checks` |
-| `reading_checks` | `items` a reader holds of one series | `latest`: the item with the latest value; for a flow `periods`, and `sums` over ranges (`null`: the range is refused) |
+| `series_checks` | `archives` by `as_of`, and `as_ofs`: every snapshot the feed has | `errors` of S1 and S3 to S7, and their `checks` |
+| `reading_checks` | `items` a reader holds of one series | `latest`: the item with the latest value, from the newest snapshot that carries it (`null`: none has one); `in_effect`: the items whose value is in effect, not replaced by a correction and not taken back by a withdrawal; for a flow `periods`, and `sums` over ranges (`null`: the range is refused) |
 
 ## `rules.json`
 

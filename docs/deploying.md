@@ -75,7 +75,7 @@ import it.
 ```sh
 docker run --name cadf -p 8080:8080 -v cadf-state:/var/lib/cadf -v "$PWD/feed:/app/feed:ro" \
   -e CADF_METHODOLOGY=feed/methodology.json -e CADF_PROFILES=feed/profile.json \
-  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.21.0
+  -e CADF_SOURCES=feed/sources.mjs --env-file .env ghcr.io/fairmint/cadf:0.22.0
 docker exec cadf cadf requests
 ```
 
@@ -83,7 +83,7 @@ On SIGTERM the service asks the run in progress to end, waits up to 8 seconds fo
 sources module's `close`, and exits; the next start goes on from the last saved step. `docker stop` waits 10 seconds by default.
 During its start the service exits at once.
 
-`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.21.0 --format '{{ json .Provenance }}'` shows which
+`docker buildx imagetools inspect ghcr.io/fairmint/cadf:0.22.0 --format '{{ json .Provenance }}'` shows which
 commit an image was built from, and how.
 
 ## Monitoring
@@ -187,7 +187,8 @@ Canton, not its signature ([SPEC 7](../spec/SPEC.md#7-signatures)).
 
 ## Keep the key in a KMS
 
-`startService` takes any `Signer`, so the private key can stay in a key service.
+`startService` takes any `Signer`, so the private key can stay in a key service. The publisher asks it for one signature per item, and
+one more per snapshot: a trial, before it writes to the ledger.
 [`examples/kms-signer.ts`](../examples/kms-signer.ts) is one for AWS KMS, with the service started
 over it. It is tested with a stand-in client and **not against a live KMS**: try it with your key on
 DevNet first.

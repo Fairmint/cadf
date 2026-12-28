@@ -5,7 +5,7 @@
  * states its checks from the text; generating the file fails when the
  * reference validator finds others.
  */
-import { flowPeriods, latestBySeries, sumFlow } from "../src/consumer/series.js";
+import { flowPeriods, latestBySeries, sumFlow, withoutWithdrawn } from "../src/consumer/series.js";
 import { canonicalize, type HashedItem, makeItemId } from "../src/core/index.js";
 import type { CadfItem } from "../src/core/types.js";
 import { methodologyHash } from "../src/publisher/methodology.js";
@@ -56,7 +56,7 @@ function flow(key: string, rule?: ReleaseRule): MethodologyMetric {
 const base: Methodology = {
   name: "series-vectors-0.1",
   feed_id: FEED,
-  spec_version: "0.5",
+  spec_version: "0.6",
   description: "Methodology of the series vectors.",
   metrics: [
     point(STOCK, "count"),
@@ -97,7 +97,8 @@ const VERSIONS = [base, FROZEN, OTHER_UNIT, OTHER_KIND];
 interface ItemSpec {
   metric: string;
   as_of: string;
-  value: string;
+  /** Null for a withdrawal. */
+  value: string | null;
   revision?: number;
   /** A flow's period; `null` start or end leaves the member out. */
   period?: readonly [string | null, string | null];
@@ -124,7 +125,7 @@ function item(spec: ItemSpec): HashedItem {
     feed_id: FEED,
     asset: entry.asset,
     metric: spec.metric,
-    value: spec.value,
+    ...(spec.value === null ? { withdrawn: true as const } : { value: spec.value }),
     unit: entry.unit,
     as_of: spec.as_of,
     ...(start === null ? {} : { period_start: start }),
@@ -146,7 +147,7 @@ const hold = (last: HashedItem, asOf: string, changes: Partial<ItemSpec> = {}): 
   item({
     metric: last.metric,
     as_of: asOf,
-    value: last.value,
+    value: last.value ?? null,
     ...(last.period_start !== undefined && last.period_end !== undefined
       ? { period: [last.period_start, last.period_end] as const }
       : {}),
@@ -322,13 +323,29 @@ const itemCases: {
     checks: ["I4"],
   },
   {
+    name: "valid: a withdrawal",
+    item: shipped({ revision: 2, value: null, released_at: "2027-01-06T12:00:00Z" }),
+    replaced: shipped(),
+    checks: [],
+  },
+  {
+    name: "I4: a withdrawal of another period than the item it replaces",
+    item: shipped({
+      revision: 2,
+      value: null,
+      released_at: "2027-01-06T12:00:00Z",
+    }),
+    replaced: shipped({ period: [jan(4), jan(5)], released_at: "2027-01-05T00:30:00Z" }),
+    checks: ["I4"],
+  },
+  {
     name: "step 10: a value from after the snapshot's as_of",
     item: item({ metric: STOCK, as_of: D, value: "340", value_as_of: jan(7) }),
     checks: ["step 10"],
   },
 ];
 
-/* Series checks (S1 to S7) ------------------------------------------ */
+/* Series checks (S1, S3 to S7) ------------------------------------------ */
 
 interface Archive {
   as_of: string;
@@ -350,10 +367,10 @@ function archive(asOf: string, items: HashedItem[], ...corrections: HashedItem[]
 const one = (i: HashedItem, ...corrections: HashedItem[]): Archive =>
   archive(i.as_of, [i], ...corrections);
 
-const stock = (day: number, value: string, changes: Partial<ItemSpec> = {}): HashedItem =>
+const stock = (day: number, value: string | null, changes: Partial<ItemSpec> = {}): HashedItem =>
   item({ metric: STOCK, as_of: jan(day), value, ...changes });
 /** A day's shipments, released at the day's end: `ship(2, "4")` covers 1 January. */
-const ship = (day: number, value: string, changes: Partial<ItemSpec> = {}): HashedItem =>
+const ship = (day: number, value: string | null, changes: Partial<ItemSpec> = {}): HashedItem =>
   item({
     metric: SHIPPED,
     as_of: jan(day),
@@ -363,8 +380,8 @@ const ship = (day: number, value: string, changes: Partial<ItemSpec> = {}): Hash
   });
 const weight = (day: number, value: string): HashedItem =>
   item({ metric: WEIGHT, as_of: jan(day), value });
-const made = (day: number, value: string): HashedItem =>
-  item({ metric: MADE, as_of: jan(day), value });
+const made = (day: number, value: string | null, changes: Partial<ItemSpec> = {}): HashedItem =>
+  item({ metric: MADE, as_of: jan(day), value, ...changes });
 const temperature = (asOf: string, value: string): HashedItem =>
   item({ metric: TEMPERATURE, as_of: asOf, value });
 const value = (asOf: string, amount: string, valueAsOf: string): HashedItem =>
@@ -379,6 +396,9 @@ function otherAsset(i: HashedItem): HashedItem {
 
 const stock2 = stock(2, "340");
 const stock2r2 = stock(2, "355", { revision: 2, released_at: "2027-01-03T12:00:00Z" });
+const stock2gone = stock(2, null, { revision: 2, released_at: "2027-01-03T12:00:00Z" });
+const stock2back = stock(2, "341", { revision: 3, released_at: "2027-01-04T12:00:00Z" });
+const ship2gone = ship(2, null, { revision: 2, released_at: "2027-01-03T12:00:00Z" });
 const ship2 = ship(2, "4");
 const ship2r2 = ship(2, "6", { revision: 2, released_at: "2027-01-03T12:00:00Z" });
 const scrapped = item({
@@ -549,6 +569,59 @@ const seriesCases: {
     checks: [],
   },
   {
+    name: "valid: a hold repeats a release from before the last one",
+    archives: [one(stock2), one(stock(3, "350")), one(hold(stock2, jan(4)))],
+    checks: [],
+  },
+  {
+    name: "valid: a value withdrawn, the release before it held, and a value given again later",
+    archives: [
+      one(stock(1, "330")),
+      one(stock2, stock2gone, stock2back),
+      one(hold(stock2, jan(3))),
+      one(hold(stock(1, "330"), jan(4))),
+      one(hold(stock2back, jan(5))),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: a withdrawn release released again by a later snapshot",
+    archives: [
+      one(stock2, stock2gone),
+      one(hold(stock2back, jan(4), { released_at: "2027-01-04T00:30:00Z" })),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: a flow whose withdrawn period another one covers",
+    archives: [one(ship2, ship2gone), one(ship(4, "11", { period: [jan(1), jan(4)] }))],
+    checks: [],
+  },
+  {
+    name: "valid: under never_decrease, a withdrawn value counts no more",
+    archives: [
+      one(made(1, "90")),
+      one(made(2, "900"), made(2, null, { revision: 2, released_at: "2027-01-02T12:00:00Z" })),
+      one(made(3, "95")),
+    ],
+    checks: [],
+  },
+  {
+    name: "valid: a unit taken back with its withdrawn value",
+    archives: [
+      one(
+        stock(2, "34", { methodology: OTHER_UNIT }),
+        stock(2, null, {
+          methodology: OTHER_UNIT,
+          revision: 2,
+          released_at: "2027-01-02T12:00:00Z",
+        }),
+      ),
+      one(stock(3, "340")),
+    ],
+    checks: [],
+  },
+  {
     name: "S1: a hold with another value",
     archives: [one(stock2), one(hold(stock2, jan(3), { value: "999" }))],
     checks: ["S1"],
@@ -559,9 +632,9 @@ const seriesCases: {
     checks: ["S1"],
   },
   {
-    name: "S2: a value_as_of that goes back",
-    archives: [one(stock2), one(stock(3, "350")), one(hold(stock2, jan(4)))],
-    checks: ["S2"],
+    name: "S1: a release that is a value in one snapshot and withdrawn in another",
+    archives: [one(stock2, stock2r2), one(hold(stock2r2, jan(4), { value: null }))],
+    checks: ["S1"],
   },
   {
     name: "S3: two periods that overlap",
@@ -592,6 +665,39 @@ const seriesCases: {
     archives: [
       one(stock2),
       one(hold(stock2, jan(3), { value: "341", released_at: "2027-01-03T00:30:00Z" })),
+    ],
+    checks: ["S4"],
+  },
+  {
+    name: "S4: a correction adds, to a snapshot that left the metric out, another value of an earlier release",
+    archives: [
+      one(stock2),
+      archive(
+        jan(3),
+        [ship(3, "7")],
+        stock(3, "999", {
+          revision: 2,
+          adds: true,
+          value_as_of: jan(2),
+          released_at: "2027-01-03T12:00:00Z",
+        }),
+      ),
+    ],
+    checks: ["S4"],
+  },
+  {
+    name: "S4: a correction of a hold restates a release of another instant",
+    archives: [
+      one(stock2),
+      one(stock(3, "350")),
+      one(
+        hold(stock2, jan(4)),
+        stock(4, "999", {
+          revision: 2,
+          value_as_of: jan(3),
+          released_at: "2027-01-04T12:00:00Z",
+        }),
+      ),
     ],
     checks: ["S4"],
   },
@@ -651,6 +757,39 @@ const seriesCases: {
     checks: ["S7"],
   },
   {
+    name: "S7: the value of a release before the last one, not rounded",
+    archives: [
+      one(weight(2, "5000")),
+      one(
+        weight(3, "6000"),
+        item({
+          metric: WEIGHT,
+          as_of: jan(3),
+          value: "6120.5",
+          revision: 2,
+          released_at: "2027-01-03T06:00:00Z",
+        }),
+        item({
+          metric: WEIGHT,
+          as_of: jan(3),
+          value: "6000",
+          revision: 3,
+          released_at: "2027-01-03T12:00:00Z",
+        }),
+      ),
+      one(weight(4, "6120.5")),
+    ],
+    checks: ["S7"],
+  },
+  {
+    name: "S7: under never_decrease, a value below the release before it, whose first version was lower",
+    archives: [
+      one(made(2, "80"), made(2, "100", { revision: 2, released_at: "2027-01-02T12:00:00Z" })),
+      one(made(3, "90")),
+    ],
+    checks: ["S7"],
+  },
+  {
     name: "S7: a lower value under never_decrease",
     archives: [one(made(2, "100")), one(made(3, "3"))],
     checks: ["S7"],
@@ -662,8 +801,10 @@ const seriesCases: {
 const readingCases: {
   name: string;
   items: HashedItem[];
-  /** The item with the series' latest value. */
-  latest: string;
+  /** The item with the series' latest value; null when it has none. */
+  latest: string | null;
+  /** The items whose value is in effect: stated where a withdrawal is among them, else computed. */
+  in_effect?: string[];
   periods?: { period_start: string; period_end: string; value: string }[];
   sums?: { from: string; to: string; value: string | null }[];
 }[] = [
@@ -671,6 +812,42 @@ const readingCases: {
     name: "a point: the newest value_as_of wins, at its latest released_at",
     items: [stock2, stock2r2, hold(stock2, jan(3))],
     latest: stock2r2.item_id,
+  },
+  {
+    name: "a point: a withdrawn value, and a hold that repeated it, give way to the release before",
+    items: [stock(1, "330"), stock2, stock2gone, hold(stock2, jan(3))],
+    latest: idOf(STOCK, jan(1)),
+    in_effect: [idOf(STOCK, jan(1))],
+  },
+  {
+    name: "a point: a value given again after its withdrawal; the hold from before it stays taken back",
+    items: [
+      stock(1, "330"),
+      stock2,
+      stock2gone,
+      stock2back,
+      hold(stock2, jan(3)),
+      hold(stock2back, jan(5)),
+    ],
+    latest: idOf(STOCK, jan(5)),
+    in_effect: [idOf(STOCK, jan(1)), stock2back.item_id, idOf(STOCK, jan(5))],
+  },
+  {
+    name: "a point whose only value is withdrawn",
+    items: [stock2, stock2gone],
+    latest: null,
+    in_effect: [],
+  },
+  {
+    name: "a flow with a withdrawn period: a gap",
+    items: [ship2, ship2gone, hold(ship2, jan(3)), ship(4, "5")],
+    latest: idOf(SHIPPED, jan(4)),
+    in_effect: [idOf(SHIPPED, jan(4))],
+    periods: [{ period_start: jan(3), period_end: jan(4), value: "5" }],
+    sums: [
+      { from: jan(3), to: jan(4), value: "5" },
+      { from: jan(1), to: jan(4), value: null },
+    ],
   },
   {
     name: "a flow: a release, its correction, a hold of the correction and a two-day release",
@@ -720,7 +897,6 @@ const CHECKS: readonly (readonly [RegExp, string])[] = [
   [/^correction /, "I4"],
   [/is after the snapshot's as_of/, "step 10"],
   [/^repeats the release of/, "S1"],
-  [/ goes back from /, "S2"],
   [/^period .* overlaps /, "S3"],
   [/^restates |^replaces the release of /, "S4"],
   [/^has unit |, and the series is a /, "S5"],
@@ -786,13 +962,16 @@ export function seriesVectors(): unknown {
     );
     return { name: c.name, as_ofs: asOfs, archives: c.archives, checks: c.checks, errors };
   });
-  for (const c of readingCases) {
+  const readingChecks = readingCases.map((c) => {
     const items = c.items as CadfItem[];
     same(
       c.name,
       latestBySeries(items).map((i) => i.item_id),
-      [c.latest],
+      c.latest === null ? [] : [c.latest],
     );
+    const current = items.filter((i) => !items.some((o) => o.replaces === i.item_id));
+    const inEffect = withoutWithdrawn(current, items).map((i) => i.item_id);
+    if (c.in_effect || items.some((i) => i.withdrawn)) same(c.name, inEffect, c.in_effect);
     if (c.periods)
       same(
         c.name,
@@ -801,10 +980,11 @@ export function seriesVectors(): unknown {
       );
     for (const r of c.sums ?? [])
       same(`${c.name} ${r.from}/${r.to}`, sumOrNull(items, r.from, r.to), r.value);
-  }
+    return { ...c, in_effect: inEffect };
+  });
   return {
     description:
-      "Series of points and flows (SPEC 3.3, 4, 8 and 9.6; VERIFY 'Check an item' steps 7, 8 and 10 and 'Check the series'). Every item cites one of `methodologies` by its URL. `methodology_checks`: methodology documents and the checks M1 to M4 they break (a validator also refuses an invalid one by its schema). `item_checks`: items without signature and anchor, the replaced item for a correction, and the checks they break. `series_checks`: the archives a validator read, the `as_of` of every snapshot the feed has (`as_ofs`), and the checks S1 to S7 the items break together. `reading_checks`: the items of one series a reader holds, the item with its latest value (`latest`), a flow's amount per period (`periods`) and its sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time without data). `checks` names the check of each of `errors`, in the same order. The checks are normative, the texts of `errors` are the reference validator's.",
+      "Series of points and flows (SPEC 3.3, 4, 8 and 9.6; VERIFY 'Check an item' steps 7, 8 and 10 and 'Check the series'). Every item cites one of `methodologies` by its URL. `methodology_checks`: methodology documents and the checks M1 to M4 they break (a validator also refuses an invalid one by its schema). `item_checks`: items without signature and anchor, the replaced item for a correction, and the checks they break. `series_checks`: the archives a validator read, the `as_of` of every snapshot the feed has (`as_ofs`), and the checks S1 and S3 to S7 the items break together. `reading_checks`: the items of one series a reader holds, the item with its latest value, from the newest snapshot that carries it (`latest`; null when none has one), those whose value is in effect (`in_effect`: not replaced by a correction, and not taken back by a withdrawal), a flow's amount per period (`periods`) and its sum over ranges (`sums`; null where a reader refuses the range: it splits a period or covers time without data). `checks` names the check of each of `errors`, in the same order. The checks are normative, the texts of `errors` are the reference validator's.",
     feed_id: FEED,
     methodologies: VERSIONS.map((m) => ({
       url: urlOf(m),
@@ -814,6 +994,6 @@ export function seriesVectors(): unknown {
     methodology_checks: methodologyChecks,
     item_checks: itemChecks,
     series_checks: seriesChecks,
-    reading_checks: readingCases,
+    reading_checks: readingChecks,
   };
 }

@@ -33,7 +33,6 @@ export interface PublishedSnapshot {
   methodologySha256: string;
   merkleRoot: string;
   treeSize: number;
-  paddingLeafHashes: string[];
   contractId: string;
   updateId: string;
   recordTime: string;
@@ -59,7 +58,10 @@ export interface PublishedLogEntry {
   contractId: string;
   /** The declarations that replaced it through observer changes, oldest first. */
   observerChanges?: string[];
-  /** The declaration's `history` as created. */
+  /**
+   * The declaration's `history` as created, or as the publisher planned it: the server puts the
+   * entry before's newest declaration in `previous` when an observer change landed after the plan.
+   */
   history: DeclarationHistory;
   /** False once the publisher advanced past the entry's newest declaration or archived it. */
   active: boolean;
@@ -78,7 +80,10 @@ export interface PublishedLogHead {
   createdEventBlob: string | null;
   templateId?: string | null;
   synchronizerId?: string | null;
-  /** The head's observer parties, when the publisher recorded them. */
+  /**
+   * The head's observer parties, when the publisher recorded them: those of its last observer
+   * change, else of the last one of the entry before, else those its log step names.
+   */
   observers?: string[];
 }
 

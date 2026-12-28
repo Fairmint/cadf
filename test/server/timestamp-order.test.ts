@@ -22,7 +22,6 @@ function snapshot(
     methodologySha256: "0".repeat(64),
     merkleRoot: "1".repeat(64),
     treeSize: 1,
-    paddingLeafHashes: [],
     contractId: `contract-${asOf}`,
     updateId: `update-${asOf}`,
     recordTime: publishedAt,

@@ -12,7 +12,8 @@
  * Every declaration after a feed's first keeps the head's observers. The
  * configured observers reach the head through observer changes when the
  * next snapshot is planned, after any change an interrupted run left
- * unrecorded.
+ * unrecorded. Such a change can still reach the ledger after the plan was
+ * saved: the snapshot then advances the copy it made (`afterObserverChange`).
  */
 import { consistencyProof, type LogEntry, logLeafHash } from "../core/log.js";
 import { inclusionPath, merkleRoot } from "../core/merkle.js";
@@ -26,6 +27,7 @@ import type {
   LogRecord,
   SnapshotKey,
   SnapshotState,
+  Store,
 } from "./types.js";
 
 function sameKey(a: SnapshotKey, b: SnapshotKey): boolean {
@@ -115,6 +117,67 @@ export function holdsEntry(declaration: ActiveDeclaration, record: LogRecord): b
   );
 }
 
+/**
+ * The feed's log, each entry's `history` as its declaration has it. A log step is saved once, and
+ * an observer change recorded after it replaced the declaration it names as `previous`.
+ */
+export async function loadFeedLog(store: Store, feedId: string): Promise<LogRecord[]> {
+  const log = await store.loadLog(feedId);
+  return log.map((record, i) => {
+    const before = log[i - 1];
+    const previous = before ? newestDeclaration(before) : null;
+    return record.history && record.history.previous !== null && previous !== null
+      ? { ...record, history: { ...record.history, previous } }
+      : record;
+  });
+}
+
+/** `state` with its log step as `log` has it: the declaration it advances, and that one's observers. */
+function withHead(state: SnapshotState, log: readonly LogRecord[]): SnapshotState {
+  const plan = state.log;
+  const previous = plan && plan.log_index > 0 ? log[plan.log_index - 1] : undefined;
+  const change = previous?.observer_changes.at(-1);
+  if (!plan || !change || plan.declaration_history.previous === null) return state;
+  return {
+    ...state,
+    log: {
+      ...plan,
+      declaration_history: { ...plan.declaration_history, previous: change.contract_id },
+      observers: [...change.observers],
+    },
+  };
+}
+
+/** `state` with its log step as the feed's log has it now (see `loadFeedLog`). */
+export async function withNewestHead(
+  ctx: PublisherContext,
+  state: SnapshotState,
+): Promise<SnapshotState> {
+  if (!state.log) return state;
+  return withHead(state, await loadFeedLog(ctx.adapters.store, state.key.feed_id));
+}
+
+/**
+ * For a snapshot whose anchor failed: `state` with the declaration to advance instead, or null when
+ * the one it names was not replaced. An observer change that an earlier run submitted can land after
+ * this snapshot was planned. It is recorded first, as `changeObservers` does.
+ */
+export async function afterObserverChange(
+  ctx: PublisherContext,
+  state: SnapshotState,
+): Promise<SnapshotState | null> {
+  const plan = state.log;
+  if (plan?.action !== "advance") return null;
+  const { store } = ctx.adapters;
+  const log = await loadFeedLog(store, state.key.feed_id);
+  const previous = log[plan.log_index - 1];
+  if (!previous) return null;
+  const current = await observersOf(ctx, previous, log);
+  await changeObservers(ctx, previous, current.state, current.observers, null);
+  const next = await withNewestHead(ctx, state);
+  return next.log?.declaration_history.previous === plan.declaration_history.previous ? null : next;
+}
+
 /** Throws while another snapshot holds an entry of `log` that is not anchored yet. */
 function assertNoneHeld(log: readonly LogRecord[], key: SnapshotKey): void {
   const held = log.find((r) => r.contract_id === null && !sameKey(r.key, key));
@@ -139,12 +202,12 @@ async function reservePosition(
   key: SnapshotKey,
 ): Promise<{ log: LogRecord[]; index: number }> {
   const { store } = ctx.adapters;
-  let log = await store.loadLog(key.feed_id);
+  let log = await loadFeedLog(store, key.feed_id);
   let index = log.findIndex((r) => sameKey(r.key, key));
   if (index >= 0) return { log, index };
   assertNoneHeld(log, key);
   await store.appendLog(key.feed_id, log.length, [key]);
-  log = await store.loadLog(key.feed_id);
+  log = await loadFeedLog(store, key.feed_id);
   index = log.findIndex((r) => sameKey(r.key, key));
   if (index < 0)
     throw new PublisherError(`log entry of ${describe(key)} missing after append`, {
@@ -157,8 +220,10 @@ async function reservePosition(
 async function observersOf(
   ctx: PublisherContext,
   record: LogRecord,
+  log: readonly LogRecord[],
 ): Promise<{ observers: string[]; state: SnapshotState }> {
-  const state = await ctx.adapters.store.loadSnapshot(record.key);
+  const saved = await ctx.adapters.store.loadSnapshot(record.key);
+  const state = saved && withHead(saved, log);
   if (!state?.log) {
     throw new PublisherError(`the head ${describe(record.key)} has no log step`, {
       code: "store_invalid",
@@ -222,7 +287,7 @@ async function unrecordedCopies(
  * The configured observers may have changed again since that run, so a change
  * it submitted and did not save is recorded first, as it was made, and the
  * rest goes on from it. Without that the next declaration would be planned
- * from a head that is gone, and a saved plan never changes.
+ * from a head that is gone. With `wanted` null, only that is done.
  * Returns the head's newest declaration and its observers.
  */
 async function changeObservers(
@@ -230,12 +295,11 @@ async function changeObservers(
   record: LogRecord,
   state: SnapshotState,
   observers: string[],
+  wanted: readonly string[] | null,
 ): Promise<{ head: string; observers: string[] }> {
   const feedId = record.key.feed_id;
   const { store, ledger } = ctx.adapters;
   let head = newestDeclaration(record) as string;
-  const wanted = ctx.config.observers ?? [];
-  assertPublisherIsNotObserver(ctx, wanted);
   const change = async ({ step, observers: next }: ObserverStep): Promise<void> => {
     if (!state.anchor) {
       throw new PublisherError(`the head ${describe(record.key)} has no anchor step`, {
@@ -254,6 +318,7 @@ async function changeObservers(
     observers = next;
   };
   await recordInterruptedChange(await unrecordedCopies(ctx, record), head, observers, change);
+  if (wanted === null) return { head, observers };
   const kept = observers.filter((o) => wanted.includes(o));
   const added = wanted.filter((o) => !kept.includes(o));
   if (kept.length < observers.length) await change({ step: "remove", observers: kept });
@@ -325,12 +390,13 @@ export async function planLog(ctx: PublisherContext, state: SnapshotState): Prom
   if (previous.contract_id === null) {
     throw new LogEntryHeldError(`finish ${describe(previous.key)} before ${describe(key)}`);
   }
-  const current = await observersOf(ctx, previous);
+  const current = await observersOf(ctx, previous, log);
   const { head, observers } = await changeObservers(
     ctx,
     previous,
     current.state,
     current.observers,
+    configured,
   );
   return {
     history: "log",

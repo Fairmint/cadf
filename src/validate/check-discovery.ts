@@ -4,7 +4,7 @@ import { archiveUrl, discoveryUrl } from "../consumer/discovery.js";
 import { ALGORITHM_SIZES, isSignatureAlgorithm } from "../core/algorithms.js";
 import { fromBase64, sha256Hex, utf8 } from "../core/bytes.js";
 import { canonicalize } from "../core/canonical-json.js";
-import { type DiscoveryDocument, readsSpecVersion, SPEC_VERSION } from "../core/types.js";
+import { type DiscoveryDocument, READS_VERSIONS, readsSpecVersion } from "../core/types.js";
 import {
   type CnsEntry,
   cnsBindingProblems,
@@ -20,7 +20,13 @@ import { methodologyDocumentErrors } from "./checks.js";
 import { type ExpectedPublisher, expectedPublisherErrors } from "./expect.js";
 import { changedKeyErrors } from "./keys.js";
 import { KNOWN_DECLARATION_PACKAGES } from "./packages.js";
-import { SCHEMA_BASE, SCHEMA_FILES, schemaProblem, schemaRegistry } from "./schemas.js";
+import {
+  SCHEMA_BASE,
+  SCHEMA_FILES,
+  schemaProblem,
+  schemaRegistry,
+  unknownValues,
+} from "./schemas.js";
 import type { MethodologyEntry, Session } from "./session.js";
 import { withoutTrailingSlash } from "./text-scan.js";
 
@@ -104,11 +110,7 @@ export async function checkDiscovery(s: Session): Promise<DiscoveryDocument | nu
   if (!got) return null;
   const served = isRecord(got.value) ? got.value.spec_version : undefined;
   if (typeof served === "string" && !readsSpecVersion(served)) {
-    s.r.fail(
-      "discovery",
-      url,
-      `spec_version ${served}; this validator reads ${SPEC_VERSION} and the later versions of the same major`,
-    );
+    s.r.fail("discovery", url, `spec_version ${served}; this validator reads ${READS_VERSIONS}`);
     return null;
   }
   const d = s.parsed("discovery", url, "discovery", got.value);
@@ -183,6 +185,11 @@ async function checkKeys(s: Session, d: DiscoveryDocument, url: string): Promise
       continue;
     }
     let raw: Uint8Array | null = null;
+    if (unknownValues("signingKey", k).length > 0) {
+      s.keys.set(k.key_id, { key: k, raw });
+      s.publishedKeys.set(k.key_id, k);
+      continue;
+    }
     try {
       raw = fromBase64(k.public_key);
       const size = isSignatureAlgorithm(k.alg) ? ALGORITHM_SIZES[k.alg].publicKey : null;

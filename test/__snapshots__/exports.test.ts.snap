@@ -36,6 +36,7 @@ exports[`package entries > . exports its documented names 1`] = `
   "verifyArchive",
   "verifyItem",
   "verifyLog",
+  "withoutWithdrawn",
 ]
 `;
 
@@ -91,6 +92,7 @@ exports[`package entries > ./consumer exports its documented names 1`] = `
   "verifyArchive",
   "verifyItem",
   "verifyLog",
+  "withoutWithdrawn",
 ]
 `;
 
@@ -142,7 +144,6 @@ exports[`package entries > ./core exports its documented names 1`] = `
   "mlDsa65RawFromSpki",
   "mlDsa65SeedSigner",
   "mlDsa65Verify",
-  "paddingLeafHash",
   "parseStrictJson",
   "readsSpecVersion",
   "rootFromPath",
@@ -418,6 +419,7 @@ exports[`package entries > ./validate exports its documented names 1`] = `
   "parseProfile",
   "pqsDeclarationFetcher",
   "profileRef",
+  "readDocument",
   "readLogPages",
   "recordedHeadErrors",
   "releaseErrors",
@@ -427,6 +429,7 @@ exports[`package entries > ./validate exports its documented names 1`] = `
   "snapshotLogErrors",
   "snapshotRootErrors",
   "unknownMembers",
+  "unknownValues",
   "validateDocument",
   "validateFeed",
   "verifyLogDocument",

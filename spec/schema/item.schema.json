@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://fairmint.github.io/cadf/schema/0.5/item.schema.json",
+  "$id": "https://fairmint.github.io/cadf/schema/0.6/item.schema.json",
   "title": "CADF item",
   "description": "One immutable observation of one metric. As served it carries evidence.anchor and signature; its hashed form carries neither. A flow carries period_start and period_end, a point neither. What a schema cannot say (SPEC.md sections 3 and 4) is checked as VERIFY.md 'Check an item' describes.",
   "type": "object",
@@ -9,7 +9,6 @@
     "feed_id",
     "asset",
     "metric",
-    "value",
     "unit",
     "as_of",
     "dimensions",
@@ -22,6 +21,24 @@
     ],
     "period_end": [
       "period_start"
+    ]
+  },
+  "if": {
+    "required": [
+      "withdrawn"
+    ]
+  },
+  "then": {
+    "required": [
+      "replaces"
+    ],
+    "properties": {
+      "value": false
+    }
+  },
+  "else": {
+    "required": [
+      "value"
     ]
   },
   "properties": {
@@ -43,6 +60,10 @@
     },
     "value": {
       "$ref": "common.schema.json#/$defs/decimal"
+    },
+    "withdrawn": {
+      "const": true,
+      "description": "On a correction that takes a value back and gives none. The item then has no value."
     },
     "unit": {
       "$ref": "common.schema.json#/$defs/unit"

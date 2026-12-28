@@ -27,7 +27,7 @@
  * that `start` is not past the log: `parseLogQuery` (router.ts) checks that
  * `start` and `limit` are well formed.
  */
-import type { FeedDocument, SigningKey } from "../core/types.js";
+import { FEED_ID_RE, type FeedDocument, type SigningKey } from "../core/types.js";
 import { isInstant } from "../rules/schedule.js";
 import {
   feedUrls,
@@ -311,6 +311,12 @@ async function hostKeys(feeds: readonly FeedServerContext[]): Promise<SigningKey
   );
 }
 
+/** The name (its grammar is a feed id's) at the end of a methodology's URL; undefined when it has none. */
+function methodologyNameIn(url: string | null | undefined): string | undefined {
+  const name = url?.slice(url.lastIndexOf("/") + 1);
+  return name && FEED_ID_RE.test(name) ? name : undefined;
+}
+
 async function discoveryFeed(
   feeds: readonly FeedServerContext[],
   ctx: FeedServerContext,
@@ -325,7 +331,8 @@ async function discoveryFeed(
     profiles: ctx.bundled.profiles,
     urls,
     // The methodology the newest items cite (an operator freeze has its own version), else the file's.
-    methodologyUrl: latest?.methodologyUrl ?? urls.methodology(ctx.bundled.name),
+    // Under this host's base URL, also when those items cite one from before the feed moved.
+    methodologyUrl: urls.methodology(methodologyNameIn(latest?.methodologyUrl) ?? ctx.bundled.name),
     config: ctx.config,
   };
 }

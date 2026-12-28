@@ -48,6 +48,7 @@ import {
   ruleOf,
   seriesKey,
   seriesKeyOf,
+  suppressionString,
 } from "../rules/engine.js";
 import { addSeconds, isInstant, nextReleaseAt, valueInstant } from "../rules/schedule.js";
 import {
@@ -72,7 +73,14 @@ import {
   releasedAfterRecord,
   snapshotsToFinish,
 } from "./guards.js";
-import { archiveLogMembers, assertNoEntryHeld, planLog, settleLog } from "./log.js";
+import {
+  afterObserverChange,
+  archiveLogMembers,
+  assertNoEntryHeld,
+  planLog,
+  settleLog,
+  withNewestHead,
+} from "./log.js";
 import { archiveMethodologyKey, declarationCommandId, methodologyHash } from "./methodology.js";
 import {
   assertAnchorable,
@@ -181,9 +189,10 @@ function thresholdInputs(m: Methodology): Set<string> {
   return out;
 }
 
-/** The effective item of a series in the earlier revisions of a snapshot, and whether it released. */
+/** The effective item of a series in the earlier revisions of a snapshot, and what decided it. */
 interface EarlierItem {
   item: HashedItem;
+  /** Whether the snapshot released the value, also when a correction withdrew it since. */
   released: boolean;
 }
 
@@ -198,7 +207,7 @@ async function earlierItems(
     for (const item of state?.decide?.items ?? []) {
       const series = seriesKeyOf(item);
       const decision = state?.decide?.decisions.find((d) => d.metric_key === series);
-      out.set(series, { item, released: decision?.action === "release" });
+      out.set(series, { item, released: decision !== undefined && decision.action !== "hold" });
     }
   }
   return out;
@@ -236,14 +245,18 @@ async function wantedValue(
       exact: true,
     };
   }
-  const previous = await ctx.adapters.store.loadPreviousRelease(key.feed_id, series, key.as_of);
-  if (metric.kind === "point")
-    return latest && previous && latest.cutoff <= previous.value_as_of ? null : latest;
+  const { store } = ctx.adapters;
+  const previous = await store.loadPreviousRelease(key.feed_id, series, key.as_of);
+  const withdrawn = await store.latestWithdrawal(key.feed_id, series, key.as_of);
+  if (metric.kind === "point") {
+    const settled = [previous?.value_as_of, withdrawn].some((at) => at && due && due <= at);
+    return settled ? null : latest;
+  }
   if (metric.series_start === undefined)
     throw new PublisherError(`${series} is a flow and has no series_start`, {
       code: "methodology_invalid",
     });
-  const period = flowPeriod(metric, key.as_of, previous);
+  const period = flowPeriod(metric, key.as_of, previous, withdrawn);
   return period && { cutoff: period.end, period_start: period.start };
 }
 
@@ -281,10 +294,14 @@ async function valuesStand(
 async function stepCompute(
   ctx: PublisherContext,
   key: SnapshotKey,
-  options: { preview?: boolean; only?: ReadonlySet<string> | undefined } = {},
+  options: {
+    preview?: boolean;
+    only?: ReadonlySet<string> | undefined;
+    withdraws?: boolean;
+  } = {},
 ): Promise<ComputeOutput> {
   const { methodology: m, adapters } = ctx;
-  const problems = checkSources(m, adapters.sources);
+  const problems = options.withdraws ? [] : checkSources(m, adapters.sources);
   if (problems.length > 0) {
     throw new PublisherError(problems.join("; "), { code: "source_not_registered" });
   }
@@ -292,7 +309,7 @@ async function stepCompute(
   const needed = thresholdInputs(m);
   const earlier = key.revision > 1 ? await earlierItems(ctx, key) : null;
   const values: MetricValue[] = [];
-  for (const metric of m.metrics) {
+  for (const metric of options.withdraws ? [] : m.metrics) {
     const series = seriesKey(metric);
     if (options.preview && metric.kind === "flow") continue;
     const corrected = options.only?.has(series) ?? false;
@@ -383,6 +400,106 @@ async function assertNotReleasedSince(
   }
 }
 
+/** An item of `metric` in the snapshot `key`: `stated` on top of what its methodology entry says. */
+function itemOf(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+  metric: MethodologyMetric,
+  methodologySha256: string,
+  stated: Pick<
+    HashedItem,
+    "value" | "withdrawn" | "period_start" | "period_end" | "release" | "privacy" | "replaces"
+  >,
+): HashedItem {
+  const { methodology: m, config } = ctx;
+  return {
+    item_id: makeItemId({
+      feedId: m.feed_id,
+      metric: metric.key,
+      asset: metric.asset,
+      dimensions: metric.dimensions ?? {},
+      asOf: key.as_of,
+      revision: key.revision,
+    }),
+    feed_id: m.feed_id,
+    ...(metric.profile === undefined ? {} : { profile: metric.profile }),
+    asset: { ...metric.asset },
+    metric: metric.key,
+    unit: metric.unit,
+    as_of: key.as_of,
+    dimensions: { ...metric.dimensions },
+    ...stated,
+    evidence: {
+      methodology: config.methodologyUrl(m.name),
+      methodology_sha256: methodologySha256,
+    },
+    ...(metric.source ? { source: { ...metric.source } } : {}),
+    ...(metric.meta ? { meta: { ...metric.meta } } : {}),
+  };
+}
+
+/** A refusal of `runCorrection` for one series; null when its value can be withdrawn. */
+function withdrawalProblem(series: string, earlier: EarlierItem | undefined): string | null {
+  if (!earlier) return `withdrawal of ${series}: the snapshot has no item of it`;
+  if (earlier.item.withdrawn) return `withdrawal of ${series}: its value is withdrawn already`;
+  return earlier.released
+    ? null
+    : `withdrawal of ${series}: its item repeats an earlier release; correct the snapshot that released it`;
+}
+
+/**
+ * The decide step of a withdrawal: for each series of `only`, an item that
+ * takes back the value this snapshot released, with its `value_as_of` and
+ * period, and gives none (SPEC.md 8). No source and no rule has a say.
+ */
+async function stepWithdraw(
+  ctx: PublisherContext,
+  key: SnapshotKey,
+  compute: ComputeOutput,
+  releasedAt: string,
+  only: ReadonlySet<string>,
+): Promise<DecideOutput> {
+  const earlier = await earlierItems(ctx, key);
+  const decisions: MetricDecision[] = [];
+  const items: HashedItem[] = [];
+  for (const metric of metricsOf(ctx.methodology, only)) {
+    const series = seriesKey(metric);
+    const replaced = earlier.get(series);
+    const problem = withdrawalProblem(series, replaced);
+    if (!replaced || problem !== null)
+      throw new PublisherError(problem ?? "", { code: "correction_refused" });
+    const { item: was } = replaced;
+    await assertReleasedLater(ctx.adapters.store, [was], releasedAt);
+    const { period_start, period_end } = was;
+    const period =
+      period_start !== undefined && period_end !== undefined ? { period_start, period_end } : {};
+    items.push(
+      itemOf(ctx, key, metric, compute.methodology_sha256, {
+        withdrawn: true,
+        ...period,
+        release: { value_as_of: was.release.value_as_of, released_at: releasedAt },
+        // As every item of the metric has it: its profile may require the block.
+        privacy: {
+          ...(metric.aggregation === undefined ? {} : { aggregation: metric.aggregation }),
+          suppression: suppressionString(metric.rule ?? {}, isFrozen(ctx.methodology, metric)),
+        },
+        replaces: was.item_id,
+      }),
+    );
+    decisions.push({
+      metric_key: series,
+      action: "withdraw",
+      reason: `the value of ${was.release.value_as_of} is withdrawn`,
+      true_value: null,
+      published_value: null,
+      outcomes: ["withdrawn"],
+      ...period,
+    });
+  }
+  assertItemsReadable(ctx.methodology, items);
+  return { decisions, items };
+}
+
 async function stepDecide(
   ctx: PublisherContext,
   key: SnapshotKey,
@@ -390,7 +507,7 @@ async function stepDecide(
   releasedAt: string,
   only?: ReadonlySet<string>,
 ): Promise<DecideOutput> {
-  const { methodology: m, config, adapters } = ctx;
+  const { methodology: m, adapters } = ctx;
   const hash = compute.methodology_sha256;
   const byKey = new Map(compute.values.map((v) => [v.metric_key, v]));
   const replaces = key.revision > 1 ? await earlierItems(ctx, key) : new Map<string, EarlierItem>();
@@ -407,6 +524,7 @@ async function stepDecide(
       value: byKey.get(series) ?? null,
       thresholdByValue: thresholdValue(m, metric, byKey, key.as_of),
       previous,
+      withdrawnThrough: await adapters.store.latestWithdrawal(key.feed_id, series, key.as_of),
       releasedAt,
     });
     decisions.push(result.decision);
@@ -421,35 +539,17 @@ async function stepDecide(
     if (!result.release || result.decision.published_value === null) continue;
     if (previous && result.decision.action === "hold") held.push({ series, previous });
     const { period_start, period_end } = result.decision;
-    const item: HashedItem = {
-      item_id: makeItemId({
-        feedId: m.feed_id,
-        metric: metric.key,
-        asset: metric.asset,
-        dimensions: metric.dimensions ?? {},
-        asOf: key.as_of,
-        revision: key.revision,
-      }),
-      feed_id: m.feed_id,
-      ...(metric.profile === undefined ? {} : { profile: metric.profile }),
-      asset: { ...metric.asset },
-      metric: metric.key,
+    const item = itemOf(ctx, key, metric, hash, {
       value: result.decision.published_value,
-      unit: metric.unit,
-      as_of: key.as_of,
       ...(period_start !== undefined && period_end !== undefined
         ? { period_start, period_end }
         : {}),
-      dimensions: { ...metric.dimensions },
       release: result.release,
       privacy: {
         ...(metric.aggregation === undefined ? {} : { aggregation: metric.aggregation }),
         suppression: result.suppression,
       },
-      evidence: { methodology: config.methodologyUrl(m.name), methodology_sha256: hash },
-      ...(metric.source ? { source: { ...metric.source } } : {}),
-      ...(metric.meta ? { meta: { ...metric.meta } } : {}),
-    };
+    });
     if (key.revision > 1) {
       const replaced = replaces.get(series);
       const was = replaced?.item;
@@ -464,7 +564,7 @@ async function stepDecide(
           { code: "correction_refused" },
         );
       }
-      if (!replaced?.released) await assertNotReleasedSince(ctx, series, item);
+      if (!replaced?.released || was?.withdrawn) await assertNotReleasedSince(ctx, series, item);
       if (was) {
         await assertReleasedLater(adapters.store, [was], releasedAt);
         item.replaces = was.item_id;
@@ -497,22 +597,17 @@ async function stepDecide(
 function stepCommit(ctx: PublisherContext, decide: DecideOutput): CommitOutput {
   const salt = ctx.adapters.salt ?? randomSaltHex;
   const entries = decide.items.map((item) => ({ item, salt: salt() }));
-  const padCount = Math.max(0, ctx.config.padToTreeSize - entries.length);
-  const commitment = commitItems(
-    entries,
-    Array.from({ length: padCount }, () => salt()),
-  );
+  const commitment = commitItems(entries);
   return {
     root: commitment.root,
     tree_size: commitment.tree_size,
     leaves: commitment.leaves.map(({ inclusion_path: _p, ...leaf }) => leaf),
-    padding: commitment.padding,
   };
 }
 
 /** Rebuilds the commitment (with inclusion paths) from the saved commit step. */
 function savedCommitment(commit: CommitOutput): Commitment {
-  const all = [...commit.leaves.map((l) => l.leaf_hash), ...commit.padding.map((p) => p.leaf_hash)];
+  const all = commit.leaves.map((l) => l.leaf_hash);
   if (all.length !== commit.tree_size || merkleRoot(all) !== commit.root) {
     throw new PublisherError("saved commitment does not match its root", { code: "store_invalid" });
   }
@@ -520,7 +615,6 @@ function savedCommitment(commit: CommitOutput): Commitment {
     root: commit.root,
     tree_size: commit.tree_size,
     leaves: commit.leaves.map((l) => ({ ...l, inclusion_path: inclusionPath(all, l.leaf_index) })),
-    padding: commit.padding,
   };
 }
 
@@ -544,13 +638,7 @@ export function declarationArgs(ctx: PublisherContext, state: SnapshotState): De
     methodology_sha256: compute.methodology_sha256,
     mode,
     merkle_root: commit.root,
-    items:
-      mode === "full"
-        ? [
-            ...commit.leaves.map((l) => fullModeEntry(l.salt, l.hashed_text)),
-            ...commit.padding.map((p) => fullModeEntry(p.salt, "")),
-          ]
-        : [],
+    items: mode === "full" ? commit.leaves.map((l) => fullModeEntry(l.salt, l.hashed_text)) : [],
     signing_key_id:
       state.anchor?.signing_key_id ?? plan.signing_key_id ?? ctx.adapters.signer.keyId,
     revision: String(state.key.revision),
@@ -609,10 +697,46 @@ function checkSigningKey(
   }
 }
 
+/**
+ * An anchor as long as the ledger's, naming nothing on it. Canton's contract ids are 138 hex
+ * characters and its update ids 68.
+ */
+const PLACEHOLDER_ANCHOR = {
+  contract_id: "0".repeat(138),
+  update_id: "0".repeat(68),
+  record_time: "1970-01-01T00:00:00.000000Z",
+};
+
+/**
+ * Signs the snapshot's longest item with a placeholder anchor and drops the result, so that a signer
+ * that cannot sign (a lost key, a limit on the message's length, the wrong public key) stops the
+ * snapshot before the ledger holds a declaration that only this key could finish.
+ */
+async function assertSignable(ctx: PublisherContext, state: SnapshotState): Promise<void> {
+  const { decide, commit } = state;
+  if (!decide || !commit) throw new PublisherError("a trial signature needs decide and commit");
+  const longest = commit.leaves.reduce((a, b) =>
+    b.hashed_text.length > a.hashed_text.length ? b : a,
+  );
+  const mode = state.log?.mode ?? ctx.config.mode;
+  await signLeaves(ctx, decide, commit, { ...PLACEHOLDER_ANCHOR, mode }, [longest.item_id]);
+}
+
 async function stepSign(ctx: PublisherContext, state: SnapshotState): Promise<SignOutput> {
   const { decide, commit, anchor } = state;
   if (!decide || !commit || !anchor) throw new PublisherError("sign needs decide, commit, anchor");
   checkSigningKey(ctx, state.key, anchor.signing_key_id, "anchored");
+  return { items: await signLeaves(ctx, decide, commit, anchor) };
+}
+
+/** The committed items with `anchor`, signed; only those of `itemIds` when it is given. */
+async function signLeaves(
+  ctx: PublisherContext,
+  decide: DecideOutput,
+  commit: CommitOutput,
+  anchor: Parameters<typeof stampAnchor>[1],
+  itemIds?: readonly string[],
+): Promise<CadfItem[]> {
   const commitment = savedCommitment(commit);
   const byId = new Map(decide.items.map((i) => [i.item_id, i]));
   const { signer } = ctx.adapters;
@@ -620,6 +744,7 @@ async function stepSign(ctx: PublisherContext, state: SnapshotState): Promise<Si
   const publicKey = await signer.publicKey().catch(() => null);
   const items: CadfItem[] = [];
   for (const leaf of commitment.leaves) {
+    if (itemIds && !itemIds.includes(leaf.item_id)) continue;
     const item = byId.get(leaf.item_id);
     if (!item) throw new PublisherError(`committed item ${leaf.item_id} is not in the decide step`);
     const stamped = stampAnchor(item, anchor, commitment);
@@ -631,7 +756,7 @@ async function stepSign(ctx: PublisherContext, state: SnapshotState): Promise<Si
     }
     items.push(signed);
   }
-  return { items };
+  return items;
 }
 
 /** Published path of a snapshot's archive object. */
@@ -683,9 +808,6 @@ export function archiveSnapshot(
     },
     log_proof: log.log_proof,
     consistency_proof: log.consistency_proof,
-    ...(commit.padding.length > 0
-      ? { padding_leaves: commit.padding.map((p) => p.leaf_hash) }
-      : {}),
     items: sign.items,
   };
 }
@@ -715,8 +837,11 @@ async function runKey(
   ctx: PublisherContext,
   key: SnapshotKey,
   supersedes: string | null,
-  only?: ReadonlySet<string>,
+  /** For a correction: the series it corrects, and whether it withdraws their values. */
+  correction?: { only: ReadonlySet<string>; withdraw: boolean },
 ): Promise<SnapshotResult> {
+  const only = correction?.only;
+  const withdraws = correction?.withdraw === true;
   const { store } = ctx.adapters;
   const before = await store.loadSnapshot(key);
   if (key.revision === 1) {
@@ -799,7 +924,7 @@ async function runKey(
         // A ledger that is down does not stop a snapshot from being computed and decided.
         if (error instanceof StoreBehindLedgerError) throw error;
       }
-      return stepCompute(ctx, key, { only });
+      return stepCompute(ctx, key, { only, withdraws });
     });
   }
   const compute = state.compute;
@@ -822,7 +947,10 @@ async function runKey(
         throw error;
       }
       await assertNoEntryHeld(ctx, key);
-      const output = await stepDecide(ctx, key, compute, isoSeconds(now), only);
+      const output =
+        only && withdraws
+          ? await stepWithdraw(ctx, key, compute, isoSeconds(now), only)
+          : await stepDecide(ctx, key, compute, isoSeconds(now), only);
       // Before the decision is saved: a refused name leaves the snapshot free to be computed again.
       await archiveMethodology(ctx);
       return output;
@@ -851,6 +979,7 @@ async function runKey(
     // Decided by an earlier run, so by another reading of the clock.
     await within(state.log ? "anchor" : "log", () => assertAnchorable(ctx, state));
   }
+  if (!state.anchor) await within("sign", () => assertSignable(ctx, state));
   if (!state.log && !state.anchor) {
     const plan = await run("log", async () => {
       // The last point before an entry is reserved, so the ledger must answer here.
@@ -859,7 +988,19 @@ async function runKey(
     });
     state = { ...state, log_index: plan.log_index };
   }
-  if (!state.anchor) await run("anchor", () => stepAnchor(ctx, state));
+  state = await withNewestHead(ctx, state);
+  if (!state.anchor)
+    await run("anchor", async () => {
+      for (;;) {
+        try {
+          return await stepAnchor(ctx, state);
+        } catch (error) {
+          const moved = await afterObserverChange(ctx, state).catch(() => null);
+          if (moved === null) throw error;
+          state = moved;
+        }
+      }
+    });
   if (!state.publish) await within("anchor", () => settleLog(ctx, state));
   if (!state.sign) await run("sign", () => stepSign(ctx, state));
   if (!state.archive) await run("archive", () => stepArchive(ctx, state));
@@ -943,6 +1084,13 @@ export interface CorrectionOptions {
    * revision. Refused when it is neither the latest revision nor the next one.
    */
   revision?: number;
+  /**
+   * Withdraws the values instead of giving new ones: the correction says that
+   * the publisher states none (SPEC.md 8). No source is asked, and a frozen
+   * metric can be withdrawn too. The next snapshots repeat the release before,
+   * and none of them gives the value again: only another correction does.
+   */
+  withdraw?: boolean;
 }
 
 /**
@@ -969,6 +1117,8 @@ export async function runCorrection(
   const series = names.map((name) => findSeries(ctx.methodology.metrics, name) ?? name);
   const feedId = ctx.methodology.feed_id;
   const { store } = ctx.adapters;
+  const withdraw = options.withdraw === true;
+  const correction = { only: new Set(series), withdraw };
   const checkDecided = (state: SnapshotState): void => {
     // Once a correction's decision is saved, the series it corrects are
     // fixed: refuse a different list rather than silently publishing (or
@@ -981,6 +1131,11 @@ export async function runCorrection(
         { code: "correction_refused" },
       );
     }
+    if (state.decide.items.some((i) => (i.withdrawn === true) !== withdraw))
+      throw new PublisherError(
+        `revision ${state.key.revision} of ${asOf} ${withdraw ? "gives values" : "withdraws them"}; resume it ${withdraw ? "without" : "with"} \`withdraw\``,
+        { code: "correction_refused" },
+      );
   };
   // Before anything is opened or saved. The decide step checks the time it releases at again.
   const assertLater = async (earlier: ReadonlyMap<string, EarlierItem>): Promise<void> =>
@@ -1007,7 +1162,7 @@ export async function runCorrection(
     const metric = known.get(s);
     if (!metric) throw new PublisherError(`unknown series ${s}`, { code: "correction_refused" });
     // Checked again at decide; refusing here opens no revision for nothing.
-    if (isFrozen(ctx.methodology, metric)) {
+    if (!withdraw && isFrozen(ctx.methodology, metric)) {
       throw new PublisherError(`correction of ${s}: the metric is frozen; nothing to correct`, {
         code: "correction_refused",
       });
@@ -1041,7 +1196,7 @@ export async function runCorrection(
       await store.discardCompute(latest.key);
     }
     checkDecided(latest);
-    return runKey(ctx, latest.key, latest.supersedes, new Set(series));
+    return runKey(ctx, latest.key, latest.supersedes, correction);
   }
   if (!latest.anchor)
     throw new PublisherError(`revision ${latest.key.revision} has no declaration`);
@@ -1049,6 +1204,8 @@ export async function runCorrection(
   // unfinished revision behind.
   const earlier = await earlierItems(ctx, { ...latest.key, revision: latest.key.revision + 1 });
   for (const s of series) {
+    const refused = withdraw ? withdrawalProblem(s, earlier.get(s)) : null;
+    if (refused !== null) throw new PublisherError(refused, { code: "correction_refused" });
     if (earlier.get(s)?.released) continue;
     const metric = known.get(s) as MethodologyMetric;
     const missing = await wantedValue(ctx, latest.key, metric, earlier, false);
@@ -1065,7 +1222,7 @@ export async function runCorrection(
     ctx,
     { feed_id: feedId, as_of: asOf, revision: latest.key.revision + 1 },
     latest.anchor.contract_id,
-    new Set(series),
+    correction,
   );
 }
 
@@ -1103,6 +1260,7 @@ export async function previewNextReleases(
       value: byKey.get(series) ?? null,
       thresholdByValue: thresholdValue(m, metric, byKey, asOf, true),
       previous: await adapters.store.loadPreviousRelease(m.feed_id, series, releaseAt),
+      withdrawnThrough: await adapters.store.latestWithdrawal(m.feed_id, series, releaseAt),
       releasedAt: now,
     });
     if (preview) previews.push(preview);

@@ -96,7 +96,7 @@ function anyMethodology(c: Chooser, version: number): Methodology {
     JSON.stringify({
       name: `series-0.${version}`,
       feed_id: FEED,
-      spec_version: "0.5",
+      spec_version: "0.6",
       description: "Metrics with any rule.",
       freeze_tags: [],
       metrics: KEYS.map((key) => ({
@@ -176,7 +176,7 @@ async function honestFeed(seed: number) {
   const missing = new Set<string>();
   const ctx: PublisherContext = {
     methodology: useNext(),
-    config: { network: "devnet", mode: "root", padToTreeSize: 0, methodologyUrl: url },
+    config: { network: "devnet", mode: "root", methodologyUrl: url },
     adapters: {
       sources: { values: fixtureSource(lookup), sums: sumsSource(corrected, missing) },
       store,
