@@ -13,8 +13,13 @@ COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
+RUN bun run build
+# What signs for a Canton party of your own (docs/own-party-key.md): optional peers, which a production
+# install leaves out. Kept from this install, so at the versions of bun.lock.
+RUN mkdir /peers && cp -R --parents node_modules/@fairmint/canton-protocol node_modules/@canton-network \
+  node_modules/@protobuf-ts /peers
 # Installed anew: over the tools of the build, a production install would leave them there.
-RUN bun run build && rm -rf node_modules && bun install --frozen-lockfile --production
+RUN rm -rf node_modules && bun install --frozen-lockfile --production && cp -R /peers/node_modules/. node_modules/
 # A sources module imports `@fairmint/cadf/publisher`: let it resolve to this build. `cadf` on the
 # path is for the operator commands: docker exec <container> cadf requests.
 RUN mkdir -p node_modules/@fairmint /links /state \

@@ -49,3 +49,5 @@ published() { [[ "$(curl -fsS "$url/status")" == *'"snapshots_behind":0'* ]]; }
 until_ok "its health check does not pass" healthy
 until_ok "the demo feed is not published" published
 docker exec "$name" cadf validate "$url" --since start --min-items 3 --profile "$example/profile.json"
+# What signs for a party of the publisher's own is in the image, with all it imports.
+docker exec "$name" node -e 'import("/app/dist/canton/prepared-transaction.js").then(() => console.log("the party signer loads"))'

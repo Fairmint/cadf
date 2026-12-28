@@ -1,5 +1,5 @@
 /** `cadf serve`: the reference publisher service, configured from the environment (docs/publishing.md). */
-import { type Env, LEDGER_ENV } from "../cli-env.js";
+import { type Env, LEDGER_ENV, PARTY_KEY_ENV } from "../cli-env.js";
 import { errorText } from "../internal/util.js";
 import { SERVICE_ENV, serviceConfigFromEnv } from "../service/config.js";
 import { feedsConfigFromEnv } from "../service/feeds-config.js";
@@ -59,7 +59,10 @@ With ${SERVICE_ENV.feeds}, the file gives each feed its methodology, its sources
 and the other variables hold for every feed. cadf check --feeds <file> checks it.
 
 The Canton ledger, with the credentials cadf validate --ledger takes (cadf validate --help):
-  ${LEDGER_ENV.url}  absent: a demo that anchors nothing and keeps nothing
+  ${LEDGER_ENV.url}     absent: a demo that anchors nothing and keeps nothing
+  ${PARTY_KEY_ENV.seed}       the publisher party's own key, 64 hex characters, when the
+                               participant does not hold it (cadf party --help)
+  ${PARTY_KEY_ENV.synchronizerId}  the synchronizer to sign for (required with that key)
 
 Exit codes:
   0  stopped by a signal

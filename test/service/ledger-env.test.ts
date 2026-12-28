@@ -13,7 +13,7 @@ it("submits as CADF_LEDGER_USER_ID, which an open ledger needs", async () => {
     return new Response("stop here", { status: 503 });
   });
   const env = { CADF_LEDGER_JSON_API_URL: "http://ledger.invalid", CADF_LEDGER_USER_ID: "ops" };
-  const ledger = ledgerFromEnv(env, "publisher::1220", { now: () => new Date() }, false);
+  const ledger = await ledgerFromEnv(env, "publisher::1220", { now: () => new Date() }, false);
   const args = { observers: [], profiles: [], items: [], history: {} } as never;
   await expect(ledger.createDeclaration(args, "c")).rejects.toThrow("503");
   expect(users).toEqual(["ops"]);

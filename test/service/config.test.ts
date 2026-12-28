@@ -36,6 +36,24 @@ describe("serviceConfigFromEnv", () => {
       );
   });
 
+  it("takes the party's own key with its synchronizer, and never the key of the items", () => {
+    const seed = "ab".repeat(32);
+    const live = {
+      ...base,
+      CADF_LEDGER_JSON_API_URL: "https://host.example.com",
+      CADF_PUBLISHER_PARTY: "example-publisher::1220",
+      CADF_SIGNING_SEED: "cd".repeat(32),
+      CADF_LEDGER_PARTY_SEED: seed,
+      CADF_LEDGER_SYNCHRONIZER_ID: "example-synchronizer::1220",
+    };
+    expect(serviceConfigFromEnv(live)).toMatchObject({ demo: false });
+    const refused = (changes: Record<string, string>) =>
+      expect(() => serviceConfigFromEnv({ ...live, ...changes }));
+    refused({ CADF_LEDGER_SYNCHRONIZER_ID: "" }).toThrow("needs CADF_LEDGER_SYNCHRONIZER_ID");
+    refused({ CADF_LEDGER_PARTY_SEED: "ab" }).toThrow("CADF_LEDGER_PARTY_SEED must be 64 hex");
+    refused({ CADF_SIGNING_SEED: seed.toUpperCase() }).toThrow("must be another key than");
+  });
+
   it("refuses a feed start that is no calendar date, with the other problems", () => {
     for (const day of ["2026-02-30", "2027-02-29", "2027-1-1"])
       expect(() => serviceConfigFromEnv({ ...base, CADF_FEED_START: day, CADF_PORT: "x" })).toThrow(

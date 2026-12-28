@@ -9,7 +9,7 @@ import { isRecord } from "../../src/internal/util.js";
 /** A trailing slash or none; an open ledger (no token). */
 export const LEDGER_URL = process.env.CADF_TEST_LEDGER_URL?.trim() || null;
 
-async function call(path: string, body?: unknown): Promise<unknown> {
+export async function call(path: string, body?: unknown): Promise<unknown> {
   const res = await fetch(`${LEDGER_URL}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json" },

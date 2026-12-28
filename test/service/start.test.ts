@@ -17,6 +17,7 @@ import type { ServiceConfig } from "../../src/service/config.js";
 import { FileArchive } from "../../src/service/file-adapters.js";
 import { FileFreezeStore } from "../../src/service/file-freezes.js";
 import type { StartOptions } from "../../src/service/options.js";
+import { startService } from "../../src/service/service.js";
 import { validateFeed } from "../../src/validate/index.js";
 import { parseProfile } from "../../src/validate/profiles.js";
 import { EXAMPLE, fetchAt, type TestService, testService } from "../helpers/service.js";
@@ -165,6 +166,25 @@ describe("the signing key", () => {
     });
     expect(report.findings.filter((f) => f.status === "fail")).toEqual([]);
     expect(report.ok).toBe(true);
+  });
+
+  it("is refused when the host's signer holds the party's key", async () => {
+    const s = service({ demo: false, publisherParty: "example-publisher::1220" });
+    const env = {
+      CADF_LEDGER_JSON_API_URL: "http://ledger.invalid",
+      CADF_LEDGER_PARTY_SEED: "01".repeat(32),
+      CADF_LEDGER_SYNCHRONIZER_ID: "example-synchronizer::1220",
+    };
+    const start = (seed: number) =>
+      startService(s.config, {
+        env,
+        log: s.log,
+        clock: s.clock,
+        autoSweep: false,
+        signer: ed25519SeedSigner("coffee-key", new Uint8Array(32).fill(seed)),
+      });
+    await expect(start(1)).rejects.toThrow("CADF_LEDGER_PARTY_SEED must be another key than");
+    await expect(start(2)).rejects.toThrow("not the key of example-publisher");
   });
 
   it("is refused while a snapshot is anchored and unsigned under the old key", async () => {

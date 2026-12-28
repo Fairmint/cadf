@@ -4,6 +4,7 @@ import { type CliOutput, type Command, OutputError, UsageError } from "./cli/com
 import { exportCommand } from "./cli/export.js";
 import { operatorCommands } from "./cli/operator.js";
 import { DOCS_URL } from "./cli/options.js";
+import { partyCommand } from "./cli/party.js";
 import {
   BROKEN_PIPE_EXIT,
   exitWith,
@@ -26,6 +27,7 @@ const COMMANDS: readonly Command[] = [
   exportCommand,
   checkCommand,
   serveCommand,
+  partyCommand,
   ...operatorCommands,
 ];
 

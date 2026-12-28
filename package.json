@@ -125,11 +125,19 @@
     "@noble/post-quantum": "0.8.0"
   },
   "peerDependencies": {
+    "@canton-network/core-ledger-proto": "^1.20.0",
     "@daml/types": ">=3.4.0",
+    "@fairmint/canton-protocol": "^0.8.2",
     "@mojotech/json-type-validation": "^3.1.0"
   },
   "peerDependenciesMeta": {
+    "@canton-network/core-ledger-proto": {
+      "optional": true
+    },
     "@daml/types": {
+      "optional": true
+    },
+    "@fairmint/canton-protocol": {
       "optional": true
     },
     "@mojotech/json-type-validation": {
@@ -154,7 +162,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@canton-network/core-ledger-proto": "1.20.0",
     "@daml/types": "3.8.1",
+    "@fairmint/canton-protocol": "0.8.2",
     "@mojotech/json-type-validation": "3.1.0",
     "@types/node": "25.9.13",
     "esbuild": "0.28.2",

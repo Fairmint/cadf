@@ -40,6 +40,7 @@ Rules that code written for CADF often breaks:
 
 - [Run a publisher](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/publishing.md): quickstart, your own data, your own asset class
 - [Deploy a publisher](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/deploying.md): ledger, keys, Docker, monitoring, backup, every CADF_* variable
+- [Hold your party's key yourself](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/own-party-key.md): an external party on someone else's participant, cadf party, what is checked before signing
 - [Several feeds in one service](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/several-feeds.md): the CADF_FEEDS file
 - [Publish from your own code](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/library.md): MetricSource, Store, runJob, createFeedHandler, routes
 - [Operate a feed](https://raw.githubusercontent.com/Fairmint/cadf/main/docs/operating.md): the job, corrections, freezes, methodology changes

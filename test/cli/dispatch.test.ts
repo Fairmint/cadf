@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EXPORT_OPTIONS } from "../../src/cli/export.js";
 import { exitWith, isStarted, streamOutput } from "../../src/cli/process.js";
 import { VALIDATE_OPTIONS } from "../../src/cli/validate.js";
-import { LEDGER_ENV } from "../../src/cli-env.js";
+import { LEDGER_ENV, PARTY_KEY_ENV } from "../../src/cli-env.js";
 import { SERVICE_ENV } from "../../src/service/config.js";
 import { cadf } from "./run.js";
 
@@ -112,7 +112,8 @@ describe("docs/cli.md and --help", () => {
   });
 
   it("documents every ledger variable", () => {
-    for (const name of Object.values(LEDGER_ENV)) expect(docs).toContain(`\`${name}\``);
+    for (const name of Object.values({ ...LEDGER_ENV, ...PARTY_KEY_ENV }))
+      expect(docs).toContain(`\`${name}\``);
   });
 });
 

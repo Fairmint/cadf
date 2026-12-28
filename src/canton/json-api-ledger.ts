@@ -70,24 +70,8 @@ function withoutTrailingSlashes(url: string): string {
   return url.slice(0, end);
 }
 
-/**
- * A `DeclarationLedgerApi` for `CantonDeclarationLedger`. A failed request
- * throws `JsonApiLedgerError`, which has a code; nothing is retried here,
- * because a command that failed may have been committed and the anchor finds
- * that out itself.
- *
- * `getActiveContracts` asks `/v2/state/active-contracts` over plain HTTP, which
- * the participant refuses once the answer is longer than its
- * `http-list-max-elements-limit` (200 by default), and then reads the same list
- * over a WebSocket, which has no limit. Never a cut list: a stream that breaks
- * off is an error. The limit counts every active declaration the party sees,
- * those that other parties created included.
- *
- * `now` is the `Date` header of the participant's (or its proxy's) answer, in
- * whole seconds, or null without one: the publisher compares its own clock
- * with it before it decides a snapshot.
- */
-export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerApi {
+/** The requests of `jsonApiLedger`, for what else talks to the same API (`external-ledger.ts`). */
+export function jsonApiRequests(options: JsonApiLedgerOptions) {
   // Looked up at each call: a host may replace the global `fetch` (a proxy, a test) after this.
   const doFetch = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const base = withoutTrailingSlashes(options.url);
@@ -127,6 +111,29 @@ export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerA
   };
   const call = async (path: string, body?: unknown): Promise<unknown> =>
     (await request(path, body)).json;
+
+  return { base, tokenNow, request, call };
+}
+
+/**
+ * A `DeclarationLedgerApi` for `CantonDeclarationLedger`. A failed request
+ * throws `JsonApiLedgerError`, which has a code; nothing is retried here,
+ * because a command that failed may have been committed and the anchor finds
+ * that out itself.
+ *
+ * `getActiveContracts` asks `/v2/state/active-contracts` over plain HTTP, which
+ * the participant refuses once the answer is longer than its
+ * `http-list-max-elements-limit` (200 by default), and then reads the same list
+ * over a WebSocket, which has no limit. Never a cut list: a stream that breaks
+ * off is an error. The limit counts every active declaration the party sees,
+ * those that other parties created included.
+ *
+ * `now` is the `Date` header of the participant's (or its proxy's) answer, in
+ * whole seconds, or null without one: the publisher compares its own clock
+ * with it before it decides a snapshot.
+ */
+export function jsonApiLedger(options: JsonApiLedgerOptions): DeclarationLedgerApi {
+  const { base, tokenNow, request, call } = jsonApiRequests(options);
 
   return {
     submitAndWaitForTransaction: ({ transactionFormat, ...commands }) =>

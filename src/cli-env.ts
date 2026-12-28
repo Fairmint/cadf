@@ -121,3 +121,28 @@ export function tokenFromEnv(env: Env): (() => Promise<string | null>) | undefin
   }
   return token;
 }
+
+/** The variables of a publisher that holds its party's key itself, for `cadf serve` and `cadf party`. */
+export const PARTY_KEY_ENV = {
+  seed: "CADF_LEDGER_PARTY_SEED",
+  synchronizerId: "CADF_LEDGER_SYNCHRONIZER_ID",
+} as const;
+
+/** A seed as the variables hold one: 32 bytes in hex. */
+export const HEX_SEED = /^[0-9a-f]{64}$/i;
+
+/**
+ * The key of the publisher party, when the publisher holds it itself (`externalPartyLedger`), with the
+ * synchronizer its declarations live on; null when the participant acts for the party. Throws `LedgerError`
+ * for a key that is none, or without its synchronizer. No message quotes the seed.
+ */
+export function partyKeyFromEnv(env: Env): { seed: Uint8Array; synchronizerId: string } | null {
+  const seed = env[PARTY_KEY_ENV.seed]?.trim();
+  if (!seed) return null;
+  if (!HEX_SEED.test(seed))
+    throw new LedgerError(`${PARTY_KEY_ENV.seed} must be 64 hex characters (a 32-byte seed)`);
+  const synchronizerId = env[PARTY_KEY_ENV.synchronizerId]?.trim();
+  if (!synchronizerId)
+    throw new LedgerError(`${PARTY_KEY_ENV.seed} needs ${PARTY_KEY_ENV.synchronizerId}`);
+  return { seed: Uint8Array.from(Buffer.from(seed, "hex")), synchronizerId };
+}

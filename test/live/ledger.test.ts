@@ -13,41 +13,12 @@ import {
   isInactiveContractError,
   isReplayError,
 } from "../../src/canton/ledger.js";
-import type { DeclarationArgs } from "../../src/publisher/index.js";
 import {
   disclosureDeclarationFetcher,
   jsonApiDeclarationFetcher,
 } from "../../src/validate/index.js";
+import { declaration, hash, nextOf } from "./declarations.js";
 import { LEDGER_URL, newParty, USER } from "./sandbox.js";
-
-const hash = (digit: string) => digit.repeat(64);
-
-function declaration(overrides: Partial<DeclarationArgs> = {}): DeclarationArgs {
-  return {
-    feed_id: "stock",
-    as_of: "2026-12-02T00:00:00Z",
-    observers: [],
-    spec_version: "0.5",
-    profiles: ["example/0.1"],
-    methodology_sha256: hash("a"),
-    mode: "root",
-    merkle_root: hash("b"),
-    items: [],
-    signing_key_id: "key",
-    revision: "1",
-    supersedes: null,
-    history: { size: "1", root: hash("c"), previous: null },
-    ...overrides,
-  };
-}
-
-const nextOf = (previous: string, overrides: Partial<DeclarationArgs> = {}) =>
-  declaration({
-    as_of: "2026-12-03T00:00:00Z",
-    merkle_root: hash("d"),
-    history: { size: "2", root: hash("e"), previous },
-    ...overrides,
-  });
 
 describe.skipIf(!LEDGER_URL)("the declarations of a publisher", { timeout: 60_000 }, () => {
   let api: DeclarationLedgerApi;

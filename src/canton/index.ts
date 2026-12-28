@@ -6,6 +6,18 @@
  * @module @fairmint/cadf/canton
  */
 export {
+  type ExternalPartyLedgerOptions,
+  externalPartyLedger,
+  type PartySigner,
+  partyKeyFingerprint,
+  type SynchronizerOptions,
+} from "./external-ledger.js";
+export {
+  type CreateExternalPartyOptions,
+  createExternalParty,
+  externalPartyId,
+} from "./external-party.js";
+export {
   JsonApiLedgerError,
   type JsonApiLedgerOptions,
   jsonApiLedger,
@@ -18,8 +30,10 @@ export {
   type CreateArguments,
   type DeclarationChoice,
   type DeclarationCommand,
+  type DeclarationEffect,
   type DeclarationLedgerApi,
   LedgerAnchorError,
   type TransactionFormat,
   type UpdateFormat,
 } from "./ledger.js";
+export { type SigningRefusalCode, SigningRefusedError } from "./signing-refused.js";
