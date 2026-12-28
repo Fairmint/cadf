@@ -7,7 +7,7 @@
  * a body past `maxBodyBytes` is refused. Every document is parsed strictly (SPEC.md 1): a
  * duplicate member name or a JSON number rejects it.
  */
-import { type JsonValue, parseStrictJson } from "../core/canonical-json.js";
+import { type JsonValue, parseCountedJson } from "../core/canonical-json.js";
 import {
   BodyTooLargeError,
   checkRequestLimits,
@@ -16,6 +16,7 @@ import {
   htmlHint,
   isInvalidUrlError,
   isRetryStatus,
+  maxValuesOf,
   readBody,
   requestErrorText,
   retryAfterMs,
@@ -67,7 +68,10 @@ export interface FetchOptions {
    * says how long the host asked for. Default 30 000.
    */
   maxRetryDelayMs?: number;
-  /** The largest body read, in bytes after decompression. Default 64 MiB. */
+  /**
+   * The largest body read, in bytes after decompression. Default 64 MiB. A body
+   * of more than about 2 million JSON values is refused too, unless it is larger.
+   */
   maxBodyBytes?: number;
   /** Waits before a retry; for tests. Default a timer. */
   sleep?: (ms: number) => Promise<void>;
@@ -159,6 +163,16 @@ async function withDeadline<T>(
   }
 }
 
+/** A body read and parsed. */
+export interface JsonAnswer {
+  readonly value: JsonValue;
+  /** How many JSON values it holds, nested ones included. */
+  readonly values: number;
+  /** Its length in characters. */
+  readonly length: number;
+  readonly response: FetchResponse;
+}
+
 /**
  * GET `url` and parse the body strictly. `304` returns null; any other
  * non-200 status, an unreachable host, the deadline and an abort throw a
@@ -170,7 +184,7 @@ export async function getJson(
   options: FetchOptions | undefined,
   headers: Record<string, string> = {},
   numbers?: "allow",
-): Promise<{ value: JsonValue; response: FetchResponse } | null> {
+): Promise<JsonAnswer | null> {
   const fetchImpl = fetchOf(options);
   checkRequestLimits(options ?? {});
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -220,7 +234,8 @@ export async function getJson(
       retryAfterMs: waitAsked(response),
     });
   try {
-    return { value: parseStrictJson(text, numbers ? { numbers } : {}), response };
+    const parsed = parseCountedJson(text, numbers ? { numbers } : {}, maxValuesOf(text.length));
+    return { ...parsed, length: text.length, response };
   } catch (e) {
     throw new ConsumerError(
       `${url} is not a ${numbers ? "JSON document" : "CADF JSON document (no duplicate members, no numbers)"}: ${errorText(e)}${htmlHint(text)}`,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromHex } from "../src/core/bytes.js";
-import { compareUtf16 } from "../src/core/canonical-json.js";
+import { compareUtf16, parseCountedJson } from "../src/core/canonical-json.js";
 import {
   type CadfItem,
   canonicalize,
@@ -57,6 +57,11 @@ describe("canonical JSON", () => {
     holed.length = 3; // index 2 is a hole
     expect(() => canonicalize(holed)).toThrow();
     expect(canonicalize(["1", "2"])).toBe('["1","2"]');
+  });
+  it("strict parser counts values, and stops past a limit", () => {
+    expect(parseCountedJson('[{},{"a":["1"]}]').values).toBe(5);
+    expect(parseCountedJson("[{},{}]", {}, 3).value).toEqual([{}, {}]);
+    expect(() => parseCountedJson("[{},{}]", {}, 2)).toThrow(/more than 2 values/);
   });
   it("strict parser rejects duplicates, numbers and trailing data", () => {
     expect(() => parseStrictJson('{"a":"1","a":"1"}')).toThrow(/duplicate/);

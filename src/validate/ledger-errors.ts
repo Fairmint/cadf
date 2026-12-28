@@ -75,15 +75,16 @@ const UNVETTED_ROUTING: ReadonlyMap<string, RegExp> = new Map([
 
 /**
  * How the package selection of a participant (`PACKAGE_SELECTION_FAILED`) or of
- * its JSON API refuses a command when a participant of it, often the
- * checker's own, has not vetted the package. The codes are for that alone, but
- * only this reason counts, as above.
+ * its JSON API refuses a command when a participant of it has not vetted the
+ * package. As above, only these reasons count. Canton 3.4.11 and 3.7 give the
+ * first when it is the checker's own participant, and the second when it is another's.
  */
 const PACKAGE_SELECTION_CODES: ReadonlySet<string> = new Set([
   "PACKAGE_SELECTION_FAILED",
   "JSON_API_PACKAGE_SELECTION_FAILED",
 ]);
-const UNVETTED_SELECTION = /^No synchronizer satisfies the vetting requirements\b/;
+const UNVETTED_SELECTION =
+  /^(?:No synchronizer satisfies the vetting requirements\b|No synchronizers satisfy the topology requirements for the submitted command: Discarded synchronizers:\s.*? due to: No (?:package with package-name '[^']*' is consistently vetted|vetted package candidate satisfies)\b)/s;
 /** The party whose participant lacks the package, when the refusal names one. */
 const UNVETTED_PARTY = /\bvetted by all hosting participants of party ([^\s,()]+)/;
 

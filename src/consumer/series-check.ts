@@ -5,11 +5,13 @@
  * right only the publisher can say. The checks that need the methodology (S6
  * and S7) are left to `cadf validate`.
  */
+import { verifyItemAnchor } from "../core/item.js";
 import type { CadfItem } from "../core/types.js";
 import { parseRevision } from "../validate/checks.js";
 import type { FeedLog } from "../validate/log.js";
+import { parseDocument } from "../validate/schemas.js";
 import { type SeriesFinding, type SeriesSnapshot, seriesProblems } from "../validate/series.js";
-import type { ItemStore } from "./store.js";
+import type { ItemStore, UnverifiedCopy } from "./store.js";
 import type { ArchiveVerification } from "./verify.js";
 
 /** The `as_of` an item id ends in. */
@@ -17,19 +19,54 @@ const asOfIn = (itemId: string): string => parseRevision(itemId)?.base.slice(-20
 
 const revisionOf = (itemId: string): string => String(parseRevision(itemId)?.revision ?? 1);
 
+/** An item of a snapshot that the log lists, whether or not its own checks passed. */
+interface CommittedItem {
+  readonly item: CadfItem;
+  readonly asOf: string;
+  readonly revision: string;
+}
+
+const verifiedItem = (item: CadfItem): CommittedItem => ({
+  item,
+  asOf: item.as_of,
+  revision: revisionOf(item.item_id),
+});
+
+/**
+ * The rejected copies that the publisher committed to all the same: the root of
+ * a snapshot in the log includes them. They say what they say, so they are
+ * compared like the others, as `cadf validate` does. Any other
+ * rejected copy is in no snapshot, and says nothing about the feed.
+ */
+function committedRejects(
+  store: ItemStore,
+  rejected: readonly UnverifiedCopy[],
+  log: FeedLog,
+): CommittedItem[] {
+  const byContract = new Map(log.entries.map((e) => [e.contract_id, e]));
+  return rejected.flatMap(({ itemId, raw }) => {
+    const parsed = store.hasVerified(itemId) ? null : parseDocument("servedItem", raw);
+    if (!parsed?.ok) return [];
+    const item = parsed.value;
+    const { anchor } = item.evidence;
+    const entry = anchor && byContract.get(anchor.contract_id);
+    if (!entry || entry.merkle_root !== anchor.merkle_root || !verifyItemAnchor(item).ok) return [];
+    return [{ item, asOf: entry.as_of, revision: entry.revision }];
+  });
+}
+
 function findingsIn(
-  items: readonly CadfItem[],
+  items: readonly CommittedItem[],
   entries: FeedLog["entries"],
   unread: ReadonlySet<string>,
 ): readonly SeriesFinding[] {
   const revisions = new Map<string, Map<string, CadfItem[]>>();
-  for (const item of items) {
-    const byRevision = revisions.get(item.as_of) ?? new Map<string, CadfItem[]>();
-    const revision = revisionOf(item.item_id);
+  for (const { item, asOf, revision } of items) {
+    const byRevision = revisions.get(asOf) ?? new Map<string, CadfItem[]>();
     const held = byRevision.get(revision) ?? [];
     held.push(item);
     byRevision.set(revision, held);
-    revisions.set(item.as_of, byRevision);
+    revisions.set(asOf, byRevision);
   }
   const asOfs = new Set<string>();
   const partial = new Set(unread);
@@ -51,7 +88,7 @@ function findingsIn(
 }
 
 /**
- * The problems that `added` (ids verified in this sync) bring to the series of
+ * The problems that `added` (ids verified or rejected in this sync) bring to the series of
  * `feedId`, each once: those the items held before had already are left out.
  * `unresolved` are the entries of the log whose snapshot this reader lacks,
  * `archives` those read in this sync: the pages read so far may end in the
@@ -70,31 +107,39 @@ export function newSeriesProblems(
 ): string[] {
   if (added.size === 0) return [];
   // Only the publisher can sign a copy, so a host cannot turn the check off with made-up ones.
-  const signed = [...store.pending(), ...store.rejected()].filter((c) => c.signed);
+  const pending = store.pending().filter((c) => c.signed);
+  const rejects = committedRejects(
+    store,
+    store.rejected().filter((c) => c.signed && c.itemId.startsWith(`${feedId}:`)),
+    log,
+  );
+  const rejectedIds = new Set(rejects.map((r) => r.item.item_id));
+  const isRead = (id: string) => store.hasVerified(id) || rejectedIds.has(id);
   // A store can hold several feeds, and a feed id has no colon.
   const ofFeed = (id: string) => id.startsWith(`${feedId}:`);
   const unread = new Set([
-    ...[...store.compactedIds(), ...store.conflicts(), ...signed.map((c) => c.itemId)]
+    ...[...store.compactedIds(), ...store.conflicts(), ...pending.map((c) => c.itemId)]
       .filter(ofFeed)
       .map(asOfIn),
     ...archives
-      .filter((a) =>
-        a.archive?.snapshots.some((s) => s.items.some((i) => !store.hasVerified(i.item_id))),
-      )
+      .filter((a) => a.archive?.snapshots.some((s) => s.items.some((i) => !isRead(i.item_id))))
       .map((a) => a.asOf),
     ...unresolved.map((i) => log.entries[Number(i)]?.as_of ?? ""),
   ]);
-  const items = store
-    .verified()
-    .map((c) => c.item)
-    .filter((i) => i.feed_id === feedId);
+  const items = [
+    ...store
+      .verified()
+      .filter((c) => c.item.feed_id === feedId)
+      .map((c) => verifiedItem(c.item)),
+    ...rejects,
+  ];
   const text = (f: SeriesFinding) => `${f.subject}: ${f.message}`;
   const found = findingsIn(items, log.entries, unread).map(text);
   if (found.length === 0) return [];
   // Whole snapshots: the pages of an earlier sync may have ended in the middle of one.
-  const snapshotOf = (id: string) => `${asOfIn(id)} r${revisionOf(id)}`;
-  const news = new Set([...added].map(snapshotOf));
-  const old = items.filter((i) => !news.has(snapshotOf(i.item_id)));
+  const snapshotOf = (i: CommittedItem) => `${i.asOf} r${i.revision}`;
+  const news = new Set(items.filter((i) => added.has(i.item.item_id)).map(snapshotOf));
+  const old = items.filter((i) => !news.has(snapshotOf(i)));
   // As the log was: a snapshot whose new correction is missing would count as not read.
   const entries = log.entries.filter(
     (e, i) => i < knownSize || !news.has(`${e.as_of} r${e.revision}`),

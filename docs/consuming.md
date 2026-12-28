@@ -205,7 +205,7 @@ A sync that finds nothing to show does not throw. Its result says which of these
 | `conflicted` above 0 | The publisher signed two items under one id, and neither is used | Tell the publisher |
 | `seriesProblems` not empty | The publisher signed values that contradict each other, such as another value for the same instant with no correction that names it. Both stay usable, and `ok` does not count it | Show a warning, and ask the publisher which is right |
 | `stale` not null | The pages are behind the feed's log, or the host is behind Canton ([Detecting a stale feed](trust.md#detect-a-stale-feed)) | Alert when it stays for more than a few minutes |
-| `complete` false | `maxPages` stopped the poll | Sync again |
+| `complete` false | `maxPages`, or about 130,000 items, stopped the poll | Sync again |
 
 <details>
 <summary>Find the snapshot that failed</summary>

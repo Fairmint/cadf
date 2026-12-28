@@ -427,7 +427,18 @@ describe("disclosure declaration fetcher", () => {
     // Canton 3.4's answers, its party ids shortened as it shortens them.
     const none =
       "No synchronizer satisfies the vetting requirements. Discarded synchronizers: List((s,";
+    const other =
+      "PACKAGE_SELECTION_FAILED(9,8e385d33): No synchronizers satisfy the topology requirements for the submitted command: Discarded synchronizers: \n\tlocal::1220de42b55c...::34-0: Failed to select package-id for package-name 'cadf-declaration' appearing in a command root node due to: ";
     const cases = [
+      [
+        // Another participant than the checker's own: 3.4.11 and 3.7.7.
+        `${other}No package with package-name 'cadf-declaration' is consistently vetted by all hosting participants of party publisher::1220b13b59e6....`,
+        "the participant of publisher::1220b13b59e6.... has not vetted",
+      ],
+      [
+        `${other}No vetted package candidate satisfies the package-id filter 'Commands.package_id_selection_preference'`,
+        "a participant of the check (the publisher's or your own) has not vetted",
+      ],
       [
         `${none}No package with package-name 'cadf-declaration' is consistently vetted by all hosting participants of party checker::1220ab....))`,
         "the participant of checker::1220ab.... has not vetted",
@@ -451,6 +462,12 @@ describe("disclosure declaration fetcher", () => {
     ledger.failWith = {
       status: 400,
       body: { code: "PACKAGE_SELECTION_FAILED", cause: "Package-name is unknown" },
+    };
+    await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(LedgerError);
+    // The same message for another reason.
+    ledger.failWith.body = {
+      code: "PACKAGE_SELECTION_FAILED",
+      cause: `${other}not connected`,
     };
     await expect(fetcher(ledger).fetchDeclaration(CID, ctx)).rejects.toThrow(LedgerError);
   });

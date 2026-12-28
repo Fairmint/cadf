@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FollowState, followFeed } from "../../src/consumer/index.js";
 import { canonicalize } from "../../src/core/index.js";
+import { validateFeed } from "../../src/validate/index.js";
 import { cadf } from "../cli/run.js";
 import {
   buildSnapshot,
@@ -144,6 +145,75 @@ describe("a released value that changed with no correction", () => {
     };
     await serve([...all, corrected]);
     expect((await read(first.feed.toJSON())).problems).toEqual([]);
+  });
+
+  describe("next to an item that fails its own checks", () => {
+    /** Another metric, signed by the publisher with a `released_at` after its declaration. */
+    const failing: Value = {
+      metric: "example.com/issuers_count",
+      value: "1",
+      releasedAt: "2027-01-09T00:00:00Z",
+    };
+    const restated = hold(3, 1, "120", { releasedAt: releasedOn(3) });
+    const RESTATED = `${SERIES}:${day(3)}: restates ${SERIES}:${day(1)} with another released_at, and no correction does`;
+
+    it("is named, as cadf validate does", async () => {
+      await serve([release(1, "100"), { asOf: day(2), values: [failing] }, restated]);
+      const { feed, problems, result } = await read();
+      expect(result.rejected).toBe(1);
+      expect(problems).toEqual([RESTATED]);
+      expect((await read(feed.toJSON())).problems).toEqual([]);
+      const { findings } = await validateFeed({ baseUrl: server.base, since: "start" });
+      const series = findings.filter((f) => f.check === "series" && f.status === "fail");
+      expect(series.map((f) => `${f.subject}: ${f.message}`)).toEqual([RESTATED]);
+    });
+
+    it("is named in the same snapshot", async () => {
+      const second = hold(2, 1, "120", { releasedAt: releasedOn(2) });
+      await serve([release(1, "100"), { ...second, values: [...second.values, failing] }]);
+      expect((await read()).problems).toEqual([
+        expect.stringMatching(/^.*registers_count.* restates /),
+      ]);
+    });
+
+    it("is named once that item is read, on a later sync", async () => {
+      const late = { asOf: day(2), values: [failing], recordTime: "2027-01-04T00:00:10Z" };
+      await serve([release(1, "100"), restated, late], 2);
+      const { feed, problems } = await read(null, 1);
+      expect(problems).toEqual([RESTATED]);
+      expect((await read(feed.toJSON())).problems).toEqual([]);
+    });
+
+    it("is not named when the failing item is the correction that explains it", async () => {
+      const correction: SnapshotSpec = {
+        asOf: day(1),
+        revision: 2,
+        recordTime: "2027-01-02T12:00:10Z",
+        values: [
+          {
+            metric: METRIC,
+            value: "120",
+            replaces: `${SERIES}:${day(1)}`,
+            valueAsOf: day(1),
+            releasedAt: "2027-01-02T13:00:00Z",
+          },
+        ],
+      };
+      const after = hold(3, 1, "120", { releasedAt: "2027-01-02T13:00:00Z" });
+      await serve([release(1, "100"), correction, after]);
+      const { problems, result } = await read();
+      expect(result.rejected).toBe(1);
+      expect(problems).toEqual([]);
+    });
+
+    it("is named whatever signed copies are held that no snapshot commits to", async () => {
+      await serve([release(1, "100"), restated]);
+      const feed = followFeed(server.base);
+      // Signed, and of a snapshot the log does not have.
+      const { snapshot } = await buildSnapshot(server.base, fixtureMethodology(), release(2, "1"));
+      feed.store.add(snapshot.items[0], { status: "rejected", signed: true });
+      expect((await feed.sync()).seriesProblems).toEqual([RESTATED]);
+    });
   });
 
   it("is named whatever a shared store holds of another feed", async () => {

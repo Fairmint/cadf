@@ -98,6 +98,33 @@ describe("a hostile feed page", () => {
     expect(poll.items).toHaveLength(items.length);
   });
 
+  it("is refused when its entries are too many and too small to be items", async () => {
+    const { publisher, discovery, feed } = await setup();
+    const poll = () => pollFeed(feed, null, { fetch: publisher.fetch, discovery });
+    const pageOf = (n: number) =>
+      page({ items: [] }).replace('"items":[]', `"items":[${"{},".repeat(n - 1)}{}]`);
+    publisher.model.raw.set(FEED_PATH, pageOf(300_000));
+    await expect(poll()).rejects.toThrow(/has 300000 entries, more than a page of its size/);
+    // Refused while it is parsed: each empty value takes far more memory than its text.
+    publisher.model.raw.set(FEED_PATH, pageOf(2_200_000));
+    await expect(poll()).rejects.toThrow(/more than 2097152 values/);
+  });
+
+  it("stops a poll that holds very much, for the next to go on", async () => {
+    const { publisher, discovery, feed } = await setup();
+    let pages = 0;
+    const items = Array.from({ length: 50_000 }, () => "x");
+    const fetch: FetchLike = async (url, init) => {
+      if (new URL(url).pathname !== FEED_PATH) return publisher.fetch(url, init);
+      const text = page({ items, next: `c${++pages}`, has_more: true });
+      return { status: 200, headers: { get: () => null }, text: async () => text };
+    };
+    const first = await pollFeed(feed, null, { fetch, discovery });
+    expect(first).toMatchObject({ complete: false, pages: 3, state: { cursor: "c3" } });
+    expect(first.items).toHaveLength(150_000);
+    expect((await pollFeed(feed, first.state, { fetch, discovery })).state.cursor).toBe("c6");
+  });
+
   it("syncs the rest of a page with an entry that is not an object, and records the head", async () => {
     const inner = fakePublisher();
     // The first page serves `null` before its items; ETags stay the publisher's.

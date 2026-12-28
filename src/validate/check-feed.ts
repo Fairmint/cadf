@@ -39,6 +39,10 @@ function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed)
     const item = parseDocument("servedItem", raw);
     if (item.ok) items.push(item.value);
     else {
+      if (i - items.length >= MAX_INVALID_ITEMS) {
+        s.r.fail("feed.schema", url, `not read further: ${MAX_INVALID_ITEMS} items are not valid`);
+        return null;
+      }
       const id = itemIdOf(raw) ?? "no item_id";
       s.r.fail("feed.schema", url, `items/${i} (${id}) is not a valid served item`);
     }
@@ -55,6 +59,9 @@ function checkPage(s: Session, value: unknown, url: string, feed: DiscoveryFeed)
   s.stats.pages++;
   return { doc: { ...p, items }, served };
 }
+
+/** Past this many a page is not read, nor the walk after it: a report of them all helps nobody. */
+const MAX_INVALID_ITEMS = 1000;
 
 /**
  * Items in a page sequence must be in publication order: declarations

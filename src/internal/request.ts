@@ -12,6 +12,18 @@ export const DEFAULT_MAX_RETRY_DELAY_MS = 30_000;
 /** The largest body read, by default. A 10,000-entry log page and an archive date are a few MB. */
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024 * 1024;
 
+/** A large CADF document has more text than this per JSON value, nested ones included. */
+export const MIN_VALUE_BYTES = 32;
+
+/**
+ * The most JSON values read from a body of this length: about 2 million, or more
+ * for a caller that allows larger bodies. An empty value takes far more memory than
+ * its text, so a size limit alone does not stop a body made of them.
+ */
+export function maxValuesOf(length: number): number {
+  return Math.floor(Math.max(length, DEFAULT_MAX_BODY_BYTES) / MIN_VALUE_BYTES);
+}
+
 /** Statuses that say "later", never "wrong": nothing else a host answers is asked again. */
 const RETRY_STATUSES: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const FIRST_DELAY_MS = 500;

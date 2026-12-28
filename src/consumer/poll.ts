@@ -12,6 +12,7 @@
 import type { JsonValue } from "../core/canonical-json.js";
 import type { DiscoveryFeed } from "../core/types.js";
 import { START_CURSOR } from "../internal/protocol.js";
+import { DEFAULT_MAX_BODY_BYTES, MIN_VALUE_BYTES } from "../internal/request.js";
 import { checkPageEnvelope, pageEnvelopeProblems } from "../validate/page-envelope.js";
 import type { Discovery } from "./discovery.js";
 import {
@@ -19,8 +20,21 @@ import {
   type FetchOptions,
   getJson,
   isJsonObject,
+  type JsonAnswer,
   type JsonObject,
 } from "./http.js";
+
+/** No item is this small: its hashes and its signature alone take more. */
+const MIN_ITEM_BYTES = 256;
+/** What an item takes in memory while it is checked, at least. */
+const CHECKED_ITEM_BYTES = 2048;
+/** Where a poll stops for the next one to go on: what it read is all held in memory. */
+const MAX_POLL_BYTES = 4 * DEFAULT_MAX_BODY_BYTES;
+
+/** About what a page takes in memory: many small values take more than their text. */
+function weightOf({ length, values }: JsonAnswer, items: number): number {
+  return Math.max(length, values * MIN_VALUE_BYTES, items * CHECKED_ITEM_BYTES);
+}
 
 const CURSOR_RE = /^[A-Za-z0-9_-]{1,512}$/;
 
@@ -82,7 +96,10 @@ export interface FeedPoll {
   readonly pages: number;
   /** True when the first request answered `304 Not Modified`: nothing new. */
   readonly notModified: boolean;
-  /** False when `maxPages` stopped the walk before a page said `has_more: false`. */
+  /**
+   * False when the walk stopped before a page said `has_more: false`: at
+   * `maxPages`, or once it held about 256 MiB of pages or 131,072 items.
+   */
   readonly complete: boolean;
 }
 
@@ -138,6 +155,7 @@ export async function pollFeed(
   if (!CURSOR_RE.test(from.cursor))
     throw new ConsumerError("stored cursor is not a cursor", feed.feed_url);
   const maxPages = options.maxPages ?? 1000;
+  let weight = 0;
   const items: JsonValue[] = [];
   let cursor = from.cursor;
   // A cursor only moves forward: one seen again would walk the same pages for ever.
@@ -156,6 +174,13 @@ export async function pollFeed(
     if (!isJsonObject(got.value))
       throw new ConsumerError(`${url} is not a feed page: not an object`, url, 200);
     const page = readPage(got.value, url, feed, options.discovery);
+    if (page.items.length * MIN_ITEM_BYTES > Math.max(got.length, DEFAULT_MAX_BODY_BYTES))
+      throw new ConsumerError(
+        `${url} has ${page.items.length} entries, more than a page of its size can have items`,
+        url,
+        200,
+      );
+    weight += weightOf(got, page.items.length);
     // Not spread into one call: a page can have more entries than a call takes arguments.
     for (const item of page.items) items.push(item);
     if (page.items.length === 0) {
@@ -184,7 +209,7 @@ export async function pollFeed(
         notModified: false,
         complete: true,
       };
-    if (pages >= maxPages)
+    if (pages >= maxPages || weight >= MAX_POLL_BYTES)
       return {
         items,
         state: { cursor, etag: null },

@@ -153,8 +153,22 @@ export function canonicalBytes(value: unknown, options: CanonicalizeOptions = {}
  * last of two duplicate members.
  */
 export function parseStrictJson(text: string, options: CanonicalizeOptions = {}): JsonValue {
+  return parseCountedJson(text, options).value;
+}
+
+/**
+ * `parseStrictJson`, with how many values the text holds, nested ones included.
+ * It throws past `maxValues`: a parsed `{}` takes far more memory than its two
+ * bytes. Not part of the public API.
+ */
+export function parseCountedJson(
+  text: string,
+  options: CanonicalizeOptions = {},
+  maxValues = Number.POSITIVE_INFINITY,
+): { readonly value: JsonValue; readonly values: number } {
   const numbers = options.numbers ?? "reject";
   let pos = 0;
+  let values = 0;
 
   const fail = (message: string): never => {
     throw new CanonicalJsonError(`parse error at offset ${pos}: ${message}`);
@@ -235,6 +249,7 @@ export function parseStrictJson(text: string, options: CanonicalizeOptions = {})
 
   const parseValue = (depth: number): JsonValue => {
     if (depth > 256) fail("nesting too deep");
+    if (++values > maxValues) fail(`more than ${maxValues} values`);
     skipWs();
     const c = text[pos];
     if (c === "{") {
@@ -314,5 +329,5 @@ export function parseStrictJson(text: string, options: CanonicalizeOptions = {})
   const value = parseValue(0);
   skipWs();
   if (pos !== text.length) fail("trailing characters");
-  return value;
+  return { value, values };
 }
