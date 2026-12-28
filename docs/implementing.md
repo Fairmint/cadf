@@ -12,7 +12,7 @@ a draft standard. From 0.5 on, a later 0.x version only adds, so ignore the memb
 | [`spec/VERIFY.md`](../spec/VERIFY.md) | How to check a feed step by step, with plain HTTP and no SDK |
 | [`spec/schema/`](../spec/schema/) | A JSON Schema for each document. Each `$id` resolves on the [demo site](https://fairmint.github.io/cadf/) |
 | [`spec/examples/`](../spec/examples/) | One example of each document, as served |
-| [`spec/profiles/`](../spec/profiles/) | Shared vocabularies of metrics, usually for one asset class: [`equity-aggregate`](../spec/profiles/equity-aggregate/README.md), and a [template](../spec/profiles/TEMPLATE.md) for yours |
+| [`spec/profiles/`](../spec/profiles/) | Shared vocabularies of metrics, usually for one asset class: [`equity-aggregate`](../spec/profiles/equity-aggregate/README.md), [`market`](../spec/profiles/market/README.md), and a [template](../spec/profiles/TEMPLATE.md) for yours |
 | [`vectors/`](../vectors/README.md) | Test vectors: inputs, and the results a correct implementation gives |
 
 ## The documents a feed serves

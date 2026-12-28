@@ -1,12 +1,13 @@
 # Profile `market` 0.1 (draft)
 
-What a token traded on the venues that trade it, published by someone who
-reads those venues. Version 0.1 has one metric, volume, and one asset class,
-`commodity`: tokenized metals such as gold and silver.
+What an asset traded on the venues that trade it. Version 0.1 has one metric,
+volume.
 
-- **Kind:** `general`. An item is about one token, usually a CIP-0056
-  instrument, and the publisher does not operate the venues.
-- **Asset class:** `commodity`.
+- **Kind:** `general`. An item is about one asset, such as a CIP-0056
+  instrument.
+- **Asset class:** any, such as a tokenized metal, a stablecoin or a stock.
+- **Publisher:** anyone with the figures, such as a venue or someone who reads
+  several.
 
 **Status: draft.** A changed meaning is always a new key, never a new
 definition of an old one. Further metrics may be added, by pull request to
@@ -35,10 +36,9 @@ methodology says which.
 
 ## Disclosure rules
 
-No item may carry a trader, a party, an account or a single trade. A
-validator does not check this. The figures come from data the venues publish,
-so no release rule is needed; a publisher that has a venue's private data
-states the rule it uses.
+No item may identify a trader, a party or an account. A validator does not
+check this. Figures from data the venues publish need no release rule; a
+publisher that has a venue's private data states the rule it uses.
 
 ## Methodology notes
 

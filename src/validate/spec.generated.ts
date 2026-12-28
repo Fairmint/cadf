@@ -1468,7 +1468,6 @@ export const PROFILES: Readonly<Record<string, unknown>> = {
     version: "0.1",
     status: "draft",
     kind: "general",
-    asset_class: "commodity",
     metrics: [
       {
         key: "market/volume_traded",
