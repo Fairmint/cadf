@@ -6,7 +6,7 @@
  * the variable that holds a seed.
  */
 import { dirname, resolve } from "node:path";
-import type { Env } from "../cli-env.js";
+import { type Env, HEX_SEED } from "../cli-env.js";
 import { parseStrictJson } from "../core/canonical-json.js";
 import { FEED_ID_RE } from "../core/types.js";
 import { errorText, isRecord } from "../internal/util.js";
@@ -14,7 +14,6 @@ import type { Methodology } from "../publisher/types.js";
 import { isFrozenName } from "../runtime/freeze.js";
 import { RESERVED_FEED_IDS } from "../server/config.js";
 import {
-  HEX_SEED,
   type ProvidedParts,
   readServiceConfig,
   SERVICE_ENV,

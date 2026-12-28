@@ -93,16 +93,23 @@ export type DeclarationCommand =
  * `{ commands: { commands, commandId, submissionId, actAs }, transactionFormat }`.
  * It must forward `transactionFormat` unchanged: it is what asks the ledger for
  * the created-event blob, which the endpoint's default format leaves out.
+ *
+ * `effect` is for an implementation that signs for the party itself
+ * (`externalPartyLedger`): what the command must do, to hold the transaction to
+ * before signing it. One that submits as a party of the participant ignores it.
  */
 export interface DeclarationLedgerApi {
-  submitAndWaitForTransaction(params: {
-    commands: DeclarationCommand[];
-    commandId: string;
-    submissionId: string;
-    actAs: string[];
-    packageIdSelectionPreference: string[];
-    transactionFormat: TransactionFormat;
-  }): Promise<unknown>;
+  submitAndWaitForTransaction(
+    params: {
+      commands: DeclarationCommand[];
+      commandId: string;
+      submissionId: string;
+      actAs: string[];
+      packageIdSelectionPreference: string[];
+      transactionFormat: TransactionFormat;
+    },
+    effect?: DeclarationEffect,
+  ): Promise<unknown>;
   /**
    * Called before every write. It must return the complete active set for
    * the parties and template (for example from the streaming or websocket
@@ -126,6 +133,12 @@ export interface DeclarationLedgerApi {
    * (`LedgerClient.now`).
    */
   now?(): Promise<Date | null>;
+}
+
+/** What a command leaves on the ledger. */
+export interface DeclarationEffect {
+  /** The declaration it creates, all of it, from the publisher's own record; null for an archive. */
+  creates: CreateArguments | null;
 }
 
 export type CreateArguments = {
@@ -621,6 +634,7 @@ export class CantonDeclarationLedger implements LedgerClient {
           },
         },
         commandId,
+        null,
         packageId,
       );
     } catch (error) {
@@ -676,16 +690,20 @@ export class CantonDeclarationLedger implements LedgerClient {
   private submit(
     command: DeclarationCommand,
     commandId: string,
+    creates: CreateArguments | null,
     packageId: string = CADF_DECLARATION_PACKAGE_ID,
   ): Promise<unknown> {
-    return this.options.api.submitAndWaitForTransaction({
-      commands: [command],
-      commandId,
-      submissionId: `${commandId}-${randomUUID()}`,
-      actAs: this.parties,
-      packageIdSelectionPreference: [packageId],
-      transactionFormat: transactionFormatFor(this.parties),
-    });
+    return this.options.api.submitAndWaitForTransaction(
+      {
+        commands: [command],
+        commandId,
+        submissionId: `${commandId}-${randomUUID()}`,
+        actAs: this.parties,
+        packageIdSelectionPreference: [packageId],
+        transactionFormat: transactionFormatFor(this.parties),
+      },
+      { creates },
+    );
   }
 
   /** Submits a command that creates the declaration `expected`, at most once per command id. */
@@ -699,7 +717,7 @@ export class CantonDeclarationLedger implements LedgerClient {
     if (existing) return existing;
     let response: unknown;
     try {
-      response = await this.submit(command, commandId);
+      response = await this.submit(command, commandId, expected);
     } catch (error) {
       const consumed = current !== null && isInactiveContractError(error);
       if (!isReplayError(error) && !consumed) throw error;

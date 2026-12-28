@@ -3,7 +3,7 @@
  * variables (see docs/deploying.md). Every problem is reported at once, so
  * a deployment is fixed in one pass.
  */
-import { type Env, LEDGER_ENV } from "../cli-env.js";
+import { type Env, HEX_SEED, LEDGER_ENV, PARTY_KEY_ENV, partyKeyFromEnv } from "../cli-env.js";
 import {
   isSignatureAlgorithm,
   SIGNATURE_ALGORITHMS,
@@ -11,6 +11,7 @@ import {
 } from "../core/algorithms.js";
 import type { FeedReference, Network, PublicationMode } from "../core/types.js";
 import { isCalendarDate } from "../internal/time.js";
+import { errorText } from "../internal/util.js";
 import { isInstant, nextScheduled, type Schedule, secondsBetween } from "../rules/schedule.js";
 import { DEFAULT_SETTLE_SECONDS } from "../server/config.js";
 import { SCHEMA_BASE, SCHEMA_FILES, schemaRegistry } from "../validate/schemas.js";
@@ -117,8 +118,6 @@ export interface ProvidedParts {
   ledger?: unknown;
   sources?: unknown;
 }
-
-export const HEX_SEED = /^[0-9a-fA-F]{64}$/;
 
 /** setInterval treats a delay above 2^31 - 1 ms (about 24.8 days) as 1 ms. */
 const MAX_SWEEP_MINUTES = Math.floor(2_147_483_647 / 60_000);
@@ -251,6 +250,16 @@ export function readServiceConfig(
     problems.push(
       `${SERVICE_ENV.signingSeed} is required: a new key at each start would break the feed`,
     );
+
+  if (!demo && !provided.ledger) {
+    try {
+      partyKeyFromEnv(env);
+    } catch (e) {
+      problems.push(errorText(e));
+    }
+    if (seedText?.toLowerCase() === text(PARTY_KEY_ENV.seed)?.toLowerCase() && seedText)
+      problems.push(`${PARTY_KEY_ENV.seed} must be another key than ${SERVICE_ENV.signingSeed}`);
+  }
 
   const observers = listOf(text(SERVICE_ENV.observers));
   if (publisherParty !== null && observers.includes(publisherParty)) {

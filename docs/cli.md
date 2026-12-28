@@ -16,6 +16,7 @@ npm install @fairmint/cadf && npx cadf --version         # in a project; use thi
 | [`cadf export`](#cadf-export) | Writes a feed's verified items as JSONL, CSV or a table |
 | [`cadf check`](#cadf-check) | Checks a methodology, its sources and its profile before anything is published under it |
 | [`cadf serve`](#cadf-serve) | Runs the reference publisher service |
+| [`cadf party`](#cadf-party) | Makes the key and the Canton party of a publisher that holds its own key |
 | [`cadf correct`, `cadf freeze`, `cadf unfreeze`, `cadf requests`](#operating-a-running-service) | Asks a running service for a correction or a freeze, and shows what became of it |
 
 `cadf --help` lists the commands of the installed version, `cadf help <command>` (or
@@ -328,6 +329,32 @@ cadf serve
 Runs the reference publisher service until SIGINT or SIGTERM. It takes no options: `CADF_*` environment
 variables configure it, and `cadf serve --help` lists them. It exits 0 when it was stopped, and 2 when its
 configuration is not valid or it could not start. The guide is [Run a publisher](publishing.md).
+
+## cadf party
+
+```text
+cadf party new-key <file>
+cadf party show-key
+cadf party create <name> --participant <id>
+```
+
+For a publisher whose party is on someone else's participant and who keeps the party's key
+([Hold your party's key yourself](own-party-key.md)).
+
+- **`new-key`** makes a key, writes its seed to a new file that only you can read, and prints the public key. It never writes
+  over a file.
+- **`show-key`** prints the public key and the fingerprint of the seed in `CADF_LEDGER_PARTY_SEED`.
+- **`create`** creates the party `<name>::<fingerprint>` and prints its id. `--participant` is the id of the participant that
+  is to host it. What the participant is about to register is checked before the key signs it.
+
+`create` reads `CADF_LEDGER_PARTY_SEED`, `CADF_LEDGER_SYNCHRONIZER_ID`, `CADF_LEDGER_JSON_API_URL` and
+[the ledger's credentials](#on-canton).
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Done |
+| 1 | The participant could not be reached, refused, or answered something else than was asked |
+| 2 | A usage error, or the file exists or cannot be written |
 
 ## Operating a running service
 

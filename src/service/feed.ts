@@ -7,6 +7,7 @@ import {
   assertMethodologyName,
   assertSeriesKept,
   type Clock,
+  type LedgerClient,
   type Methodology,
   type MetricSourceRegistry,
   type PublisherContext,
@@ -57,6 +58,7 @@ export interface Feed {
   active: ActiveKey;
   configuredKeys: SigningKey[];
   publisherParty: string;
+  ledger: LedgerClient;
 }
 
 /** Runs the checks that need the state directory and the signer. Publishes nothing. */
@@ -101,6 +103,7 @@ export async function prepareFeed(
   });
   logTimes(config, now, log);
   const publisherParty = config.publisherParty ?? `demo-publisher::1220${"0".repeat(64)}`;
+  const ledger = options.ledger ?? (await ledgerFromEnv(options.env, publisherParty, clock, demo));
   return {
     config,
     options,
@@ -112,6 +115,7 @@ export async function prepareFeed(
     active,
     configuredKeys,
     publisherParty,
+    ledger,
   };
 }
 
@@ -131,7 +135,8 @@ export async function saveStart(feed: Feed): Promise<void> {
 }
 
 export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
-  const { config, options, clock, methodology, sources, state, signer, publisherParty } = feed;
+  const { config, options, clock, methodology, sources, state, signer, publisherParty, ledger } =
+    feed;
   const timeout = config.sourceTimeoutSeconds ?? DEFAULT_SOURCE_TIMEOUT_SECONDS;
   const publisher: PublisherContext["config"] = {
     network: config.network,
@@ -145,7 +150,7 @@ export function jobDepsOf(feed: Feed, signal: AbortSignal): JobDeps {
   };
   const adapters: Omit<PublisherContext["adapters"], "sources"> = {
     store: state.storage.store,
-    ledger: options.ledger ?? ledgerFromEnv(options.env, publisherParty, clock, config.demo),
+    ledger,
     signer,
     archive: state.archive,
     clock,

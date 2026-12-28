@@ -46,7 +46,12 @@ exports[`package entries > ./canton exports its documented names 1`] = `
   "CantonDeclarationLedger",
   "JsonApiLedgerError",
   "LedgerAnchorError",
+  "SigningRefusedError",
+  "createExternalParty",
+  "externalPartyId",
+  "externalPartyLedger",
   "jsonApiLedger",
+  "partyKeyFingerprint",
 ]
 `;
 

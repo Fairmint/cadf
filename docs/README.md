@@ -38,6 +38,7 @@ flowchart LR
 | --- | --- |
 | [Run a publisher](publishing.md) | Try the example feed, then publish your own data and your own asset class |
 | [Deploy a publisher](deploying.md) | Connect Canton and a signing key, run the image, monitor and back up |
+| [Hold your party's key yourself](own-party-key.md) | Publish through a participant that someone else runs, with no validator of yours |
 | [Several feeds in one service](several-feeds.md) | Serve more than one feed from one process |
 | [Publish from your own code](library.md) | Build the parts into a service, store or web framework of yours |
 

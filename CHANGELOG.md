@@ -11,6 +11,13 @@ bump; a merge of docs, the demo or tests alone releases nothing. The
 
 ## Unreleased
 
+- **A publisher can hold its Canton party's key itself**, on a participant that someone else runs
+  ([guide](docs/own-party-key.md)). `cadf serve` signs with `CADF_LEDGER_PARTY_SEED` after it checked every action of the
+  transaction the participant prepared, and `cadf party` makes the key and the party. In code: `externalPartyLedger`,
+  `createExternalParty`, `partyKeyFingerprint` and `SigningRefusedError` of `@fairmint/cadf/canton`. They need two optional peers,
+  `@fairmint/canton-protocol` and `@canton-network/core-ledger-proto`, which the Docker image has.
+- `DeclarationLedgerApi.submitAndWaitForTransaction` gets a second argument, the declaration the command must leave. An
+  implementation that does not sign can ignore it.
 - The demo names the asset when a feed has one metric for several assets, and describes each series by its own
   methodology entry.
 - **New profile `market` 0.1** (draft, `general`): `market/volume_traded`, an asset's spot volume in dollars per trading venue
