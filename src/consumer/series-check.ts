@@ -11,7 +11,7 @@ import { parseRevision } from "../validate/checks.js";
 import type { FeedLog } from "../validate/log.js";
 import { parseDocument } from "../validate/schemas.js";
 import { type SeriesFinding, type SeriesSnapshot, seriesProblems } from "../validate/series.js";
-import type { ItemStore, UnverifiedCopy } from "./store.js";
+import type { ItemStore, UnverifiedCopy, VerifiedCopy } from "./store.js";
 import type { ArchiveVerification } from "./verify.js";
 
 /** The `as_of` an item id ends in. */
@@ -22,36 +22,48 @@ const revisionOf = (itemId: string): string => String(parseRevision(itemId)?.rev
 /** An item of a snapshot that the log lists, whether or not its own checks passed. */
 interface CommittedItem {
   readonly item: CadfItem;
+  /** Its bytes: two items can carry one id. */
+  readonly canonical: string | null;
   readonly asOf: string;
   readonly revision: string;
 }
 
-const verifiedItem = (item: CadfItem): CommittedItem => ({
+const verifiedItem = ({ item, canonical }: VerifiedCopy): CommittedItem => ({
   item,
+  canonical,
   asOf: item.as_of,
   revision: revisionOf(item.item_id),
 });
 
+const snapshotOf = (i: CommittedItem) => `${i.asOf} r${i.revision}`;
+const placeOf = (i: CommittedItem) => `${snapshotOf(i)} ${i.item.evidence.anchor?.leaf_index}`;
+
 /**
  * The rejected copies that the publisher committed to all the same: the root of
  * a snapshot in the log includes them. They say what they say, so they are
- * compared like the others, as `cadf validate` does. Any other
- * rejected copy is in no snapshot, and says nothing about the feed.
+ * compared like the others, as `cadf validate` does, unless a verified copy of
+ * the same leaf says it already. Any other rejected copy is in no snapshot, and
+ * says nothing about the feed.
  */
 function committedRejects(
-  store: ItemStore,
+  verified: readonly CommittedItem[],
   rejected: readonly UnverifiedCopy[],
   log: FeedLog,
 ): CommittedItem[] {
+  const places = new Set(verified.map(placeOf));
   const byContract = new Map(log.entries.map((e) => [e.contract_id, e]));
-  return rejected.flatMap(({ itemId, raw }) => {
-    const parsed = store.hasVerified(itemId) ? null : parseDocument("servedItem", raw);
-    if (!parsed?.ok) return [];
+  return rejected.flatMap(({ raw, canonical }) => {
+    const parsed = parseDocument("servedItem", raw);
+    if (!parsed.ok) return [];
     const item = parsed.value;
     const { anchor } = item.evidence;
     const entry = anchor && byContract.get(anchor.contract_id);
     if (!entry || entry.merkle_root !== anchor.merkle_root || !verifyItemAnchor(item).ok) return [];
-    return [{ item, asOf: entry.as_of, revision: entry.revision }];
+    const committed = { item, canonical, asOf: entry.as_of, revision: entry.revision };
+    const place = placeOf(committed);
+    if (places.has(place)) return [];
+    places.add(place);
+    return [committed];
   });
 }
 
@@ -88,8 +100,8 @@ function findingsIn(
 }
 
 /**
- * The problems that `added` (ids verified or rejected in this sync) bring to the series of
- * `feedId`, each once: those the items held before had already are left out.
+ * The problems that `added` (the canonical JSON of the copies verified or
+ * rejected in this sync) bring to the series of `feedId`, each once: those the items held before had already are left out.
  * `unresolved` are the entries of the log whose snapshot this reader lacks,
  * `archives` those read in this sync: the pages read so far may end in the
  * middle of a snapshot. `knownSize` is the log's size as this reader last
@@ -108,8 +120,12 @@ export function newSeriesProblems(
   if (added.size === 0) return [];
   // Only the publisher can sign a copy, so a host cannot turn the check off with made-up ones.
   const pending = store.pending().filter((c) => c.signed);
+  const verified = store
+    .verified()
+    .filter((c) => c.item.feed_id === feedId)
+    .map(verifiedItem);
   const rejects = committedRejects(
-    store,
+    verified,
     store.rejected().filter((c) => c.signed && c.itemId.startsWith(`${feedId}:`)),
     log,
   );
@@ -126,19 +142,13 @@ export function newSeriesProblems(
       .map((a) => a.asOf),
     ...unresolved.map((i) => log.entries[Number(i)]?.as_of ?? ""),
   ]);
-  const items = [
-    ...store
-      .verified()
-      .filter((c) => c.item.feed_id === feedId)
-      .map((c) => verifiedItem(c.item)),
-    ...rejects,
-  ];
+  const items = [...verified, ...rejects];
   const text = (f: SeriesFinding) => `${f.subject}: ${f.message}`;
   const found = findingsIn(items, log.entries, unread).map(text);
   if (found.length === 0) return [];
   // Whole snapshots: the pages of an earlier sync may have ended in the middle of one.
-  const snapshotOf = (i: CommittedItem) => `${i.asOf} r${i.revision}`;
-  const news = new Set(items.filter((i) => added.has(i.item.item_id)).map(snapshotOf));
+  const isNew = (i: CommittedItem) => i.canonical !== null && added.has(i.canonical);
+  const news = new Set(items.filter(isNew).map(snapshotOf));
   const old = items.filter((i) => !news.has(snapshotOf(i)));
   // As the log was: a snapshot whose new correction is missing would count as not read.
   const entries = log.entries.filter(

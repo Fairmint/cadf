@@ -4,7 +4,7 @@
  * what a correction or an unread snapshot explains.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type FollowState, followFeed } from "../../src/consumer/index.js";
+import { type FetchLike, type FollowState, followFeed } from "../../src/consumer/index.js";
 import { canonicalize } from "../../src/core/index.js";
 import { validateFeed } from "../../src/validate/index.js";
 import { cadf } from "../cli/run.js";
@@ -15,6 +15,7 @@ import {
   fixtureMethodology,
   keyA,
   logOver,
+  must,
   type SnapshotSpec,
   startFixtureServer,
 } from "../fixtures/feed-server.js";
@@ -204,6 +205,38 @@ describe("a released value that changed with no correction", () => {
       const { problems, result } = await read();
       expect(result.rejected).toBe(1);
       expect(problems).toEqual([]);
+    });
+
+    it("is named when that item has the id of an earlier one", async () => {
+      const more = { item_id: `${SERIES}:${day(1)}` };
+      await serve([
+        release(1, "100"),
+        { ...restated, values: restated.values.map((v) => ({ ...v, more })) },
+      ]);
+      const { feed, problems, result } = await read();
+      expect(result.rejected).toBe(1);
+      expect(problems).toEqual([expect.stringMatching(/ with another released_at, /)]);
+      expect((await read(feed.toJSON())).problems).toEqual([]);
+    });
+
+    it("is not named again for an altered copy of an item already read", async () => {
+      await serve([release(1, "100"), restated]);
+      const { feed, problems } = await read();
+      expect(problems).toEqual([RESTATED]);
+      const altered = { ...must(must(server.model).snapshots[1]?.items[0]), value: "121" };
+      const fetch: FetchLike = async (url, init) => {
+        const response = await globalThis.fetch(url, init);
+        if (!url.includes("/feed.json")) return response;
+        const page = JSON.parse(await response.text());
+        const text = JSON.stringify({ ...page, items: [altered], next: "later" });
+        return { status: 200, headers: { get: () => null }, text: async () => text };
+      };
+      const again = await followFeed(server.base, {
+        state: { ...feed.toJSON(), etag: null } as FollowState,
+        fetch,
+      }).sync();
+      expect(again.rejected).toBe(1);
+      expect(again.seriesProblems).toEqual([]);
     });
 
     it("is named whatever signed copies are held that no snapshot commits to", async () => {

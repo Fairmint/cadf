@@ -667,7 +667,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
   const undo = options.onEvent ? store.toJSON() : null;
   const newlyConflicted: string[] = [];
   const upgraded: string[] = [];
-  const newlyRejected: string[] = [];
+  /** The bytes of the copies first verified or rejected in this sync. */
+  const newlyRead = new Set<string>();
   const now = Date.now();
   const keep = (
     raw: JsonValue,
@@ -686,8 +687,8 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
     });
     if (added.newlyConflicted && added.itemId !== null) newlyConflicted.push(added.itemId);
     if (added.upgraded && added.itemId !== null) upgraded.push(added.itemId);
-    if (status === "rejected" && held?.status !== "rejected" && added.itemId !== null)
-      newlyRejected.push(added.itemId);
+    if (status !== "pending" && held?.status !== status && verification.canonical !== null)
+      newlyRead.add(verification.canonical);
     return {
       raw,
       verification,
@@ -732,11 +733,6 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
 
   const after = store.effective();
   const afterIds = store.effectiveIds();
-  const verifiedNow = [...synced, ...fromArchive].flatMap(({ ok, added }) =>
-    ok && added.itemId !== null && (added.outcome !== "replay" || added.upgraded)
-      ? [added.itemId]
-      : [],
-  );
   // An item its own checks hold back (a key or methodology not readable yet) says why itself.
   const ownReasons = [...synced, ...fromArchive]
     .filter((x) => x.status === "pending" && !x.verification.ok)
@@ -791,7 +787,7 @@ export async function syncFeed(options: SyncOptions): Promise<SyncResult> {
             checked.comparison.log,
             state.unresolved ?? [],
             checked.accepted,
-            new Set([...verifiedNow, ...newlyRejected]),
+            newlyRead,
             Number(largestRecordedHead(options.heads ?? [], feed.feed_id)?.size ?? 0),
           )
         : [],
