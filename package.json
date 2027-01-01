@@ -161,12 +161,12 @@
     "daml-js": "bun scripts/codegen-daml-js.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@canton-network/core-ledger-proto": "1.20.0",
+    "@biomejs/biome": "2.6.12",
+    "@canton-network/core-ledger-proto": "1.21.0",
     "@daml/types": "3.8.1",
     "@fairmint/canton-protocol": "0.8.2",
     "@mojotech/json-type-validation": "3.1.0",
-    "@types/node": "25.9.13",
+    "@types/node": "26.6.12",
     "esbuild": "0.28.2",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
